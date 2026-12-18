@@ -46,7 +46,8 @@ object Validation {
         case _                                => false
       }
     )
-    val bounds = (0 +: starts.filter(_ > 0)).zip(starts.filter(_ > 0) :+ program.statements.size)
+    val splits = starts.filter(_ > 0)
+    val bounds = (0 +: splits).zip(splits :+ program.statements.size)
     Vec.from(bounds).map { (from, until) =>
       val statements = program.statements.slice(from, until)
       Module(
@@ -154,23 +155,25 @@ object Validation {
       case other => other
     }
 
+  private def rejected[A](violations: Vec[(position: Int, violation: A)])(
+      issue: (position: Int, violation: A) => Issue
+  ): ValidationOutcome[Issue] =
+    violations.map((position, violation) => issue(position, violation)).refine[NonEmpty[Vec[Issue]]].toOption
+      .fold[ValidationOutcome[Issue]](ValidationOutcome.Accepted)(ValidationOutcome.Rejected(_))
+
   /** The register operands of `instruction` that break the type checking tables. */
   private def operandTypes(
       instruction: Instruction,
       registers: RegisterTypes.Scope
   ): ValidationOutcome[Issue] =
-    RegisterTypes.violations(instruction, registers).map((position, violation) =>
+    rejected(RegisterTypes.violations(instruction, registers))((position, violation) =>
       Issue.InvalidOperandType(instruction.opcode, position, violation)
-    ).refine[NonEmpty[Vec[Issue]]].toOption.fold[ValidationOutcome[Issue]](ValidationOutcome.Accepted)(
-      ValidationOutcome.Rejected(_)
     )
 
   /** The immediates of `instruction` that break the operand rules of the document. */
   private def operandValues(instruction: Instruction): ValidationOutcome[Issue] =
-    OperandRules.violations(instruction).map((position, violation) =>
+    rejected(OperandRules.violations(instruction))((position, violation) =>
       Issue.InvalidOperandValue(instruction.opcode, position, violation)
-    ).refine[NonEmpty[Vec[Issue]]].toOption.fold[ValidationOutcome[Issue]](ValidationOutcome.Accepted)(
-      ValidationOutcome.Rejected(_)
     )
 
   /** A combination is superseded by a more specific matching one, so `cvt.f32.bf16` takes its own note over the note
