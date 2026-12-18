@@ -318,6 +318,11 @@ private[spirv] final class VulkanFacts private (
       out: mutable.ArrayBuffer[(Long, Long)],
       budget: Int
   ): Unit = {
+    def widthOf(id: Int): Long = typeOf(id) match {
+      case SPIRVType.Integer(value, _)  => value
+      case SPIRVType.Floating(value, _) => value
+      case _                            => 32L
+    }
     val locations = locationSpan(typeId)
     if (
       budget > 0 && location >= 0 && component >= 0 && component < 4 &&
@@ -325,19 +330,9 @@ private[spirv] final class VulkanFacts private (
     )
       typeOf(typeId) match {
         case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
-          val width = typeOf(typeId) match {
-            case SPIRVType.Integer(value, _)  => value
-            case SPIRVType.Floating(value, _) => value
-            case _                            => 32L
-          }
-          consecutive(location, component, if (width == 64) 2 else 1, out)
+          consecutive(location, component, if (widthOf(typeId) == 64) 2 else 1, out)
         case SPIRVType.Vector(element, count) =>
-          val width = typeOf(element) match {
-            case SPIRVType.Integer(value, _)  => value
-            case SPIRVType.Floating(value, _) => value
-            case _                            => 32L
-          }
-          consecutive(location, component, count * (if (width == 64) 2 else 1), out)
+          consecutive(location, component, count * (if (widthOf(element) == 64) 2 else 1), out)
         case SPIRVType.Matrix(column, count) =>
           val span = locationSpan(column)
           (0L until count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
