@@ -425,7 +425,7 @@ struct NvJitLink {
   static constexpr int UnsupportedArch = 17;
 
   static std::optional<NvJitLink> open(const std::string &path) {
-    const auto library = gemstone::platform::openLibrary(path);
+    auto *const library = gemstone::platform::openLibrary(path);
     if (!library) return std::nullopt;
     NvJitLink link;
     const auto bind = [&](auto &function, const char *name) {
@@ -2117,7 +2117,7 @@ CUresult functionClusterAttribute(CUfunction function, CUfunction_attribute attr
 
 // The loaded object a module image came from, when the pointer lives in a mapped library or executable.
 std::optional<std::string> imageModule(const void *image) {
-  const auto path = gemstone::platform::libraryPath(image);
+  auto path = gemstone::platform::libraryPath(image);
   if (!path.empty()) return path;
   return std::nullopt;
 }
@@ -2627,7 +2627,7 @@ std::string timestamp() {
   const auto seconds = std::chrono::system_clock::to_time_t(now);
   const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
   std::tm local{};
-#if defined(_WIN32)
+#ifdef _WIN32
   localtime_s(&local, &seconds);
 #else
   localtime_r(&seconds, &local);
@@ -4303,7 +4303,7 @@ template <size_t... Slots> std::vector<const void *> refusingCuptiInterfaceSlots
   return {reinterpret_cast<const void *>(&refusedCuptiInterfaceSlot<Slots>)...};
 }
 
-const std::vector<const void *> cuptiInterfaceTable = refusingCuptiInterfaceSlots(std::make_index_sequence<256>{});
+const std::vector<const void *> CuptiInterfaceTable = refusingCuptiInterfaceSlots(std::make_index_sequence<256>{});
 
 struct ExportTable {
   const unsigned char *id = nullptr;
@@ -4320,7 +4320,7 @@ const std::vector<ExportTable> &exportTables = *new const std::vector<ExportTabl
       ExportTable{.id = ToolsTlsId, .table = toolsTlsTable},
       ExportTable{.id = ContextLocalStorageId, .table = contextLocalStorageTable},
       ExportTable{.id = ContextChecksId, .table = contextChecksTable},
-      ExportTable{.id = CuptiInterfaceId, .table = cuptiInterfaceTable.data()},
+      ExportTable{.id = CuptiInterfaceId, .table = CuptiInterfaceTable.data()},
   };
   for (size_t i = 0; i < toolsTables.size(); ++i)
     if (ToolsTableSpecs[i].exported)
@@ -4331,7 +4331,7 @@ const std::vector<ExportTable> &exportTables = *new const std::vector<ExportTabl
 }());
 
 void *libraryHandle() {
-  static const auto handle = gemstone::platform::ownLibrary();
+  static auto *const handle = gemstone::platform::ownLibrary();
   return handle;
 }
 

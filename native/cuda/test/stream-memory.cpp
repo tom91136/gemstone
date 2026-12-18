@@ -10,12 +10,11 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include <unistd.h>
 
-#if defined(__APPLE__)
+#ifdef __APPLE__
   #include <malloc/malloc.h>
 #endif
 
@@ -27,7 +26,7 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
-#if !defined(_WIN32)
+#ifndef _WIN32
   #include <sys/wait.h>
 #endif
 
@@ -57,7 +56,7 @@ CUcontext createContext() {
 }
 
 bool inProgramBreakHeap(const void *pointer) {
-#if defined(__APPLE__)
+#ifdef __APPLE__
   return malloc_zone_from_ptr(pointer) != nullptr;
 #else
   std::ifstream maps("/proc/self/maps");
@@ -1348,7 +1347,7 @@ TEST_CASE("event elapsed time of context events spans the recorded work", "[cuda
 }
 
 TEST_CASE("a forked child of an initialised process cannot reach the execution service", "[cuda][fork]") {
-#if defined(_WIN32)
+#ifdef _WIN32
   SKIP("Windows has no fork, so a child cannot inherit the parent's address space");
 #else
   auto *const context = createContext();

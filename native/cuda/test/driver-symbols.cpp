@@ -82,7 +82,7 @@ constexpr std::array PluginSymbols{
 } // namespace
 
 TEST_CASE("CUDA driver exports every symbol the libomptarget plugin resolves", "[cuda]") {
-  const auto library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
+  auto *const library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
   REQUIRE(library);
   for (const char *symbol : PluginSymbols) {
     INFO(symbol);

@@ -1,7 +1,3 @@
-// clang-format off
-#include <gemstone/windows.hpp>
-// clang-format on
-
 #include <algorithm>
 #include <atomic>
 #include <cstddef>

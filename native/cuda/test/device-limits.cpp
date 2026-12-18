@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(__linux__)
+#ifdef __linux__
   #include <dlfcn.h>
 #endif
 
@@ -130,7 +130,7 @@ CUfunc_cache cacheConfig() {
   return config;
 }
 
-#if defined(__linux__)
+#ifdef __linux__
 constexpr size_t Cuda11PropertiesBytes = 728;
 constexpr size_t Cuda11WarpSize = 308;
 constexpr size_t Cuda11MultiProcessorCount = 388;
@@ -141,7 +141,7 @@ constexpr size_t Cuda12PropertiesBytes = 1032;
 
 using GetDeviceProperties = cudaError_t (*)(void *, int);
 
-#if defined(__linux__)
+#ifdef __linux__
 template <class Function> Function versionedSymbol(const char *name, const char *version) {
   return reinterpret_cast<Function>(dlvsym(RTLD_DEFAULT, name, version));
 }
@@ -597,7 +597,7 @@ TEST_CASE("CUDA device properties mirror every device attribute they carry", "[c
 }
 
 TEST_CASE("CUDA device properties fill only the older caller's layout", "[cuda][limits]") {
-#if defined(__linux__)
+#ifdef __linux__
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
   struct Guarded11 {

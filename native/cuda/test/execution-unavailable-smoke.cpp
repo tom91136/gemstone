@@ -156,7 +156,7 @@ constexpr std::array Lookups{
 };
 
 void *shimSymbol(const char *name) {
-  static const auto library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
+  static auto *const library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
   return gemstone::platform::librarySymbol(library, name);
 }
 
