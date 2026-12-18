@@ -66,16 +66,6 @@ private[amdgpu] object InstructionCodec {
     EncodingFormat.VOPDXY,
     EncodingFormat.VOPD3XY
   )
-  private val SourceFields = Set(
-    EncodingField.SSRC0,
-    EncodingField.SSRC1,
-    EncodingField.SRC0,
-    EncodingField.SRC1,
-    EncodingField.SRC2,
-    EncodingField.SCALE_SRC0,
-    EncodingField.SCALE_SRC1,
-    EncodingField.SCALE_SRC2
-  )
   private val Flags = Set(
     EncodingField.GLC,
     EncodingField.SLC,
@@ -222,7 +212,7 @@ private[amdgpu] object InstructionCodec {
       }) && (!LaneModifiers.supports(layout.format) || value.operands.exists(_.kind == OperandKind.EXEC))
     ) {
       lazy val named = used
-      SourceFields.filter(field =>
+      InstructionLayout.SourceFields.filter(field =>
         layout.byName.contains(field) && !named.contains(field) &&
           !(field == EncodingField.SRC0 && LaneModifiers.supports(layout.format))
       )
@@ -524,7 +514,9 @@ private[amdgpu] object InstructionCodec {
 
   private def sourceCount(operands: Vec[OperandInfo]): Int =
     operands.count(info =>
-      info.field.exists(field => (SourceFields(field) && !field.isScale) || field == EncodingField.VSRC0)
+      info.field.exists(field =>
+        (InstructionLayout.SourceFields(field) && !field.isScale) || field == EncodingField.VSRC0
+      )
     )
 
   private def packedFormat(layout: InstructionLayout): Boolean =
@@ -665,7 +657,7 @@ private[amdgpu] object InstructionCodec {
             if ((accumulator && !info.kind.acceptsAccumulator) || (!accumulator && info.kind.isBareAccumulator)) None
             else if (cd && !layout.byName.contains(EncodingField.ACC_CD) && !accumulator) None
             else Some((
-              Map(field -> BigInt(first + (if (SourceFields(field)) 256 else 0))) ++
+              Map(field -> BigInt(first + (if (InstructionLayout.SourceFields(field)) 256 else 0))) ++
                 (if (cd && layout.byName.contains(EncodingField.ACC_CD))
                    Map(EncodingField.ACC_CD -> BigInt(if (accumulator) 1 else 0))
                  else if (!cd && accumulator) Map(EncodingField.ACC -> (BigInt(1) << field.index))
@@ -784,7 +776,7 @@ private[amdgpu] object InstructionCodec {
         else operand match {
           case Operand.Register(RegisterFile.Accumulator, first, last)
               if info.kind.isAccumulatorOnly && first == last && first >= 0 && first < 256 =>
-            result(first + (if (SourceFields(field)) 256 else 0))
+            result(first + (if (InstructionLayout.SourceFields(field)) 256 else 0))
           case Operand.Register(RegisterFile.Scalar, first, last)
               if info.bits == 64 && first == last && first >= 0 && first < 128 && (field == EncodingField.SDST || (field == EncodingField.VDST && scalarRegister(
                 info.kind
@@ -798,11 +790,12 @@ private[amdgpu] object InstructionCodec {
               if !layout.byName.contains(
                 EncodingField.OP_SEL
               ) && first == last && first >= 0 && first < 128 && info.bits == 16 =>
-            result(first | (if (high) 128 else 0) | (if (SourceFields(field)) 256 else 0))
+            result(first | (if (high) 128 else 0) | (if (InstructionLayout.SourceFields(field)) 256 else 0))
           case Operand.Half(inner, high) if layout.byName.contains(EncodingField.OP_SEL) =>
             val index =
               if (field == EncodingField.VDST) 3
-              else if (field == EncodingField.VSRC0) 0 else if (SourceFields(field)) field.index else -1
+              else if (field == EncodingField.VSRC0) 0
+              else if (InstructionLayout.SourceFields(field)) field.index else -1
             Option.when(index >= 0)(index).flatMap(index =>
               encodeOperand(inner, info, target, layout, mods, mixed).map { case (values, literal) =>
                 (values ++ Option.when(high)(EncodingField.OP_SEL -> (BigInt(1) << index)), literal)
@@ -835,12 +828,14 @@ private[amdgpu] object InstructionCodec {
             encodeOperand(inner, info, target, layout, mods, mixed).map { case (values, literal) =>
               (values ++ field.extensionModifier.map(_ -> BigInt(1)), literal)
             }
-          case Operand.Negated(inner) if SourceFields(field) && layout.byName.contains(EncodingField.NEG) =>
+          case Operand.Negated(inner)
+              if InstructionLayout.SourceFields(field) && layout.byName.contains(EncodingField.NEG) =>
             flagged(inner, EncodingField.NEG)
           case Operand.Absolute(inner)
-              if mixed && SourceFields(field) && layout.byName.contains(EncodingField.NEG_HI) =>
+              if mixed && InstructionLayout.SourceFields(field) && layout.byName.contains(EncodingField.NEG_HI) =>
             flagged(inner, EncodingField.NEG_HI)
-          case Operand.Absolute(inner) if SourceFields(field) && layout.byName.contains(EncodingField.ABS) =>
+          case Operand.Absolute(inner)
+              if InstructionLayout.SourceFields(field) && layout.byName.contains(EncodingField.ABS) =>
             flagged(inner, EncodingField.ABS)
           case Operand.Register(RegisterFile.VectorRegister, first, last)
               if vectorRegister(info.kind) && first >= 0 && first < 256 &&
@@ -852,7 +847,7 @@ private[amdgpu] object InstructionCodec {
                   first,
                   registerWidth(info, layout, fieldsOf(mods))
                 ) =>
-            result(first + (if (SourceFields(field)) 256 else 0))
+            result(first + (if (InstructionLayout.SourceFields(field)) 256 else 0))
           case Operand.Register(RegisterFile.Scalar, first, last)
               if scalarRegister(info.kind) && last - first + 1 == (info.bits.raw + 31) / 32 &&
                 OperandCodec.encode(operand, info, target).exists(_._1 == first) =>
@@ -866,15 +861,16 @@ private[amdgpu] object InstructionCodec {
           case Operand.SpecialRegister("null") if info.kind == OperandKind.SREG_NONULL                     => None
           case Operand.SpecialRegister("vcc" | "vcc_lo" | "vcc_hi") if info.kind == OperandKind.SREG_NOVCC => None
           case _ if scalarRegister(info.kind) || info.kind == OperandKind.SRC_VGPR_OR_INLINE               =>
-            val source = SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
-              info.kind.isScalarSource
+            val source =
+              InstructionLayout.SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
+                info.kind.isScalarSource
             OperandCodec.encode(
               operand,
               info.copy(field = Some(if (source) EncodingField.SSRC0 else EncodingField.SDST)),
               target
             )
               .filter { case (value, literal) =>
-                (literal.isEmpty || (SourceFields(field) && !info.kind.excludesLiteral)) &&
+                (literal.isEmpty || (InstructionLayout.SourceFields(field) && !info.kind.excludesLiteral)) &&
                 (info.kind != OperandKind.SRC_VGPR_OR_INLINE || (value >= 128 && value < Source.LITERAL_CONST)) &&
                 (info.kind != OperandKind.SRC_NOINLINE || value < 128 || value == Source.LITERAL_CONST)
               }
@@ -961,7 +957,10 @@ private[amdgpu] object InstructionCodec {
     val fields         = (field: EncodingField) => layout.byName.get(field).map(_.get(word))
     val operands       = schema(value, definition.mnemonic.raw, fields, mode)
     val selectsLiteral = layout.fields.exists(field =>
-      SourceFields(field.name) && Set(Source.LITERAL_CONST, Source.LITERAL64_CONST)(field.get(word).toInt)
+      InstructionLayout.SourceFields(field.name) && Set(
+        Source.LITERAL_CONST,
+        Source.LITERAL64_CONST
+      )(field.get(word).toInt)
     )
     val readsUnselectedLiteral = operands.exists(info =>
       info.field.contains(EncodingField.LITERAL) && !selectsLiteral &&
@@ -971,7 +970,7 @@ private[amdgpu] object InstructionCodec {
     val unused       =
       if (!layout.markerAt(word)) unusedFields.map(field => field -> BigInt(layout.get(word, field))).toMap
       else
-        (unusedFields ++ SourceFields.filter { field =>
+        (unusedFields ++ InstructionLayout.SourceFields.filter { field =>
           val code = layout.get(word, field).toInt
           layout.byName.contains(field) && !operands.exists(_.field.contains(field)) &&
           (code == Source.LITERAL_CONST || code == Source.LITERAL64_CONST)
@@ -1049,8 +1048,8 @@ private[amdgpu] object InstructionCodec {
               layout.get(word, EncodingField.ADDR64) == 0
           val base = if (info.kind.isAccumulatorOnly) Some(Operand.Register(
             RegisterFile.Accumulator,
-            if (SourceFields(field)) number - 256 else number,
-            (if (SourceFields(field)) number - 256 else number) + (bits + 31) / 32 - 1
+            if (InstructionLayout.SourceFields(field)) number - 256 else number,
+            (if (InstructionLayout.SourceFields(field)) number - 256 else number) + (bits + 31) / 32 - 1
           ))
           else if (
             (layout.format == EncodingFormat.VOP3P_MFMA ||
@@ -1122,15 +1121,15 @@ private[amdgpu] object InstructionCodec {
           else if (
             info.bits == 16 && layout.format.isVector && !layout.byName.contains(EncodingField.OP_SEL) &&
             target.isa.isGFX11OrLater &&
-            (info.kind.isVector || (SourceFields(field) && number >= 256))
+            (info.kind.isVector || (InstructionLayout.SourceFields(field) && number >= 256))
           )
             Some(Operand.Half(
               Operand.Register(RegisterFile.VectorRegister, number & 127, number & 127),
               (number & 128) != 0
             ))
-          else if (SourceFields(field) && number >= 256)
+          else if (InstructionLayout.SourceFields(field) && number >= 256)
             Some(Operand.Register(RegisterFile.VectorRegister, number - 256, number - 256 + (bits + 31) / 32 - 1))
-          else if (info.kind.isVector && !SourceFields(field))
+          else if (info.kind.isVector && !InstructionLayout.SourceFields(field))
             Some(Operand.Register(RegisterFile.VectorRegister, number, number + (bits + 31) / 32 - 1))
           else if (info.kind == OperandKind.VGPR_OR_LDS && number == Fixed.LdsDirectSource)
             Some(Operand.SpecialRegister("src_lds_direct"))
@@ -1149,7 +1148,7 @@ private[amdgpu] object InstructionCodec {
                 else info.bits,
               field = Some(
                 if (
-                  SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
+                  InstructionLayout.SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
                   info.kind.isScalarSource
                 ) EncodingField.SSRC0
                 else EncodingField.SDST
@@ -1174,7 +1173,7 @@ private[amdgpu] object InstructionCodec {
               if (field.extensionModifier.exists(layout.get(word, _) != 0)) Operand.SignExtended(negative)
               else negative
             } else operand
-            val index = if (SourceFields(field)) field.index
+            val index = if (InstructionLayout.SourceFields(field)) field.index
             else if (field == EncodingField.VSRC0 && LaneModifiers.base(layout) == EncodingFormat.VOP3) 0
             else -1
             val abs =
