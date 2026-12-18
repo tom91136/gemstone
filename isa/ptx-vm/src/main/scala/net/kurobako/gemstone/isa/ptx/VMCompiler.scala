@@ -675,10 +675,10 @@ private object VMCompiler {
 
   private def declaredRegisters(statements: Vec[Statement]): Map[NonEmpty[String], Int] = statements.flatMap {
     case Statement.Directive(path, arguments, _, _) if path.head.raw == "reg" =>
-      val units = arguments.view.map(_.operand).collectFirst {
-        case Operand.Qualifier(parts) if parts.size == 1 && typeUnits(parts.head.raw).isDefined =>
-          typeUnits(parts.head.raw).getOrElse(1)
-      }.getOrElse(1)
+      val units = arguments.view.map(_.operand).flatMap {
+        case Operand.Qualifier(parts) if parts.size == 1 => typeUnits(parts.head.raw)
+        case _                                           => None
+      }.headOption.getOrElse(1)
       arguments.flatMap(argument => declaredOperandNames(argument.operand).flatMap(RegisterTypes.expand(_))).map(_ ->
         units)
     case _ => Vec.empty[(NonEmpty[String], Int)]
