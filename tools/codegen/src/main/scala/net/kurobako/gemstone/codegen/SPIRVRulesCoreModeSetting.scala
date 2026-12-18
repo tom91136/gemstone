@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -10,8 +11,6 @@ object SPIRVRulesCoreModeSetting {
 
   private def cite(opcode: String, quote: String): Citation =
     Citation.core(modeSetting, opcode, quote)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   val families: Vector[(String, Vector[Rule])] = Vector(
     "coreModeSetting" -> Vector(

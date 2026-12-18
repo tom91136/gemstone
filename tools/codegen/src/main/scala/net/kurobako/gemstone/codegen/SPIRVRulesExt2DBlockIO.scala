@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -11,8 +12,6 @@ object SPIRVRulesExt2DBlockIO {
 
   private def rule(opcode: String, operand: String, predicate: Predicate, quote: String, detail: String = ""): Rule =
     Rule(opcode, operand, predicate, Citation.quoted(Document.Intel2DBlockIO, "", "", quote), detail)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val constantInteger32Scalar: Predicate =
     all(

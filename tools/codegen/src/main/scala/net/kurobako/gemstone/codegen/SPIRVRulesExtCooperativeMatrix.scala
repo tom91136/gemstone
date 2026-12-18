@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
@@ -19,8 +20,6 @@ object SPIRVRulesExtCooperativeMatrix {
 
   private def rule(opcode: String, operand: String, predicate: Predicate, citation: Citation): Rule =
     Rule(opcode, operand, predicate, citation)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val matrixType = TypeClass.Opaque("OpTypeCooperativeMatrixKHR")
 

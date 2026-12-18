@@ -1,5 +1,7 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
+
 object SPIRVRules {
   enum TypeClass derives CanEqual {
     case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, TypedPointer,
@@ -418,8 +420,6 @@ object SPIRVRules {
       citation: Citation,
       detail: String = ""
   )
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   def image(
       throughSampledImage: Boolean,

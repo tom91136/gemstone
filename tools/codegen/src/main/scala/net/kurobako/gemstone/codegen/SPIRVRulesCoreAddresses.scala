@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -15,8 +16,6 @@ object SPIRVRulesCoreAddresses {
 
   private def cite(opcode: String, quote: String): Citation =
     Citation.core(memory, opcode, quote)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val pointer = Predicate.ValueOf(Vector(TypeClass.Pointer))
 

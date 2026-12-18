@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -20,8 +21,6 @@ object SPIRVRulesL2MemoryOperands {
 
   private def untypedSection(quote: String): SPIRVRules.Citation =
     SPIRVRules.Citation.untyped("Modifications to the SPIR-V Specification, Version 1.6", "", quote)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val copyMaskQuote =
     "If two masks are present, the first applies to Target and must not include MakePointerVisible, and the " +

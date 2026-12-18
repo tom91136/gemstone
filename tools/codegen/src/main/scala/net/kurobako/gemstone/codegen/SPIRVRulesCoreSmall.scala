@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -17,8 +18,6 @@ object SPIRVRulesCoreSmall {
 
   private def cite(section: String, opcode: String, quote: String): Citation =
     Citation.core(section, opcode, quote)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private def sameTypeAsResult: Predicate =
     Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)

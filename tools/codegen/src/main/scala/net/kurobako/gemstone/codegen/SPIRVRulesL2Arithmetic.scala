@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.*
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
@@ -14,34 +15,11 @@ object SPIRVRulesL2Arithmetic {
   private def cite(section: String, opcode: String, quote: String): SPIRVRules.Citation =
     SPIRVRules.Citation.core(section, opcode, quote)
 
-  private def typeIs(classes: TypeClass*): Predicate = Predicate.TypeOf(Vector(classes*))
-
-  private def valueIs(classes: TypeClass*): Predicate = Predicate.ValueOf(Vector(classes*))
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(Vector(predicates*))
-
-  private def sameAsResult: Predicate = Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)
-
-  private def sameCountAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
-
-  private def sameWidthAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentWidth, true)
-
   private def differentWidthFromResult: Predicate =
     Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentWidth, false)
 
   private def sameComponentAsResult: Predicate =
     Predicate.Relates(TypeRef.Target, TypeRef.ResultComponent, TypeAspect.Type, true)
-
-  private def sameTypeAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.Type, true)
-
-  private def sameCountAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.ComponentCount, true)
-
-  private def sameWidthAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.ComponentWidth, true)
 
   private val integerScalarOrVector  = Vector(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))
   private val floatingScalarOrVector = Vector(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))

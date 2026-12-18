@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
@@ -28,8 +29,6 @@ object SPIRVRulesExtTensorARM {
       detail: String = ""
   ): Rule =
     Rule(opcode, operand, predicate, maskCite(quote), detail)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val tensorType = TypeClass.Opaque("OpTypeTensorARM")
 

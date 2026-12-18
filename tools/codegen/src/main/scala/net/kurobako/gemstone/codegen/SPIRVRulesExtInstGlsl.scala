@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.ExtInstRule
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -30,8 +31,6 @@ object SPIRVRulesExtInstGlsl {
 
   private def result(instruction: String, predicate: Predicate, quote: String, detail: String): ExtInstRule =
     rule(instruction, -1, "Result Type", predicate, quote, detail)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val float       = Predicate.Shape(Vector(TypeClass.Floating), Vector.empty, Vector.empty, -1L)
   private val float16or32 = Predicate.Shape(Vector(TypeClass.Floating), Vector.empty, Vector(16L, 32L), -1L)

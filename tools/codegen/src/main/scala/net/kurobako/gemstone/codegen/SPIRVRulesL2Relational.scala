@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.*
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
@@ -12,26 +13,6 @@ object SPIRVRulesL2Relational {
 
   private def cite(opcode: String, quote: String): SPIRVRules.Citation =
     SPIRVRules.Citation.core(relational, opcode, quote)
-
-  private def typeIs(classes: TypeClass*): Predicate = Predicate.TypeOf(Vector(classes*))
-
-  private def valueIs(classes: TypeClass*): Predicate = Predicate.ValueOf(Vector(classes*))
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(Vector(predicates*))
-
-  private def sameAsResult: Predicate = Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)
-
-  private def sameCountAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
-
-  private def sameTypeAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.Type, true)
-
-  private def sameWidthAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.ComponentWidth, true)
-
-  private def sameCountAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.ComponentCount, true)
 
   private val boolScalarOrVector       = Vector(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))
   private val integerScalarOrVector    = Vector(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))

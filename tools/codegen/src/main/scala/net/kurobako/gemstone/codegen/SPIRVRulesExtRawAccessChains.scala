@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -10,8 +11,6 @@ object SPIRVRulesExtRawAccessChains {
 
   private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
     Rule(opcode, operand, predicate, Citation.quoted(Document.RawAccessChainsNV, "Instructions", opcode, quote))
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val integerScalar =
     Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long], -1L)

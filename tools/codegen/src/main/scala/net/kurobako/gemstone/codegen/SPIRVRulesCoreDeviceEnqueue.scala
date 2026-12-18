@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.all
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -17,8 +18,6 @@ object SPIRVRulesCoreDeviceEnqueue {
 
   private def rule(opcode: String, operand: String, predicate: Predicate, quote: String, detail: String = ""): Rule =
     Rule(opcode, operand, predicate, cite(opcode, quote), detail)
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   private val integerScalar32 =
     Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)

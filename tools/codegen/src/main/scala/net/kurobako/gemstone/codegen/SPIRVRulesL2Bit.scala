@@ -1,10 +1,9 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.*
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesL2Bit {
 
@@ -13,23 +12,9 @@ object SPIRVRulesL2Bit {
   private def cite(opcode: String, quote: String): SPIRVRules.Citation =
     SPIRVRules.Citation.core(bitInstructions, opcode, quote)
 
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
-
   private val integerScalarOrVector = Vector(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))
 
   private def integerValue: Predicate = Predicate.ValueOf(integerScalarOrVector)
-
-  private def sameAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)
-
-  private def sameCountAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
-
-  private def sameWidthAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentWidth, true)
-
-  private def sameCountAs(operand: String): Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Operand(operand), TypeAspect.ComponentCount, true)
 
   private def integerOperand: Predicate = all(integerValue, sameCountAsResult, sameWidthAsResult)
 
