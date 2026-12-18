@@ -731,10 +731,12 @@ private object VMCompiler {
           Right(Vec(directive.copy(arguments =
             directive.arguments.map(argument =>
               argument.copy(operand = argument.operand match {
-                case Operand.Register(name, None) if RegisterTypes.expand(name).size > 1 =>
-                  Operand.VectorLiteral(RegisterTypes.expand(name).map(part =>
+                case register @ Operand.Register(name, None) =>
+                  val parts = RegisterTypes.expand(name)
+                  if (parts.size > 1) Operand.VectorLiteral(parts.map(part =>
                     rename(Operand.Register(part, None), names)
                   ))
+                  else rename(register, names)
                 case value => rename(value, names)
               })
             )
