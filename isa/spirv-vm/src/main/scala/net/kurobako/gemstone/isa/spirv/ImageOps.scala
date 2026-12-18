@@ -687,7 +687,7 @@ private object ImageOps {
         case Some(RuntimeType.MultisampledTexture(arrayed)) => Right((2, false, true, arrayed))
         case _ => Left(Fault.InvalidRequest("texel fetch requires a sampled image"))
       }
-      operands      = mods.fold(Array(0))(_.words.toVector.map(_.raw).toArray)
+      operands      = operandWords(mods)
       mask          = operands.headOption.getOrElse(-1)
       selectionMask = if (imageType._3) ImageOperands.Sample else ImageOperands.Lod
       hasSelection  = (mask & selectionMask) != 0
