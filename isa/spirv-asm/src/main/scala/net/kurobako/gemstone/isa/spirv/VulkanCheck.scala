@@ -2060,14 +2060,9 @@ private[spirv] object VulkanCheck {
         if (candidate < 0 || !visited.add(candidate)) false
         else
           facts.typeOf(candidate) match {
-            case SPIRVType.Image(_, _, _, _, _, _, _) => true
-            case SPIRVType.Sampler                    => true
-            case SPIRVType.SampledImage(_)            => true
-            case SPIRVType.Opaque(opcode)             =>
-              opcode == "OpTypeAccelerationStructureKHR" || opcode == "OpTypeTensorARM"
             case SPIRVType.Array(element, _)     => visit(element)
             case SPIRVType.RuntimeArray(element) => visit(element)
-            case _                               => false
+            case _                               => isOpaqueType(facts, candidate)
           }
       visit(typeId)
     }
