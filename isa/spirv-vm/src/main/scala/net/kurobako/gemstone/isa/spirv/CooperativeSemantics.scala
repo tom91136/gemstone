@@ -434,11 +434,12 @@ private object CooperativeSemantics {
       )
     case _ if accessesMatrix(instruction) =>
       Some(matrix(Render, machine)(instruction, rows, columns, machine.leafBytes(matrixValue(instruction))))
-    case _ if productOf(instruction).isDefined =>
-      productOf(instruction).map((operands, target, typeId) =>
-        renderProduct(machine, operands, shapeOf(machine, target, operands.input), target, typeId)
-      )
-    case _ if operatesOnVector(instruction) => Some(vector(machine)(instruction))
-    case _                                  => None
+    case _ =>
+      productOf(instruction) match {
+        case Some((operands, target, typeId)) =>
+          Some(renderProduct(machine, operands, shapeOf(machine, target, operands.input), target, typeId))
+        case None if operatesOnVector(instruction) => Some(vector(machine)(instruction))
+        case None                                  => None
+      }
   }
 }
