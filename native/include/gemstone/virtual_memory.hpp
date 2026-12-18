@@ -99,12 +99,12 @@ struct Registry {
   [[nodiscard]] const Reservation *reservationAt(uintptr_t address) const { return reservationEntry(address).second; }
 
   [[nodiscard]] std::pair<uintptr_t, Mapping *> mappingEntry(uintptr_t address) {
-    const auto reservation = reservationAt(address);
+    auto *const reservation = reservationAt(address);
     return reservation ? detail::entry(reservation->mappings, address) : std::pair<uintptr_t, Mapping *>{0, nullptr};
   }
 
   [[nodiscard]] std::pair<uintptr_t, const Mapping *> mappingEntry(uintptr_t address) const {
-    const auto reservation = reservationAt(address);
+    const auto *const reservation = reservationAt(address);
     return reservation ? detail::entry(reservation->mappings, address) : std::pair<uintptr_t, const Mapping *>{0, nullptr};
   }
 
@@ -112,7 +112,10 @@ struct Registry {
 
   [[nodiscard]] const Mapping *mappingAt(uintptr_t address) const { return mappingEntry(address).second; }
 
-  Physical *physical(uint64_t handle) { return const_cast<Physical *>(std::as_const(*this).physical(handle)); }
+  Physical *physical(uint64_t handle) {
+    const auto found = physicals.find(handle);
+    return found == physicals.end() ? nullptr : found->second.get();
+  }
 
   [[nodiscard]] const Physical *physical(uint64_t handle) const {
     const auto found = physicals.find(handle);
@@ -259,7 +262,7 @@ struct Registry {
   }
 
   [[nodiscard]] static uint32_t accessAt(const Reservation &reservation, uintptr_t address) {
-    const auto access = detail::entry(reservation.accesses, address).second;
+    const auto *const access = detail::entry(reservation.accesses, address).second;
     return access ? access->value : 0;
   }
 

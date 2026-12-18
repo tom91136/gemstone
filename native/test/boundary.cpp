@@ -20,6 +20,7 @@
   #include <sys/wait.h>
 
   #ifdef __linux__
+    #include <linux/prctl.h>
     #include <sys/prctl.h>
   #endif
 #endif
