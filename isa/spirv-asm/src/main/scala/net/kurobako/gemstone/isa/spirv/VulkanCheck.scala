@@ -629,18 +629,12 @@ private[spirv] object VulkanCheck {
               Finding(instruction, "a structure type must not contain an opaque type")
           }
       case VulkanPredicate.AtomicPointerStorage(values) =>
-        facts.facts.instructions.zipWithIndex.flatMap {
-          case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
-            atomicPointer(facts, instruction) match {
-              case Some(pointer) =>
-                pointerStorageClass(facts, pointer) match {
-                  case Some(storageClass) if !values.contains(storageClass) =>
-                    Vec(Finding(index, s"storage class $storageClass is not allowed for an atomic pointer"))
-                  case _ => Vec.empty[Finding]
-                }
-              case None => Vec.empty[Finding]
-            }
-          case _ => Vec.empty[Finding]
+        atomicPointers(facts).flatMap { (index, pointer) =>
+          pointerStorageClass(facts, pointer) match {
+            case Some(storageClass) if !values.contains(storageClass) =>
+              Vec(Finding(index, s"storage class $storageClass is not allowed for an atomic pointer"))
+            case _ => Vec.empty[Finding]
+          }
         }
       case VulkanPredicate.PtrAccessChainStorage(values) =>
         ptrAccessChainBases(facts).flatMap {
@@ -715,31 +709,25 @@ private[spirv] object VulkanCheck {
         }
         declared ++ accessed
       case VulkanPredicate.TexelPointerAtomicFormat(untyped) =>
-        facts.facts.instructions.zipWithIndex.flatMap {
-          case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
-            atomicPointer(facts, instruction) match {
-              case Some(pointer) =>
-                val format = facts.facts.definition(pointer) match {
-                  case Instruction.ImageTexelPointer(_, _, image, _, _) if !untyped =>
-                    imageTypeOf(facts, Operand.id(image)).map(_.format)
-                  case Instruction.UntypedImageTexelPointerEXT(_, _, imageType, _, _, _) if untyped =>
-                    facts.typeOf(Operand.id(imageType)) match {
-                      case SPIRVType.Image(_, _, _, _, _, _, format) => Some(format)
-                      case _                                         => None
-                    }
-                  case _ => None
-                }
-                format match {
-                  case Some(value) if !texelFormats.contains(value) =>
-                    Vec(Finding(
-                      index,
-                      "an atomic texel pointer needs an image format of R64i, R64ui, R32f, R32i or R32ui"
-                    ))
-                  case _ => Vec.empty[Finding]
-                }
-              case None => Vec.empty[Finding]
-            }
-          case _ => Vec.empty[Finding]
+        atomicPointers(facts).flatMap { (index, pointer) =>
+          val format = facts.facts.definition(pointer) match {
+            case Instruction.ImageTexelPointer(_, _, image, _, _) if !untyped =>
+              imageTypeOf(facts, Operand.id(image)).map(_.format)
+            case Instruction.UntypedImageTexelPointerEXT(_, _, imageType, _, _, _) if untyped =>
+              facts.typeOf(Operand.id(imageType)) match {
+                case SPIRVType.Image(_, _, _, _, _, _, format) => Some(format)
+                case _                                         => None
+              }
+            case _ => None
+          }
+          format match {
+            case Some(value) if !texelFormats.contains(value) =>
+              Vec(Finding(
+                index,
+                "an atomic texel pointer needs an image format of R64i, R64ui, R32f, R32i or R32ui"
+              ))
+            case _ => Vec.empty[Finding]
+          }
         }
       case VulkanPredicate.ImageQuerySampled =>
         facts.facts.instructions.zipWithIndex.collect {
@@ -2127,6 +2115,13 @@ private[spirv] object VulkanCheck {
 
     private def atomicPointer(facts: VulkanFacts, instruction: Instruction): Option[Int] =
       firstIdOfType(facts, instruction, (facts, id) => pointerStorageClass(facts, id).isDefined)
+
+    private def atomicPointers(facts: VulkanFacts): Vec[(Int, Int)] =
+      facts.facts.instructions.zipWithIndex.flatMap {
+        case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
+          atomicPointer(facts, instruction).fold(Vec.empty[(Int, Int)])(pointer => Vec((index, pointer)))
+        case _ => Vec.empty[(Int, Int)]
+      }
 
     private def ptrAccessChainBases(facts: VulkanFacts): Vec[(Int, Int)] =
       facts.facts.instructions.zipWithIndex.collect {
