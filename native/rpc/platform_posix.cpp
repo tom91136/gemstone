@@ -30,7 +30,6 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 
@@ -121,7 +120,7 @@ SharedMemory createSharedMemory(std::string_view name, size_t size) {
   if (descriptor >= 0) (void)shm_unlink(unique);
 #endif
   if (descriptor < 0) return InvalidSharedMemory;
-  if (ftruncate(descriptor, static_cast<off_t>(size)) != 0) {
+  if (ftruncate(descriptor, static_cast<int64_t>(size)) != 0) {
     (void)::close(descriptor);
     return InvalidSharedMemory;
   }
@@ -131,7 +130,7 @@ SharedMemory createSharedMemory(std::string_view name, size_t size) {
 bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection) {
   if (memory == InvalidSharedMemory) return false;
   void *const mapped = mmap(reinterpret_cast<void *>(address), size, nativeProtection(protection), MAP_SHARED | MAP_FIXED,
-                            static_cast<int>(memory), static_cast<off_t>(offset));
+                            static_cast<int>(memory), static_cast<int64_t>(offset));
   return mapped != MAP_FAILED && reinterpret_cast<uintptr_t>(mapped) == address;
 }
 
@@ -318,7 +317,7 @@ bool copyFile(std::string_view from, std::string_view to) {
       copied = false;
       break;
     }
-    for (ssize_t written = 0; written < count;) {
+    for (int64_t written = 0; written < count;) {
       const auto step = ::write(destination, buffer.data() + written, static_cast<size_t>(count - written));
       if (step <= 0) {
         copied = false;
