@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.defaultNaN
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
 
@@ -58,10 +59,6 @@ private object VMArithmetic {
 
   private def biasedExponent(bits: Long, width: Int in (16, 32, 64)): Int =
     ((bits & IEEE754.infinity(width)) >>> fractionBits(width)).toInt
-
-  /** The NaN an invalid operation gives: the negative default NaN. */
-  private def defaultNaN(width: Int in (16, 32, 64)): Long =
-    IEEE754.signBit(width) | IEEE754.infinity(width) | IEEE754.quietBit(width)
 
   /** V_DIV_FIXUP on `width`-bit floats: a NaN numerator, else a NaN denominator, quieted; the default NaN for 0/0 and
     * inf/inf; an infinity for x/0, inf/y and a NaN quotient, and a zero for x/inf, 0/y and a quotient whose exponent
