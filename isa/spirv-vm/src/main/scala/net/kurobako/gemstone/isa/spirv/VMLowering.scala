@@ -5,6 +5,7 @@ import VMProgram.*
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.vm.*
+import scala.annotation.tailrec
 import scala.util.control.NonFatal
 
 /** Lowers every instruction of a program into its per-pc op table. */
@@ -37,7 +38,91 @@ private object VMLowering {
         run
       }
     }
-    ForwardChecks.wrap(program, ops, forwardReferences)
+    fuse(program, ForwardChecks.wrap(program, ops, forwardReferences), functions)
+  }
+
+  /** Fuses adjacent pairs that share their dispatch bookkeeping: an access chain with the load that reads its result,
+    * and a comparison with the conditional branch that tests it. The pair's second op stays in the table at its own pc.
+    */
+  private def fuse(program: VMProgram, ops: Array[Op], functions: Array[Option[Function]]): Array[Op] = {
+    val instructions                    = program.module.instructions
+    val fused                           = new Array[Op](ops.length)
+    @tailrec def advance(pc: Int): Unit =
+      if (pc < ops.length) {
+        val next = pc + 1
+        if (
+          next < ops.length && functions(pc) == functions(next) && pair(instructions(pc), instructions(next)) &&
+          ops(pc).failure.isEmpty && ops(next).failure.isEmpty
+        ) {
+          fused(pc) = Op.Fused(ops(pc), ops(next), next)
+          fused(next) = ops(next)
+          advance(pc + 2)
+        } else {
+          fused(pc) = ops(pc)
+          advance(next)
+        }
+      }
+    advance(0)
+    fused
+  }
+
+  private val comparisons: Set[String] = Set(
+    "OpIEqual",
+    "OpINotEqual",
+    "OpUGreaterThan",
+    "OpSGreaterThan",
+    "OpUGreaterThanEqual",
+    "OpSGreaterThanEqual",
+    "OpULessThan",
+    "OpSLessThan",
+    "OpULessThanEqual",
+    "OpSLessThanEqual",
+    "OpFOrdEqual",
+    "OpFUnordEqual",
+    "OpFOrdNotEqual",
+    "OpFUnordNotEqual",
+    "OpFOrdLessThan",
+    "OpFUnordLessThan",
+    "OpFOrdGreaterThan",
+    "OpFUnordGreaterThan",
+    "OpFOrdLessThanEqual",
+    "OpFUnordLessThanEqual",
+    "OpFOrdGreaterThanEqual",
+    "OpFUnordGreaterThanEqual",
+    "OpLogicalEqual",
+    "OpLogicalNotEqual",
+    "OpLogicalOr",
+    "OpLogicalAnd",
+    "OpLogicalNot",
+    "OpIsNan",
+    "OpIsInf",
+    "OpIsFinite",
+    "OpIsNormal",
+    "OpSignBitSet",
+    "OpLessOrGreater",
+    "OpOrdered",
+    "OpUnordered",
+    "OpAny",
+    "OpAll"
+  )
+
+  private def pair(first: Instruction, second: Instruction): Boolean = second match {
+    case Instruction.Load(_, _, pointer, _) =>
+      chain(first).contains(Operand.id(pointer))
+    case Instruction.BranchConditional(predicate, _, _, _) =>
+      comparisons.contains(first.opcode.raw) && result(first).contains(Operand.id(predicate))
+    case _ => false
+  }
+
+  private def result(instruction: Instruction): Option[Int] =
+    instruction.operands.collectFirst { case operand if operand.kind == OperandKind.IdResult => Operand.id(operand) }
+
+  private def chain(instruction: Instruction): Option[Int] = instruction match {
+    case _: Instruction.AccessChain | _: Instruction.InBoundsAccessChain | _: Instruction.PtrAccessChain |
+        _: Instruction.InBoundsPtrAccessChain | _: Instruction.UntypedAccessChainKHR |
+        _: Instruction.UntypedInBoundsAccessChainKHR | _: Instruction.UntypedPtrAccessChainKHR |
+        _: Instruction.UntypedInBoundsPtrAccessChainKHR => result(instruction)
+    case _ => None
   }
 
   /** The pcs at which a seeded schedule may switch to another invocation: instructions that access or order memory. */
