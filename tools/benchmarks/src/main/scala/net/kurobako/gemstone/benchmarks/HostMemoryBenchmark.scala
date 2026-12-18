@@ -4,9 +4,9 @@ import cats.syntax.all.*
 import com.monovore.decline.Opts
 import java.util.concurrent.ConcurrentLinkedQueue
 import net.kurobako.gemstone.benchmarks.BenchmarkArguments.*
+import net.kurobako.gemstone.benchmarks.BenchmarkSessions.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
-import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.vm.*
@@ -21,9 +21,6 @@ object HostMemoryBenchmark {
     positive("workers", "Concurrent memory clients", 4)
   ).mapN(Options(_, _, _)).map(options => _ => run(options))
 
-  private def checked[E, A](result: Either[E, A]): A =
-    result.fold(error => throw IllegalStateException(error.toString), identity)
-
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def run(parsed: Options): BenchmarkSample = {
     val pageBytes = 4096L
@@ -36,18 +33,7 @@ object HostMemoryBenchmark {
         val id = checked(session.registerAllocation(extent))
         checked(session.registerAllocationAddress(id, address, hostBacked = true))
         checked(session.enableHostMemory())
-        val program = checked(session.load(ProgramEncoding.PTXText, Vec.empty))
-        val task    = checked(KernelTask.validated(
-          kernelName = "host",
-          groupSize = LaunchGeometry.Dimensions.One,
-          groupCount = LaunchGeometry.Dimensions(parsed.workers, 1, 1),
-          arguments = Vec.empty
-        ))
-        val measured = Measurement {
-          val completion = checked(session.launch(program, task))
-          checked(session.awaitCompletion(completion))
-          checked(session.releaseCompletion(completion))
-        }
+        val measured     = measure(session, "host", parsed.workers)
         val measurements = completed.asScala.toVector
         require(measurements.size == parsed.workers.raw, "missing worker measurements")
         BenchmarkSample.aggregate(
@@ -64,15 +50,10 @@ object HostMemoryBenchmark {
       address: GuestAddress,
       workers: Workgroups,
       completed: ConcurrentLinkedQueue[Measurement[Long]]
-  ) extends Backend {
-    override val format: ProgramFormat                                  = ProgramFormat.PTXText
-    override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(Program())
+  ) extends InertBackend {
+    protected def program: Backend.Program = Program()
 
-    private class Program extends Backend.Program {
-      override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
-      override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
-        KernelMetadata.validated(0, 0, Vec.empty).left.map(Fault.InvalidRequest(_))
-
+    private class Program extends InertProgram {
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
       override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] =
         workers.parallelFor(options.workers.widen[Long >= 0]) { worker =>

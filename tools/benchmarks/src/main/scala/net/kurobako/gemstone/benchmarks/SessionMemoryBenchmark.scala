@@ -4,7 +4,7 @@ import cats.syntax.all.*
 import com.monovore.decline.Opts
 import java.util.concurrent.ConcurrentLinkedQueue
 import net.kurobako.gemstone.benchmarks.BenchmarkArguments.*
-import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.benchmarks.BenchmarkSessions.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.nvidia.*
@@ -26,9 +26,6 @@ object SessionMemoryBenchmark {
     Opts.flag("shared", help = "Contend on the same words instead of independent cache lines").orFalse
   ).mapN(Options(_, _, _, _)).map(options => _ => run(options))
 
-  private def checked[E, A](result: Either[E, A]): A =
-    result.fold(error => throw IllegalStateException(error.toString), identity)
-
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def run(parsed: Options): BenchmarkSample = {
     // Separate independent clients by one storage-lock stripe; shared mode deliberately uses the same word.
@@ -45,18 +42,7 @@ object SessionMemoryBenchmark {
           checked(session.registerAllocationAddress(id, address))
           id
         }
-        val program = checked(session.load(ProgramEncoding.PTXText, Vec.empty))
-        val task    = checked(KernelTask.validated(
-          kernelName = "memory",
-          groupSize = LaunchGeometry.Dimensions.One,
-          groupCount = LaunchGeometry.Dimensions(parsed.workers, 1, 1),
-          arguments = Vec.empty
-        ))
-        val measured = Measurement {
-          val completion = checked(session.launch(program, task))
-          checked(session.awaitCompletion(completion))
-          checked(session.releaseCompletion(completion))
-        }
+        val measured = measure(session, "memory", parsed.workers)
         // One in four transactions accesses the device heap. Check every registered word, including untouched ones.
         val expected = Array.fill(parsed.allocations, parsed.workers)(0L)
         var worker   = 0
@@ -93,15 +79,10 @@ object SessionMemoryBenchmark {
       addresses: Array[GuestAddress],
       workers: Workgroups,
       completed: ConcurrentLinkedQueue[Measurement[Long]]
-  ) extends Backend {
-    override val format: ProgramFormat                                  = ProgramFormat.PTXText
-    override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(Program())
+  ) extends InertBackend {
+    protected def program: Backend.Program = Program()
 
-    private class Program extends Backend.Program {
-      override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
-      override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
-        KernelMetadata.validated(0, 0, Vec.empty).left.map(Fault.InvalidRequest(_))
-
+    private class Program extends InertProgram {
       @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
       override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] = {
         val heap = DeviceHeap(context.memory)
