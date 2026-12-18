@@ -1488,7 +1488,6 @@ private object VMInterpreter {
     Right(())
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def builtinValue(
       program: VMProgram,
       typeId: Int,
@@ -1551,12 +1550,7 @@ private object VMInterpreter {
     lanes.flatMap(values =>
       program.integerShape(typeId) match {
         case Some((width, count)) if count == values.length =>
-          val laneMask = mask(width)
-          var index    = 0
-          while (index < values.length) {
-            values(index) &= laneMask
-            index += 1
-          }
+          values.mapInPlace(_ & mask(width))
           Right(VMValue.Bits(typeId, values))
         case Some((_, count)) =>
           Left(
