@@ -1261,8 +1261,8 @@ TEST_CASE("Vulkan execution graphs link stages and dispatch initial payloads") {
   fixture.kernelWorkGroup({1, 1, 1});
   fixture.linkTable({{.module = 0, .name = "nodeB", .linkageName = "nodeB"}, {.module = 1, .name = "nodeC", .linkageName = "nodeC"}});
 
-  const VkShaderModule nodeBModule = createShaderModule(runtime.device, NodeBShader, std::size(NodeBShader));
-  const VkShaderModule nodeCModule = createShaderModule(runtime.device, NodeCShader, std::size(NodeCShader));
+  VkShaderModule nodeBModule = createShaderModule(runtime.device, NodeBShader, std::size(NodeBShader));
+  VkShaderModule nodeCModule = createShaderModule(runtime.device, NodeCShader, std::size(NodeCShader));
   VkPipelineShaderStageNodeCreateInfoAMDX nodeBInfo{};
   nodeBInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_NODE_CREATE_INFO_AMDX;
   nodeBInfo.pName = "nodeB";
@@ -3036,12 +3036,12 @@ TEST_CASE("Vulkan sparse images report requirements and bind part of an image") 
   bind.extent = {.width = 4, .height = 4, .depth = 1};
   bind.memory = memory;
   bind.memoryOffset = 0;
-  VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
+  const VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
   VkBindSparseInfo sparseInfo{};
   sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   sparseInfo.imageBindCount = 1;
   sparseInfo.pImageBinds = &imageBinds;
-  const auto fence = createFence(runtime.device);
+  auto *const fence = createFence(runtime.device);
   REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, fence) == VK_SUCCESS);
   REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
 
@@ -3088,14 +3088,14 @@ TEST_CASE("Vulkan sparse image residency reaches the shader descriptor") {
   bind.extent = {.width = 4, .height = 4, .depth = 1};
   bind.memory = memory;
   bind.memoryOffset = 0;
-  VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
+  const VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
   VkSparseMemoryBind metadata{};
   metadata.resourceOffset = 0;
   metadata.size = 4096;
   metadata.memory = memory;
   metadata.memoryOffset = 0;
   metadata.flags = VK_SPARSE_MEMORY_BIND_METADATA_BIT;
-  VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 1, .pBinds = &metadata};
+  const VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 1, .pBinds = &metadata};
   VkBindSparseInfo sparseInfo{};
   sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   sparseInfo.imageBindCount = 1;
@@ -5516,7 +5516,7 @@ TEST_CASE("Vulkan sparse features report a sparse address space") {
   VkPhysicalDeviceProperties properties{};
   vkGetPhysicalDeviceProperties(VK_NULL_HANDLE, &properties);
   REQUIRE(features.sparseBinding == VK_TRUE);
-  REQUIRE(properties.limits.sparseAddressSpaceSize >= (1ull << 31));
+  REQUIRE(properties.limits.sparseAddressSpaceSize >= (1ULL << 31));
 }
 
 TEST_CASE("Vulkan sparse shader intrinsics features are advertised") {
@@ -5583,7 +5583,7 @@ TEST_CASE("Vulkan sparse buffer bindings resolve the bound ranges") {
   bind.size = 128;
   bind.memory = memory;
   bind.memoryOffset = 64;
-  VkSparseBufferMemoryBindInfo bufferBind{sparse, 1, &bind};
+  const VkSparseBufferMemoryBindInfo bufferBind{.buffer = sparse, .bindCount = 1, .pBinds = &bind};
   VkBindSparseInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   info.bufferBindCount = 1;
@@ -5632,7 +5632,7 @@ TEST_CASE("Vulkan sparse buffer requests span bound ranges and holes") {
   VkSparseMemoryBind binds[2]{};
   binds[0] = {.resourceOffset = 32, .size = 64, .memory = first, .memoryOffset = 0, .flags = 0};
   binds[1] = {.resourceOffset = 160, .size = 64, .memory = second, .memoryOffset = 0, .flags = 0};
-  VkSparseBufferMemoryBindInfo bufferBind{sparse, 2, binds};
+  const VkSparseBufferMemoryBindInfo bufferBind{.buffer = sparse, .bindCount = 2, .pBinds = binds};
   VkBindSparseInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   info.bufferBindCount = 1;
@@ -5710,7 +5710,7 @@ TEST_CASE("Vulkan sparse image transfers use opaque binds across memories and ho
   VkSparseMemoryBind binds[2]{};
   binds[0] = {.resourceOffset = 0, .size = SparseMetadataBytes + 32, .memory = first, .memoryOffset = 0, .flags = 0};
   binds[1] = {.resourceOffset = SparseMetadataBytes + 48, .size = 16, .memory = second, .memoryOffset = 0, .flags = 0};
-  VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 2, .pBinds = binds};
+  const VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 2, .pBinds = binds};
   VkBindSparseInfo info{};
   info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   info.imageOpaqueBindCount = 1;
@@ -5752,7 +5752,7 @@ TEST_CASE("Vulkan sparse image transfers use opaque binds across memories and ho
   const auto *firstWords = static_cast<const uint32_t *>(firstData);
   const auto *secondWords = static_cast<const uint32_t *>(secondData);
   for (uint32_t i = 0; i < 8; ++i)
-    REQUIRE(firstWords[SparseMetadataBytes / 4 + i] == pattern[i]);
+    REQUIRE(firstWords[(SparseMetadataBytes / 4) + i] == pattern[i]);
   for (uint32_t i = 0; i < 4; ++i)
     REQUIRE(secondWords[i] == pattern[12 + i]);
   vkDestroyBuffer(runtime.device, output, nullptr);
