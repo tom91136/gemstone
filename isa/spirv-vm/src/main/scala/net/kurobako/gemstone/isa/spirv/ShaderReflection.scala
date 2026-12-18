@@ -97,9 +97,7 @@ private object ShaderReflection {
       checked(value)
     }
     Vec.from(VMShaderInterface.stageInterfaceVariables(program, entry).toVector.flatMap { variable =>
-      program.globals.get(variable).filter(global =>
-        global.storageClass == StorageClass.Input || global.storageClass == StorageClass.Output
-      ).map { global =>
+      program.globals.get(variable).map { global =>
         val pointee = program.types(global.pointerType) match {
           case RuntimeType.Pointer(_, value) => value
           case _                             => throw IllegalArgumentException("shader interface is not a pointer")
