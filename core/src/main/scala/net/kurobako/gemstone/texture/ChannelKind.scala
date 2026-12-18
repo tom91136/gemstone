@@ -11,6 +11,5 @@ enum ChannelKind(val code: Int) derives CanEqual {
   case UnsignedNormalised extends ChannelKind(TextureLayout.Channel.UnsignedNormalised)
   case SignedNormalised   extends ChannelKind(TextureLayout.Channel.SignedNormalised)
 
-  def isInteger: Boolean    = this == Signed || this == Unsigned
-  def isNormalised: Boolean = this == UnsignedNormalised || this == SignedNormalised
+  def isInteger: Boolean = this == Signed || this == Unsigned
 }

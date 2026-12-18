@@ -135,12 +135,6 @@ private class AllocationAddressIndex private (
     if (alias != null) alias else search(synthetic, address.raw, size)
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  def findAlias(address: GuestAddress, size: Int >= 0): Option[(AllocationId, Long >= 0)] = {
-    val entry = search(aliases, address.raw, size)
-    if (entry == null) None else Some(entry.id -> entry.offsetOf(address))
-  }
-
   def overlapsAlias(address: Long, size: Long): Boolean = {
     val above    = upperBound(aliases, address)
     val previous =

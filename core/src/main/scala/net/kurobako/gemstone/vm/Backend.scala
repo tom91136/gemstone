@@ -86,6 +86,4 @@ class TaskContext(
 ) {
   def withMemory(memory: AddressSpace): TaskContext =
     TaskContext(memory, control, handler, programs, schedule, layout)
-  def withSchedule(schedule: ConcurrencySchedule): TaskContext =
-    TaskContext(memory, control, handler, programs, schedule, layout)
 }
