@@ -24,10 +24,13 @@ object FieldDecoder {
     def alternate: Boolean = form.alternate
   }
 
-  def candidates(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, Vec[Candidate]] =
+  private def instructionWord(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, BigInt] =
     if (bytes.length * 8 != database.width.raw)
       Left(s"instruction requires ${database.width / 8} bytes, found ${bytes.length}")
-    else candidates(database, BigInt(1, bytes.reverse))
+    else Right(BigInt(1, bytes.reverse))
+
+  def candidates(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, Vec[Candidate]] =
+    instructionWord(database, bytes).flatMap(word => candidates(database, word))
 
   def candidates(database: NVDisasm.Database, word: BigInt): Either[String, Vec[Candidate]] =
     if (word < 0 || word.bitLength > database.width) Left(s"instruction exceeds ${database.width} bits")
@@ -38,10 +41,7 @@ object FieldDecoder {
 
   /** The non-alternate `candidates`; alternates resolve only to tell an unrecognised word apart. */
   def primary(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, Vec[Candidate]] =
-    if (bytes.length * 8 != database.width.raw)
-      Left(s"instruction requires ${database.width / 8} bytes, found ${bytes.length}")
-    else {
-      val word = BigInt(1, bytes.reverse)
+    instructionWord(database, bytes).flatMap { word =>
       if (word.bitLength > database.width) Left(s"instruction exceeds ${database.width} bits")
       else {
         val split   = Word(word)
@@ -205,7 +205,7 @@ object FieldDecoder {
             current.flatMap(invert(database, argument, input, _))
           }
         }
-        val solutions = if (found.size > 1) found.distinct else found
+        val solutions = found.distinct
         if (solutions.size <= 1) solutions.headOption
         else {
           val common = solutions.head.values.filter { case (key, entry) =>
