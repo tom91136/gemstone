@@ -1,13 +1,11 @@
 #include "profile.hpp"
 
-#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>

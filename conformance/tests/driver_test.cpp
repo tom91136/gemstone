@@ -30,8 +30,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include <aspartame/all.hpp>
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/catch_test_macros.hpp>

@@ -11,17 +11,11 @@
 #include <optional>
 #include <sstream>
 #include <string>
-#include <string_view>
-#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-
-#ifndef _WIN32
-  #include <unistd.h>
-#endif
 
 #include "conformance/platform.hpp"
 
@@ -231,7 +225,7 @@ TEST_CASE("the process layer samples the peak memory of the tree", "[process]") 
   const auto result = conformance::driver::runProcess({Fixture.string(), "--allocate-megabytes", "128", "200"}, Fixture.parent_path(),
                                                       environment(), 60s, {}, true, nullptr, {}, &memory);
   CHECK(result.status == 0);
-  CHECK(result.peakMemoryKilobytes >= 128 * 1024);
+  CHECK(result.peakMemoryKilobytes >= 128ULL * 1024);
   CHECK(memory.overallMegabytes() >= 128);
 #endif
 }

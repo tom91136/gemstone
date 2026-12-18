@@ -215,7 +215,8 @@ bool processAlive(const ProcessEntry &process) {
 
 uint64_t residentKilobytes(int32_t pid) {
   std::ifstream statm("/proc/" + std::to_string(pid) + "/statm");
-  uint64_t pages = 0, resident = 0;
+  uint64_t pages = 0;
+  uint64_t resident = 0;
   if (!(statm >> pages >> resident)) return 0;
   return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE)) >> 10;
 }

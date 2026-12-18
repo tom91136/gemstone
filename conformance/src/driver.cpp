@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -380,8 +381,9 @@ std::optional<std::string> skippedEveryFunction(const fs::path &output) {
   bool executed = false;
   std::string line;
   while (std::getline(input, line)) {
-    if (line.starts_with("Skipping function #")) skipped = true;
-    else {
+    if (line.starts_with("Skipping function #")) {
+      skipped = true;
+    } else {
       const auto first = line.find_first_not_of(" \t");
       if (first == std::string::npos || !std::isdigit(static_cast<unsigned char>(line[first]))) continue;
       auto next = first;
