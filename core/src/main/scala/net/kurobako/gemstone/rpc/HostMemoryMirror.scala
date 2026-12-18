@@ -323,22 +323,13 @@ private class HostMemoryMirror(
       }
       any
     }
-    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def add(address: Long, size: Int = 1): Unit = spans(address, size) { (number, offset, length, _) =>
-      pages.getOrNull(number) match {
-        case null =>
-          ordered = null
-          val bits = java.util.BitSet(pageSize)
-          bits.set(offset, offset + length)
-          pages.update(number, bits)
-          sync()
-        case bits => bits.set(offset, offset + length)
-      }
+      page(number).set(offset, offset + length)
     }
     def remove(address: Long, size: Int = 1): Unit = spans(address, size) { (number, offset, length, _) =>
       pages.get(number).foreach { bits =>
         bits.clear(offset, offset + length)
-        if (bits.isEmpty) { val _ = pages.subtractOne(number); sync() }
+        dropIfEmpty(number)
       }
     }
     def include(other: Addresses): Unit = other.pages.foreach { (number, added) =>
