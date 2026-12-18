@@ -106,21 +106,23 @@ private[spirv] object StructureCheck {
   /** The layout section `opcode` may occupy, given the sections already seen; instructions that may appear both at
     * module scope and in a function take the module-scope section while the module is still before functions.
     */
+  private val contextDependentOpcodes: Set[Int] = Set(
+    Instruction.Definition.Variable.opcodeNumber.toInt,
+    Instruction.Definition.UntypedVariableKHR.opcodeNumber.toInt,
+    Instruction.Definition.ExtInst.opcodeNumber.toInt,
+    Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt,
+    Instruction.Definition.Line.opcodeNumber.toInt,
+    Instruction.Definition.NoLine.opcodeNumber.toInt,
+    Instruction.Definition.Undef.opcodeNumber.toInt,
+    Instruction.Definition.PoisonKHR.opcodeNumber.toInt
+  )
+
   private def moduleSection(opcode: Int, current: Int): Int = {
     val types     = Section.Types.ordinal
     val functions = Section.FunctionDefinitions.ordinal
     InstructionLayout.sections.get(opcode) match {
       case Some(section) => section.ordinal
-      case None          =>
-        val contextDependent = opcode == Instruction.Definition.Variable.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.UntypedVariableKHR.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.ExtInst.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.Line.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.NoLine.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.Undef.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.PoisonKHR.opcodeNumber.toInt
-        if (contextDependent && current <= types) types else functions
+      case None          => if (contextDependentOpcodes.contains(opcode) && current <= types) types else functions
     }
   }
 
