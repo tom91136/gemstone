@@ -349,6 +349,15 @@ object NvidiaLatency {
   def estimated(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
     if (sm == 89) estimated89.get(producer) else None
 
+  def latency(sm: Int, producer: Producer): Option[Architecture.Sourced[Int]] =
+    measured(sm, producer).map(rounded)
+      .orElse(inherited(sm, producer).map(rounded))
+      .orElse(estimated(sm, producer).map(rounded))
+      .orElse(fixed(sm, producer))
+
+  private def rounded(value: Architecture.Sourced[Double]): Architecture.Sourced[Int] =
+    Architecture.Sourced(math.round(value.value).toInt, value.source)
+
   def operandRate(architecture: Architecture, text: String): Option[Architecture.Sourced[Double]] =
     Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(
       architecture.throughput.fp64Constant

@@ -480,26 +480,7 @@ object BlockAnalysis {
     val producer = NvidiaLatency.producer(instruction.text)
     val sm       = NvidiaLatency.sm(architecture)
     memoryTier(architecture, counters, footprint).map(whole(_))
-      .orElse(for {
-        sm      <- sm
-        p       <- producer
-        latency <- NvidiaLatency.measured(sm, p)
-      } yield whole(latency))
-      .orElse(for {
-        sm      <- sm
-        p       <- producer
-        latency <- NvidiaLatency.inherited(sm, p)
-      } yield whole(latency))
-      .orElse(for {
-        sm      <- sm
-        p       <- producer
-        latency <- NvidiaLatency.estimated(sm, p)
-      } yield whole(latency))
-      .orElse(for {
-        sm      <- sm
-        p       <- producer
-        latency <- NvidiaLatency.fixed(sm, p)
-      } yield latency)
+      .orElse(sm.flatMap(sm => producer.flatMap(NvidiaLatency.latency(sm, _))))
       .orElse(instruction.pipe.flatMap(architecture.pipeLatency.get))
       .orElse(instruction.space.map(space => whole(assumedTier(architecture, space))))
   }
