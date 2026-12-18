@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.amdgpu.LaneMasks
 import net.kurobako.gemstone.isa.nvidia.Machine as NvidiaMachine
 import net.kurobako.gemstone.semantics.render.*
