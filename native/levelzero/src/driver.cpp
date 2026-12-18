@@ -682,14 +682,14 @@ ze_result_t ZE_APICALL deviceProperties(ze_device_handle_t handle, ze_device_pro
   properties->numEUsPerSubslice = preset ? 1 : 8;
   properties->numSubslicesPerSlice = preset ? static_cast<uint32_t>(preset->multiprocessors) : 8;
   properties->numSlices = 1;
-  properties->timerResolution = stype == ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES_1_2 ? 1000000000ULL : 1ULL;
+  properties->timerResolution = properties->stype == ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES_1_2 ? 1000000000ULL : 1ULL;
   properties->timestampValidBits = 64;
   properties->kernelTimestampValidBits = 64;
   const auto uuid = gemstone::deviceUuid(deviceOrdinal(cast<Device>(handle)));
   std::memcpy(properties->uuid.id, uuid.data(), uuid.size());
   const std::string_view name = preset ? preset->name : "Gemstone Virtual SPIR-V GPU";
   std::memcpy(properties->name, name.data(), std::min(name.size(), size_t{ZE_MAX_DEVICE_NAME - 1}));
-  for (auto *extension = static_cast<ze_base_properties_t *>(next); extension;
+  for (auto *extension = static_cast<ze_base_properties_t *>(properties->pNext); extension;
        extension = static_cast<ze_base_properties_t *>(extension->pNext))
     if (extension->stype == ZE_STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT)
       reinterpret_cast<ze_device_ip_version_ext_t *>(extension)->ipVersion = 0;
