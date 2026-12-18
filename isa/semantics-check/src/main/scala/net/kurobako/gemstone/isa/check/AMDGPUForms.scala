@@ -67,11 +67,7 @@ object AMDGPUForms {
 
   private val forms = ConcurrentHashMap[(String, String), Either[String, Form]]()
 
-  def of(target: Target, text: String): Either[String, Form] =
-    Parser.parse(text).left.map(_.diagnostic.raw).flatMap(_.statements match {
-      case Vec(Program.Statement.Instruction(instruction)) => of(target, instruction)
-      case _                                               => Left(s"not a single instruction: $text")
-    })
+  def of(target: Target, text: String): Either[String, Form] = instruction(text).flatMap(of(target, _))
 
   def of(target: Target, instruction: Instruction): Either[String, Form] =
     forms.computeIfAbsent((target.raw, Printer.render(instruction)), _ => form(target, instruction))
