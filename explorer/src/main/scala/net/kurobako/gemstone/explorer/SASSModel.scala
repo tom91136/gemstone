@@ -15,8 +15,7 @@ import scala.collection.mutable
 
 /** SASS forms, fields and register vocabularies come from the recovered NVIDIA disassembler tables of each target. */
 object SASSModel extends Model {
-  lazy val targets: Vec[String] =
-    Vec.from((35 to 130).flatMap(sm => Target.parse(s"sm_$sm").toOption.map(target => s"sm_${target.sm}")))
+  lazy val targets: Vec[String]     = Target.all.map(_.sm.raw).distinct.sorted.map(sm => s"sm_$sm")
   val anyTarget: Boolean            = false
   def defaultTarget: Option[String] = targets.find(_ == "sm_90").orElse(targets.lastOption)
 
