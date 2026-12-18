@@ -113,8 +113,11 @@ class LoadedProgram(
     )
   }
 
+  private def findKernel(name: NonEmpty[String]): Either[Fault, Cubin.Kernel] =
+    module.kernels.find(_.name == name).toRight(Fault.NotFound(s"cubin kernel '$name' is not present"))
+
   override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
-    module.kernels.find(_.name == name).toRight(Fault.NotFound(s"cubin kernel '$name' is not present")).flatMap {
+    findKernel(name).flatMap {
       kernel =>
         KernelMetadata.validated(
           kernel.parameterSize,
@@ -206,7 +209,7 @@ class LoadedProgram(
 
   private def compile(name: NonEmpty[String]): Either[Fault, VMCompiler.Compiled] =
     Option(compiled.get(name)).fold {
-      module.kernels.find(_.name == name).toRight(Fault.NotFound(s"cubin kernel '$name' is not present")).flatMap {
+      findKernel(name).flatMap {
         kernel =>
           // Without bound globals the output depends on the module alone, so every load of the image shares it.
           decoded.get(name) match {
@@ -236,7 +239,7 @@ class LoadedProgram(
     if (!bindings.isEmpty) compile(name)
     else
       Option(analysed.get(name)).fold {
-        module.kernels.find(_.name == name).toRight(Fault.NotFound(s"cubin kernel '$name' is not present")).flatMap {
+        findKernel(name).flatMap {
           kernel =>
             decoded.get(name) match {
               case Some(functions) => lower(kernel, functions, placeholders)
