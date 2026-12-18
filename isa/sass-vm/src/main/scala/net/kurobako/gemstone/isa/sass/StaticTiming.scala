@@ -17,7 +17,7 @@ private[isa] object StaticTiming {
   type Row = (offset: Long, pipe: Option[Pipe], schedule: Option[Schedule], space: Option[Space])
 
   def of(program: ExecutableProgram, offsets: Vec[Long], decoded: Vec[DecodedInstruction]): Vec[Row] = {
-    val lowered   = offsets.zipWithIndex.toMap
+    val lowered   = InstructionIndex.indexed(offsets)
     val pipes     = Array.fill[Option[Pipe]](offsets.size)(None)
     val schedules = Array.fill[Option[Schedule]](offsets.size)(None)
     val spaces    = Array.fill[Option[Space]](offsets.size)(None)

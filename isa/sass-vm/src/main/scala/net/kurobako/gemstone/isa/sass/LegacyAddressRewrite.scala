@@ -653,13 +653,13 @@ private object LegacyAddressRewrite {
         s"${function.name} has indirect control flow; generic LEA target is not statically bounded"
       )
 
-    val originalIndices = instructions.zipWithIndex.map((instruction, index) => instruction.address -> index).toMap
+    val originalIndices = InstructionIndex.of(instructions)
     val rewrites        = instructions.zipWithIndex.foldLeft(Map.empty[Int, DecodedInstruction]) {
       case (current, (high, highIndex)) if isAuxiliaryHigh(high) && isNotWindowTest(high) =>
         val view         = guardedView(instructions, highIndex, targets)
         val position     = view.indexWhere(_.address == high.address)
         val replacements = rewriteHigh(view, high, position, targets)
-        current ++ replacements.map((index, instruction) => originalIndices(view(index).address) -> instruction)
+        current ++ replacements.map((index, instruction) => originalIndices(view(index).address.raw) -> instruction)
       case (current, _) => current
     }
     function.copy(instructions =

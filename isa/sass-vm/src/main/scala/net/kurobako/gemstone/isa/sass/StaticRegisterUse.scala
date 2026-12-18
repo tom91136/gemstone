@@ -22,7 +22,7 @@ private object StaticRegisterUse {
       offsets: Vec[Long],
       layout: VMRegisters.Layout
   ): Vec[RegisterUse] = {
-    val decoded = offsets.zipWithIndex.map((address, index) => address -> index).toMap
+    val decoded = InstructionIndex.indexed(offsets)
     val slots   = Array.fill(offsets.size)(RegisterUses.Slots.empty)
     program.instructions.indices.foreach { pc =>
       val attributed = program.source(Pc(pc.unsafe[Int >= 0])).flatMap(address => decoded.get(address.raw))
