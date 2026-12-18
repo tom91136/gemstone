@@ -30,7 +30,6 @@ private object VMObservation {
     if (ownShared(context, address)) {
       val routine  = context.frame.routine
       val at       = context.offsetOf(context.frame, context.pc)
-      val count    = bytes.min(Int.MaxValue.toLong).toInt
       val preamble = kind == AccessKind.Read &&
         routine.program.source(context.pc).exists(source => routine.atomicReads.contains(source.raw.toInt))
       context.races match {
@@ -42,7 +41,7 @@ private object VMObservation {
             write = kind != AccessKind.Read,
             atomic = kind == AccessKind.Atomic || preamble,
             offset = sharedOffset(address),
-            bytes = count,
+            bytes = count(bytes),
             cohort = context.cohort.warpBits(lane.toInt).toInt
           )
       }
@@ -50,7 +49,7 @@ private object VMObservation {
         case null               => ()
         case shadow: InitShadow =>
           if (kind != AccessKind.Write) {
-            shadow.read(lane.toInt, context.functionOf(context.frame), at, sharedOffset(address), count)
+            shadow.read(lane.toInt, context.functionOf(context.frame), at, sharedOffset(address), count(bytes))
           }
       }
     }
@@ -170,7 +169,7 @@ private object VMObservation {
         context.functionOf(context.frame),
         context.offsetOf(context.frame, context.pc),
         address,
-        bytes.min(Int.MaxValue.toLong).toInt
+        count(bytes)
       )
   }
 
