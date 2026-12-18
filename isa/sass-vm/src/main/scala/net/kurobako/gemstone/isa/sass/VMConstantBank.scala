@@ -190,11 +190,13 @@ private object VMConstantBank {
       result
     }
 
+    def driverOffset(older: Int, newer: Int): Int = if (sm >= 100) newer else older
+
     /** Whether the offset is the field the aperture's base is read from: the architectures from `from` read it at
       * `newer` from sm_100, and at `older` before.
       */
     def apertureBase(from: Int, older: Int, newer: Int, offset: Int): Boolean =
-      c0 && sm >= from && offset == (if (sm >= 100) newer else older) &&
+      c0 && sm >= from && offset == driverOffset(older, newer) &&
         PartialFunction.cond(bits.raw) { case 32 | 64 => true }
     lazy val constantWindow: Option[Long] =
       section(3).flatMap(bank => boundSymbols.get(Cubin.constantSymbol(bank.index))).map(_.raw)
@@ -239,7 +241,7 @@ private object VMConstantBank {
     // Modern cvta.local adds the local window base from c0[0x20:0x28], or from c0[0x2f8:0x300] from sm_100.
     else if (apertureBase(from = 70, older = 0x20, newer = 0x2f8, offset))
       constant(localWindow(sm), bits)
-    else if (c0 && sm >= 70 && offset == (if (sm >= 100) 0x2fc else 0x24) && bits == 32) constant(0L)
+    else if (c0 && sm >= 70 && offset == driverOffset(0x24, 0x2fc) && bits == 32) constant(0L)
     // cvta.const adds the generic address of constant bank 3 to an offset within it.
     else if (
       c0 && sm >= 70 && offset == constantWindowC0(sm) &&
@@ -251,7 +253,7 @@ private object VMConstantBank {
     // The generic address of the parameter block, from which ptxas addresses __grid_constant__ tensor maps.
     else if (apertureBase(from = 90, older = 0x198, newer = 0x348, offset))
       constant(VMAddressSpace.ParameterBase, bits)
-    else if (c0 && sm >= 90 && offset == (if (sm >= 100) 0x34c else 0x19c) && bits == 32)
+    else if (c0 && sm >= 90 && offset == driverOffset(0x19c, 0x34c) && bits == 32)
       constant(VMAddressSpace.ParameterBase >>> 32)
     else if (c0 && sm == 90 && offset == 0xc0 && PartialFunction.cond(bits.raw) { case 32 | 64 => true })
       constant(VMAddressSpace.ParameterBase - kernel.parameterBase.raw, bits)
@@ -261,7 +263,7 @@ private object VMConstantBank {
       constant(VMAddressSpace.ParameterBase - kernel.parameterBase.raw, bits)
     else if (c0 && sm >= 100 && offset == 0x114 && bits == 32)
       constant((VMAddressSpace.ParameterBase - kernel.parameterBase.raw) >>> 32)
-    else if (c0 && sm >= 90 && bits == 32 && offset == (if (sm >= 100) 0x36c else 0x140)) {
+    else if (c0 && sm >= 90 && bits == 32 && offset == driverOffset(0x140, 0x36c)) {
       emit(Move(result.slot, Value.ExplicitCluster, 32))
       result
     } else if (c0 && sm >= 90 && sm < 100 && bits == 32 && clusterOffset(offset)) clusterField(offset).get
@@ -270,7 +272,7 @@ private object VMConstantBank {
       result
     }
     // ptxas reads %nsmid from this driver field.
-    else if (c0 && sm >= 70 && bits == 32 && offset == (if (sm >= 100) 0x2d0 else 0x10c))
+    else if (c0 && sm >= 70 && bits == 32 && offset == driverOffset(0x10c, 0x2d0))
       constant(EmulatedDevice.Multiprocessors.toLong)
     // ptxas reads %dynamic_smem_size from this driver field.
     else if (c0 && bits == 32 && offset == dynamicShared(sm)) {
@@ -278,10 +280,10 @@ private object VMConstantBank {
       result
     }
     // Stack origin.
-    else if (c0 && offset == (if (sm < 50) 0x44 else if (sm < 70) 0x20 else if (sm >= 100) 0x37c else 0x28))
+    else if (c0 && offset == (if (sm < 50) 0x44 else if (sm < 70) 0x20 else driverOffset(0x28, 0x37c)))
       constant(stackOrigin(sm), if (bits == 64) 64 else 32)
     // Opaque global-memory descriptor. Global accesses use checked VM addresses.
-    else if (c0 && offset == (if (sm >= 100) 0x358 else if (sm >= 90) 0x208 else 0x118))
+    else if (c0 && offset == (if (sm >= 90) driverOffset(0x208, 0x358) else 0x118))
       constant(0L, if (bits == 64) 64 else 32)
     else {
       val bankSection = section(bank).getOrElse(unsupported(s"unknown constant bank $bank offset $offset"))
