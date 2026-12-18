@@ -817,29 +817,13 @@ private[spirv] object VulkanCheck {
             Finding(index, "the Result Type of OpImageSparseRead must be a vector of four components")
         }
       case VulkanPredicate.LocationRequiredNonStruct =>
-        facts.variables.collect {
-          case variable
-              if interfaceVariable(facts, variable) &&
-                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
-                  val data = interfaceDataType(facts, variable)
-                  facts.typeOf(data) match {
-                    case SPIRVType.Struct(_) => false
-                    case _                   => true
-                  }
-                } =>
+        unlocatedInterface(facts).collect {
+          case (variable, data) if !facts.typeOf(data).isStruct =>
             Finding(variable.instruction, "an interface variable of non-structure type must be decorated Location")
         }
       case VulkanPredicate.LocationRequiredStruct =>
-        facts.variables.collect {
-          case variable
-              if interfaceVariable(facts, variable) &&
-                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
-                  val data = interfaceDataType(facts, variable)
-                  facts.typeOf(data) match {
-                    case SPIRVType.Struct(_) => !facts.hasDecoration(data, Decoration.Block)
-                    case _                   => false
-                  }
-                } =>
+        unlocatedInterface(facts).collect {
+          case (variable, data) if facts.typeOf(data).isStruct && !facts.hasDecoration(data, Decoration.Block) =>
             Finding(
               variable.instruction,
               "an interface variable of structure type without Block must be decorated Location"
@@ -854,13 +838,8 @@ private[spirv] object VulkanCheck {
             Finding(variable.instruction, "members of a structure variable decorated Location must not have Location")
         }
       case VulkanPredicate.MemberLocationRequired =>
-        facts.variables.collect {
-          case variable
-              if interfaceVariable(facts, variable) &&
-                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
-                  val data = interfaceDataType(facts, variable)
-                  facts.hasDecoration(data, Decoration.Block) && missingMemberLocation(facts, data)
-                } =>
+        unlocatedInterface(facts).collect {
+          case (variable, data) if facts.hasDecoration(data, Decoration.Block) && missingMemberLocation(facts, data) =>
             Finding(variable.instruction, "every member of a Block structure without Location must have Location")
         }
       case VulkanPredicate.PerVertexInput =>
@@ -2347,6 +2326,15 @@ private[spirv] object VulkanCheck {
     }
 
     private def interfaceDataType(facts: VulkanFacts, variable: VulkanFacts.Variable): Int = facts.dataType(variable)
+
+    /** The interface variables with no Location decoration, and their data type. */
+    private def unlocatedInterface(facts: VulkanFacts): Vec[(VulkanFacts.Variable, Int)] =
+      facts.variables.collect {
+        case variable
+            if interfaceVariable(facts, variable) &&
+              facts.decorationParameters(variable.id, Decoration.Location).isEmpty =>
+          (variable, interfaceDataType(facts, variable))
+      }
 
     private def memberDecorated(facts: VulkanFacts, structure: Int, decoration: Long): Boolean =
       facts.decorationApplications.exists(application =>
