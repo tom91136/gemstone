@@ -485,7 +485,6 @@ private class Values(a: Long, b: Long = 0L, c: Long = 0L, d: Long = 0L) extends 
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       bank: RegisterBank
   )(
       inline destination: (Long, Long, Long) => Long
@@ -495,7 +494,6 @@ private class Values(a: Long, b: Long = 0L, c: Long = 0L, d: Long = 0L) extends 
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       bank: RegisterBank,
       fetchInactive: Boolean
   )(inline origin: (Long, Long) => Long)(inline kernel: Long => Long): Out = (kernel(a), origin(b, d))

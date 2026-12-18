@@ -113,13 +113,13 @@ private object MoveStaged {
       )
     case Instruction.DSPermute(dest, address, src, offset, bank, halves) =>
       sinks.section(
-        sinks.permute(dest, address, src, offset, bank)((at, lane, lanes) =>
+        sinks.permute(dest, address, src, bank)((at, lane, lanes) =>
           algebra.permutedLane(at, algebra.literal(offset.toLong), lane, lanes, halves)
         )(a => algebra.moved(a))
       )
     case Instruction.DSBPermute(dest, address, src, offset, bank, fetchInactive, halves) =>
       sinks.section(
-        sinks.backwardPermute(dest, address, src, offset, bank, fetchInactive)((at, lane) =>
+        sinks.backwardPermute(dest, address, src, bank, fetchInactive)((at, lane) =>
           algebra.permutedLane(at, algebra.literal(offset.toLong), lane, algebra.literal(64L), halves)
         )(a => algebra.moved(a))
       )

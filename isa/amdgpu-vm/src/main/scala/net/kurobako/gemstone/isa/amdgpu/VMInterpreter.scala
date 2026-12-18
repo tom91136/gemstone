@@ -4419,7 +4419,6 @@ private object VMInterpreter {
         dest: VectorRegisterIndex,
         address: VectorRegisterIndex,
         src: VectorRegisterIndex,
-        offset: Int,
         bank: RegisterBank
     )(inline destination: (Long, Long, Long) => Long)(inline kernel: Long => Long): Either[Fault, Int] = {
       def lanes(
@@ -4456,7 +4455,6 @@ private object VMInterpreter {
         dest: VectorRegisterIndex,
         address: VectorRegisterIndex,
         src: VectorRegisterIndex,
-        offset: Int,
         bank: RegisterBank,
         fetchInactive: Boolean
     )(inline origin: (Long, Long) => Long)(inline kernel: Long => Long): Either[Fault, Int] = {

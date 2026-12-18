@@ -1241,7 +1241,6 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       registers: RegisterBank
   )(
       inline destination: (Term, Term, Term) => Term
@@ -1270,7 +1269,6 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       registers: RegisterBank,
       fetchInactive: Boolean
   )(inline origin: (Term, Term) => Term)(inline kernel: Term => Term): Option[Term.Steps] = Some(Term.Steps(

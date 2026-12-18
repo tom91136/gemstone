@@ -451,7 +451,6 @@ private trait AMDGPUSinks[V, R] {
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       bank: RegisterBank
   )(
       inline destination: (V, V, V) => V
@@ -464,7 +463,6 @@ private trait AMDGPUSinks[V, R] {
       dest: VectorRegisterIndex,
       address: VectorRegisterIndex,
       src: VectorRegisterIndex,
-      offset: Int,
       bank: RegisterBank,
       fetchInactive: Boolean
   )(inline origin: (V, V) => V)(inline kernel: V => V): R
