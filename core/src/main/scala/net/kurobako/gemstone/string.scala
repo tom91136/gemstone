@@ -38,7 +38,8 @@ object string {
       }
     }
 
-    def decode(bytes: Vec[Byte]): Either[Error, String] = decode(Vec.toArray(bytes), 0, bytes.size)
+    def decode(bytes: Vec[Byte]): Either[Error, String] =
+      decode(Vec.unsafeByteArray(bytes).getOrElse(Vec.toArray(bytes)), 0, bytes.size)
 
     def decode(bytes: Array[Byte], offset: Int, length: Int): Either[Error, String] = {
       val input = ByteBuffer.wrap(bytes, offset, length)
