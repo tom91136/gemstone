@@ -1173,7 +1173,8 @@ private object ImageOps {
     coord <- bits(values, id(coordinate))
     _ <- Either.cond(coord.length == 2, (), Fault.InvalidRequest("input attachment coordinates require two components"))
     position <- values.program.builtins.view.collectFirst {
-      case (variable, 15) if values.get(variable).exists { case VMValue.Address(_, _) => true; case _ => false } =>
+      case (variable, BuiltIn.FragCoord)
+          if values.get(variable).exists { case VMValue.Address(_, _) => true; case _ => false } =>
         variable
     }.flatMap(v => values.get(v)) match {
       case Some(VMValue.Address(_, pointer)) => Right(pointer)
