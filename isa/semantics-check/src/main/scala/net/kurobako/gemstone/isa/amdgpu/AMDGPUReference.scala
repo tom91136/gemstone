@@ -221,7 +221,7 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
       } yield code
     )
     literal = parameters.zip(inputs).collectFirst {
-      case ((parameter, _), value) if location(named(parameter)).contains(Location.Literal) => value
+      case ((parameter, _), value) if location(names(lookup, parameter)).contains(Location.Literal) => value
     }
     patched     <- literal.fold(Right(code))(value => patch(code, value))
     instruction <- VMCompiler.decodeInstruction(patched, selected).left.map(_.raw)
