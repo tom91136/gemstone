@@ -200,42 +200,29 @@ bool Connection::connect() {
   established = true;
   poisoned = false;
   sessionEndpoint = endpoint;
+  const auto fail = [&](const std::string &message) {
+    poison();
+    error = message;
+    return false;
+  };
   std::vector<uint8_t> hello;
   appendU32(hello, HelloMagic);
   appendU64(hello, gemstone::address::ReservedBase);
   appendU32(hello, static_cast<uint32_t>(Schema.size()));
   hello.insert(hello.end(), Schema.begin(), Schema.end());
   std::array<uint8_t, 8> reply{};
-  if (Schema.size() > MaximumSchemaBytes || !send(hello) || !receive(reply) || readU32(reply.data()) != HelloResponseMagic) {
-    poison();
-    error = "execution RPC schema negotiation failed";
-    return false;
-  }
+  if (Schema.size() > MaximumSchemaBytes || !send(hello) || !receive(reply) || readU32(reply.data()) != HelloResponseMagic)
+    return fail("execution RPC schema negotiation failed");
   std::array<uint8_t, 4> messageSize{};
   std::string message;
-  if (!receive(messageSize)) {
-    poison();
-    error = "execution RPC schema negotiation failed";
-    return false;
-  }
+  if (!receive(messageSize)) return fail("execution RPC schema negotiation failed");
   const auto size = readU32(messageSize.data());
-  if (size > MaximumHelloMessageBytes) {
-    poison();
-    error = "execution RPC schema negotiation failed: hello message too long";
-    return false;
-  }
+  if (size > MaximumHelloMessageBytes) return fail("execution RPC schema negotiation failed: hello message too long");
   message.resize(size);
-  if (size && !receive(std::span(reinterpret_cast<uint8_t *>(message.data()), message.size()))) {
-    poison();
-    error = "execution RPC schema negotiation failed";
-    return false;
-  }
+  if (size && !receive(std::span(reinterpret_cast<uint8_t *>(message.data()), message.size())))
+    return fail("execution RPC schema negotiation failed");
   const auto status = readU32(reply.data() + 4);
-  if (status != 0) {
-    poison();
-    error = "execution RPC handshake refused: " + message;
-    return false;
-  }
+  if (status != 0) return fail("execution RPC handshake refused: " + message);
   return true;
 }
 bool Connection::send(std::span<const uint8_t> bytes) {
