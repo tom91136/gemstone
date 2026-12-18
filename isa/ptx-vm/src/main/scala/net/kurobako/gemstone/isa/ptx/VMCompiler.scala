@@ -61,9 +61,7 @@ private object VMCompiler {
   /** The architecture the first `.target` names; some arithmetic differs between architectures. */
   private def architecture(program: Program): Int = program.statements.collectFirst {
     case Statement.Directive(path, arguments, _, _) if path.raw == Vec("target") =>
-      arguments.view.map(_.operand).collect {
-        case Operand.Symbol(name) if name.raw.startsWith("sm_") => Target.parse(name.raw).toOption
-      }.flatten.headOption
+      Target.declared(arguments.map(_.operand))
   }.flatten.fold(DefaultArchitecture)(_.raw)
 
   def module(program: Program, text: Instruction => Option[String] = _ => None): Either[Error, Module] = {

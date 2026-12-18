@@ -52,7 +52,7 @@ object Validation {
       val statements = program.statements.slice(from, until)
       Module(
         declared(statements, "version")(version(_)),
-        declared(statements, "target")(target(_)),
+        declared(statements, "target")(Target.declared),
         chunks(statements, Map.empty)
       )
     }
@@ -106,10 +106,6 @@ object Validation {
       } yield Version(major, minor)
     case _ => None
   }
-
-  private def target(arguments: Vec[Operand]): Option[Target] = arguments.view.collect {
-    case Operand.Symbol(name) if name.raw.startsWith("sm_") => name.raw
-  }.flatMap(Target.parse(_).toOption).headOption
 
   /** Whether any specification section defining the instruction is available to the declared version and target;
     * sections whose syntax admits the instruction's modifiers decide when there are any.
