@@ -24,7 +24,7 @@ struct Injected {};
 
 [[noreturn]] inline void raise() {
   if (throwBadAlloc) throw std::bad_alloc();
-  throw Injected{};
+  throw Injected{}; // NOLINT(bugprone-std-exception-baseclass)
 }
 
 template <typename T> T zero() { return T{}; }

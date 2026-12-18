@@ -459,7 +459,7 @@ TEST_CASE("managed memory pool blocks are host accessible and prefetchable", "[c
   CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) >= bytes);
 
   const uint32_t written = 0x12345678;
-  std::memcpy(reinterpret_cast<void *>(pointer), &written, sizeof(written));
+  std::memcpy(reinterpret_cast<void *>(pointer), &written, sizeof(written)); // NOLINT(clang-analyzer-core.NonNullParamChecker)
   uint32_t readBack = 0;
   std::memcpy(&readBack, reinterpret_cast<const void *>(pointer), sizeof(readBack));
   CHECK(readBack == written);

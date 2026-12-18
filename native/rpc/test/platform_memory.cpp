@@ -16,7 +16,7 @@ TEST_CASE("a shared section maps into two reserved ranges and shares its bytes")
   REQUIRE(section != gemstone::platform::InvalidSharedMemory);
   REQUIRE(gemstone::platform::mapSharedMemory(section, first, size, 0, gemstone::platform::Protection::ReadWrite));
   REQUIRE(gemstone::platform::mapSharedMemory(section, second, size, 0, gemstone::platform::Protection::ReadWrite));
-  *reinterpret_cast<uint32_t *>(first) = 0x1234abcdU;
+  *reinterpret_cast<uint32_t *>(first) = 0x1234abcdU; // NOLINT(clang-analyzer-core.NullDereference)
   CHECK(*reinterpret_cast<uint32_t *>(second) == 0x1234abcdU);
   gemstone::platform::unmapRange(first, size);
   gemstone::platform::unmapRange(second, size);
