@@ -1,10 +1,10 @@
 # SPIR-V interpreter speed for the oneDNN programs
 
-Status: open. B1 (incremental mirror censuses) is built and measured faster and is kept; B2 (optimistic reads)
-and A's first step (a scalar load path) were built, measured even, and reverted, with their numbers in
-Results. The profile is the earlier one (`workload-corpus.md`, the oneDNN interpreter bullets); the
-required speed-up is measured below on `mlp`. The three options are designed from both and from the code as
-it is at this commit.
+Status: open. B1 (incremental mirror censuses) is built and measured faster and is kept; B2 (optimistic reads),
+A's first step (a scalar load path) and C's first step (fused op pairs) were built, measured even, and
+reverted, with their numbers in Results. The profile is the earlier one (`workload-corpus.md`, the oneDNN
+interpreter bullets); the required speed-up is measured below on `mlp`. The three options are designed from
+both and from the code as it is at this commit.
 
 ## Goal
 
@@ -352,5 +352,24 @@ around every locked section cost what the lock removal saves; the data cannot te
 A1 (a direct scalar load path in the SPIR-V machine, skipping the `VMValue` decode when the load target is a
 scalar slot) was exactly even - mean 1.002 on wall time and 1.000 on CPU time over 10 pairs - so it was
 reverted too. One instruction's worth of allocation was too small a share of the run to see.
+
+C1, the first step of option C, fused an access chain with the load that reads its result and a comparison
+with the conditional branch that tests it into one `Op` at load time. This time it was measured at a fixed
+instruction budget: `GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT=2000000000`, 8 worker threads, on one
+exclusive 7950x node, with the base (9c241c3ca) and head (58f32e4c6) trees built side by side there, over 10
+interleaved pairs. The budget was picked from probe runs at 2e8, 1e9 and 2e9 instructions, whose case times
+were 31.4 s, 70.0 s and about 110 s, so 2e9 instructions complete well before the device-lost failure the
+earlier runs hit at about 300 s. All 20 runs ended with the same device-lost exception at 108.9 to 115.7 s of
+case time, and none at the 600 s case limit; the case time follows the budget, so each run stopped at it.
+
+| step | pairs | mean ratio | 95% interval | verdict |
+| --- | --- | --- | --- | --- |
+| C1 fused access-chain+load and compare+branch (58f32e4c6 against 9c241c3ca), wall | 10 | 0.987 | [0.971, 1.003] | reverted |
+| C1 fused pairs, CPU (the run's process tree) | 10 | 0.991 | [0.978, 1.004] | inside noise |
+
+The wall-time interval does not exclude 1.0 - two of the ten pairs went the head's way and eight the base's -
+so C1 was reverted and only its tests, which pin the pair behaviour, remain. The fused step saved the loop
+bookkeeping once per pair but paid for the split checks at every instruction and for the second call site
+inside the fused op; on this workload the two did not pay off. The plan's advice to skip C stands.
 
 
