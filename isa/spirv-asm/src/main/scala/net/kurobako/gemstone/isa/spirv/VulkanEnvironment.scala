@@ -80,10 +80,7 @@ private[spirv] final class VulkanFacts private (
     if (value == ModuleFacts.NoConstant) None else Some(value)
   }
 
-  def constantValue(operand: Operand): Option[Long] =
-    if (operand.kind.category == OperandKind.Category.Id) constant(Operand.id(operand))
-    else if (operand.words.length == 1) Some(Operand.unsigned(operand))
-    else None
+  def constantValue(operand: Operand): Option[Long] = VulkanFacts.constantValue(facts, operand)
 
   def decorationParameters(target: Int, decoration: Long): Option[Long] = {
     val value = facts.decorations.parameter(target, decoration)
@@ -509,13 +506,8 @@ private[spirv] object VulkanFacts {
       )
     }
     modes.foreach((entryPoint, rows) => executionModes += entryPoint -> Vec.from(rows))
-    def resolved(operand: Operand): Long =
-      if (operand.kind.category == OperandKind.Category.Id) {
-        val value = facts.constant(Operand.id(operand))
-        if (value == ModuleFacts.NoConstant) -1L else value
-      } else if (operand.words.length == 1) Operand.unsigned(operand)
-      else -1L
-    val scopes = scopeUses.result().map { (instruction, role, operand) =>
+    def resolved(operand: Operand): Long = constantValue(facts, operand).getOrElse(-1L)
+    val scopes                           = scopeUses.result().map { (instruction, role, operand) =>
       ScopeUse(instruction, role, resolved(operand))
     }
     val semantics = semanticsUses.result().map { (instruction, operand) =>
@@ -533,6 +525,13 @@ private[spirv] object VulkanFacts {
       device
     )
   }
+
+  private def constantValue(facts: ModuleFacts, operand: Operand): Option[Long] =
+    if (operand.kind.category == OperandKind.Category.Id) {
+      val value = facts.constant(Operand.id(operand))
+      if (value == ModuleFacts.NoConstant) None else Some(value)
+    } else if (operand.words.length == 1) Some(Operand.unsigned(operand))
+    else None
 
   private def scopesOf(instruction: Instruction): Vec[ScopeRole] = {
     val count =
