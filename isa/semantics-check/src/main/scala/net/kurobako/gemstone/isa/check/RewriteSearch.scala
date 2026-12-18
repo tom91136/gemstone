@@ -204,7 +204,7 @@ object RewriteSearch {
   def prove(image: Vec[Byte], function: String, targetName: String, window: Window, candidate: Vec[String])
       : Either[String, Proof.Result] =
     search(image, function, targetName, window, Config.default).flatMap(ready =>
-      each(candidate)(instruction).flatMap(ready.evidence)
+      each(candidate)(AMDGPUForms.instruction).flatMap(ready.evidence)
     )
 
   def lines(label: String, window: Window, result: Either[String, Report]): Vec[String] = {
