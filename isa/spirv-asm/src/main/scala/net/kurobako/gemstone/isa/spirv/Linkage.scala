@@ -303,7 +303,7 @@ object Linkage {
       if (kind.category == OperandKind.Category.Id) (Vector(mapped(words(offset))), offset + 1)
       else if (kind == OperandKind.LiteralContextDependentNumber) (words.drop(offset).toVector, words.size)
       else if (kind == OperandKind.LiteralString) {
-        val end = words.indexWhere(word => (0 until 4).exists(i => ((word.raw >>> (i * 8)) & 0xff) == 0), offset) + 1
+        val end = LiteralString.end(words, offset)
         (words.slice(offset, end).toVector, end)
       } else Instruction.operandKinds.get(kind) match {
         case Some(info) =>

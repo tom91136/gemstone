@@ -118,16 +118,9 @@ private object OperandDecoder {
       opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt) && position > 3
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def stringEnd(opcode: NonEmpty[String], words: Vec[Word], offset: Int): Int = {
-    var index = offset
-    var end   = -1
-    while (index < words.size && end < 0) {
-      val word = words(index).toUnsigned.toLong
-      if ((0 until 4).exists(byte => ((word >>> (byte * 8)) & 0xffL) == 0L)) end = index + 1
-      index += 1
-    }
-    if (end < 0) throw Invalid(InstructionDecodeError.UnterminatedString(opcode)) else end
+    val end = LiteralString.end(words, offset)
+    if (end == 0) throw Invalid(InstructionDecodeError.UnterminatedString(opcode)) else end
   }
 
   def decode(

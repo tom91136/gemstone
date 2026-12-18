@@ -19,4 +19,8 @@ object LiteralString {
     )
 
   def decode(operand: Operand): String = decode(operand.words)
+
+  /** The index after the NUL that terminates the literal string at `offset`, or 0 when no word has one. */
+  def end(words: Vec[Word], offset: Int): Int =
+    words.indexWhere(word => (0 until 4).exists(i => ((word.raw >>> (i * 8)) & 0xff) == 0), offset) + 1
 }

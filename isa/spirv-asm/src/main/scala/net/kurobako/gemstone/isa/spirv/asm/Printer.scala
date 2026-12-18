@@ -62,7 +62,7 @@ object Printer {
     if (kind.category == OperandKind.Category.Id) (Vec(s"%$value"), offset + 1)
     else if (kind == OperandKind.LiteralContextDependentNumber) (words.drop(offset).map(raw(_)), words.size)
     else if (kind == OperandKind.LiteralString) {
-      val end     = words.indexWhere(word => (0 until 4).exists(i => ((word.raw >>> (i * 8)) & 0xff) == 0), offset) + 1
+      val end     = LiteralString.end(words, offset)
       val encoded = words.slice(offset, end)
       val text    = LiteralString.decode(encoded)
       if (LiteralString.encode(text) != encoded) (encoded.map(raw(_)), end)
