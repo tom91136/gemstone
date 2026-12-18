@@ -322,11 +322,12 @@ design.
 
 ## Results
 
-Measured with the fixed-budget method: `heun` from the HeCBench SYCL artifact through the emulated Level Zero
-device, one case per run, 8 worker threads, on an exclusive 3900x node, with the base and head trees built
-side by side on that node. Each run executes the same heun program (it ends with the program's own device-lost
-failure after about 300 s, not a time limit), so the time is the measure. A pair is one base run and one head
-run, alternating their order; the ratio is base time / head time, so above 1 means the head is faster.
+Measured on `heun` from the HeCBench SYCL artifact through the emulated Level Zero device, one case per run, 8
+worker threads, on an exclusive 3900x node, with the base and head trees built side by side on that node. A
+pair is one base run and one head run, alternating their order; the ratio is base time / head time, so above 1
+means the head is faster. No run reached the instruction budget: each ended at the program's own device-lost
+failure after about 300 s. The runs therefore do not show that base and head did the same amount of work; equal
+work per run is assumed.
 
 | step | pairs | mean ratio | 95% interval | verdict |
 | --- | --- | --- | --- | --- |
@@ -337,9 +338,10 @@ run, alternating their order; the ratio is base time / head time, so above 1 mea
 | A1 scalar load fast path (566a7377a against e7afcf7be), wall | 10 | 1.002 | [0.961, 1.044] | reverted |
 | A1 scalar load fast path, CPU | 10 | 1.000 | [0.944, 1.056] | inside noise |
 
-Every pair favoured B1 on wall time (10 of 10). The CPU-time ratio moves less because the change removes
-lock settling and the waiting around it rather than arithmetic; the wall time is the primary measure and its
-interval excludes 1.0.
+Every pair of that B1 run favoured the head on wall time (10 of 10). An earlier wall-time run of the same two
+trees gave 1.035 [0.993, 1.077]; pooled over both runs (20 pairs) B1 is 1.061 [1.034, 1.087]. The CPU-time
+ratio moves less because the change removes lock settling and the waiting around it rather than arithmetic, and
+its interval includes 1.0. B1 is kept on the pooled wall-time interval, with the equal-work caveat above.
 
 B2 (a per-shard seqlock version bumped around every locked section, an immutable page directory published
 through a volatile, and a bounded optimistic copy that falls back to the lock) moved 6 of 10 pairs the right

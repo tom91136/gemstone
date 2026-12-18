@@ -16,7 +16,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 10 | SPIR-V validation | Done to V9: the rule coverage check and the operand rule transcription behind its reasons; the reasons left are for sentences that state no machine-checkable rule | `spirv-validation.md` | L | | done |
 | 11 | Cooperative-groups syscalls beyond sm_89 and PTX mode | `CGS_sync` and `CGS_get_intrinsic_handle` are linked and run from the SASS path; the wrapper ABI was read from sm_80 and sm_89 only, and PTX mode rejects `cudaCG*` calls | `isa/sass-asm/.../Cubin.scala`, `isa/ptx-vm/.../VMInstructionCompiler.scala` | M | | done |
 | 12 | OpenCL CTS time | Conversions are 83 percent of the bounded OpenCL run's case time and five image cases hit the per-case limit; profiling shows the emulated server, not the CTS host code, is the cost | `isa/spirv-vm` | M | | done |
-| 13 | SPIR-V interpreter speed | The oneDNN HeCBench programs need 7 times the interpreter throughput on `mlp` (more at the shipped thread share), and the three structural options together are bounded by about 4.8 times. Built and measured on `heun`: B1 incremental mirror censuses is kept at 1.086 times wall (95% [1.055, 1.117]); B2 optimistic mirror reads (1.012 [0.980, 1.045]) and A's first scalar load step (1.002 [0.961, 1.044]) measured even and were reverted. The oneDNN programs stay at the 600 s case limit | `interpreter-speed.md` | L | | open |
+| 13 | SPIR-V interpreter speed | The oneDNN HeCBench programs need 7 times the interpreter throughput on `mlp` (more at the shipped thread share), and the three structural options together are bounded by about 4.8 times. Built and measured on `heun`: B1 incremental mirror censuses is kept at 1.061 times wall (95% [1.034, 1.087] over 20 pairs); B2 optimistic mirror reads (1.012 [0.980, 1.045]) and A's first scalar load step (1.002 [0.961, 1.044]) measured even and were reverted. The oneDNN programs stay at the 600 s case limit | `interpreter-speed.md` | L | | open |
 | 14 | SASS NotImplemented forms | 17 SASS policy rows were NotImplemented with no recorded cause; each now runs or has its toolchain evidence recorded | `explorer/src/test/resources/coverage/policy.tsv`, `isa/sass-vm` | L | | done |
 
 ## 1. Render-cycle refactor benchmark
@@ -126,10 +126,10 @@ in `interpreter-speed.md` with their invariants, bounds from the profile and fir
 the profile's shares all three together are bounded by about 4.8 times, so none of them, alone or
 combined, closes the gap to 600 s.
 
-Three steps were built and measured on `heun` at a fixed workload, interleaved base/head pairs on an
-exclusive node (details and raw intervals in `interpreter-speed.md`): B1, maintaining each mirror census
-where its set changes instead of re-deriving five of them on every unlock, is kept at 1.086 times wall
-time (95% [1.055, 1.117], every pair in its favour). B2, optimistic mirror reads behind a per-shard
+Three steps were built and measured on `heun`, interleaved base/head pairs on an exclusive node, each run
+ending at the program's own device-lost failure rather than a fixed budget (details and raw intervals in
+`interpreter-speed.md`): B1, maintaining each mirror census where its set changes instead of re-deriving five
+of them on every unlock, is kept at 1.061 times wall time (95% [1.034, 1.087] over 20 pairs in two runs). B2, optimistic mirror reads behind a per-shard
 seqlock and a published page directory, was 1.012 ([0.980, 1.045]) and reverted. A's first step, a direct
 scalar load path in the SPIR-V machine, was 1.002 ([0.961, 1.044]) and reverted. The oneDNN programs stay
 at the 600 s case limit.
