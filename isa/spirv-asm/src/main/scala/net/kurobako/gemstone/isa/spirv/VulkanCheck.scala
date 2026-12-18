@@ -843,7 +843,7 @@ private[spirv] object VulkanCheck {
             Finding(variable.instruction, "every member of a Block structure without Location must have Location")
         }
       case VulkanPredicate.PerVertexInput =>
-        val fragmentIds = entryPointIds(facts, ExecutionModel.Fragment.toLong)
+        val fragmentIds = interfaceIds(facts, ExecutionModel.Fragment.toLong)
         decorationRows(facts).collect {
           case (instruction, target, decoration, _)
               if decoration == Decoration.PerVertexKHR.toLong &&
@@ -853,7 +853,7 @@ private[spirv] object VulkanCheck {
             Finding(instruction, "PerVertexKHR is only allowed on Input variables in a fragment shader")
         }
       case VulkanPredicate.PerVertexFragmentArray =>
-        val fragmentIds = entryPointIds(facts, ExecutionModel.Fragment.toLong)
+        val fragmentIds = interfaceIds(facts, ExecutionModel.Fragment.toLong)
         facts.variables.collect {
           case variable
               if fragmentIds.contains(variable.id) && variable.storageClass == StorageClass.Input.toLong &&
@@ -2342,9 +2342,6 @@ private[spirv] object VulkanCheck {
           members.indices.exists(index => facts.memberDecorationValue(structure, index, Decoration.Location).isEmpty)
         case _ => false
       }
-
-    private def entryPointIds(facts: VulkanFacts, model: Long): Set[Int] =
-      facts.entryPoints.filter(_.executionModel == model).flatMap(_.interface).toSet
 
     private def componentTargets(facts: VulkanFacts): Vec[(Int, Int, Option[Int], Long)] =
       facts.decorationApplications.flatMap { application =>
