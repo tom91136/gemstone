@@ -24,6 +24,11 @@ class ModelSuite extends Suite {
     found.forms.flatMap(found.language.model.describe(found, _)).map(value => ScalaBackend.show(value.definition))
   }
 
+  private def reason(target: String, mnemonic: String, format: String)(using munit.Location): Unavailable = {
+    val found = entry(AMDGPUModel, Some(target), mnemonic)
+    AMDGPUModel.unavailable(found, found.forms.find(_.name.endsWith(s" $format")).getOrElse(fail(format)))
+  }
+
   test("SPIR-V operands state the constraint the table places on them") {
     assertEquals(
       entry(SPIRVModel, None, "OpTypeVector").forms.head.operands.map(_.detail),
@@ -416,10 +421,6 @@ class ModelSuite extends Suite {
   }
 
   test("AMDGPU forms without a definition say why from the stage that stops their instances") {
-    def reason(target: String, mnemonic: String, format: String): Unavailable = {
-      val found = entry(AMDGPUModel, Some(target), mnemonic)
-      AMDGPUModel.unavailable(found, found.forms.find(_.name.endsWith(s" $format")).getOrElse(fail(format)))
-    }
     assertEquals(
       reason("gfx906", "s_endpgm", "SOPP"),
       Unavailable.Mechanics("Lowers to the end of the wave.")
@@ -461,10 +462,6 @@ class ModelSuite extends Suite {
   }
 
   test("AMDGPU forms outside compute or toolchains are not modelled, and unspecified ones are not implemented") {
-    def reason(target: String, mnemonic: String, format: String): Unavailable = {
-      val found = entry(AMDGPUModel, Some(target), mnemonic)
-      AMDGPUModel.unavailable(found, found.forms.find(_.name.endsWith(s" $format")).getOrElse(fail(format)))
-    }
     def all(expected: Unavailable)(forms: (String, String, String)*): Unit =
       forms.foreach((target, mnemonic, format) =>
         assertEquals(reason(target, mnemonic, format).summary, expected.summary, clues(target, mnemonic))
@@ -553,10 +550,6 @@ class ModelSuite extends Suite {
   }
 
   test("AMDGPU forms no toolchain writes say so from their encoding or catalogue record") {
-    def reason(target: String, mnemonic: String, format: String): Unavailable = {
-      val found = entry(AMDGPUModel, Some(target), mnemonic)
-      AMDGPUModel.unavailable(found, found.forms.find(_.name.endsWith(s" $format")).getOrElse(fail(format)))
-    }
     assertEquals(
       reason("gfx1030", "image_load", "MIMG_NSA2"),
       Unavailable.NotModelled(
@@ -616,10 +609,6 @@ class ModelSuite extends Suite {
   }
 
   test("gfx1250 named barriers run as barrier mechanics, which RDNA4 does not have") {
-    def reason(target: String, mnemonic: String, format: String): Unavailable = {
-      val found = entry(AMDGPUModel, Some(target), mnemonic)
-      AMDGPUModel.unavailable(found, found.forms.find(_.name.endsWith(s" $format")).getOrElse(fail(format)))
-    }
     Vec("s_barrier_init" -> "SOP1", "s_barrier_join" -> "SOP1", "s_barrier_leave" -> "SOPP").foreach {
       (mnemonic, format) =>
         assertEquals(

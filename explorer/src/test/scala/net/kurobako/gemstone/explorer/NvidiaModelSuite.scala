@@ -19,6 +19,16 @@ class NvidiaModelSuite extends Suite {
     found.forms.flatMap(model.describe(found, _)).map(_.instance)
   }
 
+  private def described(mnemonic: String)(using munit.Location) = {
+    val found = entry(PTXModel, None, mnemonic)
+    found.forms.flatMap(PTXModel.describe(found, _))
+  }
+
+  private def reason(mnemonic: String)(using munit.Location) = {
+    val found = entry(PTXModel, None, mnemonic)
+    PTXModel.unavailable(found, found.forms.head)
+  }
+
   test("PTX instances cover every value of each required modifier group") {
     val setp = instances(PTXModel, None, "setp")
     Vec("eq", "ne", "lt", "le", "gt", "ge", "equ", "neu", "nan", "num").foreach(comparison =>
@@ -37,10 +47,6 @@ class NvidiaModelSuite extends Suite {
   }
 
   test("PTX matrix products of every element kind define one element of D, and data movement lowers to Tensor") {
-    def described(mnemonic: String) = {
-      val found = entry(PTXModel, None, mnemonic)
-      found.forms.flatMap(PTXModel.describe(found, _))
-    }
     val products = described("mma") ++ described("mma.sp") ++ described("mma.sp::ordered_metadata")
     Vec(".s4.", ".b1.", ".e4m3.", "kind::f8f6f4", "kind::mxf4nvf4", "mma.sp.", "mma.sp::ordered_metadata").foreach(
       kind =>
@@ -54,20 +60,12 @@ class NvidiaModelSuite extends Suite {
     )
     val sparse = products.find(_.instance.startsWith("mma.sp.")).get.definition
     assert(sparse.parameters.exists(_.name == "e0"), ScalaBackend.show(sparse))
-    def reason(mnemonic: String) = {
-      val found = entry(PTXModel, None, mnemonic)
-      PTXModel.unavailable(found, found.forms.head)
-    }
     Vec("ldmatrix", "stmatrix", "movmatrix", "wmma.load").foreach(mnemonic =>
       assertEquals(reason(mnemonic), Unavailable.Mechanics("Lowers to Tensor."), mnemonic)
     )
   }
 
   test("PTX warpgroup products define one element of D from A at a descriptor or in registers, dense and sparse") {
-    def described(mnemonic: String) = {
-      val found = entry(PTXModel, None, mnemonic)
-      found.forms.flatMap(PTXModel.describe(found, _))
-    }
     val products = described("wgmma.mma_async") ++ described("wgmma.mma_async.sp")
     Vec(
       ".f16.f16.f16 ",
@@ -88,10 +86,6 @@ class NvidiaModelSuite extends Suite {
     )
     val dropped = products.find(product => !product.instance.contains("scaleD")).get.definition
     assert(dropped.parameters.exists(_.name == "c"), ScalaBackend.show(dropped))
-    def reason(mnemonic: String) = {
-      val found = entry(PTXModel, None, mnemonic)
-      PTXModel.unavailable(found, found.forms.head)
-    }
     Vec("wgmma.fence", "wgmma.commit_group", "wgmma.wait_group").foreach(mnemonic =>
       assertEquals(
         reason(mnemonic),

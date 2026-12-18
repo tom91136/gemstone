@@ -110,8 +110,7 @@ class MachineViewSuite extends Suite {
 
   test("sandbox success evidence shows PCs, registers and changed memory") {
     val recipe = SandboxRecipes.find(Language.SASS, "STG").getOrElse(fail("missing SASS STG recipe"))
-    val run    = SandboxRunner.run(recipe.program(Language.SASS, Some("sm_50")))
-      .fold(failure => fail(s"${failure.programPage}: ${failure.detail}"), identity)
+    val run    = sandbox(recipe.program(Language.SASS, Some("sm_50")))
     val report = SandboxEvidence.report(run)
 
     assert(report.complete)
@@ -125,8 +124,7 @@ class MachineViewSuite extends Suite {
 
   test("the PTX bulk copy recipe runs and shows PC and memory evidence") {
     val recipe = SandboxRecipes.find(Language.PTX, "cp.async.bulk").getOrElse(fail("missing PTX bulk copy recipe"))
-    val run    = SandboxRunner.run(recipe.program(Language.PTX, Some("sm_80")))
-      .fold(failure => fail(s"${failure.programPage}: ${failure.detail}"), identity)
+    val run    = sandbox(recipe.program(Language.PTX, Some("sm_80")))
     val report = SandboxEvidence.report(run)
 
     assert(report.complete)
@@ -137,8 +135,7 @@ class MachineViewSuite extends Suite {
   test("SPIR-V control recipes run through the real sandbox") {
     Vec("OpBranchConditional", "OpControlBarrier").foreach { name =>
       val recipe = SandboxRecipes.find(Language.SPIRV, name).getOrElse(fail(s"missing SPIR-V $name recipe"))
-      val run    = SandboxRunner.run(recipe.program(Language.SPIRV, None))
-        .fold(failure => fail(s"${failure.programPage}: ${failure.detail}"), identity)
+      val run    = sandbox(recipe.program(Language.SPIRV, None))
       assertEquals(run.failure, None, name)
       assert(run.complete, name)
       assert(run.pcs.nonEmpty, name)
@@ -147,8 +144,7 @@ class MachineViewSuite extends Suite {
 
   test("the AMDGPU barrier recipe runs") {
     val recipe = SandboxRecipes.find(Language.AMDGPU, "s_barrier").getOrElse(fail("missing AMDGPU barrier recipe"))
-    val run    = SandboxRunner.run(recipe.program(Language.AMDGPU, None))
-      .fold(failure => fail(s"${failure.programPage}: ${failure.detail}"), identity)
+    val run    = sandbox(recipe.program(Language.AMDGPU, None))
     assertEquals(run.failure, None)
     assert(run.complete)
     assert(run.pcs.nonEmpty)
