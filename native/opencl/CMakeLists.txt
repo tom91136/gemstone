@@ -110,11 +110,7 @@ if(BUILD_TESTING)
   gemstone_copy_test_data(gemstone_opencl_icd_vendors "${gemstone_opencl_vendors}/gemstone.icd")
   gemstone_discover_tests(gemstone_opencl_icd_vendors TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 30)
 
-  add_executable(gemstone_opencl_concurrent_atomics test/concurrent_atomics.cpp)
-  target_include_directories(gemstone_opencl_concurrent_atomics SYSTEM PRIVATE "${OPENCL_INCLUDE_DIR}")
-  target_compile_definitions(gemstone_opencl_concurrent_atomics PRIVATE CL_TARGET_OPENCL_VERSION=300)
-  gemstone_test_target(gemstone_opencl_concurrent_atomics)
-  target_link_libraries(gemstone_opencl_concurrent_atomics PRIVATE gemstone_opencl)
+  gemstone_opencl_test(gemstone_opencl_concurrent_atomics test/concurrent_atomics.cpp)
 
   add_executable(gemstone_opencl_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_opencl_process_exit)
