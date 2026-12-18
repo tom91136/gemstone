@@ -20,12 +20,9 @@ private object VMTensorMemory {
 
   /** The CTA of the issuing CTA's pair at `index`, 0 for the even one and 1 for the odd one. */
   def pairCta(context: VMContext, index: Int): Either[Fault, VMWorkgroup] = {
-    val rank    = (context.workgroup.clusterRank & ~1) + index
-    val cluster = context.workgroup.cluster
-    (if (rank < cluster.length) cluster(rank) else null) match {
-      case null               => Left(Fault.Backend(s"cta_group::2 needs CTA $rank of the pair in the cluster"))
-      case found: VMWorkgroup => Right(found)
-    }
+    val rank = (context.workgroup.clusterRank & ~1) + index
+    VMMachineOps.ctaAt(context, rank.toLong)
+      .toRight(Fault.Backend(s"cta_group::2 needs CTA $rank of the pair in the cluster"))
   }
 
   private def ctas(context: VMContext, pair: Boolean): Either[Fault, Vec[VMWorkgroup]] =

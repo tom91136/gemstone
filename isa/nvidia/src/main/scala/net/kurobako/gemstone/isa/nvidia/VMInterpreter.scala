@@ -554,6 +554,33 @@ private[isa] object VMInterpreter {
       )
     }
 
+  /** The cluster coordinates of each rank of a cluster `shape`, at `origin`. */
+  private def clusterGroups(origin: Coordinates, shape: Dimensions, size: Int): Vec[Coordinates] =
+    Vec.tabulate(size) { rank =>
+      Coordinates(
+        (origin.x.raw * shape.x.raw + rank                 % shape.x.raw).unsafe[Int >= 0],
+        (origin.y.raw * shape.y.raw + (rank / shape.x.raw) % shape.y.raw).unsafe[Int >= 0],
+        (origin.z.raw * shape.z.raw + rank / (shape.x.raw * shape.y.raw)).unsafe[Int >= 0]
+      )
+    }
+
+  /** Points a cluster's blocks at one another and readies the CTA-pair allocation mbarrier. */
+  private def clusterSetup(kernel: Kernel, blocks: Vec[Block]): Unit = {
+    val shared: Array[VMWorkgroup | Null] = Array.from(blocks.map(_.workgroup))
+    blocks.zipWithIndex.foreach { (block, rank) =>
+      block.workgroup.cluster = shared
+      block.workgroup.clusterRank = rank
+      // The driver readies the reserved mbarrier ptxas's CTA-pair tcgen05.alloc hands the address over with: the even
+      // CTA's has completed its first phase, so it allocates at once, and the odd CTA's awaits the hand-over.
+      kernel.pairAllocationBarrier.foreach { offset =>
+        MBarrier.create(1L).foreach { barrier =>
+          if (rank % 2 == 0) { val _ = barrier.arrive(count = 1L, expectedBytes = 0L) }
+          block.workgroup.mbarriers(VMAddressSpace.SharedBase + offset) = barrier
+        }
+      }
+    }
+  }
+
   /** Runs every cluster's workgroups on this thread, retaining cluster addressing and sweeping all members together. A
     * cooperative grid shares one driver workspace and grid barrier across all of its clusters.
     */
@@ -590,24 +617,8 @@ private[isa] object VMInterpreter {
             val origin = grid.groupCoordinates(index.toLong.unsafe[Long >= 0])
             val blocks = Vec.tabulate(size)(_ => Block(laneCount))
             val sync   = ClusterSync()
-            val groups = Vec.tabulate(size) { rank =>
-              Coordinates(
-                (origin.x.raw * shape.x.raw + rank                 % shape.x.raw).unsafe[Int >= 0],
-                (origin.y.raw * shape.y.raw + (rank / shape.x.raw) % shape.y.raw).unsafe[Int >= 0],
-                (origin.z.raw * shape.z.raw + rank / (shape.x.raw * shape.y.raw)).unsafe[Int >= 0]
-              )
-            }
-            val shared: Array[VMWorkgroup | Null] = Array.from(blocks.map(_.workgroup))
-            blocks.zipWithIndex.foreach { (block, rank) =>
-              block.workgroup.cluster = shared
-              block.workgroup.clusterRank = rank
-              kernel.pairAllocationBarrier.foreach { offset =>
-                MBarrier.create(1L).foreach { barrier =>
-                  if (rank % 2 == 0) { val _ = barrier.arrive(count = 1L, expectedBytes = 0L) }
-                  block.workgroup.mbarriers(VMAddressSpace.SharedBase + offset) = barrier
-                }
-              }
-            }
+            val groups = clusterGroups(origin, shape, size)
+            clusterSetup(kernel, blocks)
             val members = groups.zip(blocks).map((group, block) =>
               Execution(
                 kernel,
@@ -671,26 +682,8 @@ private[isa] object VMInterpreter {
         val blocks = borrow(laneCount, size)
         try {
           val sync   = ClusterSync()
-          val groups = Vec.tabulate(size) { rank =>
-            Coordinates(
-              (origin.x.raw * shape.x.raw + rank                 % shape.x.raw).unsafe[Int >= 0],
-              (origin.y.raw * shape.y.raw + (rank / shape.x.raw) % shape.y.raw).unsafe[Int >= 0],
-              (origin.z.raw * shape.z.raw + rank / (shape.x.raw * shape.y.raw)).unsafe[Int >= 0]
-            )
-          }
-          val shared: Array[VMWorkgroup | Null] = Array.from(blocks.map(_.workgroup))
-          blocks.zipWithIndex.foreach { (block, rank) =>
-            block.workgroup.cluster = shared
-            block.workgroup.clusterRank = rank
-            // The driver readies the reserved mbarrier ptxas's CTA-pair tcgen05.alloc hands the address over with: the
-            // even CTA's has completed its first phase, so it allocates at once, and the odd CTA's awaits the hand-over.
-            kernel.pairAllocationBarrier.foreach { offset =>
-              MBarrier.create(1L).foreach { barrier =>
-                if (rank % 2 == 0) { val _ = barrier.arrive(count = 1L, expectedBytes = 0L) }
-                block.workgroup.mbarriers(VMAddressSpace.SharedBase + offset) = barrier
-              }
-            }
-          }
+          val groups = clusterGroups(origin, shape, size)
+          clusterSetup(kernel, blocks)
           val members = groups.zip(blocks).map((group, block) =>
             Execution(
               kernel,
