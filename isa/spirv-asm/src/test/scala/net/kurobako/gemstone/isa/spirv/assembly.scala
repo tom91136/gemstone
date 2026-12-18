@@ -79,4 +79,19 @@ private object assembly extends munit.Assertions {
   /** Raw operands, only for modules that the assembler cannot express. */
   def operand(kind: OperandKind, values: Int*): Operand =
     Operand(kind, Vec.from(values.map(Word(_))).unsafe[NonEmpty[Vec[Word]]])
+
+  /** A coverage witness: the text around one instruction, and the values its operands take. */
+  case class Witness(prefix: String, opcode: String, operands: Vector[String], suffix: String) {
+    def text(values: Vector[String]): String = {
+      val name          = opcode.refine[NonEmpty[String]].fold(_ => fail(s"unknown opcode $opcode"), identity)
+      val shapes        = Instruction.definitionsFor(name).head.shapes
+      val hasResultType = shapes.headOption.exists(_.kind == OperandKind.IdResultType)
+      val hasResult     = shapes.lift(if (hasResultType) 1 else 0).exists(_.kind == OperandKind.IdResult)
+      val instruction   =
+        if (hasResultType && hasResult) s"${values(1)} = $opcode ${values(0)} ${values.drop(2).mkString(" ")}"
+        else if (hasResult) s"${values(0)} = $opcode ${values.drop(1).mkString(" ")}"
+        else s"$opcode ${values.mkString(" ")}"
+      s"$prefix$instruction$suffix"
+    }
+  }
 }

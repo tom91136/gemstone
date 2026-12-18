@@ -2,26 +2,10 @@ package net.kurobako.gemstone.isa.spirv
 
 import assembly.*
 import net.kurobako.gemstone.collection.*
-import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.testing.*
 
 class RuleCoverageSuite extends Suite {
-
-  private case class Witness(prefix: String, opcode: String, operands: Vector[String], suffix: String) {
-
-    def text(values: Vector[String]): String = {
-      val name          = opcode.refine[NonEmpty[String]].fold(_ => fail(s"unknown opcode $opcode"), identity)
-      val shapes        = Instruction.definitionsFor(name).head.shapes
-      val hasResultType = shapes.headOption.exists(_.kind == OperandKind.IdResultType)
-      val hasResult     = shapes.lift(if (hasResultType) 1 else 0).exists(_.kind == OperandKind.IdResult)
-      val instruction   =
-        if (hasResultType && hasResult) s"${values(1)} = $opcode ${values(0)} ${values.drop(2).mkString(" ")}"
-        else if (hasResult) s"${values(0)} = $opcode ${values.drop(1).mkString(" ")}"
-        else s"$opcode ${values.mkString(" ")}"
-      s"$prefix$instruction$suffix"
-    }
-  }
 
   private case class Case(
       opcode: String,
