@@ -244,30 +244,22 @@ std::optional<BufferRange> bufferRange(VkBuffer handle, VkDeviceSize offset, VkD
   if (buffer == buffers.end()) return std::nullopt;
   const auto length = rangeLength(buffer->second.size, offset, size);
   if (!length) return std::nullopt;
+  const auto range = [&](VkDeviceMemory memory, VkDeviceSize begin) -> std::optional<BufferRange> {
+    const auto found = memories.find(memory);
+    if (found == memories.end()) return std::nullopt;
+    const auto bytes = found->second->bytes;
+    if (begin > bytes.size() || *length > bytes.size() - begin) return std::nullopt;
+    return BufferRange{.memory = memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+  };
   if (buffer->second.sparse) {
     gatherSparse(buffer->second);
-    const auto memory = memories.find(buffer->second.memory);
-    if (memory == memories.end()) return std::nullopt;
-    const auto begin = buffer->second.offset + offset;
-    const auto bytes = memory->second->bytes;
-    if (begin > bytes.size() || *length > bytes.size() - begin) return std::nullopt;
-    return BufferRange{.memory = buffer->second.memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+    return range(buffer->second.memory, buffer->second.offset + offset);
   }
   for (const auto &binding : buffer->second.bindings) {
     if (offset < binding.offset || *length > binding.size - (offset - binding.offset)) continue;
-    const auto memory = memories.find(binding.memory);
-    if (memory == memories.end()) continue;
-    const auto begin = binding.memoryOffset + (offset - binding.offset);
-    const auto bytes = memory->second->bytes;
-    if (begin > bytes.size() || *length > bytes.size() - begin) continue;
-    return BufferRange{.memory = binding.memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+    if (const auto found = range(binding.memory, binding.memoryOffset + (offset - binding.offset))) return found;
   }
-  const auto memory = memories.find(buffer->second.memory);
-  if (memory == memories.end()) return std::nullopt;
-  const auto begin = buffer->second.offset + offset;
-  const auto bytes = memory->second->bytes;
-  if (begin > bytes.size() || *length > bytes.size() - begin) return std::nullopt;
-  return BufferRange{.memory = buffer->second.memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+  return range(buffer->second.memory, buffer->second.offset + offset);
 }
 
 namespace {
