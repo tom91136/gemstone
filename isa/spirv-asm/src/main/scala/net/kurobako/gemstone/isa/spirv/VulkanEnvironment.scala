@@ -105,7 +105,7 @@ private[spirv] final class VulkanFacts private (
   def hasMemberDecoration(structure: Int, member: Int, decoration: Long): Boolean =
     facts.decorations.hasMember(structure, member, decoration)
 
-  def decorationApplications: Vec[VulkanFacts.DecorationApplication] =
+  lazy val decorationApplications: Vec[VulkanFacts.DecorationApplication] =
     Vec.from((0 until facts.idBound).flatMap(id =>
       facts.decorations.of(id).map(applied =>
         VulkanFacts.DecorationApplication(id, applied.member, applied.decoration, applied.parameters)
