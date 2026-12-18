@@ -38,6 +38,14 @@ object RewrittenCubinRunner {
   private def failed[A](result: Either[String, A]): A =
     result.fold(error => throw IllegalArgumentException(error), identity)
 
+  /** What the cost of `replacement` in `window` is against that of the instructions it replaces. */
+  private def predicted[I](window: Window, original: Vec[I], replacement: Vec[I])(
+      cost: (Window, Vec[I]) => Either[String, AMDGPUBlockCost.Cost]
+  ): Either[String, String] = for {
+    before <- cost(window, original)
+    after  <- cost(window, replacement)
+  } yield f"shifts ${after.shift} bytes: ${after.cycles}%.2f from ${before.cycles}%.2f cycles (${after.source.kind})"
+
   def main(arguments: Array[String]): Unit = {
     if (arguments.length < 7) throw IllegalArgumentException(usage)
     val Array(path, kernel, target, output, first, last) = arguments.take(6)
@@ -85,15 +93,12 @@ object RewrittenCubinRunner {
         }
         val cost       = failed(SASSBlockCost.of(image, kernel, target, launch))
         val rewritten  = failed(cost.rewritten(window, replacement))
-        val prediction = for {
-          before <- cost.cost(window, code.slice(window.first, window.last + 1))
-          after  <- cost.cost(window, replacement)
-        } yield f"shifts ${after.shift} bytes: ${after.cycles}%.2f from ${before.cycles}%.2f cycles " +
-          f"(${after.source.kind})"
+        val prediction = predicted(window, code.slice(window.first, window.last + 1), replacement)(cost.cost)
         (rewritten, prediction)
       } else {
-        val code   = failed(AMDGPUModel.staticCode(image, kernel))._3
-        val graph  = failed(AMDGPUModel.staticCode(image, kernel))._1
+        val found  = failed(AMDGPUModel.staticCode(image, kernel))
+        val code   = found._3
+        val graph  = found._1
         val window = Window(
           graph.blocks.indexWhere(block => block.first <= at && at <= block.last),
           at,
@@ -104,11 +109,7 @@ object RewrittenCubinRunner {
         val replacement = Vec.from(specText.split('|')).filter(_.nonEmpty)
         val cost        = failed(AMDGPUBlockCost.of(image, kernel, target, launch))
         val rewritten   = failed(cost.rewritten(window, replacement))
-        val prediction  = for {
-          before <- cost.cost(window, code.slice(window.first, window.last + 1))
-          after  <- cost.cost(window, replacement)
-        } yield f"shifts ${after.shift} bytes: ${after.cycles}%.2f from ${before.cycles}%.2f cycles " +
-          f"(${after.source.kind})"
+        val prediction  = predicted(window, code.slice(window.first, window.last + 1), replacement)(cost.cost)
         (rewritten, prediction)
       }
     Files.write(Path.of(output), rewritten.toArray)
