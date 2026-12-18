@@ -88,18 +88,6 @@ struct Registry {
   std::map<uint64_t, std::unique_ptr<Physical>> physicals;
   uint64_t nextPhysical = 1;
 
-  static gemstone::platform::SharedMemory createDescriptor(const char *name, size_t size) {
-    return gemstone::platform::createSharedMemory(name, size);
-  }
-
-  static bool mapDescriptor(uintptr_t address, size_t size, gemstone::platform::SharedMemory descriptor, size_t offset) {
-    return gemstone::platform::mapSharedMemory(descriptor, address, size, offset, gemstone::platform::Protection::ReadWrite);
-  }
-
-  static bool mapAnonymous(uintptr_t address, size_t size, gemstone::platform::Protection protection) {
-    return gemstone::platform::mapRange(address, size, protection);
-  }
-
   [[nodiscard]] std::pair<uintptr_t, Reservation *> reservationEntry(uintptr_t address) { return detail::entry(reservations, address); }
 
   [[nodiscard]] std::pair<uintptr_t, const Reservation *> reservationEntry(uintptr_t address) const {
@@ -176,7 +164,7 @@ struct Registry {
 
   Status create(const char *name, size_t size, uintptr_t owner, uint64_t *handle) {
     if (!handle || size == 0) return Status::InvalidValue;
-    const auto descriptor = createDescriptor(name, size);
+    const auto descriptor = gemstone::platform::createSharedMemory(name, size);
     if (descriptor == gemstone::platform::InvalidSharedMemory) return Status::OutOfMemory;
     auto record = std::make_unique<Physical>();
     record->descriptor = descriptor;
@@ -215,8 +203,8 @@ struct Registry {
     if (!record || record->owner != owner) return Status::InvalidHandle;
     if (!spans(size, offset, 0, record->size)) return Status::InvalidValue;
     if (detail::overlaps(reservation->mappings, address, size)) return Status::InvalidValue;
-    if (!mapDescriptor(address, size, record->descriptor, offset)) {
-      mapAnonymous(address, size, gemstone::platform::Protection::None);
+    if (!gemstone::platform::mapSharedMemory(record->descriptor, address, size, offset, gemstone::platform::Protection::ReadWrite)) {
+      gemstone::platform::mapRange(address, size, gemstone::platform::Protection::None);
       return Status::OutOfMemory;
     }
     reservation->mappings.emplace(address, Mapping{.size = size, .offset = offset, .physical = handle});
@@ -231,7 +219,7 @@ struct Registry {
     if (found == reservation->mappings.end() || found->second.size != size) return Status::NotMapped;
     const auto record = physicals.find(found->second.physical);
     gemstone::platform::unmapRange(address, size);
-    if (!mapAnonymous(address, size, gemstone::platform::Protection::None)) return Status::InvalidValue;
+    if (!gemstone::platform::mapRange(address, size, gemstone::platform::Protection::None)) return Status::InvalidValue;
     if (handle) *handle = found->second.physical;
     bool gone = false;
     if (record != physicals.end()) {
