@@ -393,12 +393,18 @@ private object VMMemory {
       named != 0L || (semantics & (WorkgroupMemorySemantics | SubgroupMemorySemantics)) == 0L
     }
 
+    private def acquires(semantics: Long): Boolean =
+      (semantics & (AcquireSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
+
+    private def releases(semantics: Long): Boolean =
+      (semantics & (ReleaseSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
+
     /** The scope and semantics operands of the atomic the next access belongs to. */
     def ordered(scope: Long, semantics: Long): Unit = {
       orderScope = deviceScope(scope)
       val reaches = reachesGlobal(semantics)
-      orderAcquire = reaches && (semantics & (AcquireSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
-      orderRelease = reaches && (semantics & (ReleaseSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
+      orderAcquire = reaches && acquires(semantics)
+      orderRelease = reaches && releases(semantics)
     }
 
     /** An `OpMemoryBarrier` at `scope` with `semantics`. */
@@ -406,8 +412,8 @@ private object VMMemory {
       if (global != null && reachesGlobal(semantics)) {
         val sequential = (semantics & SequentialSemantics) != 0L
         global.nn.fence(
-          acquire = sequential || (semantics & (AcquireSemantics | AcquireReleaseSemantics)) != 0L,
-          release = sequential || (semantics & (ReleaseSemantics | AcquireReleaseSemantics)) != 0L,
+          acquire = acquires(semantics),
+          release = releases(semantics),
           sequential = sequential,
           deviceScope(scope)
         )
