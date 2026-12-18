@@ -27,11 +27,8 @@ object LaunchRecording {
       lanes: Int > 0,
       groups: Int > 0,
       arguments: Vec[LaunchArgument]
-  ): Either[String, ProfileStream] = for {
-    name   <- function.refine[NonEmpty[String]].left.map(_ => s"no $language kernel '$function'")
-    loaded <- ProgramRun.load(ProgramListing.Image(language, image, None))
-    stream <- Using.resource(loaded)(launched(_, name, lanes, groups, arguments))
-  } yield stream
+  ): Either[String, ProfileStream] =
+    withKernel(language, image, function)(launched(_, _, lanes, groups, arguments))
 
   /** The kernel arguments `values` bind to over `memory`. */
   def bind(
@@ -40,11 +37,17 @@ object LaunchRecording {
       function: String,
       memory: ArrayMemory,
       values: Vec[LaunchArgument]
-  ): Either[String, Vec[KernelTask.Argument]] = for {
+  ): Either[String, Vec[KernelTask.Argument]] =
+    withKernel(language, image, function)(bound(_, _, memory, values))
+
+  /** The kernel `function` of `image`, loaded for `use` and closed after it. */
+  private def withKernel[A](language: Language, image: Vec[Byte], function: String)(
+      use: (ProgramRun.Loaded, NonEmpty[String]) => Either[String, A]
+  ): Either[String, A] = for {
     name   <- function.refine[NonEmpty[String]].left.map(_ => s"no $language kernel '$function'")
     loaded <- ProgramRun.load(ProgramListing.Image(language, image, None))
-    bound  <- Using.resource(loaded)(bound(_, name, memory, values))
-  } yield bound
+    found  <- Using.resource(loaded)(use(_, name))
+  } yield found
 
   private def launched(
       loaded: ProgramRun.Loaded,
