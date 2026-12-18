@@ -389,7 +389,7 @@ object SPIRVRulesL2Arithmetic {
         all(
           valueIs(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating))),
           Predicate.Relates(TypeRef.TargetScalar, TypeRef.ResultComponent, TypeAspect.Type, true),
-          Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
+          sameCountAsResult
         ),
         cite(
           arithmetic,
@@ -461,7 +461,7 @@ object SPIRVRulesL2Arithmetic {
         all(
           valueIs(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating))),
           Predicate.Relates(TypeRef.TargetScalar, TypeRef.ResultScalar, TypeAspect.Type, true),
-          Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true),
+          sameCountAsResult,
           Predicate.Relates(TypeRef.TargetComponent, TypeRef.Operand("LeftMatrix"), TypeAspect.ComponentCount, true)
         ),
         cite(
@@ -498,7 +498,7 @@ object SPIRVRulesL2Arithmetic {
         all(
           valueIs(TypeClass.VectorOf(TypeClass.Floating)),
           Predicate.Relates(TypeRef.TargetComponent, TypeRef.ResultScalar, TypeAspect.Type, true),
-          Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
+          sameCountAsResult
         ),
         cite(
           arithmetic,

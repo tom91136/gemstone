@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVPredicates.all
+import net.kurobako.gemstone.codegen.SPIRVPredicates.relates
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.ExtInstRule
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -43,13 +44,6 @@ object SPIRVRulesExtInstGlsl {
 
   private def integerOf(components: Vector[Long], widths: Vector[Long]): Predicate =
     Predicate.Shape(Vector(TypeClass.Integer), components, widths, -1L)
-
-  private def relates(
-      left: TypeRef,
-      right: TypeRef,
-      aspect: TypeAspect = TypeAspect.ComponentCount
-  ): Predicate =
-    Predicate.Relates(left, right, aspect, equal = true)
 
   private def sameOperand(instruction: String, index: Int, operand: String, quote: String): ExtInstRule =
     rule(instruction, index, operand, all(float, same), quote, "Type")

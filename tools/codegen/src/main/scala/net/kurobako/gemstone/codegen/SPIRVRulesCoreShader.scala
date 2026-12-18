@@ -1,11 +1,10 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesCoreShader {
 
@@ -17,9 +16,6 @@ object SPIRVRulesCoreShader {
 
   private val floating32 =
     Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L), -1L)
-
-  private val sameTypeAsResult =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)
 
   private val derivativeOpcodes = Vector("OpDPdx", "OpDPdy", "OpFwidth")
 
@@ -62,7 +58,7 @@ object SPIRVRulesCoreShader {
           Rule(
             opcode,
             "P",
-            sameTypeAsResult,
+            sameAsResult,
             Citation.core(
               derivativeInstructions,
               opcode,

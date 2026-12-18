@@ -1,10 +1,9 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesL2ControlFlow {
 
@@ -46,7 +45,7 @@ object SPIRVRulesL2ControlFlow {
       Rule(
         "OpPhi",
         "Variable, Parent, ...",
-        Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, equal = true),
+        sameAsResult,
         cite("OpPhi", "All Variables must have a type matching Result Type."),
         name = "OpPhi.Variable.Type"
       ),

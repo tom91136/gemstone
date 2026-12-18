@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.typeIs
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -26,8 +27,6 @@ object SPIRVRulesBindless {
   private def rule(opcode: String, operand: String, predicate: Predicate, citation: Citation): Rule =
     Rule(opcode, operand, predicate, citation)
 
-  private def typeOf(classes: TypeClass*): Predicate = Predicate.TypeOf(classes.toVector)
-
   private val integerShape =
     Predicate.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector.empty[Long], -1L)
 
@@ -36,19 +35,19 @@ object SPIRVRulesBindless {
       rule(
         "OpConvertUToImageNV",
         "IdResultType",
-        typeOf(TypeClass.Image),
+        typeIs(TypeClass.Image),
         bindless("OpConvertUToImageNV", "Result Type must be of type OpTypeImage")
       ),
       rule(
         "OpConvertUToSamplerNV",
         "IdResultType",
-        typeOf(TypeClass.Sampler),
+        typeIs(TypeClass.Sampler),
         bindless("OpConvertUToSamplerNV", "Result Type is of type OpTypeSampler")
       ),
       rule(
         "OpConvertUToSampledImageNV",
         "IdResultType",
-        typeOf(TypeClass.SampledImage),
+        typeIs(TypeClass.SampledImage),
         bindless("OpConvertUToSampledImageNV", "Result Type is of type OpTypeSampledImage")
       ),
       rule(
@@ -117,7 +116,7 @@ object SPIRVRulesBindless {
         "OpUntypedImageTexelPointerEXT",
         "IdResultType",
         Predicate.All(
-          Vector(typeOf(TypeClass.UntypedPointer), Predicate.PointerStorageClass(Vector("Image")))
+          Vector(typeIs(TypeClass.UntypedPointer), Predicate.PointerStorageClass(Vector("Image")))
         ),
         heap(
           "OpUntypedImageTexelPointerEXT",
@@ -129,7 +128,7 @@ object SPIRVRulesBindless {
         "ImageType",
         Predicate.All(
           Vector(
-            typeOf(TypeClass.Image),
+            typeIs(TypeClass.Image),
             Predicate.Not(
               Predicate.Image(
                 sampledImage = false,

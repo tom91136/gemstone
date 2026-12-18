@@ -8,6 +8,9 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 private[codegen] object SPIRVPredicates {
   def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
+  def relates(left: TypeRef, right: TypeRef, aspect: TypeAspect = TypeAspect.ComponentCount): Predicate =
+    Predicate.Relates(left, right, aspect, equal = true)
+
   def typeIs(classes: TypeClass*): Predicate = Predicate.TypeOf(classes.toVector)
 
   def valueIs(classes: TypeClass*): Predicate = Predicate.ValueOf(classes.toVector)

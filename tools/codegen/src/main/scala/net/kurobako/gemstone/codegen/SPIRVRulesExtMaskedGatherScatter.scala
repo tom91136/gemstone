@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVPredicates.all
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameCountAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -20,9 +21,6 @@ object SPIRVRulesExtMaskedGatherScatter {
   private val pointerVector = Predicate.ValueOf(Vector(TypeClass.VectorOf(TypeClass.Pointer)))
   private val boolVector    = Predicate.ValueOf(Vector(TypeClass.VectorOf(TypeClass.Bool)))
 
-  private val sameComponentsAsResult =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
-
   val families: Vector[(String, Vector[Rule])] = Vector(
     "extMaskedGatherScatter" -> Vector(
       rule(
@@ -34,7 +32,7 @@ object SPIRVRulesExtMaskedGatherScatter {
       rule(
         "OpMaskedGatherINTEL",
         "Mask",
-        all(boolVector, sameComponentsAsResult),
+        all(boolVector, sameCountAsResult),
         "Mask is a vector of boolean values with the same number of elements as the Result Type."
       ),
       rule(

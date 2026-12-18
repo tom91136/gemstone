@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
@@ -108,7 +109,7 @@ object SPIRVRulesExtCooperativeMatrix2 {
       rule(
         "OpCooperativeMatrixLoadTensorNV",
         "Object",
-        Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true),
+        sameAsResult,
         cite(memory, "OpCooperativeMatrixLoadTensorNV", "It must have the same type as Result Type.")
       ),
       rule(

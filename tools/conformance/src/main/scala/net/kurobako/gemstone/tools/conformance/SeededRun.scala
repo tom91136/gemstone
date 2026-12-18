@@ -223,9 +223,7 @@ object SeededRun {
   }
 
   def compare(runs: Vector[Run], scheduleFailures: Vector[ScheduleFailure] = Vector.empty): Comparison = {
-    val first = runs.headOption.map(_.cases).getOrElse(Vector.empty)
-    val names =
-      runs.foldLeft(first.map(_.name))((all, run) => all ++ run.cases.map(_.name).filterNot(all.contains))
+    val names  = runs.flatMap(_.cases.map(_.name)).distinct
     val lookup = runs.map(run => run.schedule -> run.cases.map(c => c.name -> c).toMap).toMap
     val cases  = names.map { name =>
       val results  = runs.map(run => run.schedule -> lookup(run.schedule).get(name).fold(Status.Missing)(_.status))
@@ -376,7 +374,7 @@ object SeededRun {
       val skipped = children.collectFirst { case e: Element if e.getTagName == "skipped" => e }
       val output  = children.collectFirst { case e: Element if e.getTagName == "system-out" => e.getTextContent }
       val status  = if (failure.nonEmpty) Status.Failed else if (skipped.nonEmpty) Status.Skipped else Status.Passed
-      val message = failure.orElse(skipped).map(_.getAttribute("message")).getOrElse("") + output.fold("")(normalise)
+      val message = failure.orElse(skipped).map(_.getAttribute("message")).getOrElse("") + output.getOrElse("")
       CaseResult(name, parts(0), parts(1), status, normalise(message), Vector.empty)
     }
   }

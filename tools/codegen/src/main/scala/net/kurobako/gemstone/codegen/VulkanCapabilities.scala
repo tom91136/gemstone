@@ -140,9 +140,9 @@ object VulkanCapabilities {
       val name    = element.getAttribute("name")
       if (element.getAttribute("category") == "struct" && !provisional.contains(name)) {
         val members = children(element, "member").flatMap { member =>
-          val memberName  = children(member, "name").headOption.map(_.getTextContent.trim)
-          val kind        = children(member, "type").headOption.map(_.getTextContent.trim)
           val nameElement = children(member, "name").headOption
+          val memberName  = nameElement.map(_.getTextContent.trim)
+          val kind        = children(member, "type").headOption.map(_.getTextContent.trim)
           val tail        = nameElement.map { name =>
             val builder                         = StringBuilder()
             @tailrec def walk(node: Node): Unit = Option(node) match {

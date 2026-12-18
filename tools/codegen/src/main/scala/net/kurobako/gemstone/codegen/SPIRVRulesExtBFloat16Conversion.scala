@@ -1,13 +1,12 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVPredicates.all
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameCountAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtBFloat16Conversion {
 
@@ -22,9 +21,6 @@ object SPIRVRulesExtBFloat16Conversion {
 
   private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
     Rule(opcode, operand, predicate, cite(opcode, quote))
-
-  private val sameComponentsAsResult =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.ComponentCount, true)
 
   private val integer16 =
     Predicate.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(16L), -1L)
@@ -43,7 +39,7 @@ object SPIRVRulesExtBFloat16Conversion {
       rule(
         "OpConvertFToBF16INTEL",
         "Float Value",
-        all(floating32, sameComponentsAsResult),
+        all(floating32, sameCountAsResult),
         "Float Value must be a scalar or vector of floating-point type. It must have the same number of components as Result Type. The component width must be 32 bits."
       ),
       rule(
@@ -55,7 +51,7 @@ object SPIRVRulesExtBFloat16Conversion {
       rule(
         "OpConvertBF16ToFINTEL",
         "BFloat16 Value",
-        all(integer16, sameComponentsAsResult),
+        all(integer16, sameCountAsResult),
         "BFloat16 Value must be a scalar or vector of integer type, which is interpreted as a bfloat16. The type must have the same number of components as Result Type. The component width must be 16 bits."
       )
     )

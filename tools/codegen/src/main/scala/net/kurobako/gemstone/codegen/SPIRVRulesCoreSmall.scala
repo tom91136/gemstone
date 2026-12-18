@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVPredicates.all
+import net.kurobako.gemstone.codegen.SPIRVPredicates.sameAsResult
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -19,9 +20,6 @@ object SPIRVRulesCoreSmall {
   private def cite(section: String, opcode: String, quote: String): Citation =
     Citation.core(section, opcode, quote)
 
-  private def sameTypeAsResult: Predicate =
-    Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, true)
-
   private val integerScalar32 = Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)
 
   private val derivativeOpcodes =
@@ -36,7 +34,7 @@ object SPIRVRulesCoreSmall {
       Rule(
         opcode,
         "P",
-        sameTypeAsResult,
+        sameAsResult,
         cite(derivativeInstructions, opcode, "The type of P must be the same as Result Type.")
       )
     ),
