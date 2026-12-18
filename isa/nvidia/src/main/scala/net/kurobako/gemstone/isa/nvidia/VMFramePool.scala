@@ -84,57 +84,49 @@ private class VMFramePool(laneCount: Int in 1 ~ 1024) extends VMLanes.Source {
   }
 
   // an idle lane of the other kind is dropped, so a launch never meets a lane that reports when it should not
-  private def reusePlain(
+  private inline def reuse(
       lane: WorkgroupLane,
       registerCount: Int >= 0,
       predicateCount: Int >= 0
-  ): VMLane | Null =
+  )(inline select: VMLane => VMLane | Null): VMLane | Null =
     idle(lane.raw) match {
       case lanes: mutable.ArrayBuffer[VMLane] if lanes.nonEmpty =>
-        val reused = lanes.remove(lanes.size - 1)
-        reused match {
-          case _: VMObservedLane => null
-          case _                 =>
+        select(lanes.remove(lanes.size - 1)) match {
+          case null   => null
+          case reused =>
             reused.reserve(registerCount, predicateCount)
             reused
         }
       case _ => null
     }
 
+  private def reusePlain(
+      lane: WorkgroupLane,
+      registerCount: Int >= 0,
+      predicateCount: Int >= 0
+  ): VMLane | Null = reuse(lane, registerCount, predicateCount) {
+    case _: VMObservedLane => null
+    case other             => other
+  }
+
   private def reuseObserved(
       lane: WorkgroupLane,
       registerCount: Int >= 0,
       predicateCount: Int >= 0
-  ): VMLane | Null =
-    idle(lane.raw) match {
-      case lanes: mutable.ArrayBuffer[VMLane] if lanes.nonEmpty =>
-        val reused = lanes.remove(lanes.size - 1)
-        reused match {
-          case _: VMStrictLane          => null
-          case observed: VMObservedLane =>
-            observed.reserve(registerCount, predicateCount)
-            observed
-          case _ => null
-        }
-      case _ => null
-    }
+  ): VMLane | Null = reuse(lane, registerCount, predicateCount) {
+    case _: VMStrictLane          => null
+    case observed: VMObservedLane => observed
+    case _                        => null
+  }
 
   private def reuseStrict(
       lane: WorkgroupLane,
       registerCount: Int >= 0,
       predicateCount: Int >= 0
-  ): VMLane | Null =
-    idle(lane.raw) match {
-      case lanes: mutable.ArrayBuffer[VMLane] if lanes.nonEmpty =>
-        val reused = lanes.remove(lanes.size - 1)
-        reused match {
-          case strict: VMStrictLane =>
-            strict.reserve(registerCount, predicateCount)
-            strict
-          case _ => null
-        }
-      case _ => null
-    }
+  ): VMLane | Null = reuse(lane, registerCount, predicateCount) {
+    case strict: VMStrictLane => strict
+    case _                    => null
+  }
 
   def give(lane: WorkgroupLane, cleared: VMLane): Unit = idle(lane.raw) match {
     case lanes: mutable.ArrayBuffer[VMLane] => lanes += cleared
