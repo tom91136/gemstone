@@ -2,6 +2,7 @@ package net.kurobako.gemstone.rpc
 
 import java.util.concurrent.locks.ReentrantLock
 import net.kurobako.gemstone.*
+import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.concurrent.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
@@ -29,13 +30,6 @@ class IpcExports(epoch: Long = scala.util.Random.nextLong()) {
 
   private def token(id: Long, size: Long): Long = mix(mix(epoch ^ id) ^ size)
 
-  private def put(bytes: Array[Byte], at: Int, value: Long): Unit =
-    for (index <- 0 until 8) bytes(at + index) = (value >>> (8 * index)).toByte
-
-  private def get(bytes: Vec[Byte], at: Int): Long = (0 until 8).foldLeft(0L)((acc, index) =>
-    acc | ((bytes(at + index) & 0xffL) << (8 * index))
-  )
-
   private[rpc] def exported(storage: StoredAllocation.Storage): Vec[Byte] = {
     val record = lock.withLock {
       Option(ids.get(storage)).getOrElse {
@@ -47,10 +41,10 @@ class IpcExports(epoch: Long = scala.util.Random.nextLong()) {
       }
     }
     val bytes = Array.ofDim[Byte](IpcExports.HandleBytes)
-    put(bytes, 0, IpcExports.Magic)
-    put(bytes, 8, record.id)
-    put(bytes, 16, storage.size)
-    put(bytes, 24, token(record.id, storage.size))
+    LittleEndian.write(IpcExports.Magic, bytes, 0, 8)
+    LittleEndian.write(record.id, bytes, 8, 8)
+    LittleEndian.write(storage.size, bytes, 16, 8)
+    LittleEndian.write(token(record.id, storage.size), bytes, 24, 8)
     Vec.unsafeWrapArray(bytes)
   }
 
@@ -60,12 +54,13 @@ class IpcExports(epoch: Long = scala.util.Random.nextLong()) {
 
   /** The storage a handle names, retained for the caller. */
   private[rpc] def opened(handle: Vec[Byte]): Either[ExecutionFailure, StoredAllocation.Storage] =
-    if (handle.length != IpcExports.HandleBytes || get(handle, 0) != IpcExports.Magic)
+    if (handle.length != IpcExports.HandleBytes || LittleEndian.decode(handle, 0, 8) != IpcExports.Magic)
       Left(ExecutionFailure.InvalidRequest("malformed IPC memory handle"))
     else
       lock.withLock {
-        records.get(get(handle, 8)).filter { record =>
-          get(handle, 16) == (record.storage.size: Long) && get(handle, 24) == token(record.id, record.storage.size)
+        records.get(LittleEndian.decode(handle, 8, 8)).filter { record =>
+          LittleEndian.decode(handle, 16, 8) == (record.storage.size: Long) &&
+          LittleEndian.decode(handle, 24, 8) == token(record.id, record.storage.size)
         } match {
           case Some(record) => record.storage.retain(); Right(record.storage)
           case None         => Left(ExecutionFailure.NotFound("IPC memory handle is not valid"))
