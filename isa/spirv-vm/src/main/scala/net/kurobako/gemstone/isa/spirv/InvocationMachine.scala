@@ -435,19 +435,23 @@ private object InvocationMachine {
         ))
     }
 
+  private inline def addressed[A](values: InvocationValues, pointer: Int)(inline body: Pointer => Flow[A]): Flow[A] =
+    address(values, pointer) match {
+      case Left(error)   => Left(error)
+      case Right(source) => body(source)
+    }
+
   inline def loadScalar(execution: InvocationState, pointer: Int, size: Int in 1 ~ 8, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)   => Left(error)
-    case Right(source) =>
-      if (execution.memory.readLocalScalar(source, size, execution.values.scalars, target)) next
-      else if (execution.memory.readScalarAtInto(source, 0L, size, execution.values.scalars, target)) next
-      else execution.memory.readScalar(source, size) match {
-        case Left(error)   => Left(error)
-        case Right(loaded) =>
-          execution.values.updateScalar(target, typeId, loaded)
-          next
-      }
+  ): Flow[Unit] = addressed(execution.values, pointer) { source =>
+    if (execution.memory.readLocalScalar(source, size, execution.values.scalars, target)) next
+    else if (execution.memory.readScalarAtInto(source, 0L, size, execution.values.scalars, target)) next
+    else execution.memory.readScalar(source, size) match {
+      case Left(error)   => Left(error)
+      case Right(loaded) =>
+        execution.values.updateScalar(target, typeId, loaded)
+        next
+    }
   }
 
   inline def loadAddress(
@@ -458,56 +462,50 @@ private object InvocationMachine {
       instruction: Instruction
   )(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)   => Left(error)
-    case Right(source) => loadPointer(execution.values.program, execution.memory, source, typeId) match {
-        case Left(error)  => Left(located(error, execution, instruction))
-        case Right(value) =>
-          execution.values.update(target, value)
-          next
-      }
+  ): Flow[Unit] = addressed(execution.values, pointer) { source =>
+    loadPointer(execution.values.program, execution.memory, source, typeId) match {
+      case Left(error)  => Left(located(error, execution, instruction))
+      case Right(value) =>
+        execution.values.update(target, value)
+        next
+    }
   }
 
   inline def loadValue(execution: InvocationState, pointer: Int, target: Int, typeId: Int, size: Int >= 0)(
       inline next: => Flow[Unit]
   ): Flow[Unit] = {
     val program = execution.values.program
-    address(execution.values, pointer) match {
-      case Left(error)   => Left(error)
-      case Right(source) =>
-        val loaded =
-          if (mappedMatrixStorage(program, source))
-            loadMatrixStorage(program, execution.memory, source).map(retag(_, typeId))
-          else execution.memory.read(source, size).flatMap(program.decode(typeId, _))
-        loaded match {
-          case Left(error)  => Left(error)
-          case Right(value) =>
-            execution.values.update(target, value)
-            next
-        }
+    addressed(execution.values, pointer) { source =>
+      val loaded =
+        if (mappedMatrixStorage(program, source))
+          loadMatrixStorage(program, execution.memory, source).map(retag(_, typeId))
+        else execution.memory.read(source, size).flatMap(program.decode(typeId, _))
+      loaded match {
+        case Left(error)  => Left(error)
+        case Right(value) =>
+          execution.values.update(target, value)
+          next
+      }
     }
   }
 
   inline def loadHandle(execution: InvocationState, pointer: Int, target: Int, typeId: Int, pointee: Int)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)   => Left(error)
-    case Right(source) =>
-      val handle = if (pointee >= 0) source.copy(pointee = pointee) else source
-      execution.values.update(target, VMValue.Address(typeId, handle))
-      next
+  ): Flow[Unit] = addressed(execution.values, pointer) { source =>
+    val handle = if (pointee >= 0) source.copy(pointee = pointee) else source
+    execution.values.update(target, VMValue.Address(typeId, handle))
+    next
   }
 
   inline def loadSampled(execution: InvocationState, pointer: Int, target: Int, typeId: Int, imageType: Int)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)   => Left(error)
-    case Right(source) => ImageOps.sampledImage(execution.memory, source, imageType) match {
-        case Left(error)  => Left(error)
-        case Right(image) =>
-          execution.values.update(target, VMValue.Address(typeId, image))
-          next
-      }
+  ): Flow[Unit] = addressed(execution.values, pointer) { source =>
+    ImageOps.sampledImage(execution.memory, source, imageType) match {
+      case Left(error)  => Left(error)
+      case Right(image) =>
+        execution.values.update(target, VMValue.Address(typeId, image))
+        next
+    }
   }
 
   inline def storeScalar(
@@ -518,12 +516,11 @@ private object InvocationMachine {
       instruction: Instruction
   )(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)   => Left(error)
-    case Right(target) => execution.memory.writeScalar(target, execution.values.scalars(source), size) match {
-        case Left(error) => Left(locatedFault(error, execution, instruction))
-        case Right(())   => next
-      }
+  ): Flow[Unit] = addressed(execution.values, pointer) { target =>
+    execution.memory.writeScalar(target, execution.values.scalars(source), size) match {
+      case Left(error) => Left(locatedFault(error, execution, instruction))
+      case Right(())   => next
+    }
   }
 
   inline def storeValue(execution: InvocationState, pointer: Int, source: Int, instruction: Instruction)(
@@ -531,23 +528,21 @@ private object InvocationMachine {
   ): Flow[Unit] = {
     val values  = execution.values
     val program = values.program
-    address(values, pointer) match {
-      case Left(error)   => Left(error)
-      case Right(target) =>
-        val stored = values.get(source) match {
-          case Some(VMValue.Address(sourceType, value)) =>
-            storePointer(program, execution.memory, target, sourceType, value)
-          case Some(value: VMValue.Bits) if mappedMatrixStorage(program, target) =>
-            storeMatrixStorage(program, execution.memory, target, value)
-          case Some(value) => program.encode(value).flatMap(
-              execution.memory.write(target, _).left.map(locatedFault(_, execution, instruction))
-            )
-          case None => Left(undefined(source))
-        }
-        stored match {
-          case Left(error) => Left(error)
-          case Right(())   => next
-        }
+    addressed(values, pointer) { target =>
+      val stored = values.get(source) match {
+        case Some(VMValue.Address(sourceType, value)) =>
+          storePointer(program, execution.memory, target, sourceType, value)
+        case Some(value: VMValue.Bits) if mappedMatrixStorage(program, target) =>
+          storeMatrixStorage(program, execution.memory, target, value)
+        case Some(value) => program.encode(value).flatMap(
+            execution.memory.write(target, _).left.map(locatedFault(_, execution, instruction))
+          )
+        case None => Left(undefined(source))
+      }
+      stored match {
+        case Left(error) => Left(error)
+        case Right(())   => next
+      }
     }
   }
 
@@ -558,22 +553,19 @@ private object InvocationMachine {
   )(inline next: => Flow[Unit]): Flow[Unit] = {
     val values  = execution.values
     val program = values.program
-    address(values, target) match {
-      case Left(error)        => Left(error)
-      case Right(destination) => address(values, origin) match {
-          case Left(error)   => Left(error)
-          case Right(source) =>
-            val copied =
-              if (mappedMatrixStorage(program, destination) || mappedMatrixStorage(program, source))
-                loadMatrixStorage(program, execution.memory, source).flatMap(
-                  storeMatrixStorage(program, execution.memory, destination, _)
-                )
-              else execution.memory.copy(destination, source, program.typeSize(source.pointee))
-            copied match {
-              case Left(error) => Left(error)
-              case Right(())   => next
-            }
+    addressed(values, target) { destination =>
+      addressed(values, origin) { source =>
+        val copied =
+          if (mappedMatrixStorage(program, destination) || mappedMatrixStorage(program, source))
+            loadMatrixStorage(program, execution.memory, source).flatMap(
+              storeMatrixStorage(program, execution.memory, destination, _)
+            )
+          else execution.memory.copy(destination, source, program.typeSize(source.pointee))
+        copied match {
+          case Left(error) => Left(error)
+          case Right(())   => next
         }
+      }
     }
   }
 
@@ -581,23 +573,21 @@ private object InvocationMachine {
       inline next: => Flow[Unit]
   ): Flow[Unit] = {
     val values = execution.values
-    address(values, target) match {
-      case Left(error)        => Left(error)
-      case Right(destination) => address(values, origin) match {
-          case Left(error)   => Left(error)
-          case Right(source) => scalar(values, size).flatMap { rawSize =>
-              rawSize.refine[Long in 0L ~ 2147483647L].left.map(_ =>
-                Fault.InvalidRequest(s"OpCopyMemorySized byte count $rawSize is outside the supported range")
-              )
-            } match {
-              case Left(error)      => Left(error)
-              case Right(byteCount) =>
-                execution.memory.copy(destination, source, byteCount.toIntExact.widen[Int >= 0]) match {
-                  case Left(error) => Left(error)
-                  case Right(())   => next
-                }
+    addressed(values, target) { destination =>
+      addressed(values, origin) { source =>
+        scalar(values, size).flatMap { rawSize =>
+          rawSize.refine[Long in 0L ~ 2147483647L].left.map(_ =>
+            Fault.InvalidRequest(s"OpCopyMemorySized byte count $rawSize is outside the supported range")
+          )
+        } match {
+          case Left(error)      => Left(error)
+          case Right(byteCount) =>
+            execution.memory.copy(destination, source, byteCount.toIntExact.widen[Int >= 0]) match {
+              case Left(error) => Left(error)
+              case Right(())   => next
             }
         }
+      }
     }
   }
 
@@ -865,14 +855,12 @@ private object InvocationMachine {
   }
 
   inline def restoreMemory(execution: InvocationState, pointer: Int)(inline next: => Flow[Unit]): Flow[Unit] =
-    address(execution.values, pointer) match {
-      case Left(error)  => Left(error)
-      case Right(saved) =>
-        val offset = offsetOf(saved.address).raw
-        if (aperture(saved.address) == PrivateAperture && offset <= execution.storage.top) {
-          execution.storage.top = offset.toInt
-          next
-        } else Left(Fault.InvalidRequest("OpRestoreMemoryINTEL pointer is not a saved stack position below the top"))
+    addressed(execution.values, pointer) { saved =>
+      val offset = offsetOf(saved.address).raw
+      if (aperture(saved.address) == PrivateAperture && offset <= execution.storage.top) {
+        execution.storage.top = offset.toInt
+        next
+      } else Left(Fault.InvalidRequest("OpRestoreMemoryINTEL pointer is not a saved stack position below the top"))
     }
 
   inline def memorySemantics(execution: InvocationState, source: Int, target: Int, typeId: Int)(
@@ -1808,10 +1796,7 @@ private object InvocationMachine {
   }
 
   inline def prefetch(execution: InvocationState, pointer: Int)(inline next: => Flow[Unit]): Flow[Unit] =
-    address(execution.values, pointer) match {
-      case Left(error) => Left(error)
-      case Right(_)    => next
-    }
+    addressed(execution.values, pointer)(_ => next)
 
   inline def bufferPointer(execution: InvocationState, buffer: Int, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
@@ -1841,11 +1826,9 @@ private object InvocationMachine {
 
   inline def pointerToInteger(execution: InvocationState, pointer: Int, mask: Long, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = address(execution.values, pointer) match {
-    case Left(error)  => Left(error)
-    case Right(found) =>
-      execution.values.updateScalar(target, typeId, found.address & mask)
-      next
+  ): Flow[Unit] = addressed(execution.values, pointer) { found =>
+    execution.values.updateScalar(target, typeId, found.address & mask)
+    next
   }
 
   inline def pointersToIntegers(execution: InvocationState, source: Int, mask: Long, target: Int, typeId: Int)(
