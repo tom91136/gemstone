@@ -1115,7 +1115,7 @@ extern "C" hipError_t hipGetProcAddress(const char *symbol, void **pfn, int hipV
   if (!symbol || !pfn) return remember(hipErrorInvalidValue);
   *pfn = nullptr;
   if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND;
-  const auto library = gemstone::platform::ownLibrary();
+  auto *const library = gemstone::platform::ownLibrary();
   if (!library) return remember(hipErrorNotFound);
   void *address = nullptr;
   if (hipVersion >= VersionedRevisionVersion)
@@ -2798,7 +2798,7 @@ extern "C" hipError_t hipStreamGetPriority(hipStream_t stream, int *priority) {
   return streamSetting(stream, priority, &State::streamPriorities, 0);
 }
 extern "C" hipError_t hipStreamGetFlags(hipStream_t stream, unsigned int *flags) {
-  return streamSetting(stream, flags, &State::streamFlags, static_cast<unsigned int>(hipStreamDefault));
+  return streamSetting(stream, flags, &State::streamFlags, unsigned{hipStreamDefault});
 }
 extern "C" int hipGetStreamDeviceId(hipStream_t stream) { return stream && !sentinelStream(stream) ? streamDevice(stream) : currentDevice; }
 

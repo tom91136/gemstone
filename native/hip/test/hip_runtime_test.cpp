@@ -47,10 +47,10 @@ TEST_CASE("HIP legacy device properties symbol", "[hip]") {
   using LegacyProperties = hipError_t (*)(void *, int);
   const auto images = gemstone::platform::loadedImages();
   const auto shim = std::find_if(images.begin(), images.end(), [](const std::string &image) {
-    return std::filesystem::path(image).filename().string().find("amdhip64") != std::string::npos;
+    return std::filesystem::path(image).filename().string().contains("amdhip64");
   });
   REQUIRE((shim != images.end()));
-  const auto library = gemstone::platform::openLibrary(*shim);
+  auto *const library = gemstone::platform::openLibrary(*shim);
   REQUIRE((library != gemstone::platform::InvalidLibrary));
   const auto query = reinterpret_cast<LegacyProperties>(gemstone::platform::librarySymbol(library, "hipGetDeviceProperties"));
   REQUIRE((query != nullptr));
