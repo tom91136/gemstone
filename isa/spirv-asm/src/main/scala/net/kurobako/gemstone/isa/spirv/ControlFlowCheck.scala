@@ -185,19 +185,6 @@ private[spirv] object ControlFlowCheck {
     result += RuleViolation(instruction, rule.id, rule.citation, detail.unsafe[NonEmpty[String]])
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private def resultTypeOf(instruction: Instruction): Int = {
-    val operands = instruction.operands
-    var index    = 0
-    var result   = 0
-    while (index < operands.length && result == 0) {
-      val operand = operands(index)
-      if (operand.kind == OperandKind.IdResultType) result = Operand.id(operand)
-      index += 1
-    }
-    result
-  }
-
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def walkIdOperands(facts: ModuleFacts, instruction: Instruction)(visit: Int => Unit): Unit = {
     val skipLabels = instruction match {
       case Instruction.Branch(_) | Instruction.BranchConditional(_, _, _, _) | Instruction.Switch(_, _, _) |
@@ -510,7 +497,7 @@ private[spirv] object ControlFlowCheck {
             report(result, index, ControlFlowRule.returnType, "OpReturn requires a function with void return type")
         case Instruction.ReturnValue(value) =>
           val valueId   = Operand.id(value)
-          val valueType = if (facts.isDefined(valueId)) resultTypeOf(facts.definition(valueId)) else -1
+          val valueType = if (facts.isDefined(valueId)) Operand.resultType(facts.definition(valueId)) else -1
           if (known && voidReturn)
             report(
               result,
@@ -650,7 +637,7 @@ private[spirv] object ControlFlowCheck {
             s"OpPhi lists parent ${flow.blockId(parentBlock)} more than once"
           )
         if (facts.isDefined(value) && facts.isDefined(typeId) && facts.typeOf(typeId) != SPIRVType.Void) {
-          val valueType = resultTypeOf(facts.definition(value))
+          val valueType = Operand.resultType(facts.definition(value))
           if (valueType != typeId)
             report(
               result,

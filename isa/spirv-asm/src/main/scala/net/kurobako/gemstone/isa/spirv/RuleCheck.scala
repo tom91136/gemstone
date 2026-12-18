@@ -874,7 +874,7 @@ object RuleCheck {
           }
         }
       case Predicate.ImageOfResult(imageIndex) =>
-        val result = resultTypeOf(instruction)
+        val result = Operand.resultType(instruction)
         if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) Truth.Unknown
         else if (!isImageType(facts.typeOf(result))) Truth.Unknown
         else
@@ -897,7 +897,7 @@ object RuleCheck {
     else if (facts.isType(id)) id
     else {
       val definition = facts.definition(id)
-      if (definition == null) UnknownType else resultTypeOf(definition)
+      if (definition == null) UnknownType else Operand.resultType(definition)
     }
 
   private def sameType(facts: ModuleFacts, left: Int, right: Int): Boolean =
@@ -1192,7 +1192,7 @@ object RuleCheck {
     if (operand.kind == OperandKind.IdResultType) Operand.id(operand)
     else {
       val id = Operand.id(operand)
-      if (!facts.isDefined(id)) -1 else resultTypeOf(facts.definition(id))
+      if (!facts.isDefined(id)) -1 else Operand.resultType(facts.definition(id))
     }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -1207,7 +1207,7 @@ object RuleCheck {
   }
 
   private def resolve(ref: TypeRef, instruction: Instruction, facts: ModuleFacts): Int = ref match {
-    case TypeRef.Result                    => declaredType(resultTypeOf(instruction), facts)
+    case TypeRef.Result                    => declaredType(Operand.resultType(instruction), facts)
     case TypeRef.ResultComponent           => componentOf(resolve(TypeRef.Result, instruction, facts), facts)
     case TypeRef.ResultScalar              => scalarId(resolve(TypeRef.Result, instruction, facts), facts)
     case TypeRef.ResultStructMember(index) =>
@@ -1318,7 +1318,7 @@ object RuleCheck {
     val value = facts.definition(id)
     if (value == null) Truth.Unknown
     else {
-      val typeId = resultTypeOf(value)
+      val typeId = Operand.resultType(value)
       if (typeId <= 0) Truth.False
       else if (facts.definition(typeId) == null) Truth.Unknown
       else
@@ -1370,7 +1370,7 @@ object RuleCheck {
   private def valueTypeHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth =
     if (!facts.isDefined(id)) Truth.Unknown
     else {
-      val typeId = resultTypeOf(facts.definition(id))
+      val typeId = Operand.resultType(facts.definition(id))
       if (typeId <= 0) Truth.False
       else if (!facts.isDefined(typeId)) Truth.Unknown
       else typeHolds(check, facts.typeOf(typeId), facts)
@@ -1410,19 +1410,6 @@ object RuleCheck {
     if (!facts.isDefined(id)) Truth.Unknown
     else truth(isConstantCreation(facts.definition(id)))
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private def resultTypeOf(instruction: Instruction): Int = {
-    val operands = instruction.operands
-    var i        = 0
-    var result   = 0
-    while (i < operands.length && result == 0) {
-      val op = operands(i)
-      if (op.kind == OperandKind.IdResultType) result = Operand.id(op)
-      i += 1
-    }
-    result
-  }
-
   private def denotedType(facts: ModuleFacts, operand: Operand): SPIRVType = {
     val id = Operand.id(operand)
     if (facts.isType(id)) facts.typeOf(id) else valueType(facts, operand)
@@ -1433,14 +1420,14 @@ object RuleCheck {
     val definition = facts.definition(Operand.id(operand))
     if (definition == null) SPIRVType.Unknown
     else {
-      val typeId = resultTypeOf(definition)
+      val typeId = Operand.resultType(definition)
       if (typeId <= 0 || facts.definition(typeId) == null) SPIRVType.Unknown else facts.typeOf(typeId)
     }
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def resultType(facts: ModuleFacts, instruction: Instruction): SPIRVType = {
-    val id = resultTypeOf(instruction)
+    val id = Operand.resultType(instruction)
     if (id == 0 || facts.definition(id) == null) SPIRVType.Unknown else facts.typeOf(id)
   }
 
@@ -1612,7 +1599,7 @@ object RuleCheck {
     if (!facts.isDefined(id)) None
     else {
       val definition = facts.definition(id)
-      val resultType = resultTypeOf(definition)
+      val resultType = Operand.resultType(definition)
       if (resultType <= 0 || !facts.isDefined(resultType)) None
       else
         facts.typeOf(resultType) match {
@@ -1720,7 +1707,7 @@ object RuleCheck {
       }
     if (base < 0) Truth.Unknown
     else {
-      val resultId = resultTypeOf(facts.instructions(base))
+      val resultId = Operand.resultType(facts.instructions(base))
       val result   = if (resultId <= 0) SPIRVType.Unknown else facts.typeOf(resultId)
       if (result == SPIRVType.Unknown) Truth.Unknown
       else {
