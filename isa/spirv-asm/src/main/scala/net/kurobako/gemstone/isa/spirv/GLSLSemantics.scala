@@ -317,22 +317,22 @@ object GLSLSemantics {
     case Glsl.PackUnorm4x8  => packNormalised(algebra, sinks, signed = false, bits = 8)(ids)
     case Glsl.PackSnorm2x16 => packNormalised(algebra, sinks, signed = true, bits = 16)(ids)
     case Glsl.PackUnorm2x16 => packNormalised(algebra, sinks, signed = false, bits = 16)(ids)
-    case Glsl.PackHalf2x16  => sinks.fold(ids)(
-        algebra.literal(0L),
-        (packed, a) =>
-          shiftIn(
-            algebra,
-            packed,
-            algebra.rounded(algebra.widened(a, 32), 16),
-            bits = 16,
-            total = 32
-          ),
-        packed => packed
-      )
-    case Glsl.PackDouble2x32 =>
-      sinks.fold(ids)(algebra.literal(0L), (packed, a) => shiftIn(algebra, packed, a, bits = 32, total = 64), p => p)
-    case _ => otherwise
+    case Glsl.PackHalf2x16  =>
+      packFields(algebra, sinks, bits = 16, total = 32)(a => algebra.rounded(algebra.widened(a, 32), 16))(ids)
+    case Glsl.PackDouble2x32 => packFields(algebra, sinks, bits = 32, total = 64)(a => a)(ids)
+    case _                   => otherwise
   }
+
+  private inline def packFields[V, R](
+      inline algebra: Algebra[V],
+      inline sinks: SPIRVSinks[V, R],
+      inline bits: Int,
+      inline total: Int
+  )(inline convert: V => V)(ids: OperandIds): R = sinks.fold(ids)(
+    algebra.literal(0L),
+    (packed, a) => shiftIn(algebra, packed, convert(a), bits = bits, total = total),
+    packed => packed
+  )
 
   /** Unpacking: result lane `lane` converts the field of the packed operand at that position. */
   inline def unpack[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], opcode: Int)(ids: OperandIds)(
@@ -354,18 +354,9 @@ object GLSLSemantics {
       inline sinks: SPIRVSinks[V, R],
       inline signed: Boolean,
       inline bits: Int
-  )(ids: OperandIds): R = sinks.fold(ids)(
-    algebra.literal(0L),
-    (packed, a) =>
-      shiftIn(
-        algebra,
-        packed,
-        algebra.primitive(a)((x: Float32) => normalise(x, signed = signed, bits = bits)),
-        bits = bits,
-        total = 32
-      ),
-    packed => packed
-  )
+  )(ids: OperandIds): R = packFields(algebra, sinks, bits, total = 32)(a =>
+    algebra.primitive(a)((x: Float32) => normalise(x, signed = signed, bits = bits))
+  )(ids)
 
   private inline def unpackNormalised[V, R](
       inline algebra: Algebra[V],
