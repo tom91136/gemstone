@@ -156,8 +156,6 @@ private object SamplingSemantics {
     case _                                     => None
   }
 
-  private inline def literal[V](inline algebra: Algebra[V])(value: Long): V = algebra.literal(value)
-
   private inline def reg[V, D, F[_]](inline algebra: Algebra[V], inline machine: SPIRVMachine[V, D, F])(
       index: Int
   ): V = machine.partial(algebra.literal(index.toLong))
@@ -177,8 +175,6 @@ private object SamplingSemantics {
       offset: V,
       value: V
   ): F[Unit] = machine.setPartial(algebra.add(algebra.literal(base.toLong), offset), value)(machine.done)
-
-  private inline def flag[V](inline algebra: Algebra[V])(value: Boolean): V = algebra.literal(if (value) 1L else 0L)
 
   private inline def verified[V, D, F[_]](inline algebra: Algebra[V], inline machine: SPIRVMachine[V, D, F])(
       ok: Boolean,
