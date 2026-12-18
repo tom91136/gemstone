@@ -39,12 +39,6 @@ Node enumerate() {
   return node;
 }
 
-template <class T> T info(cl_device_id device, cl_device_info name) {
-  T value{};
-  REQUIRE((clGetDeviceInfo(device, name, sizeof(value), &value, nullptr) == CL_SUCCESS));
-  return value;
-}
-
 std::array<std::vector<unsigned char>, 2> binariesOf(cl_program program) {
   std::array<size_t, 2> sizes{};
   REQUIRE((clGetProgramInfo(program, CL_PROGRAM_BINARY_SIZES, sizeof(sizes), sizes.data(), nullptr) == CL_SUCCESS));
