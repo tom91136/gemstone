@@ -16,6 +16,7 @@ private object FusedPrograms {
     %uint_ptr = OpTypePointer CrossWorkgroup %uint
     %lid_ptr = OpTypePointer Input %uint
     %uint_0 = OpConstant %uint 0
+    %uint_1 = OpConstant %uint 1
     %lid = OpVariable %lid_ptr Input
     %fn = OpTypeFunction %void %uint_ptr
     %main = OpFunction %void None %fn
@@ -24,12 +25,18 @@ private object FusedPrograms {
     %lane = OpLoad %uint %lid
     %slot = OpPtrAccessChain %uint_ptr %out %lane
     %value = OpLoad %uint %slot
-    OpSelectionMerge %done None
-    %is_zero = OpIEqual %bool %value %uint_0
-    OpBranchConditional %is_zero %zero %done
-    %zero = OpLabel
-    OpStore %slot %value
-    OpBranch %done
+    OpBranch %loop
+    %loop = OpLabel
+    OpLoopMerge %done %continue None
+    OpBranch %body
+    %body = OpLabel
+    %count = OpLoad %uint %slot
+    %is_zero = OpIEqual %bool %count %uint_0
+    OpBranchConditional %is_zero %done %continue
+    %continue = OpLabel
+    %next = OpISub %uint %count %uint_1
+    OpStore %slot %next
+    OpBranch %loop
     %done = OpLabel
     OpReturn
     OpFunctionEnd
