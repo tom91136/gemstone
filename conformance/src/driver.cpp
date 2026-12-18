@@ -1166,6 +1166,9 @@ int32_t stopStatus() {
 CaseResult notRunResult(std::chrono::duration<double> elapsed = {}) {
   return {.output = {}, .message = stopReason(), .classification = {}, .elapsed = elapsed, .notRun = true};
 }
+CaseResult failedResult(const std::exception &error) {
+  return {.status = 2, .output = fmt::format("conformance: {}\n", error.what()), .message = {}, .classification = {}};
+}
 std::string xmlEscaped(std::string_view value) {
   std::string result;
   result.reserve(value.size());
@@ -1277,7 +1280,7 @@ void warmUpJit(std::vector<TargetExecution> &targets, uint32_t jobs, double time
           try {
             result = execute(config, warmup.test);
           } catch (const std::exception &error) {
-            result = {.status = 2, .output = fmt::format("conformance: {}\n", error.what()), .message = {}, .classification = {}};
+            result = failedResult(error);
           }
           const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
           const bool usable = result.status == 0 || skipped(result);
@@ -1431,7 +1434,7 @@ void executeBatch(const ExecutionConfig &config, std::span<const ScheduledCase> 
     try {
       result = executeCase(config, tests[position]);
     } catch (const std::exception &error) {
-      result = {.status = 2, .output = fmt::format("conformance: {}\n", error.what()), .message = {}, .classification = {}};
+      result = failedResult(error);
     }
     result.elapsed = std::chrono::steady_clock::now() - begin;
     if (Interruption::takeStoppedProcess()) result = notRunResult(result.elapsed);
@@ -1544,9 +1547,6 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
     results[index][position] = std::move(result);
     released.notify_all();
   };
-  const auto failure = [](const std::exception &error) {
-    return CaseResult{.status = 2, .output = fmt::format("conformance: {}\n", error.what()), .message = {}, .classification = {}};
-  };
   {
     std::vector<std::jthread> workers;
     for (size_t worker = 0; worker < std::min<size_t>(jobs, total); ++worker)
@@ -1575,7 +1575,7 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
               executeBatch(target.config, batch, sink);
             } catch (const std::exception &error) {
               for (size_t position = 0; position < members.size(); ++position)
-                if (!done[position]) sink(position, failure(error));
+                if (!done[position]) sink(position, failedResult(error));
             }
             lock.lock();
           } else {
@@ -1584,7 +1584,7 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
             try {
               result = execute(target.config, target.tests[members.front()]);
             } catch (const std::exception &error) {
-              result = failure(error);
+              result = failedResult(error);
             }
             result.elapsed = std::chrono::steady_clock::now() - begin;
             if (Interruption::takeStoppedProcess()) result = notRunResult(result.elapsed);
