@@ -130,8 +130,6 @@ private[isa] object TexelFormat {
       case _                                                 => unified(generation, format)
     }
 
-  private def maximum(width: Int): Long = (1L << width) - 1L
-
   private def signedMaximum(width: Int): Long = (1L << (width - 1)) - 1L
 
   private def float(value: Float): Long = IEEE754.floatToBinary32(value).toLong
@@ -198,7 +196,7 @@ private[isa] object TexelFormat {
             SrgbTransfer.fromLinear(linear.toDouble.max(0.0).min(1.0)).toFloat.toDouble,
             width
           )
-      case Uint => Bits.low32(value).toLong.min(maximum(width))
+      case Uint => Bits.low32(value).toLong.min(Bits.mask(width.widen[Int in 1 ~ 64]))
       case Sint =>
         Bits.truncate(Bits.signed32(value).toLong.max(-signedMaximum(width) - 1L).min(signedMaximum(width)), width)
       case Float =>
@@ -310,7 +308,7 @@ private[isa] object TexelFormat {
     val offset = layout.offsets(channel)
     val width  = layout.widths(channel)
     val word   = if (offset >= 64) high >>> (offset - 64) else low >>> offset
-    word & maximum(width)
+    word & Bits.mask(width.widen[Int in 1 ~ 64])
   }
 }
 
