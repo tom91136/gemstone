@@ -108,15 +108,18 @@ object SPIRVSandbox {
         .left.map(detail => invalid(detail.raw))
       recorder = Recorder(resultIds(module))
       outcome = program.execute(task, TaskContext(arguments._2, TaskControl(observer = Some(recorder)), _ => Right(())))
-    } yield Result(
-      steps = Vec.from(recorder.steps),
-      transitions = Vec.from(recorder.transitions),
-      values = Vec.from(recorder.steps).lastOption.fold(Vec.empty[(Int, InvocationView.Value)])(_.values),
-      memory = arguments._2,
-      allocations = arguments._3,
-      failure = outcome.left.toOption,
-      complete = outcome.isRight
-    )
+    } yield {
+      val steps = Vec.from(recorder.steps)
+      Result(
+        steps = steps,
+        transitions = Vec.from(recorder.transitions),
+        values = steps.lastOption.fold(Vec.empty[(Int, InvocationView.Value)])(_.values),
+        memory = arguments._2,
+        allocations = arguments._3,
+        failure = outcome.left.toOption,
+        complete = outcome.isRight
+      )
+    }
 
   /** The kernel's arguments and the memory they name, with initial bytes in place. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
