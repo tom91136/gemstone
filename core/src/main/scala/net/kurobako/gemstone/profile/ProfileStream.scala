@@ -390,3 +390,27 @@ class ProfileStream private (
     out.flush()
   }
 }
+
+/** The addresses and sizes of one issue's accesses to one space, grown as the lanes report them. */
+@SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+private[profile] final class AccessRequest(val space: Space, val kind: AccessKind, val scalar: Boolean) {
+  var count: Int             = 0
+  var addresses: Array[Long] = Array.ofDim(32)
+  var bytes: Array[Int]      = Array.ofDim(32)
+
+  def add(address: Long, size: Int): Unit = {
+    if (count == addresses.length) {
+      addresses = java.util.Arrays.copyOf(addresses, count * 2)
+      bytes = java.util.Arrays.copyOf(bytes, count * 2)
+    }
+    addresses(count) = address
+    bytes(count) = size
+    count += 1
+  }
+
+  def uniform: Boolean = {
+    var at = 1
+    while (at < count && addresses(at) == addresses(0)) at += 1
+    at == count
+  }
+}

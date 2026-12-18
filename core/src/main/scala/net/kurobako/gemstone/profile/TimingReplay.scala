@@ -247,28 +247,11 @@ object TimingReplay {
 
   private final class Demand(val resource: Int, val cycles: Long, val source: Architecture.Source)
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private final class Request(val space: Space, val kind: AccessKind, val scalar: Boolean) {
-    var count                  = 0
-    var addresses: Array[Long] = Array.ofDim(32)
-    var bytes: Array[Int]      = Array.ofDim(32)
-
-    def add(address: Long, size: Int): Unit = {
-      if (count == addresses.length) {
-        addresses = java.util.Arrays.copyOf(addresses, count * 2)
-        bytes = java.util.Arrays.copyOf(bytes, count * 2)
-      }
-      addresses(count) = address
-      bytes(count) = size
-      count += 1
-    }
-  }
-
   /** Reads the stream once into per-unit issue sequences, keeping each issue's requests and asynchronous steps. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Collect extends ProfileStream.Visitor {
     private val built = mutable.LinkedHashMap.empty[(Coordinates, Int), mutable.ArrayBuffer[Step]]
-    private val requests: mutable.LinkedHashMap[(Int, Space, AccessKind, Boolean), Request] =
+    private val requests: mutable.LinkedHashMap[(Int, Space, AccessKind, Boolean), AccessRequest] =
       mutable.LinkedHashMap.empty
     private val async: mutable.ArrayBuffer[AsyncStep] = mutable.ArrayBuffer.empty
     private val ordinals                              = mutable.HashMap.empty[Int, Int]
@@ -330,7 +313,7 @@ object TimingReplay {
     ): Unit = {
       val ordinal = ordinals.getOrElse(lane.raw, 0)
       ordinals(lane.raw) = ordinal + 1
-      requests.getOrElseUpdate((ordinal, space, kind, scalar), Request(space, kind, scalar)).add(address, bytes)
+      requests.getOrElseUpdate((ordinal, space, kind, scalar), AccessRequest(space, kind, scalar)).add(address, bytes)
     }
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
