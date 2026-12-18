@@ -176,11 +176,13 @@ void implVkDestroyDescriptorSetLayout(VkDevice, VkDescriptorSetLayout layout, co
 }
 
 namespace {
+void releaseDescriptorSet(VkDescriptorSet set) {
+  descriptorSets.sets.erase(set);
+  deleteHandle(set);
+}
 void releaseDescriptorSets(DescriptorPoolState &pool) {
-  for (auto *const set : pool.sets) {
-    descriptorSets.sets.erase(set);
-    deleteHandle(set);
-  }
+  for (auto *const set : pool.sets)
+    releaseDescriptorSet(set);
   pool.sets.clear();
 }
 } // namespace
@@ -237,8 +239,7 @@ VkResult implVkFreeDescriptorSets(VkDevice, VkDescriptorPool pool, uint32_t coun
   for (uint32_t i = 0; i < count; ++i) {
     if (!sets[i]) continue;
     owner->second.sets.erase(sets[i]);
-    descriptorSets.sets.erase(sets[i]);
-    deleteHandle(sets[i]);
+    releaseDescriptorSet(sets[i]);
   }
   return VK_SUCCESS;
 }
