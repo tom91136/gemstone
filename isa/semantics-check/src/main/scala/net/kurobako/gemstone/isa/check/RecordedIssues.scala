@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
 import net.kurobako.gemstone.collection.*
-import net.kurobako.gemstone.flow.Liveness
 import net.kurobako.gemstone.flow.Window
 import net.kurobako.gemstone.profile.StaticProfile
 import net.kurobako.gemstone.vm.RegisterUse
@@ -27,9 +26,6 @@ private[check] object RecordedIssues {
 
   private val memoryUnit = "memory"
 
-  private def units(use: RegisterUse, names: Vec[String]): Set[String] =
-    names.flatMap(name => Liveness.units(name, use.unitsOf(name))).toSet
-
   private def memory(code: Code, index: Int): Either[String, Unit] =
     code.reaches(index).flatMap(found => Either.cond(!found, (), s"no recorded memory traffic for ${code.text(index)}"))
 
@@ -50,11 +46,11 @@ private[check] object RecordedIssues {
     case Step.Deleted(index) =>
       val use = original.uses(index)
       original.reaches(index).map(found =>
-        before ++ units(use, use.writes) ++ Option.when(found)(memoryUnit)
+        before ++ Moves.unitsOf(use, use.writes) ++ Option.when(found)(memoryUnit)
       )
     case Step.Inserted(index) =>
       val text    = laid.text(index)
-      val written = units(laid.uses(index), laid.uses(index).writes)
+      val written = Moves.unitsOf(laid.uses(index), laid.uses(index).writes)
       for {
         _ <- memory(laid, index)
         _ <- Either.cond(
@@ -68,14 +64,14 @@ private[check] object RecordedIssues {
       val use  = laid.uses(index)
       laid.reaches(index).flatMap { found =>
         val deciding = if (found && use.address.nonEmpty) use.address else use.reads
-        val read     = (units(use, deciding) ++ Option.when(found)(memoryUnit)).intersect(before)
+        val read     = (Moves.unitsOf(use, deciding) ++ Option.when(found)(memoryUnit)).intersect(before)
         if (read.isEmpty) Right(before)
         else if (found)
           Left(
             s"$text reads ${Vec.from(read).sorted.mkString(", ")}, which the rewrite changes in the window " +
               s"${window.first}..${window.last}, so its recorded memory traffic does not hold"
           )
-        else Right(before ++ units(use, use.writes))
+        else Right(before ++ Moves.unitsOf(use, use.writes))
       }
   }
 
