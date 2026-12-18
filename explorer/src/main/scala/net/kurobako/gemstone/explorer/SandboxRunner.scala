@@ -386,9 +386,7 @@ object SandboxRunner {
               case KernelMetadata.ParameterKind.Local      =>
                 arguments += KernelTask.Argument.Local(parameter.width.widen[Long > 0])
                 loop(index = index + 1, allocationIndex = allocationIndex, scalarIndex = scalarIndex)
-              case KernelMetadata.ParameterKind.Scalar
-                  if program.language == Language.SASS && parameter.width.raw == 8 =>
-                // As in ProgramRun.run, a cubin's eight-byte scalar on CUDA 64-bit is an address.
+              case _ if ProgramRun.pointerScalar(program.language, parameter) =>
                 memoryArgument
               case KernelMetadata.ParameterKind.Scalar =>
                 val bytes = program.scalars.lift(scalarIndex).getOrElse(Vec.empty[Byte])

@@ -198,8 +198,14 @@ object ProgramRun {
     )
   }
 
-  /** The arguments [[run]] gives a kernel of `language` with `metadata`: memory for every allocation and for a SASS
-    * eight-byte scalar, which a cubin cannot distinguish from a pointer, and zero bytes for every other scalar.
+  /** Whether a parameter is an address in disguise: a cubin says how wide a parameter is, not whether it is a pointer,
+    * and on CUDA 64-bit its eight-byte scalars are addresses.
+    */
+  private[explorer] def pointerScalar(language: Language, parameter: KernelMetadata.Parameter): Boolean =
+    language == Language.SASS && parameter.kind == KernelMetadata.ParameterKind.Scalar && parameter.width.raw == 8
+
+  /** The arguments [[run]] gives a kernel of `language` with `metadata`: memory for every allocation and for a scalar
+    * [[pointerScalar]] takes for an address, and zero bytes for every other scalar.
     */
   def defaultArguments(
       language: Language,
@@ -211,10 +217,7 @@ object ProgramRun {
       KernelTask.Argument.Memory(memory.allocate(size), 0L, Some(size))
     case KernelMetadata.Parameter(width = width, kind = KernelMetadata.ParameterKind.Local) =>
       KernelTask.Argument.Local(width.widen[Long > 0])
-    case KernelMetadata.Parameter(kind = KernelMetadata.ParameterKind.Scalar, width = width)
-        if language == Language.SASS && width.raw == 8 =>
-      // A cubin says how wide a parameter is, not whether it is a pointer; on CUDA 64-bit its eight-byte scalars are
-      // addresses, so give them memory of their own to read and write.
+    case parameter if pointerScalar(language, parameter) =>
       KernelTask.Argument.Memory(memory.allocate(size), 0L, Some(size))
     case KernelMetadata.Parameter(width = width, kind = KernelMetadata.ParameterKind.Scalar) =>
       KernelTask.Argument.Scalar(Vec.fill(width.raw)(0.toByte).unsafe[NonEmpty[Vec[Byte]]])
