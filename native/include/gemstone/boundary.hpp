@@ -14,7 +14,8 @@ namespace gemstone::boundary {
 #elifdef _WIN32
   #define GEMSTONE_BOUNDARY_ALIAS(target, name, symbol, legacy) __asm__(".globl " #symbol "\n.set " #symbol ", " #legacy);
 #else
-  #define GEMSTONE_BOUNDARY_ALIAS(target, name, symbol, legacy) decltype(target)(name) __attribute__((alias(#legacy)));
+  // NOLINTNEXTLINE(bugprone-macro-parentheses)
+  #define GEMSTONE_BOUNDARY_ALIAS(target, name, symbol, legacy) decltype(target) name __attribute__((alias(#legacy)));
 #endif
 
 // Call only from a catch handler of the generated exception boundary of an exported entry point
