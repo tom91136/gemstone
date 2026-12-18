@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.spirv
 
 import FusedPrograms.*
-import fixtures.*
 import net.kurobako.gemstone.testing.*
 
 /** Pins the lowering of the instruction pairs the VM fuses; the behaviour they must keep is in FusedOpsSuite. */

@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.spirv
 
 import fixtures.*
-import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 
 /** Programs whose adjacent instructions are the pairs the VM fuses, and the helpers that read their lowering. */
