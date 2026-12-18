@@ -111,8 +111,8 @@ object Replay {
         summon[Wire.Codec[CompletionStatus]].decode(payload, ExecutionRPC.Limits).toOption
       }.flatten
     private def compare(event: Journal.Event, expected: Array[Byte], active: Active): Unit = {
-      val terminalWait = event.kind == Journal.Kind.Response && isQuery(active.request) &&
-        !completion(expected).contains(CompletionStatus.Pending)
+      val query                = event.kind == Journal.Kind.Response && isQuery(active.request)
+      val terminalWait         = query && !completion(expected).contains(CompletionStatus.Pending)
       def pending: IOException =
         IOException(s"RPC replay: completion remained pending at event ${event.sequence}")
       def read(): Array[Byte] =
@@ -120,7 +120,7 @@ object Replay {
         catch { case _: SocketTimeoutException if terminalWait => throw pending }
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
       var actual = read()
-      if (event.kind == Journal.Kind.Response && isQuery(active.request)) {
+      if (query) {
         if (terminalWait) {
           val deadline = platform.monotonicNanos + options.timeoutMillis.toLong * 1000000L
           while (completion(actual).contains(CompletionStatus.Pending)) {
