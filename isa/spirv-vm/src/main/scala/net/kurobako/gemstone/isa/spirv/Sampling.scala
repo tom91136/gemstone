@@ -17,6 +17,9 @@ private[isa] object Sampling {
 
   private def flag(value: Boolean): Long = if (value) 1L else 0L
 
+  private def within(value: Double, lowest: Double, highest: Double): Double =
+    Math.max(lowest, Math.min(highest, value))
+
   private def word(value: Float): Long = IEEE754.floatToBinary32(value).raw & 0xffffffffL
 
   private def hypot(a: Double, b: Double): Double = Math.hypot(a, b)
@@ -88,7 +91,7 @@ private[isa] object Sampling {
     val limit = double(toRaw(reference))
     fromRaw[UInt[64]](bits(ImageOps.sampleCompare(
       toRaw(operation).toInt,
-      if (toRaw(format) == ImageDescriptor.Format.D16Unorm) Math.max(0.0, Math.min(1.0, limit)) else limit,
+      if (toRaw(format) == ImageDescriptor.Format.D16Unorm) within(limit, 0.0, 1.0) else limit,
       double(toRaw(depth))
     )))
   }
@@ -199,18 +202,19 @@ private[isa] object Sampling {
 
   /** The sampler bias, which the shader's own moves before the device clamps it. */
   def bias(sampler: UInt[64], shader: UInt[64]): UInt[64] =
-    fromRaw[UInt[64]](bits(Math.max(-16.0, Math.min(16.0, single(toRaw(sampler)).toDouble + double(toRaw(shader))))))
+    fromRaw[UInt[64]](bits(within(single(toRaw(sampler)).toDouble + double(toRaw(shader)), -16.0, 16.0)))
 
   /** The level of detail clamped to the range of the sampler. */
   def lambda(lowest: UInt[64], highest: UInt[64], base: UInt[64], bias: UInt[64]): UInt[64] =
-    fromRaw[UInt[64]](bits(Math.max(
+    fromRaw[UInt[64]](bits(within(
+      double(toRaw(base)) + double(toRaw(bias)),
       single(toRaw(lowest)).toDouble,
-      Math.min(single(toRaw(highest)).toDouble, double(toRaw(base)) + double(toRaw(bias)))
+      single(toRaw(highest)).toDouble
     )))
 
   /** The level of detail within the `levels` of the image. */
   def selected(lambda: UInt[64], levels: UInt[64]): UInt[64] =
-    fromRaw[UInt[64]](bits(Math.max(0.0, Math.min(toRaw(levels) - 1.0, double(toRaw(lambda))))))
+    fromRaw[UInt[64]](bits(within(double(toRaw(lambda)), 0.0, toRaw(levels) - 1.0)))
 
   /** Level `pass` the sampler takes: level 0 under `mode` 0, the nearest level under 1, then the two around it. */
   def level(selected: UInt[64], levels: UInt[64], mode: UInt[64], pass: UInt[64]): UInt[64] = {
@@ -249,17 +253,15 @@ private[isa] object Sampling {
 
   /** The level of detail a query reports, within the `levels` of the image and the range of the sampler. */
   def clamped(lowest: UInt[64], highest: UInt[64], levels: UInt[64], lod: UInt[64]): UInt[64] =
-    fromRaw[UInt[64]](bits(Math.max(
+    fromRaw[UInt[64]](bits(within(
+      within(double(toRaw(lod)), single(toRaw(lowest)).toDouble, single(toRaw(highest)).toDouble),
       0.0,
-      Math.min(
-        toRaw(levels) - 1.0,
-        Math.max(single(toRaw(lowest)).toDouble, Math.min(single(toRaw(highest)).toDouble, double(toRaw(lod))))
-      )
+      toRaw(levels) - 1.0
     )))
 
   /** The sampler bias a query adds. */
   def queried(sampler: UInt[64]): UInt[64] =
-    fromRaw[UInt[64]](bits(Math.max(-16.0, Math.min(16.0, single(toRaw(sampler)).toDouble))))
+    fromRaw[UInt[64]](bits(within(single(toRaw(sampler)).toDouble, -16.0, 16.0)))
 
   /** The level a query reports: the nearest one if the sampler picks the nearest mip level. */
   def reported(mipmap: UInt[64], clamped: UInt[64]): UInt[64] =
