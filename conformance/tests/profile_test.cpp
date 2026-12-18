@@ -14,21 +14,12 @@
 
 #include <conformance/environment_keys.hpp>
 
+#include "support.hpp"
 #include <fmt/format.h>
 
 namespace {
 
-struct TemporaryDirectory {
-  std::filesystem::path path = std::filesystem::temp_directory_path()
-                               / fmt::format("conformance-profile-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
-  TemporaryDirectory() { std::filesystem::create_directories(path); }
-  TemporaryDirectory(const TemporaryDirectory &) = delete;
-  TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
-  ~TemporaryDirectory() noexcept {
-    std::error_code error;
-    std::filesystem::remove_all(path, error);
-  }
-};
+using conformance_test::TemporaryDirectory;
 
 } // namespace
 

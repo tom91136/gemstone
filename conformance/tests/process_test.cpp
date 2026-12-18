@@ -27,27 +27,15 @@
 
 #include "driver.hpp"
 #include "scoped_environment.hpp"
+#include "support.hpp"
 
 namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 namespace process = conformance::process;
+using conformance_test::executableOnPath;
+using conformance_test::TemporaryDirectory;
 const fs::path Fixture = CONFORMANCE_FIXTURE;
-
-struct TemporaryDirectory {
-  fs::path path =
-      fs::temp_directory_path() / ("conformance-process-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-  TemporaryDirectory() {
-    fs::create_directories(path);
-    path = fs::canonical(path);
-  }
-  TemporaryDirectory(const TemporaryDirectory &) = delete;
-  TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
-  ~TemporaryDirectory() {
-    std::error_code error;
-    fs::remove_all(path, error);
-  }
-};
 
 std::map<std::string, std::string> environment(std::map<std::string, std::string> extra = {}) {
   std::map<std::string, std::string> result;
@@ -131,25 +119,6 @@ bool gone(int32_t id) {
     std::this_thread::sleep_for(5ms);
   }
   return false;
-}
-
-bool executableOnPath(const char *name) {
-#ifdef _WIN32
-  (void)name;
-  return false;
-#else
-  const char *value = std::getenv("PATH");
-  if (!value) return false;
-  const std::string_view path(value);
-  for (size_t begin = 0; begin <= path.size();) {
-    const auto end = path.find(':', begin);
-    const auto directory = std::string(path.substr(begin, end == std::string_view::npos ? path.size() - begin : end - begin));
-    if (::access((directory + "/" + name).c_str(), X_OK) == 0) return true;
-    if (end == std::string_view::npos) break;
-    begin = end + 1;
-  }
-  return false;
-#endif
 }
 } // namespace
 

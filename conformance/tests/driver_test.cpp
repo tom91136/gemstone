@@ -51,44 +51,20 @@
 #include "profile.hpp"
 #include "scoped_environment.hpp"
 #include "suite_policy.hpp"
+#include "support.hpp"
 
 namespace {
 namespace fs = std::filesystem;
 using namespace conformance::driver;
 using namespace aspartame;
 using namespace std::chrono_literals;
-struct TemporaryDirectory {
-  fs::path path =
-      fs::temp_directory_path() / fmt::format("conformance-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
-  TemporaryDirectory() {
-    fs::create_directories(path);
-    path = fs::canonical(path);
-  }
-  TemporaryDirectory(const TemporaryDirectory &) = delete;
-  TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
-  ~TemporaryDirectory() {
-    std::error_code error;
-    fs::remove_all(path, error);
-  }
-};
+using conformance_test::executableOnPath;
+using conformance_test::TemporaryDirectory;
 const fs::path Fixture = CONFORMANCE_FIXTURE;
 const fs::path Driver = CONFORMANCE_DRIVER;
 std::string read(const fs::path &path) {
   std::ifstream file(path);
   return {std::istreambuf_iterator<char>(file), {}};
-}
-bool executableOnPath(const char *name) {
-  const char *value = std::getenv("PATH");
-  if (!value) return false;
-  const std::string_view path(value);
-  for (size_t begin = 0; begin <= path.size();) {
-    const auto end = path.find(':', begin);
-    const auto directory = std::string(path.substr(begin, end == std::string_view::npos ? path.size() - begin : end - begin));
-    if (::access((directory + "/" + name).c_str(), X_OK) == 0) return true;
-    if (end == std::string_view::npos) break;
-    begin = end + 1;
-  }
-  return false;
 }
 fs::path fixtureArtifact(const fs::path &directory) {
   fs::create_directories(directory);
