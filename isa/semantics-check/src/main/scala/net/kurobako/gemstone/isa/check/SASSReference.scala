@@ -34,6 +34,10 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     lowering <- InstructionSemantics.lowered(sm, moved.instruction, operands, Map.empty).toOption
   } yield (lowering, moved.bank.fold(InstructionSemantics.ConstantBank.toLong)(_.toLong))
 
+  /** The lowering of `instance` on `selected`, computed once per target and instance. */
+  private def lowering(selected: Target, instance: String, lookup: Lookup.Sass): Option[Lowered] =
+    lowered.getOrElseUpdate((selected.sm, instance), lower(selected.sm, instance, lookup.operands))
+
   extension (written: SASSModel.Written) {
 
     /** Whether the instance still encodes with the constant operands whose offset field `offsets` names at that offset.
@@ -69,9 +73,6 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
 
   def harness(seed: Long, @unused lane: Option[Int]): NvidiaHarness = NvidiaHarness(seed)
 
-  /** The offsets sampled for a constant operand, all but one in eight moved to a multiple of the stride its field
-    * encodes; the rest check that execution and the definition both reject an offset the field cannot hold.
-    */
   /** The parameters an instance of a shared access addresses with: the registers its bracketed operand names. */
   private def addressing(
       target: Option[String],
@@ -79,7 +80,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       lookup: Lookup.Sass
   ): Set[String] = (for {
     selected <- target.flatMap(Target.parse(_).toOption)
-    found    <- lowered.getOrElseUpdate((selected.sm, instance), lower(selected.sm, instance, lookup.operands))
+    found    <- lowering(selected, instance, lookup)
     if found.lowering.steps.exists(step => SASSSharedMemory.touched(step.instruction).nonEmpty)
     spans = BracketedOperand.findAllMatchIn(instance).map(_.group(1)).toVec
   } yield lookup.operands.collect {
@@ -130,8 +131,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     fields  = lookup.constants.map(_.binding).toSet
     offsets = parameters.map(_._1).zip(inputs).filter((name, _) => fields.contains(name)).toMap
     _     <- if (offsets.isEmpty) Right(()) else lookup.written.encodes(offsets)
-    found <- lowered.getOrElseUpdate((selected.sm, instance), lower(selected.sm, instance, lookup.operands))
-      .toRight(s"$instance does not lower on ${selected.name}")
+    found <- lowering(selected, instance, lookup).toRight(s"$instance does not lower on ${selected.name}")
     lowering = found.lowering
     steps    = lowering.steps.map(_.instruction)
     product  = NvidiaWarpgroups.product(steps).nonEmpty || NvidiaMatrices.product(steps).nonEmpty
