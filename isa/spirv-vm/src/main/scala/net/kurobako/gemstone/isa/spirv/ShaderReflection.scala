@@ -87,7 +87,7 @@ private object ShaderReflection {
       }
       checked(value)
     }
-    Vec.from(VMShaderInterface.stageInterfaceVariables(program, entry).toVector.flatMap { variable =>
+    VMShaderInterface.stageInterfaceVariables(program, entry).flatMap { variable =>
       program.globals.get(variable).map { global =>
         val pointee = program.types(global.pointerType) match {
           case RuntimeType.Pointer(_, value) => value
@@ -195,7 +195,7 @@ private object ShaderReflection {
           Vec.from(fields)
         )
       }
-    })
+    }
   }
 
   /** A location holds four 32-bit components. Wide vectors may occupy two locations. */

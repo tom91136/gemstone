@@ -1389,7 +1389,7 @@ private class SPIRVMachineRender(scope: Scope[Int])
   private def operands(ids: Operand*): Vec[Term] = Vec.from(ids).flatMap(operand => leaves(Operand.id(operand)))
 
   private def modifiers(mods: Option[Operand]): Vec[Term] = mods.fold(Vec.empty[Term])(operand =>
-    Vec.from(operand.words.toVector).zipWithIndex.flatMap((word, position) =>
+    operand.words.zipWithIndex.flatMap((word, position) =>
       if (position == 0) Vec[Term](Term.Literal(word.toUnsigned.toLong)) else leaves(word.raw)
     )
   )
