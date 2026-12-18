@@ -30,7 +30,7 @@ object ModifierDomains {
         Vec.from(form(4).arr.map { operand =>
           OperandSyntax(
             operand(0).str,
-            Metadata.OperandConstraint.fromOrdinal(Metadata.Constraints.indexOf(operand(1).str.head)),
+            Metadata.constraint(operand(1).str.head),
             operand(2).num.toInt == 1
           )
         })

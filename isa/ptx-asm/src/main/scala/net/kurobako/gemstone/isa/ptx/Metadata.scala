@@ -45,6 +45,9 @@ object Metadata {
 
   private[ptx] val Constraints = "RAVSXU"
 
+  private[ptx] def constraint(code: Char): OperandConstraint =
+    OperandConstraint.fromOrdinal(Constraints.indexOf(code))
+
   /** Reads the generated text of one definition: an entry per line, holding the version, the minimum target, the
     * modifier targets and the forms separated by spaces. A form holds its operand constraints, required modifier
     * groups, optional and unordered modifiers and completeness separated by semicolons.
@@ -56,7 +59,7 @@ object Metadata {
     def form(text: String): InstructionForm     = {
       val fields = text.split(";", -1)
       InstructionForm(
-        Vec.from(fields(0).view).map(code => OperandConstraint.fromOrdinal(Constraints.indexOf(code))),
+        Vec.from(fields(0).view).map(constraint(_)),
         Vec.from(fields(1).split('/')).filter(_.nonEmpty).map(group => modifiers(group).toSet.unsafe[ModifierGroup]),
         modifiers(fields(2)).toSet,
         modifiers(fields(3)).toSet,
