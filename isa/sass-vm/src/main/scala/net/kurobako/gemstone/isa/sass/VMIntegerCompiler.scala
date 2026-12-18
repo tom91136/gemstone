@@ -882,10 +882,6 @@ private object VMIntegerCompiler {
     )
   }
 
-  /** Legacy encodings name the unsigned relations; the encoding's own signedness field still applies. */
-  private val unsignedAliases =
-    Map(Modifier.LO -> Modifier.LT, Modifier.LS -> Modifier.LE, Modifier.HI -> Modifier.GT, Modifier.HS -> Modifier.GE)
-
   /** The relation `mods` names, with its signedness; `F` and `T` hold of no and every pair of values. */
   private def relation(mods: Set[Modifier])(using context: VMCompilationContext): (Modifier, Boolean) = {
     val named = mods.find(modifier =>

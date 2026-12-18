@@ -186,9 +186,6 @@ private object VMPredicateCompiler {
     copy
   }
 
-  /** The unsigned comparisons legacy encodings spell by name; the encoding's own signedness field still applies. */
-  private val unsignedAliases =
-    Map(Modifier.LO -> Modifier.LT, Modifier.LS -> Modifier.LE, Modifier.HI -> Modifier.GT, Modifier.HS -> Modifier.GE)
   private val setModifiers = comparisons ++ unsignedAliases.keySet ++ Set(
     Modifier.F,
     Modifier.T,

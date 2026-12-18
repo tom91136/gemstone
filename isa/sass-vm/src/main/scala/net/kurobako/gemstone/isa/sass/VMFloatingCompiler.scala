@@ -15,7 +15,6 @@ import net.kurobako.gemstone.isa.sass.Instruction as SASSInstruction
 
 /** Scalar, double and packed floating-point arithmetic, comparisons that produce registers, and conversions. */
 private object VMFloatingCompiler {
-  private val roundings               = Set(Modifier.RN, Modifier.RM, Modifier.RP, Modifier.RZ)
   private val narrowIntegers          = Set(Modifier.S8, Modifier.U8, Modifier.S16, Modifier.U16)
   private val integerToFloatModifiers = roundings ++ narrowIntegers ++
     Set(
@@ -64,12 +63,18 @@ private object VMFloatingCompiler {
   )
   private val mufuModifiers = mufuFunctions ++
     Set(Modifier.FTZ, Modifier.F16, Modifier.BF16, Modifier.F16x2, Modifier.BF16x2)
-  private val setRelations           = comparisons ++ Set(Modifier.NUM, Modifier.NAN)
   private val setCombiners           = Set(Modifier.AND, Modifier.OR, Modifier.XOR)
   private val legacyConditionCodeSms = Set(35, 50, 60, 61)
-  private val setModifiers           = setRelations ++ setCombiners ++
+  private val setModifiers           = floatRelations ++ setCombiners ++
     Set(Modifier.F, Modifier.T, Modifier.BF, Modifier.BM, Modifier.FTZ)
-  private val floatFormats        = Set(Modifier.F16, Modifier.BF16, Modifier.E8M7, Modifier.F32, Modifier.F64)
+  private val numericFormats = Map(
+    Modifier.F16  -> NumericFormat.IEEE(16),
+    Modifier.BF16 -> NumericFormat.BF16,
+    Modifier.E8M7 -> NumericFormat.BF16,
+    Modifier.F32  -> NumericFormat.IEEE(32),
+    Modifier.F64  -> NumericFormat.IEEE(64)
+  )
+  private val floatFormats        = numericFormats.keySet
   private val packHalvesModifiers = Set(
     Modifier.F16,
     Modifier.BF16,
@@ -153,7 +158,7 @@ private object VMFloatingCompiler {
         requireModifiers(roundings)
         val inputs                             = operands.tail.map(doubleSource(_))
         val result                             = temp()
-        val rounding                           = modifiers.headOption.getOrElse(Modifier.RN).conversionRounding
+        val rounding                           = modifiers.rounding
         def fused(right: Value, addend: Value) =
           FusedMultiplyAdd(result.slot, inputs(0), right, addend, 64, rounding = rounding)
         def immediate(value: Double) = Value.Immediate(IEEE754.doubleToBinary64(value))
@@ -204,7 +209,7 @@ private object VMFloatingCompiler {
     requireModifiers(roundings ++ Set(Modifier.FTZ, Modifier.SAT) ++ (if (multiply) scales.keySet else Set.empty))
     val flush    = modifiers.contains(Modifier.FTZ)
     val control  = FloatControl(saturate = modifiers.contains(Modifier.SAT))
-    val rounding = modifiers.find(roundings).getOrElse(Modifier.RN).conversionRounding
+    val rounding = modifiers.rounding
     val scale    = modifiers.flatMap(scales.get).headOption
     val sources  = if (fma && operands.size == 3) operands.tail :+ operands.head else operands.tail
     if (sources.size != (if (fma) 3 else 2)) unsupported(s"invalid ${operation.mnemonic.raw} operands")
@@ -262,7 +267,7 @@ private object VMFloatingCompiler {
     legacyConditionCodeSms(sm) &&
     (OperandQueries.is[Form.Fset](operation) || OperandQueries.is[Form.Dset](operation)) &&
     (modifiers.filterNot(Set(Modifier.FTZ, Modifier.BF)) match {
-      case Vec(relation, combiner) => setRelations.contains(relation) && setCombiners.contains(combiner)
+      case Vec(relation, combiner) => floatRelations.contains(relation) && setCombiners.contains(combiner)
       case _                       => false
     }) && operands.size == 4 && OperandQueries.has(operands.head, OperandSelector.CC) &&
     OperandQueries.isPredicateAllowingNegated(operands(3))
@@ -378,7 +383,7 @@ private object VMFloatingCompiler {
       (!modifiers.contains(Modifier.F32) ||
         modifiers.exists(PartialFunction.cond(_) { case Modifier.F64 | Modifier.U64 | Modifier.S64 => true }))
     ) unsupported("only scalar 32-bit I2FP conversion is implemented")
-    val rounding = modifiers.find(roundings).getOrElse(Modifier.RN)
+    val rounding = modifiers.rounding
     val kind     =
       modifiers.find(integerSourceKinds).getOrElse(Modifier.S32)
     val target =
@@ -394,7 +399,7 @@ private object VMFloatingCompiler {
         (unary(IntegerUnaryOperation.Absolute, extended, 64), NumericFormat.Unsigned(64))
       case operand => (integerHalf(operand, inputWidth), kind.integerConversion)
     }
-    store(operands.head, convert(input, inputType, target, Some(rounding.conversionRounding)), bits)
+    store(operands.head, convert(input, inputType, target, Some(rounding)), bits)
   }
 
   private def byteShift(selector: OperandSelector): Int = selector match {
@@ -683,7 +688,7 @@ private object VMFloatingCompiler {
     val left                   = input(operands(1))
     val right                  = input(operands(2))
     val format                 = NumericFormat.IEEE(if (double) 64 else 32)
-    val holds: Value.Predicate = modifiers.find(setRelations ++ Set(Modifier.F, Modifier.T)) match {
+    val holds: Value.Predicate = modifiers.find(floatRelations ++ Set(Modifier.F, Modifier.T)) match {
       case Some(Modifier.F) => Value.Predicate(VMRegisters.Predicate.False.slot)
       case Some(Modifier.T) => Value.Predicate(VMRegisters.Predicate.True.slot)
       case Some(relation)   => compare(relation.comparisonCode, format, left, right)
@@ -770,7 +775,7 @@ private object VMFloatingCompiler {
     validateFloatPairRegister(destination, 2)
     (
       destination,
-      modifiers.find(roundings).getOrElse(Modifier.RN).conversionRounding,
+      modifiers.rounding,
       FloatControl(flushSubnormal = modifiers.contains(Modifier.FTZ))
     )
   }
@@ -863,12 +868,8 @@ private object VMFloatingCompiler {
   private val roundIntegralModifiers = integral.keySet ++
     Set(Modifier.F16, Modifier.BF16, Modifier.F32, Modifier.F64, Modifier.FTZ)
 
-  private def numeric(format: Modifier): NumericFormat = format match {
-    case Modifier.F16                  => NumericFormat.IEEE(16)
-    case Modifier.BF16 | Modifier.E8M7 => NumericFormat.BF16
-    case Modifier.F64                  => NumericFormat.IEEE(64)
-    case _                             => NumericFormat.IEEE(32)
-  }
+  private def numeric(format: Modifier): NumericFormat =
+    numericFormats.getOrElse(format, NumericFormat.IEEE(32))
 
   /** A floating source of `format`: a binary64 pair, a binary32 word, or one half. */
   private def floatingSource(operand: Operand, format: NumericFormat)(using context: VMCompilationContext): Value =

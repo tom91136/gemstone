@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.sass
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.isa.sass.Instruction.*
 import net.kurobako.gemstone.vm.*
@@ -8,21 +9,41 @@ import net.kurobako.gemstone.vm.*
 private object ModifierLowering {
   private def unsupported(detail: String): Nothing = throw IllegalArgumentException(detail)
 
-  /** The ordered and unordered relations a floating comparison selects with one modifier. */
-  val comparisons: Set[Modifier] = Set(
-    Modifier.EQ,
-    Modifier.NE,
-    Modifier.LT,
-    Modifier.LE,
-    Modifier.GT,
-    Modifier.GE,
-    Modifier.EQU,
-    Modifier.NEU,
-    Modifier.LTU,
-    Modifier.LEU,
-    Modifier.GTU,
-    Modifier.GEU
+  private val comparisonCodes: Map[Modifier, Comparison] = Map(
+    Modifier.EQ  -> Comparison.Equal,
+    Modifier.NE  -> Comparison.NotEqual,
+    Modifier.LT  -> Comparison.LessThan,
+    Modifier.LE  -> Comparison.LessThanOrEqual,
+    Modifier.GT  -> Comparison.GreaterThan,
+    Modifier.GE  -> Comparison.GreaterThanOrEqual,
+    Modifier.EQU -> Comparison.EqualUnordered,
+    Modifier.NEU -> Comparison.NotEqualUnordered,
+    Modifier.LTU -> Comparison.LessThanUnordered,
+    Modifier.LEU -> Comparison.LessThanOrEqualUnordered,
+    Modifier.GTU -> Comparison.GreaterThanUnordered,
+    Modifier.GEU -> Comparison.GreaterThanOrEqualUnordered
   )
+
+  /** The ordered and unordered relations a floating comparison selects with one modifier. */
+  val comparisons: Set[Modifier] = comparisonCodes.keySet
+
+  private val roundingModes: Map[Modifier, ConversionRounding] = Map(
+    Modifier.RN -> ConversionRounding.RN,
+    Modifier.RZ -> ConversionRounding.RZ,
+    Modifier.RM -> ConversionRounding.RM,
+    Modifier.RP -> ConversionRounding.RP
+  )
+  val roundings: Set[Modifier] = roundingModes.keySet
+
+  val floatRelations: Set[Modifier] = comparisons ++ Set(Modifier.NUM, Modifier.NAN)
+
+  /** Legacy encodings name the unsigned relations; the encoding's own signedness field still applies. */
+  val unsignedAliases: Map[Modifier, Modifier] =
+    Map(Modifier.LO -> Modifier.LT, Modifier.LS -> Modifier.LE, Modifier.HI -> Modifier.GT, Modifier.HS -> Modifier.GE)
+
+  extension (modifiers: Vec[Modifier]) {
+    def rounding: ConversionRounding = modifiers.find(roundings).getOrElse(Modifier.RN).conversionRounding
+  }
 
   extension (raw: Modifier) {
     def predicateOperation: PredicateOperation = raw match {
@@ -54,21 +75,9 @@ private object ModifierLowering {
     }
 
     def comparisonCode: Comparison = raw match {
-      case Modifier.`EQ`  => Comparison.Equal
-      case Modifier.`NE`  => Comparison.NotEqual
-      case Modifier.`LT`  => Comparison.LessThan
-      case Modifier.`LE`  => Comparison.LessThanOrEqual
-      case Modifier.`GT`  => Comparison.GreaterThan
-      case Modifier.`GE`  => Comparison.GreaterThanOrEqual
-      case Modifier.`EQU` => Comparison.EqualUnordered
-      case Modifier.`NEU` => Comparison.NotEqualUnordered
-      case Modifier.`LTU` => Comparison.LessThanUnordered
-      case Modifier.`LEU` => Comparison.LessThanOrEqualUnordered
-      case Modifier.`GTU` => Comparison.GreaterThanUnordered
-      case Modifier.`GEU` => Comparison.GreaterThanOrEqualUnordered
       case Modifier.`NUM` => Comparison.Ordered
       case Modifier.`NAN` => Comparison.Unordered
-      case _              => unsupported(s"unsupported SASS comparison $raw")
+      case other          => comparisonCodes.getOrElse(other, unsupported(s"unsupported SASS comparison $other"))
     }
     def integerConversion: NumericFormat = raw match {
       case Modifier.`S8`  => NumericFormat.Signed(8)
@@ -81,12 +90,7 @@ private object ModifierLowering {
       case Modifier.`U64` => NumericFormat.Unsigned(64)
       case _              => unsupported(s"unsupported SASS integer conversion $raw")
     }
-    def conversionRounding: ConversionRounding = raw match {
-      case Modifier.`RN` => ConversionRounding.RN
-      case Modifier.`RZ` => ConversionRounding.RZ
-      case Modifier.`RM` => ConversionRounding.RM
-      case Modifier.`RP` => ConversionRounding.RP
-      case _             => unsupported(s"unsupported SASS rounding mode $raw")
-    }
+    def conversionRounding: ConversionRounding =
+      roundingModes.getOrElse(raw, unsupported(s"unsupported SASS rounding mode $raw"))
   }
 }

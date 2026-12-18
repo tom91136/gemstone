@@ -395,8 +395,7 @@ private object VMHalfCompiler {
       context: VMCompilationContext
   ): Value.Predicate = {
     import context.*
-    val relations = comparisons ++ Set(Modifier.NUM, Modifier.NAN)
-    modifiers.find(relations ++ Set(Modifier.F, Modifier.T)) match {
+    modifiers.find(floatRelations ++ Set(Modifier.F, Modifier.T)) match {
       case Some(Modifier.F) => Value.Predicate(VMRegisters.Predicate.False.slot)
       case Some(Modifier.T) => Value.Predicate(VMRegisters.Predicate.True.slot)
       case Some(relation)   =>
@@ -472,7 +471,7 @@ private object VMHalfCompiler {
       case Some(Modifier.F) => Value.Immediate(0L)
       case Some(_)          => both
       case None             =>
-        val relation = modifiers.find(comparisons ++ Set(Modifier.NUM, Modifier.NAN))
+        val relation = modifiers.find(floatRelations)
           .getOrElse(unsupported("HSET2 requires a comparison"))
         val result = temp()
         emit(CompareSet(
@@ -549,11 +548,8 @@ private object VMHalfCompiler {
     val fused = form == MixedForm.FusedMultiply
     requireModifiers(mixedModifiers)
     requireOperands(if (fused) 4 else 3, s"${operation.mnemonic.raw} requires a destination and its sources")
-    val narrow   = modifiers.contains(Modifier.BF16)
-    val rounding = modifiers.find(PartialFunction.cond(_) {
-      case Modifier.RN | Modifier.RM | Modifier.RP | Modifier.RZ => true
-    })
-      .getOrElse(Modifier.RN).conversionRounding
+    val narrow                        = modifiers.contains(Modifier.BF16)
+    val rounding                      = modifiers.rounding
     def half(operand: Operand): Value = convert(scalarHalf(operand, narrow), format(narrow), NumericFormat.IEEE(32))
     val addend                        = floatSource(operands.last)
     val result                        = temp()
