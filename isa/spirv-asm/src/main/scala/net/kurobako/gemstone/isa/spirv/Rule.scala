@@ -95,13 +95,7 @@ enum TypeCheck derives CanEqual {
   def describe: String = this match {
     case TypeOf(classes)                    => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
     case Shape(classes, components, widths) =>
-      val component = classes.map(_.valueDescription).mkString(" or ")
-      val shape     =
-        if (components.isEmpty) s"a scalar or vector of $component"
-        else if (components == Vec(1L)) s"a scalar of $component"
-        else s"a vector of ${components.mkString(" or ")} components of $component"
-      val sized = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
-      s"$shape type$sized"
+      Descriptions.shape(classes, components, widths, signedness = -1L)
     case Constant                                    => "a constant instruction"
     case Scope                                       => "a 32-bit integer naming a Scope"
     case ArrayOf(classes, components, count, widths) =>
@@ -264,9 +258,9 @@ enum Predicate derives CanEqual {
     case SameAsResult                                   => "the same type as Result Type"
     case SameShapeAsResult                              => "the same shape as Result Type"
     case Shape(classes, components, widths, signedness) =>
-      shapeDescription(classes, components, widths, signedness)
+      Descriptions.shape(classes, components, widths, signedness)
     case TypeShape(reference, classes, components, widths, signedness) =>
-      s"${shapeDescription(classes, components, widths, signedness)} for ${reference.description}"
+      s"${Descriptions.shape(classes, components, widths, signedness)} for ${reference.description}"
     case ArrayOf(classes, widths) =>
       val element = classes.map(_.valueDescription).mkString(" or ")
       val width   = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
@@ -354,13 +348,14 @@ enum Predicate derives CanEqual {
     case SparseResidentCode               => "the first member of an OpImageSparse instruction's result"
     case ArgumentMatchesFunction(_, _, _) => "a type matching the function's parameter"
   }
+}
 
-  private def shapeDescription(
-      classes: Vec[TypeClass],
-      components: Vec[Long],
-      widths: Vec[Long],
-      signedness: Long
-  ): String = {
+private[spirv] object Descriptions {
+
+  /** A scalar or vector of `classes`, `components` lanes and `widths` bits, with a signedness when `signedness` is not
+    * negative.
+    */
+  def shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long], signedness: Long): String = {
     val component = classes.map(_.valueDescription).mkString(" or ")
     val shape     =
       if (components.isEmpty) s"a scalar or vector of $component"
