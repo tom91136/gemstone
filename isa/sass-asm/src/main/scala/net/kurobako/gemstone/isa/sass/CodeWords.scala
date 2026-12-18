@@ -18,6 +18,14 @@ object CodeWords {
     case Kepler(bytes: Vec[Byte])
     case Maxwell(slots: Vec[ControlBits], reserved: Int in (0, 1))
     case Modern
+
+    /** Whether this control can belong to a bundle of `generation`. */
+    def validFor(generation: Generation): Boolean = (generation, this) match {
+      case (Generation.Kepler, Kepler(bytes))      => bytes.size == 8
+      case (Generation.Maxwell, Maxwell(slots, _)) => slots.size == 3
+      case (Generation.Modern, Modern)             => true
+      case _                                       => false
+    }
   }
 
   case class CodeBundle(address: Address, control: BundleControl, words: Vec[CodeWord])
@@ -84,12 +92,7 @@ object CodeWords {
     Array.tabulate[Byte](3)(index => (control >>> (index * 8)).toByte)
 
   private def validate(generation: Generation, bundle: CodeBundle, base: Int): Either[String, Unit] = {
-    val validControl = (generation, bundle.control) match {
-      case (Generation.Kepler, BundleControl.Kepler(bytes))      => bytes.size == 8
-      case (Generation.Maxwell, BundleControl.Maxwell(slots, _)) => slots.size == 3
-      case (Generation.Modern, BundleControl.Modern)             => true
-      case _                                                     => false
-    }
+    val validControl = bundle.control.validFor(generation)
     for {
       _ <- Either.cond(bundle.address.raw == base, (), s"invalid SASS bundle address ${bundle.address}; expected $base")
       _ <- Either.cond(validControl, (), s"invalid SASS control data for $generation")
@@ -122,6 +125,7 @@ object CodeWords {
     bundle.words.foreach(word => copy(word.bytes, output, word.address))
   }
 
-  private def copy(source: Vec[Byte], destination: Array[Byte], offset: Int): Unit =
-    source.zipWithIndex.foreach((value, index) => destination(offset + index) = value)
+  private def copy(source: Vec[Byte], destination: Array[Byte], offset: Int): Unit = {
+    val _ = source.copyToArray(destination, offset)
+  }
 }

@@ -400,12 +400,7 @@ class Assembler(target: Target) {
               if (operations.size % generation.slots != 0 || controls.contains(operations.size))
                 Left(assembly("bundle directive must precede a complete bundle"))
               else {
-                val valid = (generation, control) match {
-                  case (Generation.Kepler, Control.Kepler(bytes))       => bytes.size == 8
-                  case (Generation.Maxwell, Control.Maxwell(values, _)) => values.size == 3
-                  case (Generation.Modern, Control.Modern)              => true
-                  case _                                                => false
-                }
+                val valid = control.validFor(generation)
                 Either.cond(
                   valid,
                   (operations, labels, controls.updated(operations.size, control)),
