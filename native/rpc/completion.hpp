@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
@@ -14,6 +15,19 @@ struct CompletionResult {
   /** What the service reported for a failed dispatch; `Transport` when the failure did not come from it. */
   FailureKind failure = FailureKind::Transport;
 };
+
+template <class Request> bool drainPrints(Client &client, Request request, std::FILE *stream, std::string &error) {
+  auto prints = client.call(request);
+  if (!prints) {
+    error = prints.error().detail;
+    return false;
+  }
+  const auto &text = prints.value().value;
+  if (text.empty()) return true;
+  std::fwrite(text.data(), 1, text.size(), stream);
+  std::fflush(stream);
+  return true;
+}
 
 /** Reads all dirty-range pages without releasing the completion. */
 bool completionDirtyRanges(Client &client, CompletionId completion, std::vector<DirtyRange> &ranges, std::string &error);

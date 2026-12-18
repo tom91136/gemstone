@@ -237,21 +237,14 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
     else error = statistics.error().detail;
   }
   if (succeeded) succeeded = completionDirtyRanges(client, completion, result.dirtyRanges, error);
-  const auto drainPrints = [&](auto request, std::FILE *stream) {
-    auto prints = client.call(request);
-    if (!prints) {
-      if (!succeeded) return;
-      succeeded = false;
-      error = prints.error().detail;
-      return;
-    }
-    const auto &text = prints.value().value;
-    if (text.empty()) return;
-    std::fwrite(text.data(), 1, text.size(), stream);
-    std::fflush(stream);
+  const auto drain = [&](auto request, std::FILE *stream) {
+    std::string detail;
+    if (drainPrints(client, request, stream, detail) || !succeeded) return;
+    succeeded = false;
+    error = std::move(detail);
   };
-  drainPrints(CompletionPrints{completion}, stdout);
-  drainPrints(CompletionErrorPrints{completion}, stderr);
+  drain(CompletionPrints{completion}, stdout);
+  drain(CompletionErrorPrints{completion}, stderr);
 
   const auto released = client.call(ReleaseCompletion{completion});
   if (!released && error.empty()) error = released.error().detail;

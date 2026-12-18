@@ -409,18 +409,8 @@ PacketResult AqlRuntime::dispatch(const AqlPacket &packet, bool cooperative, uin
   const bool queried = awaited && completionDirtyRanges(*connection, completion, dirty, queryError);
   std::string printError;
   if (queried) {
-    const auto forward = [&](const auto &prints, FILE *stream) {
-      if (prints) {
-        if (!prints.value().value.empty()) {
-          std::fwrite(prints.value().value.data(), 1, prints.value().value.size(), stream);
-          std::fflush(stream);
-        }
-      } else {
-        printError = prints.error().detail;
-      }
-    };
-    forward(connection->call(CompletionPrints{completion}), stdout);
-    forward(connection->call(CompletionErrorPrints{completion}), stderr);
+    (void)drainPrints(*connection, CompletionPrints{completion}, stdout, printError);
+    (void)drainPrints(*connection, CompletionErrorPrints{completion}, stderr, printError);
   }
   const auto released = connection->call(ReleaseCompletion{completion});
   if (trace)
