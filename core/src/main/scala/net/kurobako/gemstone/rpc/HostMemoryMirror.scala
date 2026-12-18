@@ -341,15 +341,8 @@ private class HostMemoryMirror(
         if (bits.isEmpty) { val _ = pages.subtractOne(number); sync() }
       }
     }
-    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def include(other: Addresses): Unit = other.pages.foreach { (number, added) =>
-      pages.getOrNull(number) match {
-        case null =>
-          ordered = null
-          pages.update(number, java.util.BitSet.valueOf(added.toLongArray))
-          sync()
-        case bits => bits.or(added)
-      }
+      page(number).or(added)
     }
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def page(number: Long): java.util.BitSet = pages.getOrNull(number) match {
