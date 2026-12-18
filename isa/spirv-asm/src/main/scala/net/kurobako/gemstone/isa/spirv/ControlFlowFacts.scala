@@ -235,108 +235,26 @@ private[spirv] object ControlFlowFacts {
       b += 1
     }
 
-    val successorCounts = new Array[Int](blockTotal)
-    b = 0
-    while (b < blockTotal) {
-      val terminator = blockTerminatorArray(b)
+    def targets(structural: Boolean, block: Int, emit: Int => Unit): Unit = {
+      val terminator = blockTerminatorArray(block)
       if (terminator >= 0) foreachTarget(instructions(terminator)) { target =>
-        if (resolveId(target, b, blockOfId, blockFunctionArray) >= 0) successorCounts(b) += 1
+        val resolved = resolveId(target, block, blockOfId, blockFunctionArray)
+        if (resolved >= 0) emit(resolved)
       }
-      b += 1
-    }
-    val successorOffsets = compress(successorCounts)
-    val successors       = new Array[Int](successorOffsets(blockTotal))
-    b = 0
-    while (b < blockTotal) {
-      val terminator = blockTerminatorArray(b)
-      var cursor     = successorOffsets(b)
-      if (terminator >= 0) foreachTarget(instructions(terminator)) { target =>
-        val resolved = resolveId(target, b, blockOfId, blockFunctionArray)
-        if (resolved >= 0) {
-          successors(cursor) = resolved
-          cursor += 1
-        }
+      if (structural) {
+        if (blockMergeArray(block) >= 0) emit(blockMergeArray(block))
+        if (blockContinueArray(block) >= 0) emit(blockContinueArray(block))
       }
-      b += 1
     }
-
-    val predecessorCounts = new Array[Int](blockTotal)
-    var edge              = 0
-    while (edge < successors.length) {
-      predecessorCounts(successors(edge)) += 1
-      edge += 1
-    }
-    val predecessorOffsets = compress(predecessorCounts)
-    val predecessors       = new Array[Int](predecessorOffsets(blockTotal))
-    val predecessorCursor  = predecessorOffsets.clone()
-    b = 0
-    while (b < blockTotal) {
-      var e = successorOffsets(b)
-      while (e < successorOffsets(b + 1)) {
-        val target = successors(e)
-        predecessors(predecessorCursor(target)) = b
-        predecessorCursor(target) += 1
-        e += 1
-      }
-      b += 1
-    }
-
-    val structuralCounts = new Array[Int](blockTotal)
-    b = 0
-    while (b < blockTotal) {
-      val terminator = blockTerminatorArray(b)
-      var count      = 0
-      if (terminator >= 0) foreachTarget(instructions(terminator)) { target =>
-        if (resolveId(target, b, blockOfId, blockFunctionArray) >= 0) count += 1
-      }
-      if (blockMergeArray(b) >= 0) count += 1
-      if (blockContinueArray(b) >= 0) count += 1
-      structuralCounts(b) = count
-      b += 1
-    }
-    val structuralSuccessorOffsets = compress(structuralCounts)
-    val structuralSuccessors       = new Array[Int](structuralSuccessorOffsets(blockTotal))
-    b = 0
-    while (b < blockTotal) {
-      val terminator = blockTerminatorArray(b)
-      var cursor     = structuralSuccessorOffsets(b)
-      if (terminator >= 0) foreachTarget(instructions(terminator)) { target =>
-        val resolved = resolveId(target, b, blockOfId, blockFunctionArray)
-        if (resolved >= 0) {
-          structuralSuccessors(cursor) = resolved
-          cursor += 1
-        }
-      }
-      if (blockMergeArray(b) >= 0) {
-        structuralSuccessors(cursor) = blockMergeArray(b)
-        cursor += 1
-      }
-      if (blockContinueArray(b) >= 0) {
-        structuralSuccessors(cursor) = blockContinueArray(b)
-        cursor += 1
-      }
-      b += 1
-    }
-    val structuralPredecessorCounts = new Array[Int](blockTotal)
-    edge = 0
-    while (edge < structuralSuccessors.length) {
-      structuralPredecessorCounts(structuralSuccessors(edge)) += 1
-      edge += 1
-    }
-    val structuralPredecessorOffsets = compress(structuralPredecessorCounts)
-    val structuralPredecessors       = new Array[Int](structuralPredecessorOffsets(blockTotal))
-    val structuralCursor             = structuralPredecessorOffsets.clone()
-    b = 0
-    while (b < blockTotal) {
-      var e = structuralSuccessorOffsets(b)
-      while (e < structuralSuccessorOffsets(b + 1)) {
-        val target = structuralSuccessors(e)
-        structuralPredecessors(structuralCursor(target)) = b
-        structuralCursor(target) += 1
-        e += 1
-      }
-      b += 1
-    }
+    val (successorOffsets, successors) = adjacency(blockTotal)((block, emit) =>
+      targets(structural = false, block, emit)
+    )
+    val (predecessorOffsets, predecessors)                 = reverse(blockTotal, successorOffsets, successors)
+    val (structuralSuccessorOffsets, structuralSuccessors) = adjacency(blockTotal)((block, emit) =>
+      targets(structural = true, block, emit)
+    )
+    val (structuralPredecessorOffsets, structuralPredecessors) =
+      reverse(blockTotal, structuralSuccessorOffsets, structuralSuccessors)
 
     val functions     = new Array[FunctionFlow](functionStart.length)
     var functionIndex = 0
@@ -466,6 +384,58 @@ private[spirv] object ControlFlowFacts {
     }
     offsets(counts.length) = sum
     offsets
+  }
+
+  /** The edges `emit` gives for each block, as offsets and targets. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def adjacency(blocks: Int)(emit: (Int, Int => Unit) => Unit): (Array[Int], Array[Int]) = {
+    val counts = new Array[Int](blocks)
+    var block  = 0
+    while (block < blocks) {
+      emit(block, _ => counts(block) += 1)
+      block += 1
+    }
+    val offsets = compress(counts)
+    val edges   = new Array[Int](offsets(blocks))
+    val cursor  = offsets.clone()
+    block = 0
+    while (block < blocks) {
+      emit(
+        block,
+        target => {
+          edges(cursor(block)) = target
+          cursor(block) += 1
+        }
+      )
+      block += 1
+    }
+    (offsets, edges)
+  }
+
+  /** The reverse of the edges `(offsets, edges)`. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def reverse(blocks: Int, offsets: Array[Int], edges: Array[Int]): (Array[Int], Array[Int]) = {
+    val counts = new Array[Int](blocks)
+    var edge   = 0
+    while (edge < edges.length) {
+      counts(edges(edge)) += 1
+      edge += 1
+    }
+    val reverseOffsets = compress(counts)
+    val reverseEdges   = new Array[Int](reverseOffsets(blocks))
+    val cursor         = reverseOffsets.clone()
+    var block          = 0
+    while (block < blocks) {
+      var e = offsets(block)
+      while (e < offsets(block + 1)) {
+        val target = edges(e)
+        reverseEdges(cursor(target)) = block
+        cursor(target) += 1
+        e += 1
+      }
+      block += 1
+    }
+    (reverseOffsets, reverseEdges)
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
