@@ -13,8 +13,6 @@ import scala.util.Using
 /** A launch's profile lands on the listing lines of the instructions that issued. */
 class HeatSuite extends Suite {
 
-  private def bytes(text: String): Vec[Byte] = Hex.parse(text).toOption.get
-
   private val stridedShared: String =
     """.version 8.0
       |.target sm_80
@@ -108,7 +106,7 @@ class HeatSuite extends Suite {
   test("the SASS sample carries a profile on the lines that issued") {
     profiled(
       Language.SASS,
-      bytes(SassExample.cubin),
+      hexBytes(SassExample.cubin),
       None,
       Dimensions(4, 1, 1),
       Dimensions(8, 8, 1),
@@ -121,7 +119,7 @@ class HeatSuite extends Suite {
   test("the AMDGPU sample carries a profile on the lines that issued") {
     profiled(
       Language.AMDGPU,
-      bytes(AmdgpuExample.codeObject),
+      hexBytes(AmdgpuExample.codeObject),
       Some("probe"),
       Dimensions(4, 1, 1),
       Dimensions(8, 8, 1),
@@ -132,7 +130,7 @@ class HeatSuite extends Suite {
   test("the SPIR-V sample profiles under the architecture chosen for it") {
     profiled(
       Language.SPIRV,
-      bytes(SpirvExample.module),
+      hexBytes(SpirvExample.module),
       Some("mandelbrot"),
       Dimensions(4, 1, 1),
       Dimensions(8, 8, 1),

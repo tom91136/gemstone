@@ -1,6 +1,12 @@
 package net.kurobako.gemstone.explorer
 
+import munit.Location
 import net.kurobako.gemstone.collection.*
+
+def hexBytes(text: String): Vec[Byte] = Hex.parse(text).toOption.get
+
+def entry(model: Model, target: Option[String], mnemonic: String)(using Location): View.Entry =
+  model.entries(target).find(_.mnemonic == mnemonic).getOrElse(munit.Assertions.fail(s"missing $mnemonic"))
 
 extension (model: Model) {
 

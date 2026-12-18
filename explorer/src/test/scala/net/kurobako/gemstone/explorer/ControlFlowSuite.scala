@@ -7,8 +7,6 @@ import net.kurobako.gemstone.testing.*
 
 class ControlFlowSuite extends Suite {
 
-  private def bytes(text: String): Vec[Byte] = Hex.parse(text).toOption.get
-
   private def listed(image: Vec[Byte], language: Language, target: Option[String]): Vec[ProgramLine] =
     ProgramListing.of(ProgramListing.Image(language, image, target)).toOption.get
 
@@ -19,7 +17,7 @@ class ControlFlowSuite extends Suite {
     }
 
   test("SASS control flow partitions the sample kernel into blocks and lists its natural loops") {
-    val image     = bytes(SassExample.cubin)
+    val image     = hexBytes(SassExample.cubin)
     val lines     = listed(image, Language.SASS, None)
     val function  = lines.flatMap(_.function).head
     val addresses = lines.filter(_.function.contains(function)).map(_.address)
@@ -42,8 +40,8 @@ class ControlFlowSuite extends Suite {
         |s_cbranch_scc1 loop
         |s_endpgm
         |""".stripMargin
-    val code  = AMDGPUModel.assemble(source, Some("gfx900")).map(bytes(_)).toOption.get
-    val image = CodeObject.decode(bytes(AmdgpuExample.codeObject))
+    val code  = AMDGPUModel.assemble(source, Some("gfx900")).map(hexBytes(_)).toOption.get
+    val image = CodeObject.decode(hexBytes(AmdgpuExample.codeObject))
       .flatMap(_.replaceKernel(AmdgpuExample.kernel.unsafe[NonEmpty[String]], code))
       .toOption.get.image
     val mnemonics = Vec("s_mov_b32", "s_add_u32", "s_cmp_lt_u32", "s_cbranch_scc1", "s_endpgm")

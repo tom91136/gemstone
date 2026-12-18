@@ -6,9 +6,6 @@ import net.kurobako.gemstone.semantics.render.*
 import net.kurobako.gemstone.testing.*
 
 class ModelSuite extends Suite {
-  private def entry(model: Model, target: Option[String], mnemonic: String): View.Entry =
-    model.entries(target).find(_.mnemonic == mnemonic).getOrElse(fail(s"missing $mnemonic"))
-
   private def fixedValue(encoding: View.Encoding, positions: Vec[Int]): BigInt =
     positions.zipWithIndex.foldLeft(BigInt(0)) { case (value, (position, bit)) =>
       if (encoding.fixed.getOrElse(position, fail(s"bit $position is not fixed"))) value.setBit(bit) else value

@@ -11,8 +11,6 @@ import scala.util.Using
 
 class BlockAnalysisViewSuite extends Suite {
 
-  private def bytes(text: String): Vec[Byte] = Hex.parse(text).toOption.get
-
   private val branched: String =
     """s_mov_b32 s0, 0
       |loop:
@@ -27,8 +25,8 @@ class BlockAnalysisViewSuite extends Suite {
       |""".stripMargin
 
   private def branchedImage: Vec[Byte] = {
-    val code = AMDGPUModel.assemble(branched, Some("gfx900")).map(bytes(_)).toOption.get
-    CodeObject.decode(bytes(AmdgpuExample.codeObject))
+    val code = AMDGPUModel.assemble(branched, Some("gfx900")).map(hexBytes(_)).toOption.get
+    CodeObject.decode(hexBytes(AmdgpuExample.codeObject))
       .flatMap(_.replaceKernel(AmdgpuExample.kernel.unsafe[NonEmpty[String]], code))
       .toOption.get.image
   }

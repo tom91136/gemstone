@@ -9,9 +9,6 @@ class NvidiaModelSuite extends Suite {
   // the per-target sweeps lower every form of a catalogue
   override def baseTimeout: FiniteDuration = 5.minutes
 
-  private def entry(model: Model, target: Option[String], mnemonic: String): View.Entry =
-    model.entries(target).find(_.mnemonic == mnemonic).getOrElse(fail(s"missing $mnemonic"))
-
   private def form(model: Model, target: Option[String], mnemonic: String, name: String): (View.Entry, View.Form) = {
     val found = entry(model, target, mnemonic)
     (found, found.forms.find(_.name == name).getOrElse(fail(s"missing $name")))
