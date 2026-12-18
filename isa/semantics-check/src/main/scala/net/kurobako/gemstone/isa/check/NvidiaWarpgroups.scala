@@ -109,16 +109,11 @@ object NvidiaWarpgroups {
     )
     product.sparsity.foreach { sparsity =>
       val packed   = packedPerChunk(a).raw
-      val selector = sparsity.selector match {
-        case VMIR.Value.Immediate(value) => value.toInt & 3
-        case _                           => 0
-      }
+      val selector = sparsitySelector(sparsity.selector)
       (0 until k / chunkWidth(a)).foreach { chunk =>
         val place  = metadataNibble(a, depth = k, row = row % 16, chunk = chunk, selector = selector)
         val fields = (chunk * packed until (chunk + 1) * packed).map(selectionField(a, _)).distinct
-        val nibble = fields.zipWithIndex.foldLeft(0L)((nibble, field) =>
-          nibble | ((input(s"e${field._1}") & 3L) << (2 * field._2))
-        )
+        val nibble = selectionNibble(fields)(input)
         set(row / 16 * 32 + place.lane, sparsity.metadata, nibble << place.offset)
       }
     }

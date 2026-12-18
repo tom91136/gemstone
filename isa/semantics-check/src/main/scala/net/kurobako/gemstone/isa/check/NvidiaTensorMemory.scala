@@ -101,10 +101,8 @@ object NvidiaTensorMemory {
         val wide   = element.a.element.bits >= 16
         (0 until terms / packed).foreach { chunk =>
           val fields = (chunk * packed until (chunk + 1) * packed).map(selectionField(element.a.element, _)).distinct
-          val nibble = fields.zipWithIndex.foldLeft(0L)((nibble, field) =>
-            nibble | ((input(s"e${field._1}") & 3L) << (2 * field._2))
-          )
-          val local = at.lane % 32
+          val nibble = selectionNibble(fields)(input)
+          val local  = at.lane % 32
           if (wide)
             cell(
               (local / 16) * 16 + (chunk / 4) * 8 + local % 8,
