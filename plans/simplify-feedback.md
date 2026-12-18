@@ -141,3 +141,35 @@ isa/amdgpu-asm and isa/ptx-*:
 - `VMTextureCompiler.vector` against the coordinate half of `target` differs only in the error noun ("components" against "coordinates"), so a shared helper would take the noun as a parameter, the same reasoning that kept `handleOf` against `target(_, 0)`.
 - `DppControl.GcnOnly` overlaps `LaneModifiers`' wave and broadcast tables in six constants, but `DppControl` sits below `LaneModifiers`, which validates against it, so deriving would move the tables and change nothing observable. `EncodingCatalogue.dppControls` hand-spells examples of the controls `LaneModifiers` parses, and sharing needs a visibility change since `LaneModifiers` is private to the asm package.
 - `VMTensorMemoryCompiler`'s `.16x32bx2` split-offset check keeps `Either.cond(..., 0L, ...)` rather than the shared `check`, which would need a `.map(_ => 0L)` for the `Long` result. `InstructionSemantics.lowering`'s `special` set stays a named set of operand kinds rather than a bare comparison, since after the `.branchtargets` partition it only ever tests `param`.
+
+## Global pass, round 3 (2026-12-18): explorer, server, samples, isa/sass-asm, isa/nvidia, isa/amdgpu-vm
+
+explorer:
+- `SemanticsParts.Part` mirrors `Semantics` on purpose: the split keeps the rendering out of Laminar so `MachineViewSuite` can test it on the JVM, and folding it into `MachineSemanticsPanel` would move logic into the DOM layer and rewrite those tests.
+- `PTXModel.semanticsOf` and `SASSModel.semanticsOf` stay separate one-liners: a shared helper would need each model's own `OrderingOnly` table and a by-name machine result, longer at each site than the line it replaces.
+- `Heat.Metric.value` stays a match rather than becoming a constructor field per case: it is one match over one enum, and a table of function values reads worse.
+- `Liveness.liveAt` keeps rewalking the trace from its end on every call: no measurement shows it is hot, and an alternative from the spans would change what it reports.
+- `ProgramRun.codeObjectTarget` keeps scanning the raw bytes for the ISA triple: decoding the code object is heavier and would change behaviour for malformed images, which the scan still reads.
+
+server:
+- `Assembly.codeObjectSection` and `cubinSection` stay separate: a shared helper would take the sections, two accessors and an error constructor, as many parameters as the code it replaces.
+- `Connection` keeps validating a release control request as 8 bytes while `Control.writeRequest` derives the size from the client it writes: they are opposite ends of the wire, and the reader has no client value to share.
+- `Server.accept` keeps its OOM cleanup in two catches: merging them would restructure the error handling, which a simplify pass should not do.
+
+test-support:
+- `bytes.toHex`, `shorts`, `longs`, `doubles` and `either.leftValue` are unused by the modules of this pass but are test API other modules use, so they are not dead code.
+
+isa/sass-asm:
+- `Scheduling.decode` and `ControlWords.encode` stay two explicit directions: they are inverses over six positions that round-trip tests already guard, and one bit table would be more machinery than the constants.
+
+isa/nvidia:
+- The local `lanes` wrappers in `LaneLoop` and `LaneFaults.Atomic.apply` stay: removing the one in `LaneFaults.Atomic.apply` inlined the atomic path into `VMSemantics$.memory$6`, which grew to 32,106 bytes of bytecode against the `MethodSizeSuite` limit of 7,000. They mark inline-size boundaries.
+- `ProductArithmetic.scaleHalf` and `scaleSingle`, and `FloatArithmetic.fusedMultiplyAdd16` and `fusedMultiplyAdd32`, stay separate: each pair exists so `algebra.primitive` dispatches on a concrete type, and a generic helper would have to carry the width as a type member anyway.
+- `TensorMap.update` is not derived from `TensorMap.layout`: they are the write and read directions with different transforms (bias, 16-byte units, flag bits), and a shared table would be longer than the two matches.
+- `VMWarpgroup.Operands.selection` keeps its local 32/other match instead of calling `MatrixOperands.sparseSelection`: it is equivalent for every element wgmma supports (none is 4-bit), so the copy is invisible today, and the reuse needs its own evidence that the 4-bit arm is unreachable.
+
+isa/amdgpu-vm:
+- The texel-format wrappers (`widened`, `packed`, `component`) stay duplicated between `BufferResource` and `ImageResource`: each is a two-line wrapper that differs in which descriptor word names the format and which selects it reads, so a shared helper would take as many parameters as it saves.
+- `TranscendentalUnit` keeps its named NaN and infinity constants, and `Dots` its `0xffc00000L`, instead of `RawBits.defaultNaN` and `IEEE754.infinity`: they are named hardware constants of a measured datapath model that has no imports, and the helper would remove no knowledge, only add a dependency.
+- `(bytes + 3) / 4` stays local rather than shared with `VMResourceDecoder.statusRegister`: no object owns the concept, and round 1 had already rejected sharing `words(bytes)` between `RegisterUses` and `VMRegisterBounds`.
+- `VMInterpreter.vectorUnary` keeps its own source dispatch rather than hoisting it onto `Operand.bind`: the per-lane fast path avoids the bind's per-lane null checks in the hot loop.
