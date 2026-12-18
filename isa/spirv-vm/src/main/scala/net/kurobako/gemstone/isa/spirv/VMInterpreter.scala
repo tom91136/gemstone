@@ -1263,10 +1263,7 @@ private object VMInterpreter {
       var index = 0
       while (index < executions.size && budget > 0) {
         val execution = executions(index)
-        if (
-          !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
-          execution.reconvergenceJoin.isEmpty
-        ) {
+        if (runnable(execution)) {
           progressed = true
           val before = execution.issued
           resumeInvocation(program, ops, execution, control, budget) match {
@@ -1411,7 +1408,7 @@ private object VMInterpreter {
       (if (collectivePending) CollectiveOps.resolve(program, executions, memory) else Right(0)) match {
         case Left(error) => return Left(error)
         case Right(0)
-            if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) &&
+            if executions.exists(!_.completed) && !executions.exists(_.preempted) &&
               !(schedule.seeded && executions.exists(_.suspended.exists(_.kind == VMCollectives.Kind.PipeWait))) =>
           return Left(noProgress(program, executions))
         case Right(resolved) => if (resolved > 0) progressed = true
@@ -1442,10 +1439,7 @@ private object VMInterpreter {
         var index = 0
         while (index < executions.size) {
           val execution = executions(index)
-          if (
-            !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
-            execution.reconvergenceJoin.isEmpty
-          )
+          if (runnable(execution))
             resumeInvocation(program, ops, execution, control) match {
               case Left(error) => return Left(located(error, timeline, execution))
               case Right(())   => ()
@@ -1467,10 +1461,7 @@ private object VMInterpreter {
         var step = 0
         while (step < count) {
           val execution = executions(ordering(step))
-          if (
-            !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
-            execution.reconvergenceJoin.isEmpty
-          )
+          if (runnable(execution))
             resumeInvocation(program, ops, execution, control) match {
               case Left(error) => return Left(located(error, timeline, execution))
               case Right(())   => ()
@@ -1488,8 +1479,8 @@ private object VMInterpreter {
       // A deferred read is a transport suspension, not subgroup divergence.
       // Resume those lanes before choosing the active set at a collective.
       if (!hadPendingMemory) CollectiveOps.resolve(program, executions, memory) match {
-        case Left(error) => return Left(error)
-        case Right(0) if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) =>
+        case Left(error)                                                                    => return Left(error)
+        case Right(0) if executions.exists(!_.completed) && !executions.exists(_.preempted) =>
           return Left(noProgress(program, executions))
         case Right(_) => ()
       }
@@ -1514,13 +1505,10 @@ private object VMInterpreter {
           invocation.group(1) + invocation.globalOffset(1) / invocation.enqueuedWorkgroupSize(1),
           invocation.group(2) + invocation.globalOffset(2) / invocation.enqueuedWorkgroupSize(2)
         ))
-      case BuiltIn.WorkgroupId          => Right(invocation.vector(invocation.group(_)))
-      case BuiltIn.LocalInvocationId    => Right(invocation.vector(invocation.local(_)))
-      case BuiltIn.GlobalInvocationId   => Right(invocation.vector(invocation.global(_)))
-      case BuiltIn.LocalInvocationIndex => Right(Array(
-          (invocation.local(2) * invocation.workgroupSize(1) + invocation.local(1)) * invocation.workgroupSize(0) +
-            invocation.local(0)
-        ))
+      case BuiltIn.WorkgroupId           => Right(invocation.vector(invocation.group(_)))
+      case BuiltIn.LocalInvocationId     => Right(invocation.vector(invocation.local(_)))
+      case BuiltIn.GlobalInvocationId    => Right(invocation.vector(invocation.global(_)))
+      case BuiltIn.LocalInvocationIndex  => Right(Array(invocation.linearLocal))
       case BuiltIn.WorkDim               => Right(Array(invocation.workDim.toLong))
       case BuiltIn.GlobalSize            => Right(invocation.vector(invocation.globalSize(_)))
       case BuiltIn.EnqueuedWorkgroupSize => Right(invocation.vector(invocation.enqueuedWorkgroupSize(_)))
