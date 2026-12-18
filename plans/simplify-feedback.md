@@ -201,3 +201,31 @@ isa/spirv-vm:
 - `GroupResolver.gathered` and `matched` keep their two lane loops: a shared predicate helper saves about eight lines in a warm path, and the two tests read differently (non-zero against equality under IEEE).
 - Style-only rewrites stay out: `Array.tabulate` for the `CollectiveOps` column loops (the loops are not one shape, since the reduce unit branches per column on the vote case), and renamed private `GroupSemantics` methods (`votes`/`scans`/`shuffles`/`ballots` drifted from their contents, but the names are private and change nothing observable).
 - The compressed block extent 4 in `GraphicsValidation` and `ImageOperations`, and `InvocationMachine`'s memory masks `0x1e` and `0xa`, stay literals: they are hardware constants with no generated source of truth, and composing `MemorySemantics` constants would be longer than the hex.
+
+## Global pass, rounds 1 to 3 (2026-12-18): isa/spirv-asm, isa/spirv-vm (M to Z)
+
+isa/spirv-asm:
+- `VulkanCheck.resultTypeOf` stays separate from `Operand.resultType`: the local one answers -1 for an id with no IdResultType operand where the shared one answers 0, so folding them would change what a malformed instruction reports. `VulkanCheck.deviceOnly` also stays a hand-written classification of predicates that need a device, since the generated rule table carries no such flag and moving it into the predicate cases would spread it over every rule arm.
+- The 16/32 arms in `OpenCLSemantics` and `GLSLSemantics` that call the same helper with a literal width stay: `widened` and `rounded` take an inline width, so the literal is what makes the kernel type-check.
+- `CooperativeMatrixSemantics.mulAdd` keeps its saturating and wrapping integer arms apart: they share their step and initial but differ in finish, and merging would pass a runtime function value in inline code to save eight lines.
+- `RuleCheck` keeps its enumerant lookup in `enumerantParameters` and `enumerantParameterKinds`, since a helper would return `Option[OperandEnumerant]` only to be matched again, and keeps `dimensionComponents` and `queryComponents` apart: they map `Dim` to different counts (`Cube` 3 against 2, `SubpassData` 2 against -1), so a shared table would need per-use overrides.
+- `ControlFlowCheck` keeps its six block-walking signatures and the repeated merge-target report: a context object would rewrite six private signatures and the whole file for two cheap lookups, and hoisting the report needs a second match over the merge instruction to recover the operand.
+- `VulkanFacts.variable(id)` keeps scanning its variable vector: a map would have to keep the first of duplicate result ids to match `find`.
+- `Validation.checkEnvironment` keeps its three `exists` scans and `StructureCheck.layout` its second OpMemoryModel pass: folding them needs a three-way accumulator, and the layout merge would put a memory-model check in every branch.
+- `VulkanEnvironment.typeSize` and `locationSpan` keep their two Struct folds: they share the skeleton but accumulate differently (a plain sum against a bounded span), so a helper would take both steps as parameters to save five lines.
+- `AtomicSemantics` keeps its per-arm atomic sink calls: the wrapping, signed extremum and unsigned extremum arms would each need a separate helper, as much machinery as the arms they replace.
+- `Operand.singleWord` is unused in the repository but is public API of the published isa/spirv-asm module, so removing it is an API break rather than an internal cleanup.
+- `DecorationIndex.exists` and `parameterOf` keep their own scans: `parameterOf` requires a non-empty parameter list, so a shared find would change which entry it reports.
+
+isa/spirv-vm:
+- `OpBuilder.unsignedConversion` and `signedConversion` stay two explicit bodies: folding them into one inline helper was tried and reverted because the inlined `StagedOps.IntegerConversion` expansion became a 7093-byte method, past MethodSizeSuite's 7000-byte limit.
+- `VMLowering.families` stays rebuilt for every instruction while a program is lowered: restructuring needs the site-dependent failures carried differently (`site.pc` reaches `StagedOps.FieldRange`, `StagedOps.IntegerConversion` and the `OpPhi` scan in `ControlOps`) and a benchmark showing load time matters.
+- `SparseResidency.blocks`' local `count` stays separate from the local `blocks` in `VMMemory.ImageLevel.resident`: the formula is one division, and sharing it would make `VMMemory` depend on a semantics object for that line.
+- `SubgroupMatrixMultiply` keeps `Dimensions.of` and `selector` as an encode/decode pair that round-trips, since deriving one from the other loses the typed fields the product reads, and keeps its `Double` and `Long` `sum` overloads, since a generic `Numeric` version would box every element in the hot multiply loop.
+- `SPIRVMachineRender.queried` keeps its destructure of `leaves(source)` into four names: the destructure is an unchecked size assertion, and dropping it would change the fault detail for malformed modules.
+- `SPIRVRegisterValue` is unused in the repository but is a public type of the published spirv-vm module, and the build checks MiMa against the previous release when one is configured, so it stays until a release notes the deprecation.
+- `VMInterpreter.runRound` and `runWorkgroup` keep their repeated resume-and-charge block and settle tail: a shared helper would need the seeded pipe-wait exception and the progress flag passed through, and touching the scheduler is not safe in a no-behaviour-change pass.
+- `OpenCLBuiltins.dimensioned` keeps a label beside each key: two labels name a shorter operation (`get_local_id`, `get_global_id`), so collapsing the column would change fault text.
+- `Op.step` stays a direct match rather than `advancing(execution)(body(execution, memory))`: `advancing` takes its outcome by name, which allocates a thunk per instruction execution in the interpreter's hot path.
+- `InvocationMachine` keeps its `case Left(x) => Left(x)` continuation shape at its many sites: a shared inline `continued(result)(next)` helper would save two lines per wrapper but hide the fault arm at each call site and rename the error variable.
+- The `Vec.from` round trips that remain convert a `Map`, `Set`, `Array` or `Iterator`, so they are not the same-collection case the pass removed.
