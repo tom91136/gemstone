@@ -554,6 +554,16 @@ private[isa] object VMInterpreter {
       )
     }
 
+  /** The clusters of a launch of `geometry` whose clusters are `shape`. */
+  private def clusterCount(geometry: LaunchGeometry, shape: Dimensions): Dimensions = Dimensions(
+    (geometry.groupCount.x.raw / shape.x).unsafe[Int > 0],
+    (geometry.groupCount.y.raw / shape.y).unsafe[Int > 0],
+    (geometry.groupCount.z.raw / shape.z).unsafe[Int > 0]
+  )
+
+  /** The CTAs of one cluster of `shape`. */
+  private def clusterSize(shape: Dimensions): Int = shape.x.raw * shape.y.raw * shape.z.raw
+
   /** The cluster coordinates of each rank of a cluster `shape`, at `origin`. */
   private def clusterGroups(origin: Coordinates, shape: Dimensions, size: Int): Vec[Coordinates] =
     Vec.tabulate(size) { rank =>
@@ -601,12 +611,8 @@ private[isa] object VMInterpreter {
     launchDevice.flatMap { launchDevice =>
       val gridSync  = ClusterSync()
       val laneCount = geometry.groupVolume.unsafe[Int in 1 ~ 1024]
-      val count     = Dimensions(
-        (geometry.groupCount.x.raw / shape.x).unsafe[Int > 0],
-        (geometry.groupCount.y.raw / shape.y).unsafe[Int > 0],
-        (geometry.groupCount.z.raw / shape.z).unsafe[Int > 0]
-      )
-      val size = shape.x.raw * shape.y.raw * shape.z.raw
+      val count     = clusterCount(geometry, shape)
+      val size      = clusterSize(shape)
       LaunchGeometry.forLaunch(geometry.groupSize, count).left.map(Fault.InvalidRequest(_)).flatMap { grid =>
         grid.groupTotal.refine[Long in 1L ~ 2147483647L].left.map(_ =>
           tooManyOnOneThread(grid.groupTotal, "clusters")
@@ -671,12 +677,8 @@ private[isa] object VMInterpreter {
   ): Either[Fault, Unit] = {
     val laneCount = geometry.groupVolume.unsafe[Int in 1 ~ 1024]
     val allLanes  = VMLaneMask.all(laneCount)
-    val count     = Dimensions(
-      (geometry.groupCount.x.raw / shape.x).unsafe[Int > 0],
-      (geometry.groupCount.y.raw / shape.y).unsafe[Int > 0],
-      (geometry.groupCount.z.raw / shape.z).unsafe[Int > 0]
-    )
-    val size = shape.x.raw * shape.y.raw * shape.z.raw
+    val count     = clusterCount(geometry, shape)
+    val size      = clusterSize(shape)
     LaunchGeometry.forLaunch(geometry.groupSize, count).left.map(Fault.InvalidRequest(_)).flatMap { grid =>
       Dispatch.forEachGroup(grid, device.workgroups) { (index, origin, pace) =>
         val blocks = borrow(laneCount, size)
