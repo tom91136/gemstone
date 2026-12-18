@@ -464,7 +464,6 @@ private object VMCompiler {
       predicate <- guard.traverse(value => scope.predicate(value.operand).map(ExecutionPredicate(_, value.negated)))
     } yield VMAssembler.Statement.BranchTable(selector, labels, predicate)
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def lowerRoutine(
       name: NonEmpty[String],
       body: Vec[Statement],
@@ -502,18 +501,10 @@ private object VMCompiler {
         declaredRegisters(flat),
         compilation.module.architecture
       )
-      ordinals = {
-        var count  = 0L
-        val before = Array.ofDim[Long](flat.size)
-        flat.indices.foreach { index =>
-          before(index) = count
-          flat(index) match {
-            case Statement.Instruction(_) => count += 1
-            case _                        => ()
-          }
-        }
-        Vec.from(before)
-      }
+      ordinals = flat.scanLeft(0L) {
+        case (count, Statement.Instruction(_)) => count + 1
+        case (count, _)                        => count
+      }.dropRight(1)
       schedule = Reconvergence.schedule(flat, tables)
       lowered <- flat.zip(ordinals).zipWithIndex.traverse { case ((statement, ordinal), index) =>
         lowerStatement(statement, ordinal, tables, compilation.module.text)(using scope).map(retarget(
