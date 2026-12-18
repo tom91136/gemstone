@@ -3231,19 +3231,20 @@ CL_API_ENTRY cl_int CL_API_CALL clSetKernelArg(cl_kernel value, cl_uint index, s
   if (!kernel) return CL_INVALID_KERNEL;
   if (index >= kernel->expectedArguments) return CL_INVALID_ARG_INDEX;
   if (size == 0) return CL_INVALID_ARG_SIZE;
+  const gemstone::KernelParameterMetadata *metadata =
+      index < kernel->parameterMetadata.size() ? &kernel->parameterMetadata[index] : nullptr;
   if (gemstone::traceEnabled("perf"))
     std::fprintf(stderr, "Gemstone OpenCL argument kernel=%s index=%u size=%zu expected=%zu local=%d aggregate=%d null=%d\n",
                  kernel->name.c_str(), index, size, index < kernel->expectedArgumentSizes.size() ? kernel->expectedArgumentSizes[index] : 0,
-                 index < kernel->parameterMetadata.size() && kernel->parameterMetadata[index].local,
-                 index < kernel->parameterMetadata.size() && kernel->parameterMetadata[index].pointerAggregate, !argument);
+                 metadata && metadata->local, metadata && metadata->pointerAggregate, !argument);
   auto &output = kernel->arguments[index];
   output.range.reset();
   output.texels.reset();
   output.texelOffset = 0;
   output.sampler = nullptr;
   output.systemPointer = false;
-  const bool pointerAggregate = index < kernel->parameterMetadata.size() && kernel->parameterMetadata[index].pointerAggregate;
-  const bool localArgument = index < kernel->parameterMetadata.size() && kernel->parameterMetadata[index].local;
+  const bool pointerAggregate = metadata && metadata->pointerAggregate;
+  const bool localArgument = metadata && metadata->local;
   const auto *declared = index < kernel->argumentInfo.size() ? &kernel->argumentInfo[index] : nullptr;
   if (declared && declared->typeName == "sampler_t") {
     cl_sampler handle = nullptr;
