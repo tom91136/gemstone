@@ -1363,19 +1363,16 @@ private[spirv] object VulkanCheck {
           }
       case VulkanPredicate.LocationNotBuiltIn =>
         facts.variables.flatMap { variable =>
-          val rows    = facts.decorationsInTypeGraph(variable)
-          val located = rows.exists(row =>
+          val rows     = facts.decorationsInTypeGraph(variable)
+          val location = rows.find(row =>
             row.decoration == Decoration.Location.toLong || row.decoration == Decoration.Component.toLong
           )
           val builtIn = rows.exists(_.decoration == Decoration.BuiltIn.toLong)
-          if (located && builtIn)
-            Vec(Finding(
-              rows.find(row =>
-                row.decoration == Decoration.Location.toLong || row.decoration == Decoration.Component.toLong
-              ).fold(variable.instruction)(_.instruction),
-              "Location and Component must not be used with BuiltIn"
-            ))
-          else Vec.empty[Finding]
+          (location, builtIn) match {
+            case (Some(row), true) =>
+              Vec(Finding(row.instruction, "Location and Component must not be used with BuiltIn"))
+            case _ => Vec.empty[Finding]
+          }
         }
       case VulkanPredicate.ComponentAtMost(limit) =>
         facts.decorationRows.collect {
@@ -1393,9 +1390,10 @@ private[spirv] object VulkanCheck {
         }
       case VulkanPredicate.BuiltInInterfaceUnique(storageClass) =>
         facts.entryPoints.flatMap { entry =>
-          val builtIns = entry.interface.filter(id =>
-            facts.variable(id).exists(_.storageClass == storageClass)
-          ).flatMap(id => facts.variable(id).toVector.flatMap(facts.builtInsInTypeGraph))
+          val builtIns = entry.interface
+            .flatMap(id => facts.variable(id))
+            .filter(_.storageClass == storageClass)
+            .flatMap(variable => facts.builtInsInTypeGraph(variable))
           val duplicates = builtIns.groupBy(identity).collect { case (builtIn, uses) if uses.length > 1 => builtIn }
           if (duplicates.isEmpty) Vec.empty[Finding]
           else
@@ -2112,14 +2110,15 @@ private[spirv] object VulkanCheck {
       }
 
     private def runtimeArrayAllowed(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean = {
-      val dataType = facts.dataType(variable)
+      val dataType  = facts.dataType(variable)
+      val structure = facts.peelArrays(dataType)
       if (
         variable.storageClass == StorageClass.StorageBuffer.toLong ||
         variable.storageClass == StorageClass.PhysicalStorageBuffer.toLong
-      ) facts.hasDecoration(facts.peelArrays(dataType), Decoration.Block)
+      ) facts.hasDecoration(structure, Decoration.Block)
       else if (variable.storageClass == StorageClass.Uniform.toLong)
-        facts.hasDecoration(facts.peelArrays(dataType), Decoration.Block) ||
-        facts.hasDecoration(facts.peelArrays(dataType), Decoration.BufferBlock)
+        facts.hasDecoration(structure, Decoration.Block) ||
+        facts.hasDecoration(structure, Decoration.BufferBlock)
       else if (variable.storageClass == StorageClass.UniformConstant.toLong)
         facts.typeOf(dataType) match {
           case SPIRVType.RuntimeArray(_) => true
@@ -2455,25 +2454,26 @@ private[spirv] object VulkanCheck {
       entry.interface.foreach { id =>
         facts.variable(id).foreach { variable =>
           if (variable.storageClass == StorageClass.Output.toLong) {
+            val data   = facts.dataType(variable)
             val offset = facts.decorationParameters(variable.id, Decoration.Offset)
             val buffer = facts.decorationParameters(variable.id, Decoration.XfbBuffer)
             val stride = facts.decorationParameters(variable.id, Decoration.XfbStride)
             val stream = facts.decorationParameters(variable.id, Decoration.Stream)
-            facts.typeOf(facts.dataType(variable)) match {
+            facts.typeOf(data) match {
               case SPIRVType.Struct(members)
                   if members.indices.exists(member =>
-                    facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.Offset) ||
-                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.XfbBuffer) ||
-                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.XfbStride) ||
-                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.Stream)
+                    facts.hasMemberDecoration(data, member, Decoration.Offset) ||
+                      facts.hasMemberDecoration(data, member, Decoration.XfbBuffer) ||
+                      facts.hasMemberDecoration(data, member, Decoration.XfbStride) ||
+                      facts.hasMemberDecoration(data, member, Decoration.Stream)
                   ) =>
                 members.indices.foreach { index =>
                   builder += Capture(
                     variable.instruction,
-                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.Offset),
-                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.XfbBuffer).orElse(buffer),
-                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.XfbStride).orElse(stride),
-                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.Stream).orElse(stream),
+                    facts.memberDecorationValue(data, index, Decoration.Offset),
+                    facts.memberDecorationValue(data, index, Decoration.XfbBuffer).orElse(buffer),
+                    facts.memberDecorationValue(data, index, Decoration.XfbStride).orElse(stride),
+                    facts.memberDecorationValue(data, index, Decoration.Stream).orElse(stream),
                     facts.typeSize(members(index))
                   )
                 }
@@ -2484,7 +2484,7 @@ private[spirv] object VulkanCheck {
                   buffer,
                   stride,
                   stream,
-                  facts.typeSize(facts.dataType(variable))
+                  facts.typeSize(data)
                 )
             }
           }
