@@ -11,6 +11,21 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
   */
 private[isa] object IntegerSemantics {
 
+  /** `product` plus `addend`, clamped to the signed 32-bit range. */
+  private inline def clamped32[V](inline algebra: Algebra[V], product: V, addend: V): V =
+    algebra.truncate(
+      algebra.minimum(
+        algebra.maximum(
+          algebra.add(product, algebra.signExtend(addend, 32)),
+          algebra.literal(Int.MinValue.toLong),
+          signed = true
+        ),
+        algebra.literal(Int.MaxValue.toLong),
+        signed = true
+      ),
+      32
+    )
+
   inline def move[V, R](
       inline algebra: Algebra[V],
       width: Int in 1 ~ 64
@@ -167,21 +182,7 @@ private[isa] object IntegerSemantics {
       third: Value
   ): R =
     if (saturate) sinks.ternary(destination, first, second, third)((l, r, a) =>
-      algebra.truncate(
-        algebra.minimum(
-          algebra.maximum(
-            algebra.add(
-              algebra.signExtend(algebra.multiplyHigh(l, r, 32, signed = true), 32),
-              algebra.signExtend(a, 32)
-            ),
-            algebra.literal(Int.MinValue.toLong),
-            signed = true
-          ),
-          algebra.literal(Int.MaxValue.toLong),
-          signed = true
-        ),
-        32
-      )
+      clamped32(algebra, algebra.signExtend(algebra.multiplyHigh(l, r, 32, signed = true), 32), a)
     )
     else if (signed) sinks.ternary(destination, first, second, third)((l, r, a) =>
       algebra.truncate(
@@ -263,21 +264,7 @@ private[isa] object IntegerSemantics {
   ): R =
     if (signed) {
       if (saturate) sinks.ternary(destination, first, second, third)((l, r, a) =>
-        algebra.truncate(
-          algebra.minimum(
-            algebra.maximum(
-              algebra.add(
-                algebra.signExtend(algebra.narrowProduct(l, r, high, signed = true), 32),
-                algebra.signExtend(a, 32)
-              ),
-              algebra.literal(Int.MinValue.toLong),
-              signed = true
-            ),
-            algebra.literal(Int.MaxValue.toLong),
-            signed = true
-          ),
-          32
-        )
+        clamped32(algebra, algebra.signExtend(algebra.narrowProduct(l, r, high, signed = true), 32), a)
       )
       else sinks.ternary(destination, first, second, third)((l, r, a) =>
         algebra.truncate(algebra.add(algebra.narrowProduct(l, r, high, signed = true), a), 32)
