@@ -117,10 +117,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
   private def maskDestination(index: ScalarRegisterIndex): Option[String] =
     Option.when(!naming.discards(index))(naming.name(naming.scalarMask(index)))
 
-  private def bank(registers: RegisterBank, index: VectorRegisterIndex): Term = registers match {
-    case RegisterBank.Vector      => naming.vector(index)
-    case RegisterBank.Accumulator => naming.accumulator(index)
-  }
+  private def bank(registers: RegisterBank, index: VectorRegisterIndex): Term = naming.banked(registers, index)
 
   private def read(value: Term, index: Term): Term =
     Term.context(Wave, MachineCall("read", Vec.empty, Vec((value, Some(dword)), (index, Some(dword)))), Some(dword))
@@ -1517,7 +1514,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
           else Term.Steps(Term.Step("_", store(Space.Local, target, load(space, from, bytes), bytes)))
       }
     case Instruction.LoadTranspose(dest, address, layout) =>
-      val dwords = (layout.bits * layout.elements + 31) / 32
+      val dwords = layout.dwords
       val values = Vec.tabulate(layout.elements)(element => transposed(address, layout, element))
       Option.when(values.forall(_.nonEmpty) && (!layout.wave32 || naming.waveSize == 32))(
         Term.Steps(Vec.tabulate(dwords) { dword =>

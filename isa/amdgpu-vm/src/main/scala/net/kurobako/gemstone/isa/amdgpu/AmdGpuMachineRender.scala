@@ -15,9 +15,6 @@ private object AmdGpuMachineRender {
   /** The type of the code a trap carries. */
   val TrapCode: Type = Type.unsigned(Type.width(16))
 
-  private val Dword = Type.unsigned(Type.width(32))
-  private val Quad  = Type.unsigned(Type.width(64))
-
   /** The address of the instruction that follows, displaced by `immediate` dwords. */
   private def relative(immediate: Term): Term = Render.add(
     Render.add(Term.context(Machine, MachineCall("pc", Vec.empty, Vec.empty), Some(Word)), Term.Literal(4L)),
@@ -40,6 +37,8 @@ private class AmdGpuMachineRender(naming: RenderContext.Names, immediate: => Ter
       locationType = Some(Word)
     ) with AmdGpuMachine[Term, Unit, Term, RenderMachine.Rendered] {
   import AmdGpuMachineRender.*
+  import RenderContext.Dword
+  import RenderContext.Pair
 
   private def control(method: String, arguments: Vec[(Term, Option[Type])]): Term.Steps =
     statement(Control, MachineCall(method, Vec.empty, arguments))
@@ -132,7 +131,7 @@ private class AmdGpuMachineRender(naming: RenderContext.Names, immediate: => Ter
   inline def clock(source: Clock): Term = Term.context(
     Control,
     MachineCall("clock", Vec.empty, Vec((Term.Constant(s"VMIR.Clock.$source"), None))),
-    Some(Quad)
+    Some(Pair)
   )
 
   inline def waveId: Term = Term.context(Control, MachineCall("waveId", Vec.empty, Vec.empty), Some(Dword))
@@ -154,10 +153,7 @@ private class AmdGpuMachineRender(naming: RenderContext.Names, immediate: => Ter
       (Term.Constant(s"VMIR.GlobalWaveSyncOperation.$operation"), None),
       (Term.Literal(offset.toLong), Some(Dword)),
       (
-        bank match {
-          case RegisterBank.Vector      => naming.vector(data)
-          case RegisterBank.Accumulator => naming.accumulator(data)
-        },
+        naming.banked(bank, data),
         Some(Dword)
       )
     )
@@ -183,10 +179,7 @@ private class AmdGpuMachineRender(naming: RenderContext.Names, immediate: => Ter
         effect = true
       )
     ) ++ binding(
-      naming.name(bank match {
-        case RegisterBank.Vector      => naming.vector(dest)
-        case RegisterBank.Accumulator => naming.accumulator(dest)
-      }),
+      naming.name(naming.banked(bank, dest)),
       Term.Variable(before)
     )
   }

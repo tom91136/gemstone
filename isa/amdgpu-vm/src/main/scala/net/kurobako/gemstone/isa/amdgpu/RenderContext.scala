@@ -163,6 +163,12 @@ private object RenderContext {
     def vectorPair(index: VectorRegisterIndex): Term  = named(s"v[$index:${index + 1}]", Pair)
     def accumulator(index: VectorRegisterIndex): Term = named(s"a$index", Dword)
 
+    /** Register `index` of `bank`, spelt as its bank spells it. */
+    def banked(bank: RegisterBank, index: VectorRegisterIndex): Term = bank match {
+      case RegisterBank.Vector      => vector(index)
+      case RegisterBank.Accumulator => accumulator(index)
+    }
+
     def literal(value: Long): Term = named(s"0x${java.lang.Long.toHexString(Bits.low32(value).toLong)}", Dword)
   }
 }

@@ -74,13 +74,8 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
   private def descriptor(first: ScalarRegisterIndex, count: Int): Vec[Term] =
     Vec.tabulate(count)(index => naming.scalar(first.offsetBy(index.unsafe[Int >= 0])))
 
-  private def register(bank: RegisterBank, first: VectorRegisterIndex, offset: Int): Term = {
-    val index = first.offsetBy(offset.unsafe[Int >= 0])
-    bank match {
-      case RegisterBank.Vector      => naming.vector(index)
-      case RegisterBank.Accumulator => naming.accumulator(index)
-    }
-  }
+  private def register(bank: RegisterBank, first: VectorRegisterIndex, offset: Int): Term =
+    naming.banked(bank, first.offsetBy(offset.unsafe[Int >= 0]))
 
   /** Where a lane's access lands: private memory at `scratch`'s address where its condition holds and global memory at
     * `address` where its negation does, where `valid` holds of the bytes from an offset, or anywhere unless `checked`.
