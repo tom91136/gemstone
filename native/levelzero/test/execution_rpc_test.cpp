@@ -27,9 +27,8 @@
 
 #ifndef _WIN32
   #include <poll.h>
-  #include <unistd.h>
 
-  #include <netinet/in.h>
+  #include <sys/poll.h>
   #include <sys/socket.h>
 #endif
 
@@ -102,9 +101,12 @@ void respond(gemstone::platform::Socket socket, const std::vector<uint8_t> &payl
 }
 
 struct MockServer {
-  explicit MockServer(uint32_t releases = 2) : expectedReleases(releases) {
+  static gemstone::platform::Socket openListener() {
     gemstone::platform::initialiseSockets();
-    listener = gemstone::platform::createStreamSocket(gemstone::platform::SocketFamily::Internet);
+    return gemstone::platform::createStreamSocket(gemstone::platform::SocketFamily::Internet);
+  }
+
+  explicit MockServer(uint32_t releases = 2) : expectedReleases(releases), listener(openListener()) {
     REQUIRE((listener != gemstone::platform::InvalidSocket));
     gemstone::platform::configureSocket(listener);
     const auto addresses = gemstone::platform::internetAddresses("127.0.0.1", "0");
@@ -113,7 +115,7 @@ struct MockServer {
     REQUIRE((gemstone::platform::listenSocket(listener, 1)));
     const auto local = gemstone::platform::localAddress(listener);
     REQUIRE((local.has_value()));
-    port = local->port;
+    port = local ? local->port : 0;
     worker = std::thread([this] { serve(); });
   }
 

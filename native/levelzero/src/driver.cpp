@@ -44,6 +44,7 @@
 #include <gemstone/copy_out.hpp>
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
+#include <gemstone/kernel_metadata.hpp>
 #include <gemstone/memory.hpp>
 #include <gemstone/platform.hpp>
 #include <gemstone/program_binary.hpp>
@@ -55,6 +56,7 @@
 #include "objects.hpp"
 #include "spirv_resources.hpp"
 #include "transfer.hpp"
+#include <environment_keys.hpp>
 
 using namespace aspartame;
 
@@ -307,7 +309,7 @@ ze_result_t waitEvent(Event *event, uint64_t timeout, std::optional<uint64_t> aw
   });
 }
 
-#if defined(CLOCK_MONOTONIC_RAW)
+#ifdef CLOCK_MONOTONIC_RAW
 constexpr clockid_t DeviceClock = CLOCK_MONOTONIC_RAW;
 #else
 constexpr clockid_t DeviceClock = CLOCK_MONOTONIC;

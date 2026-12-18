@@ -13,7 +13,7 @@
 #include <tuple>
 #include <vector>
 
-#if defined(__SANITIZE_ADDRESS__)
+#ifdef __SANITIZE_ADDRESS__
   #include <sanitizer/allocator_interface.h>
 #endif
 
@@ -56,7 +56,7 @@ ContextHandles createContext() {
 
 uint64_t rawMonotonicNanoseconds() {
   timespec now{};
-#if defined(CLOCK_MONOTONIC_RAW)
+#ifdef CLOCK_MONOTONIC_RAW
   clock_gettime(CLOCK_MONOTONIC_RAW, &now);
 #else
   clock_gettime(CLOCK_MONOTONIC, &now);
@@ -114,7 +114,7 @@ size_t processStatusBytes(const char *key) {
 }
 
 size_t residentBytes() {
-#if defined(__SANITIZE_ADDRESS__)
+#ifdef __SANITIZE_ADDRESS__
   return static_cast<size_t>(__sanitizer_get_current_allocated_bytes());
 #else
   return processStatusBytes("VmRSS:");

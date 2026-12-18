@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <string>
 
 #include <ze_api.h>
 
