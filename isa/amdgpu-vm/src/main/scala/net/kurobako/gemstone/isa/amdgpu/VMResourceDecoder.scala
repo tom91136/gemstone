@@ -90,7 +90,7 @@ private object VMResourceDecoder {
     val name    = opcode.mnemonic.raw
     val indexed = machine.isSet(EncodingField.IDXEN)
     val offset  = machine.isSet(EncodingField.OFFEN)
-    val bank    = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
+    val bank    = machine.bank
     val typed   = machine.contains(EncodingField.DFMT) || machine.format == EncodingFormat.MTBUF ||
       (machine.format == EncodingFormat.VBUFFER && name.startsWith("tbuffer"))
     val wide = machine.isSet(EncodingField.ADDR64)
@@ -306,7 +306,7 @@ private object VMResourceDecoder {
         if (!machine.isSet(EncodingField.D16)) Packing.Dword
         else halves(target, high = false)
       address = ImageAddress(words, resource, dimension, metadata.lodOrClampOrMip, a16)
-      bank    = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
+      bank    = machine.bank
       access <-
         if (name.startsWith("atomic_"))
           imageAtomic(

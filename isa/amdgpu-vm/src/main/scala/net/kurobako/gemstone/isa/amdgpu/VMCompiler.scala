@@ -41,8 +41,8 @@ private object VMCompiler {
       atomic: Boolean
   ): Either[NonEmpty[String], MemoryScope] =
     if (target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4) {
-      val sc1 = machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)
-      val sc0 = machine.contains(EncodingField.SC0) && machine.isSet(EncodingField.SC0)
+      val sc1 = machine.isSet(EncodingField.SC1)
+      val sc0 = machine.isSet(EncodingField.SC0)
       Right(
         if (sc1) { if (!atomic && sc0) MemoryScope.System else MemoryScope.Device }
         else MemoryScope.Workgroup
@@ -79,9 +79,7 @@ private object VMCompiler {
       srcB: InstructionSource
   ): Either[NonEmpty[String], Instruction] = {
     def half(source: InstructionSource, bit: Int): InstructionSource =
-      if ((opSelection & halfMask & (1 << bit)) != 0 && halfSelectionDefined(opcode, target))
-        InstructionSource.HighHalf(source)
-      else source
+      halfSource(source, bit, opcode, target, opSelection, halfMask)
     for {
       comparison  <- vectorComparison(opcode).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
       destination <- machine.scalar(EncodingField.VDST)
@@ -987,6 +985,19 @@ private object VMCompiler {
     */
   private def halfSelectionDefined(opcode: Opcode, target: Target): Boolean =
     halfOpSelectionDefined(target) || NativeHalfOpcodes(opcode)
+
+  /** `source` as the 16-bit operand bit `bit` of `opSelection` selects it, when `halfMask` and the opcode define it. */
+  private def halfSource(
+      source: InstructionSource,
+      bit: Int,
+      opcode: Opcode,
+      target: Target,
+      opSelection: Int,
+      halfMask: Int
+  ): InstructionSource =
+    if ((opSelection & halfMask & (1 << bit)) != 0 && halfSelectionDefined(opcode, target))
+      InstructionSource.HighHalf(source)
+    else source
 
   /** GFX10 keeps the other half of a result even where OP_SEL is undefined, for opcodes that also have a 32-bit form.
     */
@@ -3075,9 +3086,7 @@ private object VMCompiler {
       (vectorBinaryOperation(opcode).nonEmpty || vectorTernaryOperation(opcode).nonEmpty ||
         convertForm(opcode).nonEmpty)
     def half(source: InstructionSource, bit: Int): InstructionSource =
-      if ((opSelection & halfMask & (1 << bit)) != 0 && halfSelectionDefined(opcode, target))
-        InstructionSource.HighHalf(source)
-      else source
+      halfSource(source, bit, opcode, target, opSelection, halfMask)
     for {
       srcA <- if (machine.format.isDpp) Right(InstructionSource.DPP) else operand(EncodingField.SRC0)
       srcB <- operand(EncodingField.SRC1)
@@ -3849,7 +3858,8 @@ private object VMCompiler {
     val blockId        = machine(EncodingField.ABID).toInt
     val laneGroups     = machine(EncodingField.BLGP).toInt
     val selective      = mnemonic.endsWith("_f8f6f4")
-    val clamp          = machine.contains(EncodingField.CLAMP) && machine.isSet(EncodingField.CLAMP)
+    val clamp          = machine.isSet(EncodingField.CLAMP)
+
     def fail(message: String): Either[NonEmpty[String], Unit]                    = Left(s"$opcode $message")
     def scale(field: EncodingField): Either[NonEmpty[String], InstructionSource] =
       vectorSource(field, machine(field).toInt, machine.literal, target)
@@ -4195,7 +4205,7 @@ private object VMCompiler {
         operation,
         data,
         machine(EncodingField.OFFSET0).toInt | (machine(EncodingField.OFFSET1).toInt << 8),
-        if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
+        machine.bank
       )
     )
     opcode match {
@@ -4495,8 +4505,8 @@ private object VMCompiler {
     val returnValue =
       if (wide) (machine(EncodingField.TH) & 1L) != 0
       else machine.isSet(if (machine.contains(EncodingField.GLC)) EncodingField.GLC else EncodingField.SC0)
-    val sc0     = machine.contains(EncodingField.SC0) && machine.isSet(EncodingField.SC0)
-    val sc1     = machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)
+    val sc0     = machine.isSet(EncodingField.SC0)
+    val sc1     = machine.isSet(EncodingField.SC1)
     val segment =
       if (machine.format == EncodingFormat.VSCRATCH || machine.format == EncodingFormat.FLAT_SCRATCH) 1L
       else if (machine.format == EncodingFormat.VGLOBAL) 2L
@@ -4543,7 +4553,7 @@ private object VMCompiler {
           if (machine(EncodingField.SCOPE) != 0 || returnValue) MemoryOrder.strong(scope) else MemoryOrder.None
         else MemoryOrder.relaxed(MemoryScope.Device)
       atomicOrder = MemoryOrder.strong(scope)
-      bank        = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
+      bank        = machine.bank
       operation <- machine.definition match {
         case GlobalInv =>
           Right(Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
