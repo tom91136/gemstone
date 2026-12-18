@@ -2487,12 +2487,17 @@ std::optional<CUresult> registeredKernel(const void *hostFunction, CUfunction *k
   return status;
 }
 
-CUresult functionField(const void *function, int Function::*field, int *value) {
+CUresult functionAttributeTarget(const void *handle, Function **entry) {
   CUfunction kernel = nullptr;
-  const auto status = registeredKernel(function, &kernel);
-  if (status && *status != CUDA_SUCCESS) return *status;
-  auto *const entry = findFunction(status ? kernel : function);
-  if (!entry) return CUDA_ERROR_INVALID_HANDLE;
+  const auto registered = registeredKernel(handle, &kernel);
+  if (registered && *registered != CUDA_SUCCESS) return *registered;
+  *entry = findFunction(registered ? kernel : handle);
+  return *entry ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult functionField(const void *function, int Function::*field, int *value) {
+  Function *entry = nullptr;
+  if (const auto status = functionAttributeTarget(function, &entry); status != CUDA_SUCCESS) return status;
   *value = entry->*field;
   return CUDA_SUCCESS;
 }
@@ -2573,14 +2578,6 @@ CUresult setFunctionDynamicSharedLimit(Function &function, int value) {
   if (static_cast<int64_t>(value) + function.sharedSizeBytes > limits.maxSharedMemoryPerBlock) return CUDA_ERROR_INVALID_VALUE;
   function.dynamicSharedLimit = value;
   return CUDA_SUCCESS;
-}
-
-CUresult functionAttributeTarget(const void *handle, Function **entry) {
-  CUfunction kernel = nullptr;
-  const auto registered = registeredKernel(handle, &kernel);
-  if (registered && *registered != CUDA_SUCCESS) return *registered;
-  *entry = findFunction(registered ? kernel : handle);
-  return *entry ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
 }
 
 CUresult setFunctionAttribute(Function &entry, CUfunction_attribute attribute, int value) {
@@ -7801,11 +7798,8 @@ CUresult cuFuncGetAttribute(int *value, CUfunction_attribute attribute, CUfuncti
       return CUDA_SUCCESS;
     }
     case CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: {
-      CUfunction kernel = nullptr;
-      const auto status = registeredKernel(function, &kernel);
-      if (status && *status != CUDA_SUCCESS) return *status;
-      auto *const entry = findFunction(status ? kernel : function);
-      if (!entry) return CUDA_ERROR_INVALID_HANDLE;
+      Function *entry = nullptr;
+      if (const auto status = functionAttributeTarget(function, &entry); status != CUDA_SUCCESS) return status;
       *value = effectiveMaxDynamicShared(*entry);
       return CUDA_SUCCESS;
     }
@@ -7813,11 +7807,8 @@ CUresult cuFuncGetAttribute(int *value, CUfunction_attribute attribute, CUfuncti
     case CU_FUNC_ATTRIBUTE_CONST_SIZE_BYTES: return functionField(function, &Function::constSizeBytes, value);
     case CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES: return functionField(function, &Function::localSizeBytes, value);
     case CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT: {
-      CUfunction kernel = nullptr;
-      const auto status = registeredKernel(function, &kernel);
-      if (status && *status != CUDA_SUCCESS) return *status;
-      auto *const entry = findFunction(status ? kernel : function);
-      if (!entry) return CUDA_ERROR_INVALID_HANDLE;
+      Function *entry = nullptr;
+      if (const auto status = functionAttributeTarget(function, &entry); status != CUDA_SUCCESS) return status;
       const std::scoped_lock lock{stateMutex};
       *value = entry->preferredCarveout.value_or(CU_SHAREDMEM_CARVEOUT_DEFAULT);
       return CUDA_SUCCESS;
