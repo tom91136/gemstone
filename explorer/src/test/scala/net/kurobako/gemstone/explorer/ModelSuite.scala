@@ -829,12 +829,12 @@ class ModelSuite extends Suite {
 
   test("binary ISAs assemble and disassemble in the browser build") {
     assert(SASSModel.disassemble(
-      Hex.parse(SASSModel.binaryExample).toOption.get,
+      hexBytes(SASSModel.binaryExample),
       Some("sm_90")
     ).exists(_.contains("EXIT;")))
     assertEquals(AMDGPUModel.assemble(AMDGPUModel.assemblyExample, Some("gfx1030")), Right("01 05 00 06 fe ff 05 b0"))
     assertEquals(
-      AMDGPUModel.disassemble(Hex.parse(AMDGPUModel.binaryExample).toOption.get, Some("gfx1030")),
+      AMDGPUModel.disassemble(hexBytes(AMDGPUModel.binaryExample), Some("gfx1030")),
       Right("v_add_f32 v0, v1, v2\ns_movk_i32 s5, -2")
     )
     val spirv = SPIRVModel.assemble(SPIRVModel.assemblyExample, None).flatMap(Hex.parse)
