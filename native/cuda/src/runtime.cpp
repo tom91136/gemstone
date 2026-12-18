@@ -778,12 +778,8 @@ std::vector<uint32_t> visibleDevices() {
         matched = true;
         break;
       }
-      const auto bytes = gemstone::deviceUuid(p);
-      char fullUuid[48];
-      std::snprintf(fullUuid, sizeof(fullUuid), "GPU-%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0],
-                    bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11],
-                    bytes[12], bytes[13], bytes[14], bytes[15]);
-      if (token == fullUuid || token == std::string_view(fullUuid + 4)) {
+      const auto fullUuid = gemstone::deviceUuidText(p, "GPU-");
+      if (token == fullUuid || token == gemstone::deviceUuidText(p)) {
         visible.push_back(p);
         matched = true;
         break;
