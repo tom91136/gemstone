@@ -1089,24 +1089,22 @@ private object VMInterpreter {
     memory.invocation = execution.storage
     memory.since = execution.readsSince
     execution.preempted = false
-    var charged                       = execution.issued
+    var executed                      = 0
     var slices                        = 0
     val trackPc                       = memory.races != null || memory.init != null || memory.globalInit != null
     val hasSwitching                  = switching.length != 0
-    def charge(): Either[Fault, Unit] = {
-      val cost = execution.issued - charged
-      charged = execution.issued
-      if (cost == 0L) InstructionCompleted else control.checkpoint(cost.unsafe[Long > 0])
-    }
+    def charge(): Either[Fault, Unit] =
+      if (executed == 0) InstructionCompleted
+      else {
+        val charged = control.checkpoint(executed.toLong.unsafe[Long > 0])
+        executed = 0
+        charged
+      }
     while (execution.pc < execution.currentFunction.end) {
       val at = execution.pc
       if (trackPc) memory.pc = at
-      val op = ops(at)
-      // A fused pair is split where the charge boundary or a possible preemption falls between its halves.
-      val split =
-        execution.issued - charged == ChargeInterval - 1L ||
-          (hasSwitching && (switching(at) || (at + 1 < switching.length && switching(at + 1))))
-      val result = if (split) op.firstHalf(execution, memory) else op.run(execution, memory)
+      val result = ops(at).run(execution, memory)
+      executed += 1
       execution.issued += 1L
       result match {
         case Left(_: AddressSpace.Pending.type) =>
@@ -1121,15 +1119,12 @@ private object VMInterpreter {
       }
       if (execution.yielded) return charge()
       if (hasSwitching && switching(at)) { execution.preempted = true; return charge() }
-      if (execution.issued - charged == ChargeInterval.toLong) {
-        charged += ChargeInterval
-        control.checkpoint(ChargeInterval.toLong.unsafe[Long > 0]) match {
-          case Left(fault) => return Left(fault)
-          case Right(())   =>
-            slices += 1
-            // Lanes that run on, such as spin-waits, yield so other subgroups make independent forward progress.
-            if (slices == sliceCharges) { execution.preempted = true; return Right(()) }
-        }
+      if (executed == ChargeInterval) charge() match {
+        case Left(fault) => return Left(fault)
+        case Right(())   =>
+          slices += 1
+          // Lanes that run on, such as spin-waits, yield so other subgroups make independent forward progress.
+          if (slices == sliceCharges) { execution.preempted = true; return Right(()) }
       }
     }
     charge().flatMap(_ =>
@@ -1143,20 +1138,9 @@ private object VMInterpreter {
   private def located(fault: Fault, timeline: VMTimeline, execution: InvocationState): Fault =
     fault.at(timeline.location(execution.pc, execution.invocation.groupId, execution.ordinal))
 
-  /** The program's ops, each preceded by a call to `observer` when one is attached; a fused pair reports both halves.
-    */
+  /** The program's ops, each preceded by a call to `observer` when one is attached. */
   private def instrumented(ops: Array[Op], timeline: VMTimeline): Array[Op] =
-    timeline.observer.fold(ops)(observer => ops.map(instrument(_, timeline, observer)))
-
-  private def instrument(op: Op, timeline: VMTimeline, observer: LaunchObserver): Op = op match {
-    case fused: Op.Fused =>
-      Op.Fused(
-        instrument(fused.first, timeline, observer),
-        instrument(fused.second, timeline, observer),
-        fused.secondPc
-      )
-    case single => Observed(single, timeline, observer)
-  }
+    timeline.observer.fold(ops)(observer => ops.map(Observed(_, timeline, observer)))
 
   private class Observed(op: Op, timeline: VMTimeline, observer: LaunchObserver) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {

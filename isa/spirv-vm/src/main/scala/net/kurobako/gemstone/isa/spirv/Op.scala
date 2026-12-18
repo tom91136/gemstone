@@ -21,25 +21,6 @@ private object Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = body(execution, memory)
   }
 
-  /** Two adjacent instructions run as one dispatch step: `first` at its pc, then `second`, which stays in the op table
-    * at `secondPc` so a suspension or preemption between them resumes there unfused.
-    */
-  final class Fused(val first: Op, val second: Op, val secondPc: Int) extends Op {
-    override def firstHalf(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
-      first.run(execution, memory)
-
-    def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
-      first.run(execution, memory) match {
-        case Right(_) =>
-          memory.pc = secondPc
-          // the loop counts one issue per step, so the pair's second instruction is counted here, before it can
-          // suspend or fault
-          execution.issued += 1L
-          second.run(execution, memory)
-        case failed => failed
-      }
-  }
-
   /** A step that writes its result and falls through to the next instruction. */
   def step(body: (InvocationState, MemoryState) => AddressSpace.ReadResult[Unit]): Op =
     Dynamic { (execution, memory) =>
@@ -190,10 +171,6 @@ private abstract class Op {
   def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit]
 
   def structural: Boolean = false
-
-  /** The op run up to a preemption point between a fused pair's halves; a single op is indivisible. */
-  def firstHalf(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
-    run(execution, memory)
 
   /** The fault lowering found, where the op only raises it. */
   def failure: Option[Fault] = None
