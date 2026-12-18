@@ -16,6 +16,8 @@
 #include "session.hpp"
 #include <environment_keys.hpp>
 
+using gemstone_opencl_test::info;
+
 namespace {
 
 gemstone_test::RpcFixture fixture;
