@@ -23,7 +23,8 @@ object Timeline {
         case None       => Some(step.unit)
       }
     }
-    val bands = issued.toVector.map((key, values) => band(trace, units(key), values))
+    val changes = trace.changes.groupBy(event => UnitKey.of(event.unit)).view.mapValues(_.sortBy(_.issued)).toMap
+    val bands   = issued.toVector.map((key, values) => band(units(key), changes.getOrElse(key, Vec.empty), values))
     bands.groupBy(band => band.unit.workgroup).toVec
       .sortBy((workgroup, _) => (workgroup.x.raw, workgroup.y.raw, workgroup.z.raw))
       .map((workgroup, found) =>
@@ -32,11 +33,13 @@ object Timeline {
   }
 
   /** One unit's states over the stream: it runs while it issues, and waits where it parks. */
-  private def band(trace: Trace, unit: MachineUnit, issued: mutable.ArrayBuffer[Long]): Band = {
-    val key                     = UnitKey.of(unit)
+  private def band(
+      unit: MachineUnit,
+      changes: Vec[MachineEvent],
+      issued: mutable.ArrayBuffer[Long]
+  ): Band = {
     val start                   = issued.minOption.getOrElse(0L)
     val finish                  = issued.maxOption.fold(start)(_ + 1L)
-    val changes                 = trace.changes.filter(event => UnitKey.of(event.unit) == key).sortBy(_.issued)
     val (segments, from, state) =
       changes.foldLeft((Vec.empty[Segment], start, MachineUnit.State.Running: MachineUnit.State)) {
         case ((found, at, current), event) =>
