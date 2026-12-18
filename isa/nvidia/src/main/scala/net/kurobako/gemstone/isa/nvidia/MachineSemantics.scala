@@ -482,25 +482,21 @@ private[isa] object MachineSemantics {
   )(
       copy: Instruction.AsyncBulkCopy
   ): F[Step] = machine.everyLane { lane =>
-    val target = machine.read(lane, copy.destination)
-    val origin = machine.read(lane, copy.source)
-    val bytes  = machine.read(lane, copy.size)
-    val left   = copy.ignored match {
-      case Some(bounds) => machine.read(lane, bounds.left)
-      case None         => algebra.literal(0L)
-    }
-    val right = copy.ignored match {
-      case Some(bounds) => machine.read(lane, bounds.right)
-      case None         => algebra.literal(0L)
-    }
+    val target    = machine.read(lane, copy.destination)
+    val origin    = machine.read(lane, copy.source)
+    val bytes     = machine.read(lane, copy.size)
+    val ignored   = copy.ignored
+    val left      = ignored.fold(algebra.literal(0L))(bounds => machine.read(lane, bounds.left))
+    val right     = ignored.fold(algebra.literal(0L))(bounds => machine.read(lane, bounds.right))
     val inCluster =
       if (copy.clusterDestination && copy.sharedSource) machine.explicitCluster else algebra.literal(1L)
     val inRange = algebra.and(
       algebra.and(aligned16(algebra, target), aligned16(algebra, origin)),
       algebra.and(aligned16(algebra, bytes), transactionRange(algebra, bytes))
     )
-    val ignoredInRange = copy.ignored match {
-      case Some(_) =>
+    val ignoredInRange =
+      if (ignored.isEmpty) algebra.literal(1L)
+      else
         algebra.and(
           algebra.and(
             algebra.and(
@@ -514,16 +510,8 @@ private[isa] object MachineSemantics {
           ),
           algebra.lessOrEqual(algebra.add(left, right), bytes, signed = true)
         )
-      case None => algebra.literal(1L)
-    }
-    val kept = copy.ignored match {
-      case Some(_) => algebra.subtract(algebra.subtract(bytes, left), right)
-      case None    => bytes
-    }
-    val sourceStart = copy.ignored match {
-      case Some(_) => algebra.add(origin, left)
-      case None    => origin
-    }
+    val kept        = if (ignored.isEmpty) bytes else algebra.subtract(algebra.subtract(bytes, left), right)
+    val sourceStart = if (ignored.isEmpty) origin else algebra.add(origin, left)
     machine.require(inCluster, "cluster launch")(
       Fault.IllegalInstruction("a bulk copy of shared::cta into shared::cluster memory needs a launch with a cluster")
     ) {
@@ -533,10 +521,7 @@ private[isa] object MachineSemantics {
         )
       ) {
         machine.sharedWindow(lane, target, bytes, "bulk copy destination") { (owner, start) =>
-          val offset = copy.ignored match {
-            case Some(_) => algebra.add(start, left)
-            case None    => start
-          }
+          val offset = if (ignored.isEmpty) start else algebra.add(start, left)
           machine.sharedWindow(lane, machine.read(lane, copy.barrier), algebra.literal(8L), "bulk copy mbarrier") {
             (_, word) =>
               machine.loadBytes(
