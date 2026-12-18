@@ -234,14 +234,14 @@ object Validation {
     }
 
   private def modifiersMatch(actual: Vec[Modifier], form: InstructionForm): Boolean = {
-    val ordered = ModifierForm.canonical(actual, form.requiredModifierGroups.map(_.raw), form.unorderedModifiers)
+    val required = form.requiredModifierGroups.map(_.raw)
+    val ordered  = ModifierForm.canonical(actual, required, form.unorderedModifiers)
     // Keep both interpretations when a token is optional and can fill the next required group.
     // Each occurrence consumes at most one group, including repeated source/destination types.
-    val required = form.requiredModifierGroups.map(_.raw)
-    val matched  = ordered.foldLeft(Set(0))((positions, modifier) =>
+    val matched = ordered.foldLeft(Set(0))((positions, modifier) =>
       ModifierForm.advance(positions, modifier, required, form.optionalModifiers)
     )
-    matched.contains(form.requiredModifierGroups.size)
+    matched.contains(required.size)
   }
 
   private def unsupported(detail: NonEmpty[String]): ValidationOutcome[Issue] =
