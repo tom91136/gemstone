@@ -156,7 +156,7 @@ object Server {
       val listener = own(Sockets.listen(settings.bind))
       val server   =
         Server(listener, pool, clients, journal, settings.requestTimeoutMillis)
-      server.acceptThread.start()
+      server.startAccepting()
       server
     } catch {
       case NonFatal(error) =>
