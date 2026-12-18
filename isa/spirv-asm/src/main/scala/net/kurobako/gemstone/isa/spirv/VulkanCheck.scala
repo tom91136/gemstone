@@ -289,7 +289,7 @@ private[spirv] object VulkanCheck {
           else {
             val nonRelaxed = facts.semantics.exists(semantics =>
               semantics.instruction == use.instruction && semantics.value >= 0 &&
-                (semantics.value & MemoryOrderBits) != 0
+                (semantics.value & MemoryOrderAllBits) != 0
             )
             if (nonRelaxed) Vec(Finding(use.instruction, "an Invocation memory scope requires Relaxed memory order"))
             else Vec.empty[Finding]
@@ -2053,10 +2053,6 @@ private[spirv] object VulkanCheck {
           }
       visit(typeId)
     }
-    private val MemoryOrderBits: Long =
-      MemorySemantics.Acquire.toLong | MemorySemantics.Release.toLong |
-        MemorySemantics.AcquireRelease.toLong | MemorySemantics.SequentiallyConsistent.toLong
-
     private val Acquire                = MemorySemantics.Acquire.toLong
     private val Release                = MemorySemantics.Release.toLong
     private val AcquireRelease         = MemorySemantics.AcquireRelease.toLong
