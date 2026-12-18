@@ -42,6 +42,9 @@ object SmtBackend extends Backend {
     }
   }
 
+  private def floatFormat(width: Int): Either[String, FpFormat] =
+    FpFormat.of(width).toRight(s"binary$width has no SMT floating-point format")
+
   private case class Encoding(
       lines: List[String],
       results: List[(name: String, compared: String, tpe: Type)],
@@ -203,7 +206,7 @@ object SmtBackend extends Backend {
     private def declare(parameter: (name: String, tpe: Type)): Either[String, Unit] =
       parameter.tpe.unranged match {
         case Type.Float(width) =>
-          FpFormat.of(width).toRight(s"binary$width has no SMT floating-point format").map(format =>
+          floatFormat(width).map(format =>
             values(parameter.name) = fromBits(symbol(parameter.name), format)
           )
         case other =>
@@ -220,7 +223,7 @@ object SmtBackend extends Backend {
     private def output(result: (name: String, tpe: Type, value: Term)): Either[String, (String, String, Type)] =
       result.tpe.unranged match {
         case Type.Float(width) => for {
-            format <- FpFormat.of(width).toRight(s"binary$width has no SMT floating-point format")
+            format <- floatFormat(width)
             value  <- floatingTerm(result.value)
           } yield {
             val target = outputSymbol(result.name)
@@ -563,10 +566,8 @@ object SmtBackend extends Backend {
       case (other, _) => Left(s"call $other is not supported")
     }
 
-    private def reinterpret(width: Int, argument: Value): Either[String, Value] = FpFormat.of(width) match {
-      case Some(format) => Right(fromBits(bits(argument, width), format))
-      case None         => Left(s"binary$width has no SMT floating-point format")
-    }
+    private def reinterpret(width: Int, argument: Value): Either[String, Value] =
+      floatFormat(width).map(format => fromBits(bits(argument, width), format))
 
     private def primitive(owner: String, method: String, arguments: Vec[Term], result: Type): Either[String, Value] =
       (owner, method) match {
@@ -730,7 +731,7 @@ object SmtBackend extends Backend {
       s"(bvor $bits ${literal(format.quietBit, format.width)})"
 
     private def formatOf(tpe: Type): Either[String, FpFormat] = tpe.unranged match {
-      case Type.Float(width) => FpFormat.of(width).toRight(s"binary$width has no SMT floating-point format")
+      case Type.Float(width) => floatFormat(width)
       case other             => Left(s"$other is not a floating-point type")
     }
 
@@ -816,9 +817,7 @@ object SmtBackend extends Backend {
     case Type.Bool              => Right("(_ BitVec 1)")
     // a floating-point parameter is a register's bits, so both sides of a query see the same NaN payload
     case Type.Float(width) =>
-      FpFormat.of(width).toRight(s"binary$width has no SMT floating-point format").map(_.width).map(width =>
-        s"(_ BitVec $width)"
-      )
+      floatFormat(width).map(format => s"(_ BitVec ${format.width})")
     case other => Left(s"$other is not an integer, truth or floating-point value")
   }
 
