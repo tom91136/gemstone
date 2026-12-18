@@ -16,7 +16,7 @@ import scala.reflect.ClassTag
 /** Proofs over a lane's cases: what the solver decides is checked against the VMs, and the report names what it used.
   */
 abstract class ProofSuite[H, L <: Lookup](reference: Reference[H, L], generate: () => Vec[Case])(using ClassTag[L])
-    extends Suite {
+    extends CaseSteps {
   private val executor = Equivalence.vm(reference)
   private val marker   = 0x1234L
 
@@ -39,31 +39,6 @@ abstract class ProofSuite[H, L <: Lookup](reference: Reference[H, L], generate: 
   protected def matches(destination: String, source: Operand, sought: Operand): Vec[Step]
 
   protected def otherLookup(lookup: Lookup): Lookup
-
-  private def register(tpe: Type): Boolean = tpe match {
-    case Type.Integer(32, _) | Type.Float(32) => true
-    case _                                    => false
-  }
-
-  protected def named(mnemonic: String, arity: Int): Case =
-    lane.find(kase =>
-      kase.definition.name == mnemonic && kase.definition.results.size == 1 &&
-        kase.definition.parameters.size == arity &&
-        kase.definition.parameters.forall(parameter => register(parameter.tpe))
-    ).getOrElse(fail(s"no $mnemonic with $arity register operands and one result"))
-
-  protected def exact(instance: String): Case =
-    lane.find(_.instance == instance).getOrElse(fail(s"no instance $instance"))
-
-  protected def step(kase: Case, operands: Vec[Operand], results: Vec[String]): Step = {
-    val parameters = kase.definition.parameters
-    val outputs    = kase.definition.results
-    if (operands.size != parameters.size)
-      fail(s"${kase.instance} takes ${parameters.size} operands, not ${operands.size}")
-    if (results.size != outputs.size)
-      fail(s"${kase.instance} has ${outputs.size} results, not ${results.size}")
-    Step(kase, parameters.map(_.name).zip(operands).toMap, outputs.map(_.name).zip(results).toMap)
-  }
 
   protected def prove(
       left: Vec[Step],

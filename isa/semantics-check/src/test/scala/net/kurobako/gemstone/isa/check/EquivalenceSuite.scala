@@ -10,8 +10,10 @@ import scala.reflect.ClassTag
 
 /** Golden pairs for the differential filter: equivalent pairs survive, different pairs give a counterexample. */
 abstract class EquivalenceSuite[H, L <: Lookup](reference: Reference[H, L], cases: Vec[Case])(using ClassTag[L])
-    extends Suite {
+    extends CaseSteps {
   private val executor = Equivalence.vm(reference)
+
+  protected def lane: Vec[Case] = cases
 
   protected val a: Operand = Operand.Location("a")
   protected val b: Operand = Operand.Location("b")
@@ -23,33 +25,8 @@ abstract class EquivalenceSuite[H, L <: Lookup](reference: Reference[H, L], case
 
   protected def fsum(destination: String, left: Operand, right: Operand): Step
 
-  private def register(tpe: Type): Boolean = tpe match {
-    case Type.Integer(32, _) | Type.Float(32) => true
-    case _                                    => false
-  }
-
-  protected def named(mnemonic: String, arity: Int): Case =
-    cases.find(kase =>
-      kase.definition.name == mnemonic && kase.definition.results.size == 1 &&
-        kase.definition.parameters.size == arity &&
-        kase.definition.parameters.forall(parameter => register(parameter.tpe))
-    ).getOrElse(fail(s"no $mnemonic with $arity register operands and one result"))
-
   protected def matching(pattern: String): Case =
     cases.find(_.instance.matches(pattern)).getOrElse(fail(s"no instance matching $pattern"))
-
-  protected def exact(instance: String): Case =
-    cases.find(_.instance == instance).getOrElse(fail(s"no instance $instance"))
-
-  protected def step(kase: Case, operands: Vec[Operand], results: Vec[String]): Step = {
-    val parameters = kase.definition.parameters
-    val outputs    = kase.definition.results
-    if (operands.size != parameters.size)
-      fail(s"${kase.instance} takes ${parameters.size} operands, not ${operands.size}")
-    if (results.size != outputs.size)
-      fail(s"${kase.instance} has ${outputs.size} results, not ${results.size}")
-    Step(kase, parameters.map(_.name).zip(operands).toMap, outputs.map(_.name).zip(results).toMap)
-  }
 
   protected def survives(left: Vec[Step], right: Vec[Step], liveOut: LiveOut): Unit =
     Equivalence.check(reference, executor, left, right, liveOut) match {

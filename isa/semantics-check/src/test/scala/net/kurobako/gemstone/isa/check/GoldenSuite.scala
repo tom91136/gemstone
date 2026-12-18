@@ -17,7 +17,7 @@ import scala.reflect.ClassTag
   */
 abstract class GoldenSuite[H, L <: Lookup](protected val reference: Reference[H, L], generate: () => Vec[Case])(using
     ClassTag[L]
-) extends Suite {
+) extends CaseSteps {
   protected def executor: (Case, Vec[Long], H) => Either[String, Vec[Long]] = Equivalence.vm(reference)
 
   protected val lane: Vec[Case] = generate()
@@ -28,18 +28,6 @@ abstract class GoldenSuite[H, L <: Lookup](protected val reference: Reference[H,
   protected val t: Operand    = Operand.Location("t")
   protected val mode: Operand = Operand.Location("mode")
   protected val zero: Operand = Operand.Immediate(0L)
-
-  protected def exact(instance: String): Case =
-    lane.find(_.instance == instance).getOrElse(fail(s"no instance $instance"))
-
-  protected def step(kase: Case, operands: Vec[Operand], results: Vec[String]): Step = {
-    val parameters = kase.definition.parameters
-    val outputs    = kase.definition.results
-    if (operands.size != parameters.size)
-      fail(s"${kase.instance} takes ${parameters.size} operands, not ${operands.size}")
-    if (results.size != outputs.size) fail(s"${kase.instance} has ${outputs.size} results, not ${results.size}")
-    Step(kase, parameters.map(_.name).zip(operands).toMap, outputs.map(_.name).zip(results).toMap)
-  }
 
   protected def only(location: String): LiveOut = LiveOut(Vec(location), memory = false)
 
