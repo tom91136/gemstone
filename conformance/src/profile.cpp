@@ -110,6 +110,16 @@ void validateSkips(std::string_view name, std::string_view scope, const std::vec
 void validate(std::string_view name, const Profile &profile) {
   if (profile.targets.empty()) throw std::invalid_argument(fmt::format("machine profile {} must declare at least one target", name));
 
+  const auto validateEnvironment = [&](const std::map<std::string, std::string> &environment, std::string_view scope) {
+    for (const auto &[key, value] : environment) {
+      if (!validEnvironmentEntry(key, value))
+        throw std::invalid_argument(fmt::format("machine profile {} has a blank environment variable{}", name, scope));
+      if (reservedEnvironmentKey(key))
+        throw std::invalid_argument(fmt::format("machine profile environment must not define reserved variable: {}", key));
+      if (const auto problem = invalidSuiteSetting(key, value))
+        throw std::invalid_argument(fmt::format("machine profile {}: {}", name, *problem));
+    }
+  };
   std::map<std::string, std::vector<const ProfileTarget *>> byBackend;
   std::set<std::string> ids;
   for (const auto &target : profile.targets) {
@@ -120,14 +130,7 @@ void validate(std::string_view name, const Profile &profile) {
 
     validateRoute(target.backend, target.architecture);
     validateCompiler(target.backend, target.compiler);
-    for (const auto &[key, value] : target.environment) {
-      if (!validEnvironmentEntry(key, value))
-        throw std::invalid_argument(fmt::format("machine profile {} has a blank environment variable for {}", name, target.backend));
-      if (reservedEnvironmentKey(key))
-        throw std::invalid_argument(fmt::format("machine profile environment must not define reserved variable: {}", key));
-      if (const auto problem = invalidSuiteSetting(key, value))
-        throw std::invalid_argument(fmt::format("machine profile {}: {}", name, *problem));
-    }
+    validateEnvironment(target.environment, fmt::format(" for {}", target.backend));
     validateSkips(name, "target " + id, target.skips);
   }
 
@@ -135,14 +138,7 @@ void validate(std::string_view name, const Profile &profile) {
                               return targets.size() > 1 && targets ^ exists([](const ProfileTarget *target) { return !target->name; });
                             }))
     throw std::invalid_argument(fmt::format("machine profile {} requires explicit names for repeated backend: {}", name, repeated->first));
-  for (const auto &[key, value] : profile.environment) {
-    if (!validEnvironmentEntry(key, value))
-      throw std::invalid_argument(fmt::format("machine profile {} has a blank environment variable", name));
-    if (reservedEnvironmentKey(key))
-      throw std::invalid_argument(fmt::format("machine profile environment must not define reserved variable: {}", key));
-    if (const auto problem = invalidSuiteSetting(key, value))
-      throw std::invalid_argument(fmt::format("machine profile {}: {}", name, *problem));
-  }
+  validateEnvironment(profile.environment, "");
   validateSkips(name, "global", profile.skips);
 }
 
