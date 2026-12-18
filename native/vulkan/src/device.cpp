@@ -290,8 +290,8 @@ void implVkGetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice device
   implVkGetPhysicalDeviceSparseImageFormatProperties(device, info->format, info->type, info->samples, info->usage, info->tiling, &available,
                                                      found.data());
   for (uint32_t index = 0; index < available; ++index) {
-    auto sType = properties[index].sType;
-    auto pNext = properties[index].pNext;
+    const auto sType = properties[index].sType;
+    auto *const pNext = properties[index].pNext;
     properties[index] = {};
     properties[index].sType = sType;
     properties[index].pNext = pNext;
@@ -343,8 +343,8 @@ void implVkGetImageSparseMemoryRequirements2(VkDevice device, const VkImageSpars
   uint32_t available = capacity;
   vkGetImageSparseMemoryRequirements(device, info->image, &available, found.data());
   for (uint32_t index = 0; index < available; ++index) {
-    auto sType = requirements[index].sType;
-    auto pNext = requirements[index].pNext;
+    const auto sType = requirements[index].sType;
+    auto *const pNext = requirements[index].pNext;
     requirements[index] = {};
     requirements[index].sType = sType;
     requirements[index].pNext = pNext;

@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -76,15 +76,17 @@ std::vector<int32_t> imageResidency(const Image &image) {
   const uint64_t blockTexels = blockWidth * blockHeight * blockDepth;
   std::vector<int32_t> result;
   for (const auto &entry : layout.levels) {
-    const uint64_t width = entry.extent.width.value, height = entry.extent.height.value, depth = entry.extent.depth.value;
+    const uint64_t width = entry.extent.width.value;
+    const uint64_t height = entry.extent.height.value;
+    const uint64_t depth = entry.extent.depth.value;
     const uint64_t widthBlocks = (width + blockWidth - 1) / blockWidth;
     const uint64_t heightBlocks = (height + blockHeight - 1) / blockHeight;
     const uint64_t depthBlocks = (depth + blockDepth - 1) / blockDepth;
     const uint64_t blocks = widthBlocks * heightBlocks * depthBlocks * image.layers;
     const size_t base = result.size();
-    result.resize(base + (blocks + 31) / 32, 0);
+    result.resize(base + ((blocks + 31) / 32), 0);
     const uint64_t levelBegin = entry.offset.value;
-    const uint64_t levelEnd = levelBegin + entry.layerPitch.value * image.layers;
+    const uint64_t levelEnd = levelBegin + (entry.layerPitch.value * image.layers);
     std::map<uint64_t, uint64_t> covered;
     for (const auto &binding : image.sparseBindings) {
       const uint64_t begin = std::max(levelBegin, binding.offset);
@@ -95,18 +97,19 @@ std::vector<int32_t> imageResidency(const Image &image) {
         const uint64_t y = index / width % height;
         const uint64_t z = index / width / height % depth;
         const uint64_t layer = index / width / height / depth;
-        const uint64_t block = ((layer * depthBlocks + z / blockDepth) * heightBlocks + y / blockHeight) * widthBlocks + x / blockWidth;
+        const uint64_t block =
+            (((((layer * depthBlocks) + (z / blockDepth)) * heightBlocks) + (y / blockHeight)) * widthBlocks) + (x / blockWidth);
         ++covered[block];
       }
     }
     for (const auto &[block, texels] : covered)
-      if (texels >= blockTexels) result[base + block / 32] |= static_cast<int32_t>(1U << (block % 32));
+      if (texels >= blockTexels) result[base + (block / 32)] |= static_cast<int32_t>(1U << (block % 32));
   }
   return result;
 }
 
 std::vector<SparseRequirement> imageSparseRequirements(const Image &image) {
-  constexpr uint64_t Alignment = 64;
+  constexpr uint64_t alignment = 64;
   std::vector<SparseRequirement> result;
   result.push_back({.aspect = VK_IMAGE_ASPECT_METADATA_BIT, .offset = 0, .size = SparseMetadataBytes, .metadata = true});
   uint64_t offset = SparseMetadataBytes;
@@ -117,7 +120,7 @@ std::vector<SparseRequirement> imageSparseRequirements(const Image &image) {
     if (!(aspects & aspect)) continue;
     for (const auto &level : layout.levels) {
       const uint64_t bytes = level.layerPitch.value * image.layers;
-      const uint64_t size = (bytes + Alignment - 1) / Alignment * Alignment;
+      const uint64_t size = (bytes + alignment - 1) / alignment * alignment;
       result.push_back({.aspect = aspect, .offset = offset, .size = size, .metadata = false});
       offset += size;
     }
@@ -151,7 +154,7 @@ static uint8_t *imageData(const Image &image, uint64_t size) {
 
 VkDeviceMemory createSparseShadow(VkDeviceSize size) {
   auto object = std::make_unique<Memory>(static_cast<size_t>(size));
-  const auto handle = makeHandle<VkDeviceMemory>();
+  auto *const handle = makeHandle<VkDeviceMemory>();
   memories[handle] = std::move(object);
   return handle;
 }
@@ -174,7 +177,7 @@ void scatterBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding>
   for (const auto &binding : bindings) {
     const auto memory = memories.find(binding.memory);
     if (memory == memories.end()) continue;
-    auto &destination = memory->second->bytes;
+    const auto &destination = memory->second->bytes;
     if (binding.memoryOffset >= destination.size() || binding.offset >= shadow.size()) continue;
     const auto size = std::min({binding.size, destination.size() - binding.memoryOffset, shadow.size() - binding.offset});
     if (size) std::memcpy(destination.data() + binding.memoryOffset, shadow.data() + binding.offset, size);
@@ -225,7 +228,7 @@ uint64_t residencyWords(const Image &image, uint32_t level) {
   return (blocks + 31) / 32;
 }
 std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice) {
-  const auto residency = imageResidency(image);
+  auto residency = imageResidency(image);
   if (residency.empty()) return residency;
   size_t begin = 0;
   for (uint32_t level = 0; level < slice.level && level < image.mipLevels; ++level)
@@ -235,7 +238,8 @@ std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice
     end += residencyWords(image, level);
   begin = std::min(begin, residency.size());
   end = std::min(end, residency.size());
-  return std::vector<int32_t>(residency.begin() + begin, residency.begin() + end);
+  const auto offset = [](size_t index) { return static_cast<std::vector<int32_t>::difference_type>(index); };
+  return {residency.begin() + offset(begin), residency.begin() + offset(end)};
 }
 } // namespace
 
@@ -446,9 +450,9 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
 }
 
 namespace {
-bool launchShader(SubmissionResources &submission, const gx::PreparedShader &pipeline, gx::ProgramId program, StageResources resources,
-                  const std::array<uint8_t, gx::GraphicsPushConstantBytes> &pushConstants, std::array<uint32_t, 3> base, uint32_t x,
-                  uint32_t y, uint32_t z, std::vector<uint8_t> *payload) {
+bool launchShader(SubmissionResources &submission, const gx::PreparedShader &pipeline, gx::ProgramId program,
+                  const StageResources &resources, const std::array<uint8_t, gx::GraphicsPushConstantBytes> &pushConstants,
+                  std::array<uint32_t, 3> base, uint32_t x, uint32_t y, uint32_t z, std::vector<uint8_t> *payload) {
   const auto size = pipeline.workgroup.value_or(gx::Dimensions{.x = {1}, .y = {1}, .z = {1}});
   const std::array<uint32_t, 3> local{static_cast<uint32_t>(size.x.value), static_cast<uint32_t>(size.y.value),
                                       static_cast<uint32_t>(size.z.value)};
@@ -487,7 +491,9 @@ bool launchShader(SubmissionResources &submission, const gx::PreparedShader &pip
     if (!submission.get()) return false;
     arguments.emplace_back(
         gx::ArgumentMemory{.region = range.allocation, .offset = {range.offset.value}, .range = gx::LongPositive{range.size.value}});
-  } else if (pipeline.payloads.value != 0) return false;
+  } else if (pipeline.payloads.value != 0) {
+    return false;
+  }
 
   const gx::Dimensions groupSize{
       .x = {static_cast<int32_t>(local[0])}, .y = {static_cast<int32_t>(local[1])}, .z = {static_cast<int32_t>(local[2])}};
@@ -541,7 +547,7 @@ bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
   SubmissionResources submission(rpcExecutionMutex, execution.device ? execution.device->physicalOrdinal : 0);
   const auto program = submission.load(pipeline.image);
   if (!program) return false;
-  return launchShader(submission, pipeline, *program, std::move(resources), dispatch.pushConstants, dispatch.base, dispatch.x, dispatch.y,
+  return launchShader(submission, pipeline, *program, resources, dispatch.pushConstants, dispatch.base, dispatch.x, dispatch.y,
                       dispatch.z, nullptr);
 }
 
@@ -575,7 +581,7 @@ bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) 
         std::fprintf(stderr, "Gemstone Vulkan: invalid execution graph dispatch resources\n");
         return false;
       }
-      jobs.push_back({shader, std::move(*packed), node.payloads});
+      jobs.push_back({.shader = shader, .resources = std::move(*packed), .payloads = node.payloads});
     }
   }
   if (jobs.empty()) return true;
@@ -583,7 +589,7 @@ bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) 
   const auto program = submission.load(jobs.front().shader.image);
   if (!program) return false;
   for (auto &job : jobs)
-    if (!launchShader(submission, job.shader, *program, std::move(job.resources), dispatch.pushConstants, {}, 1, 1, 1, &job.payloads))
+    if (!launchShader(submission, job.shader, *program, job.resources, dispatch.pushConstants, {}, 1, 1, 1, &job.payloads))
       return false;
   return true;
 }

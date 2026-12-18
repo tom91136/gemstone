@@ -423,9 +423,9 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
             || binding.offset.y + binding.extent.height > static_cast<uint32_t>(level.extent.height.value)
             || binding.offset.z + binding.extent.depth > static_cast<uint32_t>(level.extent.depth.value))
           return VK_ERROR_INITIALIZATION_FAILED;
-        const uint64_t layerBase = level.offset.value + subresource.arrayLayer * level.layerPitch.value;
-        const uint64_t begin =
-            layerBase + binding.offset.z * level.slicePitch.value + binding.offset.y * level.rowPitch.value + binding.offset.x * texelBytes;
+        const uint64_t layerBase = level.offset.value + (subresource.arrayLayer * level.layerPitch.value);
+        const uint64_t begin = layerBase + (binding.offset.z * level.slicePitch.value) + (binding.offset.y * level.rowPitch.value)
+                               + (static_cast<uint64_t>(binding.offset.x) * texelBytes);
         const Memory *memory = nullptr;
         if (binding.memory != VK_NULL_HANDLE) {
           const auto found = memories.find(binding.memory);
@@ -435,9 +435,9 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
         if (memory && image->second.memory == VK_NULL_HANDLE) image->second.memory = createSparseShadow(imageSize(image->second));
         for (uint32_t z = 0; z < binding.extent.depth; ++z)
           for (uint32_t y = 0; y < binding.extent.height; ++y) {
-            const uint64_t imageOffset = begin + z * level.slicePitch.value + y * level.rowPitch.value;
+            const uint64_t imageOffset = begin + (z * level.slicePitch.value) + (y * level.rowPitch.value);
             const uint64_t memoryOffset = binding.memoryOffset + (imageOffset - begin);
-            const uint64_t size = binding.extent.width * texelBytes;
+            const uint64_t size = static_cast<uint64_t>(binding.extent.width) * texelBytes;
             if (memory && (memoryOffset > memory->bytes.size() || size > memory->bytes.size() - memoryOffset))
               return VK_ERROR_OUT_OF_DEVICE_MEMORY;
             bindSparseRange(image->second.sparseBindings, imageOffset, size, binding.memory, memoryOffset);
@@ -455,7 +455,7 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
     submission.fence = std::move(submittedFence);
   }
   host::Scope const scope(nullptr);
-  commandQueue().submit(handle, [queue, device, submissions = std::vector{std::move(submission)}]() mutable {
+  commandQueue().submit(handle, [queue, device, submissions = std::vector{std::move(submission)}] mutable {
     run(*queue, *device, submissions);
     return 0;
   });

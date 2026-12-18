@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -27,7 +26,7 @@ recorded::GraphDispatch graphDispatch(const Command &state, std::optional<record
           .pushConstants = state.pushConstants,
           .dynamicOffsets = state.dynamicOffsets,
           .nodes = {},
-          .indirect = std::move(indirect)};
+          .indirect = indirect};
 }
 
 bool appendGraphNode(std::vector<recorded::GraphNodeDispatch> &nodes, const VkDispatchGraphInfoAMDX &info, const uint8_t *payloads) {
@@ -43,7 +42,7 @@ bool readGraphNodes(uint32_t count, uint64_t stride, const uint8_t *infos, std::
   nodes.clear();
   for (uint32_t i = 0; i < count; ++i) {
     VkDispatchGraphInfoAMDX info{};
-    std::memcpy(&info, infos + static_cast<size_t>(i) * stride, sizeof(info));
+    std::memcpy(&info, infos + (static_cast<size_t>(i) * stride), sizeof(info));
     if (!appendGraphNode(nodes, info, reinterpret_cast<const uint8_t *>(info.payloads.deviceAddress))) return false;
   }
   return true;
@@ -77,7 +76,7 @@ VkResult implVkCreateExecutionGraphPipelinesAMDX(VkDevice, VkPipelineCache, uint
         return candidate.module == static_cast<int32_t>(stage) && candidate.name == shaderStage.pName;
       });
       if (kernel == linked->kernels.end()) return VK_ERROR_INVALID_SHADER_NV;
-      const auto nodeInfo = findChained<VkPipelineShaderStageNodeCreateInfoAMDX>(
+      const auto *const nodeInfo = findChained<VkPipelineShaderStageNodeCreateInfoAMDX>(
           shaderStage.pNext, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_NODE_CREATE_INFO_AMDX);
       const char *name = nodeInfo && nodeInfo->pName ? nodeInfo->pName : shaderStage.pName;
       const uint32_t index = nodeInfo && nodeInfo->index != VK_SHADER_INDEX_UNUSED_AMDX ? nodeInfo->index : 0;
@@ -136,7 +135,7 @@ void implVkCmdDispatchGraphAMDX(VkCommandBuffer command, VkDeviceAddress, VkDevi
   }
   for (uint32_t i = 0; i < countInfo->count; ++i) {
     VkDispatchGraphInfoAMDX info{};
-    std::memcpy(&info, infos + static_cast<size_t>(i) * countInfo->stride, sizeof(info));
+    std::memcpy(&info, infos + (static_cast<size_t>(i) * countInfo->stride), sizeof(info));
     if (!appendGraphNode(dispatch.nodes, info, static_cast<const uint8_t *>(info.payloads.hostAddress))) {
       state.operations.emplace_back(recorded::Invalid{});
       return;

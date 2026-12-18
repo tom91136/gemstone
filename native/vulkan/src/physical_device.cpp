@@ -139,7 +139,7 @@ void fillProperties(VkPhysicalDeviceProperties *properties, uint32_t physicalOrd
   limits.minStorageBufferOffsetAlignment = 16;
   limits.nonCoherentAtomSize = 1;
   limits.bufferImageGranularity = 1;
-  limits.sparseAddressSpaceSize = 2ull * 1024 * 1024 * 1024;
+  limits.sparseAddressSpaceSize = 2ULL * 1024 * 1024 * 1024;
 }
 
 void fillFeatures(VkPhysicalDeviceFeatures *features) {

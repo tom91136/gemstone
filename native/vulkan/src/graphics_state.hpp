@@ -61,7 +61,7 @@ struct Image {
   VkImageCreateFlags flags = 0;
   std::vector<VkFormat> viewFormats;
   std::vector<MemoryBinding> sparseBindings;
-  bool sparse() const { return (flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) != 0; }
+  [[nodiscard]] bool sparse() const { return (flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) != 0; }
 };
 struct Framebuffer {
   std::vector<VkImageView> attachments;

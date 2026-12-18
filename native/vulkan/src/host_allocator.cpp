@@ -1,7 +1,6 @@
 #include "host_allocator.hpp"
 
 #include <algorithm>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
