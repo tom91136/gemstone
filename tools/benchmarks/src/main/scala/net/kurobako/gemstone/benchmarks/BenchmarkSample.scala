@@ -7,8 +7,8 @@ object BenchmarkSample {
     case CallingThread, Workers, Unavailable
   }
 
-  def aggregate(
-      measured: Measurement[Long],
+  def aggregate[A](
+      measured: Measurement[A],
       measurements: Vector[Measurement[Long]],
       operations: Long > 0
   ): BenchmarkSample = {
