@@ -24,6 +24,11 @@ object NvidiaHarness {
   def constant(seed: Long, bank: Long, offset: Long): Byte =
     constant(seed, ((bank - InstructionSemantics.ConstantBank) << 32) + offset)
 
+  /** The `size` bytes of the constant bank at `offset`, little-endian. */
+  def constantWord(seed: Long, offset: Long, size: Int): Long = (0 until size).foldLeft(0L)((raw, index) =>
+    raw | ((constant(seed, offset + index) & 0xffL) << (8 * index))
+  )
+
   /** Whether `size` bytes from `address` reach the constant bank where the lane binds it. */
   def bound(address: Long, size: Int): Boolean = {
     val offset = address - InstructionSemantics.ConstantBase
@@ -213,9 +218,7 @@ class NvidiaHarness(val seed: Long) {
         throw IllegalArgumentException(s"bank ${bank.raw} is not bound")
       val bytes = typing.tpe.bits / 8
       if (offset.raw + bytes > InstructionSemantics.ConstantBytes) throw IllegalArgumentException("past the bank")
-      value((0 until bytes).foldLeft(0L)((raw, index) =>
-        raw | ((NvidiaHarness.constant(seed, offset.raw + index) & 0xffL) << (8 * index))
-      ))
+      value(NvidiaHarness.constantWord(seed, offset.raw, bytes))
     }
   }
 
@@ -237,36 +240,25 @@ class NvidiaHarness(val seed: Long) {
         val offset = address.raw - InstructionSemantics.ConstantBase
         if (offset < 0L || offset + bytes[T] > InstructionSemantics.ConstantBytes)
           throw IllegalArgumentException("past the bank")
-        value((0 until bytes[T]).foldLeft(0L)((raw, index) =>
-          raw | ((NvidiaHarness.constant(seed, offset + index) & 0xffL) << (8 * index))
-        ))
+        value(NvidiaHarness.constantWord(seed, offset, bytes[T]))
       } else value(globalBytes.load(address.raw, bytes[T]))
+
+    private def bits[T](stored: T): Long = stored match {
+      case flag: Boolean => if (flag) 1L else 0L
+      case raw: Long     => raw
+    }
 
     def storeGlobal[T](address: UInt[64], stored: T)(using Type.Reified[T]): Unit = {
       if (NvidiaHarness.bound(aligned(address), bytes[T]))
         throw IllegalArgumentException("the constant bank is read-only")
-      globalBytes.store(
-        address.raw,
-        stored match {
-          case flag: Boolean => if (flag) 1L else 0L
-          case raw: Long     => raw
-        },
-        bytes[T]
-      )
+      globalBytes.store(address.raw, bits(stored), bytes[T])
     }
 
     def loadShared[T](address: UInt[64])(using Type.Reified[T]): T =
       value(sharedBytes.load(aligned(address) - VMAddressSpace.SharedBase, bytes[T]))
 
     def storeShared[T](address: UInt[64], stored: T)(using Type.Reified[T]): Unit =
-      sharedBytes.store(
-        aligned(address) - VMAddressSpace.SharedBase,
-        stored match {
-          case flag: Boolean => if (flag) 1L else 0L
-          case raw: Long     => raw
-        },
-        bytes[T]
-      )
+      sharedBytes.store(aligned(address) - VMAddressSpace.SharedBase, bits(stored), bytes[T])
 
     def alignLoadGlobal(address: UInt[64], bytes: UInt[64]): Unit  = wide(address, bytes)
     def alignStoreGlobal(address: UInt[64], bytes: UInt[64]): Unit = wide(address, bytes)
