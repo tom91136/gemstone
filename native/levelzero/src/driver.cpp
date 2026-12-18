@@ -3748,11 +3748,8 @@ ze_result_t sysmanDeviceGetProperties(zes_device_handle_t handle, zes_device_pro
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = properties->stype;
   auto *const next = properties->pNext;
-  std::memset(properties, 0, sizeof(*properties));
-  properties->stype = stype;
-  properties->pNext = next;
+  clearPropertiesKeepHeader(properties);
   properties->core.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
   if (const auto result = deviceProperties(reinterpret_cast<ze_device_handle_t>(&globalDevices[ordinal]), &properties->core);
       result != ZE_RESULT_SUCCESS)
@@ -3781,11 +3778,7 @@ ze_result_t sysmanDeviceGetState(zes_device_handle_t handle, zes_device_state_t 
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!state) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = state->stype;
-  const auto *const next = state->pNext;
-  std::memset(state, 0, sizeof(*state));
-  state->stype = stype;
-  state->pNext = next;
+  clearPropertiesKeepHeader(state);
   state->reset = 0;
   state->repaired = ZES_REPAIR_STATUS_UNSUPPORTED;
   return ZE_RESULT_SUCCESS;
@@ -3804,11 +3797,7 @@ ze_result_t sysmanDevicePciGetProperties(zes_device_handle_t handle, zes_pci_pro
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = properties->stype;
-  auto *const next = properties->pNext;
-  std::memset(properties, 0, sizeof(*properties));
-  properties->stype = stype;
-  properties->pNext = next;
+  clearPropertiesKeepHeader(properties);
   const auto address = gemstone::devicePciAddress(ordinal);
   properties->address = {.domain = address.domain, .bus = address.bus, .device = address.device, .function = address.function};
   properties->maxSpeed = sysmanPciSpeed();
@@ -3819,11 +3808,7 @@ ze_result_t sysmanDevicePciGetState(zes_device_handle_t handle, zes_pci_state_t 
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!state) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = state->stype;
-  const auto *const next = state->pNext;
-  std::memset(state, 0, sizeof(*state));
-  state->stype = stype;
-  state->pNext = next;
+  clearPropertiesKeepHeader(state);
   state->status = ZES_PCI_LINK_STATUS_GOOD;
   state->speed = sysmanPciSpeed();
   return ZE_RESULT_SUCCESS;
@@ -3881,11 +3866,7 @@ ze_result_t sysmanEngineGetProperties(zes_engine_handle_t handle, zes_engine_pro
   const auto group = sysmanEngineGroup(handle);
   if (group != ZES_ENGINE_GROUP_COMPUTE_ALL && group != ZES_ENGINE_GROUP_COPY_ALL) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = properties->stype;
-  auto *const next = properties->pNext;
-  std::memset(properties, 0, sizeof(*properties));
-  properties->stype = stype;
-  properties->pNext = next;
+  clearPropertiesKeepHeader(properties);
   properties->type = group;
   properties->onSubdevice = false;
   return ZE_RESULT_SUCCESS;
@@ -3930,11 +3911,7 @@ ze_result_t sysmanDeviceEnumMemoryModules(zes_device_handle_t handle, uint32_t *
 ze_result_t sysmanMemoryGetProperties(zes_mem_handle_t handle, zes_mem_properties_t *properties) {
   if (reinterpret_cast<uintptr_t>(handle) != 1) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = properties->stype;
-  auto *const next = properties->pNext;
-  std::memset(properties, 0, sizeof(*properties));
-  properties->stype = stype;
-  properties->pNext = next;
+  clearPropertiesKeepHeader(properties);
   const auto preset = sysmanPreset();
   properties->type = ZES_MEM_TYPE_GDDR6;
   properties->onSubdevice = false;
@@ -3948,11 +3925,7 @@ ze_result_t sysmanMemoryGetProperties(zes_mem_handle_t handle, zes_mem_propertie
 ze_result_t sysmanMemoryGetState(zes_mem_handle_t handle, zes_mem_state_t *state) {
   if (reinterpret_cast<uintptr_t>(handle) != 1) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!state) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = state->stype;
-  const auto *const next = state->pNext;
-  std::memset(state, 0, sizeof(*state));
-  state->stype = stype;
-  state->pNext = next;
+  clearPropertiesKeepHeader(state);
   const auto bytes = static_cast<uint64_t>(sysmanPreset().memoryBytes);
   state->health = ZES_MEM_HEALTH_OK;
   state->free = bytes;
