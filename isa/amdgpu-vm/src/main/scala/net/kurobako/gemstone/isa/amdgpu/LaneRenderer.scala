@@ -1423,9 +1423,6 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
     }
   }
 
-  private def at(address: Term, offset: Int): Term =
-    if (offset == 0) address else Render.add(address, Literal(offset.toLong))
-
   private def registers(bank: RegisterBank, first: VectorRegisterIndex, offset: Int): Term =
     this.bank(bank, first.offsetBy(offset.unsafe[Int >= 0]))
 
@@ -1512,10 +1509,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
     case Instruction.LoadLocal(address, bytes, _, offset) =>
       located(address).collect {
         case (space, from) if space != Space.Local =>
-          val target = Render.ldsOffset(Render.add(
-            Render.add(naming.m0, Literal(offset.toLong)),
-            Render.multiply(Lane, Literal(math.max(4, bytes).toLong))
-          ))
+          val target = Render.ldsTarget(naming.m0, offset.toLong, bytes, Lane)
           if (bytes > 8)
             Term.Steps(Vec.tabulate(bytes / 4)(index =>
               Term.Step("_", store(Space.Local, at(target, index * 4), load(space, at(from, index * 4), 4), 4))

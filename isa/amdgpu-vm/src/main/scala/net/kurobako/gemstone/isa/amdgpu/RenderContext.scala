@@ -29,13 +29,17 @@ private object RenderContext {
     case Private extends Space("net.kurobako.gemstone.isa.amdgpu.PrivateMemory", "scratch", Type.unsigned(64))
   }
 
-  private val Dword = Type.unsigned(32)
-  private val Pair  = Type.unsigned(64)
+  val Dword: Type = Type.unsigned(32)
+  val Pair: Type  = Type.unsigned(64)
 
   val Lane: Term     = Term.context(Wave, MachineCall("lane", Vec.empty, Vec.empty), Some(Dword))
   val ExecMask: Term = Term.context(Wave, MachineCall("exec", Vec.empty, Vec.empty), Some(Pair))
 
   private def width(bytes: Int): Type = Type.unsigned((bytes * 8).unsafe[Int in 1 ~ 64])
+
+  /** `address` displaced by `offset` bytes. */
+  def at(address: Term, offset: Int): Term =
+    if (offset == 0) address else Render.add(address, Term.Literal(offset.toLong))
 
   /** `bytes` from `at` in `space`. */
   def load(space: Space, at: Term, bytes: Int): Term =

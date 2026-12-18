@@ -21,9 +21,7 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
 
   private val generation = ResourceGeneration.of(isa)
 
-  private val Dword = Type.unsigned(32)
-  private val Pair  = Type.unsigned(64)
-  private val Skip  = Constant("()")
+  private val Skip = Constant("()")
 
   private val Images       = ("net.kurobako.gemstone.isa.amdgpu.Images", "images")
   private val Architecture = Constant(s"net.kurobako.gemstone.isa.amdgpu.ISA.$isa")
@@ -59,8 +57,6 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
     None,
     effect = true
   )
-
-  private def at(address: Term, offset: Int): Term = if (offset == 0) address else Render.add(address, Literal(offset))
 
   private def when(condition: Term, effect: Term): Term.Step = Term.Step("_", Select(condition, effect, Skip))
 
@@ -494,10 +490,7 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
         val buffered = Buffered(address, steps)
         val inRange  = buffered.valid(bytes, 4)
         val located  = buffered.located(_ => Render.lessThan(Literal(0L), inRange, signed = false))
-        val target   = Render.ldsOffset(Render.add(
-          Render.add(naming.m0, Literal(offset.toLong)),
-          Render.multiply(Lane, Literal(math.max(4, bytes).toLong))
-        ))
+        val target   = Render.ldsTarget(naming.m0, offset.toLong, bytes, Lane)
         if (bytes > 8)
           (0 until bytes / 4).foreach(index =>
             steps += Term.Step("_", store(Space.Local, at(target, index * 4), located.read(index * 4, 4), 4))
@@ -509,10 +502,7 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
           "data",
           load(
             Space.Local,
-            Render.ldsOffset(Render.add(
-              Render.add(naming.m0, Literal(offset.toLong)),
-              Render.multiply(Lane, Literal(4L))
-            )),
+            Render.ldsTarget(naming.m0, offset.toLong, 4, Lane),
             4
           )
         )

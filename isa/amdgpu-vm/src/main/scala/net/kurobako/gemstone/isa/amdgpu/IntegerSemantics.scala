@@ -1991,6 +1991,15 @@ private object IntegerSemantics {
     /** The byte of the LDS an address names; one past the workgroup's allocation reads zero and drops writes. */
     inline def ldsOffset(address: V): V = algebra.truncate(address, 32)
 
+    /** The LDS byte address a lane reaches through M0: M0 plus `offset`, plus `bytes` a lane, at least a dword. */
+    inline def ldsTarget(m0: V, offset: Long, bytes: Int, lane: V): V =
+      algebra.ldsOffset(
+        algebra.add(
+          algebra.add(m0, algebra.literal(offset)),
+          algebra.multiply(lane, algebra.literal(math.max(4, bytes).toLong))
+        )
+      )
+
     /** The LDS address of an ADDTID access: M0[15:0] plus `offset` plus four bytes a lane. */
     inline def laneLocalAddress(m0: V, offset: Long, lane: V): V =
       algebra.truncate(
