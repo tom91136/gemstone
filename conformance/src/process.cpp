@@ -424,9 +424,7 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
   bool open[2]{true, true};
   std::array<uint8_t, 4096> buffer{};
   bool expired = false;
-  const auto streamOf = [](int stream) {
-    return stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error;
-  };
+  const auto streamOf = [](int stream) { return stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error; };
   const auto closeStreams = [&] {
     for (int stream = 0; stream < 2; ++stream)
       if (open[stream]) {

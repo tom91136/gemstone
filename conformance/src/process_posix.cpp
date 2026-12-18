@@ -24,7 +24,6 @@
 #include "conformance/platform.hpp"
 
 #include "process_support.hpp"
-
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
