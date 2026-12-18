@@ -97,10 +97,10 @@ class HostMemoryExecutionSuite extends Suite {
         val batch = service.pollHostMemory(completion).fold(error => fail(error.message), identity)
         reads ++= batch.reads
         batch.writes.foreach(range =>
-          range.bytes.zipWithIndex.foreach((byte, index) => writes.update(range.address.raw + index, byte))
-        )
-        batch.writes.foreach(range =>
-          range.bytes.zipWithIndex.foreach((byte, index) => native.update(range.address.raw + index, byte))
+          range.bytes.zipWithIndex.foreach { (byte, index) =>
+            writes.update(range.address.raw + index, byte)
+            native.update(range.address.raw + index, byte)
+          }
         )
         batch.sync.foreach { sync =>
           native ++= beforeSync(sync, LongMap.from(native))
