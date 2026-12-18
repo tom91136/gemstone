@@ -1,3 +1,5 @@
+#undef __noinline__
+
 #include <algorithm>
 #include <any>
 #include <array>
