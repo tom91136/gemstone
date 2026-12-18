@@ -245,7 +245,7 @@ private object ImageOps {
             _           <- Either.cond(sampleIndex == 0, (), Fault.InvalidRequest("storage image has only sample zero"))
             target      <- imageTexel(memory, values, image, coordinate)
             _           <- Either.cond(
-              target._2 == 33 || target._2 == 24,
+              target._2 == ImageFormat.R32ui || target._2 == ImageFormat.R32i,
               (),
               Fault.Unsupported("image atomics require R32ui or R32i")
             )
@@ -269,7 +269,7 @@ private object ImageOps {
             }
             target <- imageTexel(memory, values, image, coordinate, Some(id(imageType)))
             _      <- Either.cond(
-              target._2 == 33 || target._2 == 24,
+              target._2 == ImageFormat.R32ui || target._2 == ImageFormat.R32i,
               (),
               Fault.Unsupported("image atomics require R32ui or R32i")
             )
