@@ -86,6 +86,38 @@ private object LaneFaults {
     context.undefined(WorkgroupLane.fromIndex(warpBase + index), predicate)
   }
 
+  /** The atomic read-modify-write of one active lane: `update` of the old value staged into `effects` at the address
+    * `address` names, once the address is checked aligned and the access observed, or the fault of a misaligned one.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  inline def atomicLane(
+      context: VMContext,
+      effects: VMWriteBuffer,
+      fetched: Option[Register],
+      address: Value,
+      width: ScalarBitWidth,
+      space: MemorySpace,
+      overwrites: Boolean
+  )(inline update: WorkgroupLane => AtomicUpdate): Either[Fault, Unit] =
+    everyLane(context) { lane =>
+      val raw = context.read(lane, address)
+      VMMemoryAccess.misalignedAtomic(context, lane, raw, width) match {
+        case null =>
+          val target = VMMemoryAccess.atomicTarget(context, space, raw, width)
+          VMObservation.atomic(
+            context,
+            lane,
+            raw,
+            width.toScalarByteWidth.toLong,
+            target == AtomicTarget.Shared,
+            overwrites
+          )
+          effects.stage(VMWrite.Atomic(lane, fetched, raw, width, target, update(lane)))
+          Completed
+        case fault: Fault => Left(fault)
+      }
+    }
+
   /** An atomic read-modify-write on every active lane, which the write buffer applies when it commits, in its atomic
     * order.
     */
@@ -105,37 +137,18 @@ private object LaneFaults {
       }
       def lanes(
           context: VMContext,
+          effects: VMWriteBuffer,
           fetched: Option[Register],
           address: Value,
           source: Value,
           width: ScalarBitWidth,
-          space: MemorySpace
-      ): Either[Fault, Unit] = everyLane(context) { lane =>
-        val raw = context.read(lane, address)
-        VMMemoryAccess.misalignedAtomic(context, lane, raw, width) match {
-          case null =>
-            val target = VMMemoryAccess.atomicTarget(context, space, raw, width)
-            VMObservation.atomic(
-              context,
-              lane,
-              raw,
-              width.toScalarByteWidth.toLong,
-              target == AtomicTarget.Shared,
-              overwrites
-            )
-            context.effects.stage(VMWrite.Atomic(
-              lane,
-              fetched,
-              raw,
-              width,
-              target,
-              Combined(context.read(lane, source))
-            ))
-            Completed
-          case fault: Fault => Left(fault)
-        }
-      }
-      lanes(context, fetched, address, source, width, space)
+          space: MemorySpace,
+          overwrites: Boolean
+      ): Either[Fault, Unit] =
+        atomicLane(context, effects, fetched, address, width, space, overwrites)(lane =>
+          Combined(context.read(lane, source))
+        )
+      lanes(context, context.effects, fetched, address, source, width, space, overwrites)
     }
   }
 
