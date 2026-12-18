@@ -3486,13 +3486,7 @@ ze_result_t ZE_APICALL kernelCreate(ze_module_handle_t moduleHandle, const ze_ke
     kernel->privateMemSize = resources->privateBytes;
     kernel->spillMemSize = resources->spillBytes;
   }
-  kernel->parameters =
-      metadata.parameters ^ map([](const auto &parameter) {
-        const bool directPointer = parameter.kind == ParameterKind::Allocation;
-        return KernelParameterMetadata{.pointerAggregate = parameter.kind == ParameterKind::Scalar && parameter.containsPointers,
-                                       .local = parameter.kind == ParameterKind::Local,
-                                       .containsPointer = directPointer || parameter.containsPointers};
-      });
+  kernel->parameters = metadata.parameters ^ map([](const auto &parameter) { return gemstone::parameterMetadata(parameter); });
   if (metadata.requiredWorkGroupSize) {
     const auto &required = *metadata.requiredWorkGroupSize;
     kernel->requiredGroupSize = {static_cast<uint32_t>(required.x.value), static_cast<uint32_t>(required.y.value),

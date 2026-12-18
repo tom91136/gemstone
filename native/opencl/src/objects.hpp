@@ -19,6 +19,7 @@
 #include <CL/cl_icd.h>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/kernel_metadata.hpp>
 
 #include "compiler.hpp"
 
@@ -221,12 +222,6 @@ struct KernelArgument {
   bool systemPointer = false;
 };
 
-struct KernelParameterMetadata {
-  bool pointerAggregate = false;
-  bool local = false;
-  bool containsPointer = false;
-};
-
 struct _cl_kernel {
   const cl_icd_dispatch *dispatch = nullptr;
   static constexpr Kind ObjectKind = Kind::Kernel;
@@ -238,7 +233,7 @@ struct _cl_kernel {
   size_t staticLocalMemory = 0;
   std::string attributes;
   std::vector<size_t> expectedArgumentSizes;
-  std::vector<KernelParameterMetadata> parameterMetadata;
+  std::vector<gemstone::KernelParameterMetadata> parameterMetadata;
   std::vector<gemstone::opencl::KernelArgumentInfo> argumentInfo;
   std::vector<KernelArgument> arguments;
   std::vector<bool> argumentsSet;

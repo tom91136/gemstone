@@ -19,6 +19,7 @@
 #include <ze_api.h>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/kernel_metadata.hpp>
 #include <gemstone/live_handles.hpp>
 
 namespace gemstone::levelzero {
@@ -618,12 +619,6 @@ struct Module final : Handle {
   }
 };
 
-struct KernelParameterMetadata {
-  bool pointerAggregate = false;
-  bool local = false;
-  bool containsPointer = false;
-};
-
 struct Image final : Handle {
   static constexpr Kind HandleKind = Kind::Image;
   Image(Context *contextValue, Device *deviceValue, const ze_image_desc_t &descValue)
@@ -675,7 +670,7 @@ struct Kernel final : Handle {
     size_t recordBytes = 0;
   };
   std::vector<Argument> arguments;
-  std::vector<KernelParameterMetadata> parameters;
+  std::vector<gemstone::KernelParameterMetadata> parameters;
   std::array<uint32_t, 3> requiredGroupSize{};
   uint32_t localMemSize = 0;
   uint32_t privateMemSize = 0;
@@ -698,7 +693,7 @@ struct KernelLaunch {
   uint32_t offsetZ;
   bool indirect;
   std::vector<Kernel::Argument> arguments;
-  std::vector<KernelParameterMetadata> parameters;
+  std::vector<gemstone::KernelParameterMetadata> parameters;
   std::vector<AllocationRef> allocations;
 };
 

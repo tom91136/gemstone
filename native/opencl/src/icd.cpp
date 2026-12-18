@@ -3158,10 +3158,7 @@ CL_API_ENTRY cl_kernel CL_API_CALL clCreateKernel(cl_program value, const char *
   kernel->parameterMetadata.reserve(remoteMetadata.parameters.size());
   for (const auto &parameter : remoteMetadata.parameters) {
     kernel->expectedArgumentSizes.push_back(static_cast<size_t>(parameter.width.value));
-    const bool directPointer = parameter.kind == ParameterKind::Allocation;
-    kernel->parameterMetadata.push_back({.pointerAggregate = parameter.kind == ParameterKind::Scalar && parameter.containsPointers,
-                                         .local = parameter.kind == ParameterKind::Local,
-                                         .containsPointer = directPointer || parameter.containsPointers});
+    kernel->parameterMetadata.push_back(gemstone::parameterMetadata(parameter));
   }
   kernel->argumentInfo = sourceKernelArgumentInfo(kernelSource, kernel->name);
   kernel->arguments.resize(kernel->expectedArguments);
