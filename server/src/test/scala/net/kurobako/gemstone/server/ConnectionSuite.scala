@@ -24,15 +24,8 @@ class ConnectionSuite extends Suite {
   private def frame: Array[Byte] = {
     val (operation, payload) =
       Wire.Protocol[Operation].encodePayload(Operation.EnableHostMemory, ExecutionRPC.Limits).toOption.get
-    val bytes  = ByteArrayOutputStream()
-    val output = DataOutputStream(bytes)
-    val schema = ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8)
-    output.writeInt(ExecutionRPC.HelloMagic)
-    output.writeLong(AddressLayout.ReservedBase)
-    output.writeInt(schema.length)
-    output.write(schema)
-    output.write(connections.requestFrame(client = 1L, process = 1L, incarnation = 1L, operation, payload))
-    bytes.toByteArray
+    helloFrame(ExecutionRPC.Schema.canonical) ++
+      connections.requestFrame(client = 1L, process = 1L, incarnation = 1L, operation, payload)
   }
 
   private class StreamsChannel(val input: InputStream, val output: OutputStream) extends Channel {
