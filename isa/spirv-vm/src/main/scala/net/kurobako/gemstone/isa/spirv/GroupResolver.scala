@@ -44,6 +44,17 @@ private object GroupResolver {
     }
     found
   }
+
+  /** The index of each of the invocations in its scope and the size of that scope: the subgroup's extent, or the number
+    * of invocations in the workgroup.
+    */
+  def placement(participants: Vec[InvocationState], subgroup: Boolean): (Array[Int], Int) = {
+    val positions = indices(participants, subgroup)
+    (
+      positions,
+      if (subgroup) extent(positions, participants.head.invocation.maxSubgroupSize) else positions.length
+    )
+  }
 }
 
 /** The execute instance of [[GroupUnit]]: the lanes are the `positions.length` invocations that took part, at the index

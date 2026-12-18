@@ -586,12 +586,11 @@ private object CollectiveOps {
     if (inputs.size != values.size || inputs.isEmpty)
       Left(Fault.InvalidRequest("OpGroupNonUniformPartitionEXT participants do not all provide matching values"))
     else {
-      val typeId     = values.head.typeId
-      val floating   = program.floatingShape(typeId).map(_._1)
-      val components = inputs.head.length
-      val positions  = GroupResolver.indices(participants, subgroup = true)
-      val size       = GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      val columns    = Array.tabulate(components)(component =>
+      val typeId            = values.head.typeId
+      val floating          = program.floatingShape(typeId).map(_._1)
+      val components        = inputs.head.length
+      val (positions, size) = GroupResolver.placement(participants, subgroup = true)
+      val columns           = Array.tabulate(components)(component =>
         GroupResolver.column(positions.length)(at => inputs(at)(component))
       )
       val unit = subgroupUnit(participants, positions, size, columns, 4 * components)
@@ -621,12 +620,9 @@ private object CollectiveOps {
     if (inputs.size != values.size || inputs.isEmpty)
       Left(Fault.InvalidRequest("OpGroupBroadcast participants do not all provide matching values"))
     else {
-      val subgroup  = expected.scope == Scope.Subgroup
-      val positions = GroupResolver.indices(participants, subgroup)
-      val size      = if (subgroup) GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      else positions.length
-      val components = inputs.head.length
-      val columns    =
+      val (positions, size) = GroupResolver.placement(participants, expected.scope == Scope.Subgroup)
+      val components        = inputs.head.length
+      val columns           =
         Array.tabulate(components)(column => GroupResolver.column(positions.length)(at => inputs(at)(column)))
       val locals = Array.tabulate(3)(axis =>
         GroupResolver.column(positions.length)(at => participants(at).invocation.local(axis))
@@ -684,14 +680,11 @@ private object CollectiveOps {
         )
       )
     else {
-      val subgroup  = expected.scope == Scope.Subgroup
-      val positions = GroupResolver.indices(participants, subgroup)
-      val size      = if (subgroup) GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      else positions.length
-      val clustered  = expected.operation == Collective.ClusteredReduce
-      val components = if (kind == CollectiveKind.Elect || vote) 1 else inputs.head.length
-      val columns    = Array.ofDim[Array[Long]](components + (if (clustered) 1 else 0))
-      var column     = 0
+      val (positions, size) = GroupResolver.placement(participants, expected.scope == Scope.Subgroup)
+      val clustered         = expected.operation == Collective.ClusteredReduce
+      val components        = if (kind == CollectiveKind.Elect || vote) 1 else inputs.head.length
+      val columns           = Array.ofDim[Array[Long]](components + (if (clustered) 1 else 0))
+      var column            = 0
       while (column < columns.length) {
         columns(column) =
           if (column == components)
@@ -792,11 +785,10 @@ private object CollectiveOps {
     if (indices.size != participants.size || data.size != participants.size)
       Left(Fault.InvalidRequest("subgroup shuffle invocation id must be scalar"))
     else {
-      val positions  = GroupResolver.indices(participants, subgroup = true)
-      val size       = GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      val components = data.head.length
-      val columns    = Array.ofDim[Array[Long]](components + 1)
-      var column     = 0
+      val (positions, size) = GroupResolver.placement(participants, subgroup = true)
+      val components        = data.head.length
+      val columns           = Array.ofDim[Array[Long]](components + 1)
+      var column            = 0
       while (column < columns.length) {
         columns(column) =
           if (column == components) GroupResolver.column(positions.length)(indices(_))
@@ -839,9 +831,8 @@ private object CollectiveOps {
             Combine.Operator(program, typeId, Combine.BitwiseAnd)
           )
       }
-      val positions = GroupResolver.indices(participants, subgroup = true)
-      val size      = GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      val agreed    = Array.tabulate(first.length) { component =>
+      val (positions, size) = GroupResolver.placement(participants, subgroup = true)
+      val agreed            = Array.tabulate(first.length) { component =>
         val unit = GroupResolver(
           positions,
           size,
@@ -917,11 +908,10 @@ private object CollectiveOps {
           (current, next, delta)
         case _ => throw IllegalStateException("subgroup shifts carry shift payloads")
       }
-      val positions  = GroupResolver.indices(participants, subgroup = true)
-      val size       = GroupResolver.extent(positions, participants.head.invocation.maxSubgroupSize)
-      val components = operands.head._1.length
-      val columns    = Array.ofDim[Array[Long]](2 * components + 1)
-      var column     = 0
+      val (positions, size) = GroupResolver.placement(participants, subgroup = true)
+      val components        = operands.head._1.length
+      val columns           = Array.ofDim[Array[Long]](2 * components + 1)
+      var column            = 0
       while (column < components) {
         columns(column) = GroupResolver.column(positions.length)(at => operands(at)._1(column))
         columns(components + column) = GroupResolver.column(positions.length)(at => operands(at)._2(column))
