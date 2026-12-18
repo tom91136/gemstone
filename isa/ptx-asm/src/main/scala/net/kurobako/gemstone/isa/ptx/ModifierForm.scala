@@ -12,6 +12,20 @@ object ModifierForm {
     case _        => None
   }
 
+  /** The positions `modifier` can leave the automaton in: it fills the next required group, or stays where an optional
+    * group takes it.
+    */
+  def advance(
+      positions: Set[Int],
+      modifier: Modifier,
+      required: Vec[Set[Modifier]],
+      optional: Set[Modifier]
+  ): Set[Int] =
+    positions.flatMap { position =>
+      Option.when(required.lift(position).exists(_.contains(modifier)))(position + 1).toSet ++
+        Option.when(optional(modifier))(position).toSet
+    }
+
   def canonical(actual: Vec[Modifier], required: Vec[Set[Modifier]], unordered: Set[Modifier]): Vec[Modifier] =
     if (unordered.isEmpty) actual
     else {

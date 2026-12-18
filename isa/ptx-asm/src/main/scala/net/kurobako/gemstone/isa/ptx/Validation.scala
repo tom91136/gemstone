@@ -241,13 +241,10 @@ object Validation {
     val ordered = ModifierForm.canonical(actual, form.requiredModifierGroups.map(_.raw), form.unorderedModifiers)
     // Keep both interpretations when a token is optional and can fill the next required group.
     // Each occurrence consumes at most one group, including repeated source/destination types.
-    val matched = ordered.foldLeft(Set(0)) { (positions, modifier) =>
-      positions.flatMap { position =>
-        val required = form.requiredModifierGroups.lift(position).exists(_.raw.contains(modifier))
-        Option.when(required)(position + 1).toSet ++
-          Option.when(form.optionalModifiers.contains(modifier))(position).toSet
-      }
-    }
+    val required = form.requiredModifierGroups.map(_.raw)
+    val matched  = ordered.foldLeft(Set(0))((positions, modifier) =>
+      ModifierForm.advance(positions, modifier, required, form.optionalModifiers)
+    )
     matched.contains(form.requiredModifierGroups.size)
   }
 

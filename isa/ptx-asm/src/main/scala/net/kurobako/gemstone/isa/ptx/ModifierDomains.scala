@@ -61,18 +61,15 @@ object ModifierDomains {
   private case class Attempt(reached: Int, violation: Option[ModifierViolation])
 
   private def attempt(form: ModifierForm, actual: Vec[Modifier]): Attempt = {
-    val ordered                         = ModifierForm.canonical(actual, form.required.map(_.values), form.unordered)
+    val groups                          = form.required.map(_.values)
+    val ordered                         = ModifierForm.canonical(actual, groups, form.unordered)
     val known                           = (form.required ++ form.optional).flatMap(_.values).toSet
     val optionals                       = form.optional.flatMap(_.values).toSet
     val start                           = (Set(0), 0, Option.empty[ModifierViolation])
     val (positions, reached, violation) = ordered.foldLeft(start) { case ((positions, reached, violation), modifier) =>
       if (violation.nonEmpty) (positions, reached, violation)
       else {
-        val optional = optionals(modifier)
-        val next     = positions.flatMap { position =>
-          val required = form.required.lift(position).exists(_.values.contains(modifier))
-          Option.when(required)(position + 1).toSet ++ Option.when(optional)(position).toSet
-        }
+        val next = ModifierForm.advance(positions, modifier, groups, optionals)
         if (next.nonEmpty) (next, reached + 1, None)
         else {
           val expected = positions.flatMap(form.required.lift(_)).toVec ++ form.optional
