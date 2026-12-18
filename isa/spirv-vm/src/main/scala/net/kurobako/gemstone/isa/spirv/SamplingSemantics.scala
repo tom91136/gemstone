@@ -437,71 +437,39 @@ private object SamplingSemantics {
                                   )(Sampling.border(_: UInt[64], _: UInt[64], _: UInt[64]))
                                 )
                               )(
-                                machine.when(algebra.or(cube, algebra.equal(outside, lit(0L))))(
-                                  if (sample.sparse) {
-                                    val tx = algebra.select(
-                                      cube,
-                                      algebra.primitive(face, x, y, width, linear, sub)(
-                                        Sampling.cubeX(
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64]
-                                        )
-                                      ),
-                                      ix
-                                    )
-                                    val ty = algebra.select(
-                                      cube,
-                                      algebra.primitive(face, x, y, width, linear, sub)(
-                                        Sampling.cubeY(
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64],
-                                          _: UInt[64]
-                                        )
-                                      ),
-                                      algebra.add(algebra.multiply(iz, height), iy)
-                                    )
+                                machine.when(algebra.or(cube, algebra.equal(outside, lit(0L)))) {
+                                  val tx = algebra.select(
+                                    cube,
+                                    algebra.primitive(face, x, y, width, linear, sub)(
+                                      Sampling.cubeX(
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64]
+                                      )
+                                    ),
+                                    ix
+                                  )
+                                  val ty = algebra.select(
+                                    cube,
+                                    algebra.primitive(face, x, y, width, linear, sub)(
+                                      Sampling.cubeY(
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64],
+                                        _: UInt[64]
+                                      )
+                                    ),
+                                    algebra.add(algebra.multiply(iz, height), iy)
+                                  )
+                                  if (sample.sparse)
                                     machine.sparseTexel(slice, tx, ty, Texel, Residency)(machine.done)
-                                  } else
-                                    machine.texel(
-                                      slice,
-                                      algebra.select(
-                                        cube,
-                                        algebra.primitive(face, x, y, width, linear, sub)(
-                                          Sampling.cubeX(
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64]
-                                          )
-                                        ),
-                                        ix
-                                      ),
-                                      algebra.select(
-                                        cube,
-                                        algebra.primitive(face, x, y, width, linear, sub)(
-                                          Sampling.cubeY(
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64],
-                                            _: UInt[64]
-                                          )
-                                        ),
-                                        algebra.add(algebra.multiply(iz, height), iy)
-                                      ),
-                                      Texel
-                                    )(machine.done)
-                                )(
+                                  else machine.texel(slice, tx, ty, Texel)(machine.done)
+                                }(
                                   machine.repeat(lit(if (sample.dref.isDefined) 1L else 4L)) { lane =>
                                     val at       = algebra.add(first, lane)
                                     val fetched  = regAt(algebra, machine)(Texel, lane)
