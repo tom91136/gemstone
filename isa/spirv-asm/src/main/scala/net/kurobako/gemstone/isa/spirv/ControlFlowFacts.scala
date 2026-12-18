@@ -10,7 +10,6 @@ private[spirv] final class FunctionFlow private[spirv] (
     val blockCount: Int,
     private val idom: Array[Int],
     private val reachable: Array[Boolean],
-    private val postIdom: Array[Int],
     private val structIdom: Array[Int],
     private val structPostIdom: Array[Int],
     private val structReachable: Array[Boolean],
@@ -24,9 +23,6 @@ private[spirv] final class FunctionFlow private[spirv] (
 
   def dominates(dominator: Int, block: Int): Boolean =
     FunctionFlow.climb(idom, blockCount, dominator, block)
-
-  def postDominates(postdominator: Int, block: Int): Boolean =
-    FunctionFlow.climb(postIdom, blockCount, postdominator, block)
 
   def structurallyDominates(dominator: Int, block: Int): Boolean =
     FunctionFlow.climb(structIdom, blockCount, dominator, block)
@@ -259,11 +255,9 @@ private[spirv] object ControlFlowFacts {
     val functions     = new Array[FunctionFlow](functionStart.length)
     var functionIndex = 0
     while (functionIndex < functionStart.length) {
-      val firstBlock    = math.max(functionFirstBlock(functionIndex), 0)
-      val count         = functionBlocks(functionIndex)
-      val forwardRoots  = if (count > 0) Array(0) else Array.emptyIntArray
-      val backwardRoots =
-        roots(count, firstBlock, predecessorOffsets, predecessors, successorOffsets)
+      val firstBlock              = math.max(functionFirstBlock(functionIndex), 0)
+      val count                   = functionBlocks(functionIndex)
+      val forwardRoots            = if (count > 0) Array(0) else Array.emptyIntArray
       val structuralBackwardRoots =
         roots(count, firstBlock, structuralPredecessorOffsets, structuralPredecessors, structuralSuccessorOffsets)
       val forward = dominators(
@@ -274,15 +268,6 @@ private[spirv] object ControlFlowFacts {
         predecessorOffsets,
         predecessors,
         forwardRoots
-      )
-      val backward = dominators(
-        count,
-        firstBlock,
-        predecessorOffsets,
-        predecessors,
-        successorOffsets,
-        successors,
-        backwardRoots
       )
       val structuralForward = dominators(
         count,
@@ -317,7 +302,6 @@ private[spirv] object ControlFlowFacts {
         count,
         forward.idom,
         reachableFrom(0, count, firstBlock, successorOffsets, successors),
-        backward.idom,
         structuralForward.idom,
         structuralBackward.idom,
         backEdgeFacts.reachable,
