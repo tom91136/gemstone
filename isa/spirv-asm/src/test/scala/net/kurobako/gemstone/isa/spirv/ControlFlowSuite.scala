@@ -714,7 +714,7 @@ class ControlFlowSuite extends Suite {
     }
   }
 
-  test("an infinite loop does not hang the post-dominator computation") {
+  test("an infinite loop does not hang the control-flow checks") {
     Deadline.completesWithin(10000) {
       val _ = rules(fn("""%entry = OpLabel
                          |OpBranchConditional %true %loop %exit
