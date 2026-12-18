@@ -104,6 +104,15 @@ private object GroupSemantics {
       )
     }
 
+    def plain(opcode: String, kind: CollectiveKind, shape: Shape)(
+        t: Operand,
+        d: Operand,
+        scope: Operand,
+        operation: Operand,
+        source: Operand
+    ): Some[Either[Fault, Collective]] =
+      Some(Right(reduction(opcode, kind, shape, t, d, scope, operation, source)))
+
     def floating(
         opcode: String,
         kind: CollectiveKind,
@@ -249,139 +258,40 @@ private object GroupSemantics {
       case Instruction.SubgroupAnyKHR(t, d, predicate) =>
         Some(vote("OpSubgroupAnyKHR", CollectiveKind.Any, t, d, implied, predicate, sub = true))
       case Instruction.GroupUMin(t, d, scope, operation, source) =>
-        Some(Right(reduction("OpGroupUMin", CollectiveKind.UnsignedMin, Shape.Integer, t, d, scope, operation, source)))
+        plain("OpGroupUMin", CollectiveKind.UnsignedMin, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupUMax(t, d, scope, operation, source) =>
-        Some(Right(reduction("OpGroupUMax", CollectiveKind.UnsignedMax, Shape.Integer, t, d, scope, operation, source)))
+        plain("OpGroupUMax", CollectiveKind.UnsignedMax, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupSMin(t, d, scope, operation, source) =>
-        Some(Right(reduction("OpGroupSMin", CollectiveKind.SignedMin, Shape.Integer, t, d, scope, operation, source)))
+        plain("OpGroupSMin", CollectiveKind.SignedMin, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupSMax(t, d, scope, operation, source) =>
-        Some(Right(reduction("OpGroupSMax", CollectiveKind.SignedMax, Shape.Integer, t, d, scope, operation, source)))
+        plain("OpGroupSMax", CollectiveKind.SignedMax, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupIAdd(t, d, scope, operation, source) =>
-        Some(Right(reduction("OpGroupIAdd", CollectiveKind.IntegerAdd, Shape.Integer, t, d, scope, operation, source)))
+        plain("OpGroupIAdd", CollectiveKind.IntegerAdd, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupIMulKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupIMulKHR",
-          CollectiveKind.IntegerMultiply,
-          Shape.Integer,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupIMulKHR", CollectiveKind.IntegerMultiply, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupBitwiseAndKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupBitwiseAndKHR",
-          CollectiveKind.BitwiseAnd,
-          Shape.Integer,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupBitwiseAndKHR", CollectiveKind.BitwiseAnd, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupBitwiseOrKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupBitwiseOrKHR",
-          CollectiveKind.BitwiseOr,
-          Shape.Integer,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupBitwiseOrKHR", CollectiveKind.BitwiseOr, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupBitwiseXorKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupBitwiseXorKHR",
-          CollectiveKind.BitwiseXor,
-          Shape.Integer,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupBitwiseXorKHR", CollectiveKind.BitwiseXor, Shape.Integer)(t, d, scope, operation, source)
       case Instruction.GroupLogicalAndKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupLogicalAndKHR",
-          CollectiveKind.LogicalAnd,
-          Shape.Boolean,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupLogicalAndKHR", CollectiveKind.LogicalAnd, Shape.Boolean)(t, d, scope, operation, source)
       case Instruction.GroupLogicalOrKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupLogicalOrKHR",
-          CollectiveKind.LogicalOr,
-          Shape.Boolean,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupLogicalOrKHR", CollectiveKind.LogicalOr, Shape.Boolean)(t, d, scope, operation, source)
     }
 
     private def scans: Description = {
       case Instruction.GroupLogicalXorKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupLogicalXorKHR",
-          CollectiveKind.LogicalXor,
-          Shape.Boolean,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupLogicalXorKHR", CollectiveKind.LogicalXor, Shape.Boolean)(t, d, scope, operation, source)
       case Instruction.GroupFAdd(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupFAdd",
-          CollectiveKind.FloatingAdd,
-          Shape.Floating,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupFAdd", CollectiveKind.FloatingAdd, Shape.Floating)(t, d, scope, operation, source)
       case Instruction.GroupFMin(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupFMin",
-          CollectiveKind.FloatingMin,
-          Shape.Floating,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupFMin", CollectiveKind.FloatingMin, Shape.Floating)(t, d, scope, operation, source)
       case Instruction.GroupFMax(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupFMax",
-          CollectiveKind.FloatingMax,
-          Shape.Floating,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupFMax", CollectiveKind.FloatingMax, Shape.Floating)(t, d, scope, operation, source)
       case Instruction.GroupFMulKHR(t, d, scope, operation, source) =>
-        Some(Right(reduction(
-          "OpGroupFMulKHR",
-          CollectiveKind.FloatingMultiply,
-          Shape.Floating,
-          t,
-          d,
-          scope,
-          operation,
-          source
-        )))
+        plain("OpGroupFMulKHR", CollectiveKind.FloatingMultiply, Shape.Floating)(t, d, scope, operation, source)
       case Instruction.GroupBroadcast(t, d, scope, source, local) =>
         Some(Right(Collective.Broadcast(
           ids = ResultIds(t, d),
