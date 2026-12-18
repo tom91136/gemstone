@@ -79,27 +79,24 @@ private object Op {
   /** The op a lowering produced, or one that faults with its load-time failure. */
   def lowered(op: Either[Fault, Op]): Op = op.fold(Fail(_), identity)
 
-  private val Checked: Either[Fault, Unit] = Right(())
-
   /** Checks the memory scope and semantics operands of an atomic or barrier. */
   def memoryControls(values: InvocationValues, scope: Int, semantics: Int, opcode: String): Either[Fault, Unit] =
-    scalar(values, scope) match {
-      case Left(error)        => Left(error)
-      case Right(memoryScope) =>
-        if (memoryScope < 0L || memoryScope > 6L)
-          Left(Fault.InvalidRequest(s"$opcode has invalid memory scope $memoryScope"))
-        else scalar(values, semantics) match {
-          case Left(error)            => Left(error)
-          case Right(memorySemantics) =>
-            if ((memorySemantics & ~0xffdeL) == 0L) Checked
-            else
-              Left(
-                Fault.InvalidRequest(
-                  s"$opcode has unknown memory-semantics bits 0x${java.lang.Long.toHexString(memorySemantics)}"
-                )
-              )
-        }
-    }
+    for {
+      memoryScope <- scalar(values, scope)
+      _           <- Either.cond(
+        memoryScope >= 0L && memoryScope <= 6L,
+        (),
+        Fault.InvalidRequest(s"$opcode has invalid memory scope $memoryScope")
+      )
+      memorySemantics <- scalar(values, semantics)
+      _               <- Either.cond(
+        (memorySemantics & ~0xffdeL) == 0L,
+        (),
+        Fault.InvalidRequest(
+          s"$opcode has unknown memory-semantics bits 0x${java.lang.Long.toHexString(memorySemantics)}"
+        )
+      )
+    } yield ()
 
   def isWorkgroupOrSubgroup(scope: Long): Boolean = scope == Scope.Workgroup || scope == Scope.Subgroup
 
