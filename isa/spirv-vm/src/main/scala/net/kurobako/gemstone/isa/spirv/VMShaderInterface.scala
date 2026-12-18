@@ -58,9 +58,9 @@ private object VMShaderInterface {
 
   def metadata(program: Program, name: NonEmpty[String]): Either[Fault, KernelMetadata] =
     program.entryPoints.get(name).flatMap(program.functions.get) match {
-      case None    => Left(Fault.InvalidRequest(s"SPIR-V entry point $name has no function body"))
-      case Some(_) =>
-        val functionId  = program.entryPoints(name)
+      case None           => Left(Fault.InvalidRequest(s"SPIR-V entry point $name has no function body"))
+      case Some(function) =>
+        val functionId  = function.id
         val descriptors = argumentVariables(program, name)
         val count       = descriptors.nonNegativeSize
         val parameters  = Vec.indices(count).map(index =>
