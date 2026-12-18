@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import IntegerSemantics.*
 import net.kurobako.gemstone.semantics.*
 
 /** Operand selection shared by execution and rendering. */
@@ -18,8 +19,7 @@ private object OperandSelection {
   ): V = {
     val high = ((selection >>> index) & 1) != 0
     val part =
-      inline if (width == 32)
-        if (high) algebra.shiftRightLogical(value, algebra.literal(32L)) else algebra.truncate(value, 32)
+      inline if (width == 32) algebra.dword(value, high)
       else
         algebra.truncate(
           if (high) algebra.shiftRightLogical(value, algebra.literal(16L)) else algebra.truncate(value, 16),
