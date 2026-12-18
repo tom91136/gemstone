@@ -108,13 +108,13 @@ private object VMWarpgroup {
       metadata: Array[Long],
       selector: Int,
       enabled: Long
-  ) extends WarpgroupOperands[Long] {
-    private val product = operation.product
-    private val depth   = product.a.columns.raw
-    private val columns = product.d.columns.raw
-    private val slots   = Array.ofDim[Long](TensorSemantics.Slots)
-    private var row     = 0
-    private var column  = 0
+  ) extends WarpgroupOperands[Long] with SlottedOperands[Long] {
+    private val product              = operation.product
+    private val depth                = product.a.columns.raw
+    private val columns              = product.d.columns.raw
+    protected val slots: Array[Long] = Array.ofDim[Long](TensorSemantics.Slots)
+    private var row                  = 0
+    private var column               = 0
 
     def at(index: Int): Unit = {
       row = index / columns
@@ -146,13 +146,6 @@ private object VMWarpgroup {
 
     def scaleA(block: Int): Long = 0L
     def scaleB(block: Int): Long = 0L
-
-    def bind(name: String, value: Long): Long            = value
-    def hold(slot: Int, name: String, value: Long): Long = {
-      slots(slot) = value
-      value
-    }
-    def held(slot: Int): Long = slots(slot)
   }
 
   /** The operands of the warpgroup from `first` on, or why they cannot be read. */

@@ -57,7 +57,7 @@ private object VMTensor {
   /** The operands of one warp's matrix product, gathered from its lanes, positioned at an element of D by [[at]]. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   class Operands(operation: Operation.Multiply, base: WorkgroupLane.WarpBase, context: VMContext)
-      extends MatrixOperands[Long] {
+      extends MatrixOperands[Long] with SlottedOperands[Long] {
     private val left                             = matrix(operation.a, operation.left, base, context)
     private val right                            = matrix(operation.b, operation.right, base, context)
     private val addend                           = matrix(operation.c, operation.addend, base, context)
@@ -65,7 +65,7 @@ private object VMTensor {
     private val bArea                            = operation.b.rows.raw * operation.b.columns.raw
     private val columns                          = operation.d.columns.raw
     private val area                             = operation.d.rows.raw * columns
-    private val slots                            = Array.ofDim[Long](TensorSemantics.Slots)
+    protected val slots: Array[Long]             = Array.ofDim[Long](TensorSemantics.Slots)
     private def lanes(value: Value): Array[Long] =
       Array.tabulate(32)(lane => context.read(WorkgroupLane.fromIndex(base + lane), value))
     private val metadata = operation.sparsity.fold(Array.emptyLongArray)(sparsity => lanes(sparsity.metadata))
@@ -123,13 +123,6 @@ private object VMTensor {
     def scaleB(block: Int): Long =
       if (vector == 0) 0L
       else byte(scales(32 + 4 * column + (scales(67) & 3L).toInt), offset(vector, scales(66), block))
-
-    def bind(name: String, value: Long): Long            = value
-    def hold(slot: Int, name: String, value: Long): Long = {
-      slots(slot) = value
-      value
-    }
-    def held(slot: Int): Long = slots(slot)
   }
 
   /** `mma` on one warp: each element of D is `element` of its operands. Sources are read before any write is staged. */

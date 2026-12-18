@@ -46,3 +46,17 @@ private[isa] trait MatrixOperands[V] {
   def hold(slot: Int, name: String, value: V): V
   def held(slot: Int): V
 }
+
+/** Operands whose held values live in `slots`, one per name. */
+private[isa] trait SlottedOperands[V] { self: MatrixOperands[V] =>
+  protected def slots: Array[V]
+
+  final def bind(name: String, value: V): V = value
+
+  final def hold(slot: Int, name: String, value: V): V = {
+    slots(slot) = value
+    value
+  }
+
+  final def held(slot: Int): V = slots(slot)
+}

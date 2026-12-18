@@ -55,14 +55,14 @@ private object VMTensorMemory {
       selections: Array[Long],
       val enabled: Long,
       target: Target
-  ) extends TensorMemoryOperands[Long] {
-    private val terms  = left.length / product.m
-    private val n      = product.n
-    private val k      = product.k
-    private val slots  = Array.ofDim[Long](TensorSemantics.Slots)
-    private val vector = product.multiply.scaling.fold(1)(_.vector.raw)
-    private var row    = 0
-    private var column = 0
+  ) extends TensorMemoryOperands[Long] with SlottedOperands[Long] {
+    private val terms                = left.length / product.m
+    private val n                    = product.n
+    private val k                    = product.k
+    protected val slots: Array[Long] = Array.ofDim[Long](TensorSemantics.Slots)
+    private val vector               = product.multiply.scaling.fold(1)(_.vector.raw)
+    private var row                  = 0
+    private var column               = 0
 
     def size: Int = product.m * n
 
@@ -73,18 +73,12 @@ private object VMTensorMemory {
 
     def store(index: Int, value: Long): Either[Fault, Unit] = target.store(index, value)
 
-    def a(index: Int): Long                              = left(row * terms + index)
-    def b(index: Int): Long                              = right(column * k + index)
-    def c: Long                                          = addend(row * n + column)
-    def selection(index: Int): Long                      = selections(row * terms + index)
-    def scaleA(block: Int): Long                         = scalesA(row * vector + block)
-    def scaleB(block: Int): Long                         = scalesB((row * n + column) * vector + block)
-    def bind(name: String, value: Long): Long            = value
-    def hold(slot: Int, name: String, value: Long): Long = {
-      slots(slot) = value
-      value
-    }
-    def held(slot: Int): Long = slots(slot)
+    def a(index: Int): Long         = left(row * terms + index)
+    def b(index: Int): Long         = right(column * k + index)
+    def c: Long                     = addend(row * n + column)
+    def selection(index: Int): Long = selections(row * terms + index)
+    def scaleA(block: Int): Long    = scalesA(row * vector + block)
+    def scaleB(block: Int): Long    = scalesB((row * n + column) * vector + block)
   }
 
   /** `count` words of tensor memory, word `index` at lane `laneAt(index)` and column `columnAt(index)` of
