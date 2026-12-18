@@ -237,11 +237,7 @@ trait AddressSpace derives CanEqual {
     resolve(address, bytes.nonNegativeSize)(write(_, _, bytes))
 
   def readValue(address: GuestAddress, size: Int in 1 ~ 8): Either[Fault, Long] =
-    locate(address, size.widen[Int >= 0]).flatMap {
-      case Location.Within(allocation, offset) => readValue(allocation, offset, size)
-      case Location.Absolute(absolute)         =>
-        Left(Fault.Unsupported(s"absolute address ${absolute.show} requires an address-backed memory"))
-    }
+    resolve(address, size.widen[Int >= 0])(readValue(_, _, size))
 
   def readValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null =
     AddressSpace.store(into, readValue(address, size))
