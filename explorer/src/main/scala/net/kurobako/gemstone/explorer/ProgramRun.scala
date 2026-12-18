@@ -212,15 +212,15 @@ object ProgramRun {
       metadata: KernelMetadata,
       memory: ArrayMemory,
       size: Long > 0
-  ): Vec[KernelTask.Argument] = metadata.parameters.map {
-    case KernelMetadata.Parameter(kind = KernelMetadata.ParameterKind.Allocation) =>
-      KernelTask.Argument.Memory(memory.allocate(size), 0L, Some(size))
-    case KernelMetadata.Parameter(width = width, kind = KernelMetadata.ParameterKind.Local) =>
-      KernelTask.Argument.Local(width.widen[Long > 0])
-    case parameter if pointerScalar(language, parameter) =>
-      KernelTask.Argument.Memory(memory.allocate(size), 0L, Some(size))
-    case KernelMetadata.Parameter(width = width, kind = KernelMetadata.ParameterKind.Scalar) =>
-      KernelTask.Argument.Scalar(Vec.fill(width.raw)(0.toByte).unsafe[NonEmpty[Vec[Byte]]])
+  ): Vec[KernelTask.Argument] = metadata.parameters.map { parameter =>
+    def address: KernelTask.Argument = KernelTask.Argument.Memory(memory.allocate(size), 0L, Some(size))
+    parameter.kind match {
+      case KernelMetadata.ParameterKind.Allocation => address
+      case KernelMetadata.ParameterKind.Local      => KernelTask.Argument.Local(parameter.width.widen[Long > 0])
+      case KernelMetadata.ParameterKind.Scalar if pointerScalar(language, parameter) => address
+      case KernelMetadata.ParameterKind.Scalar                                       =>
+        KernelTask.Argument.Scalar(Vec.fill(parameter.width.raw)(0.toByte).unsafe[NonEmpty[Vec[Byte]]])
+    }
   }
 
   private def volume(dimensions: Dimensions): Long =
