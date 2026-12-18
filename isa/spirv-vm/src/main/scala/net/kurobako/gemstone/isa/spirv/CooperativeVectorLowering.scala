@@ -13,13 +13,14 @@ import net.kurobako.gemstone.vm.*
 /** The lowering of cooperative vector operations to ops that request them of the machine. */
 private object CooperativeVectorLowering {
 
-  def lower(site: Site): PartialFunction[Instruction, Op] = {
-    case instruction if CooperativeSemantics.productOf(instruction).isDefined =>
-      CooperativeSemantics.productOf(instruction).fold(Fail(Fault.Unsupported("not a product")))(
-        (operands, target, typeId) => product(site.program, operands, target, typeId)
-      )
-    case instruction if CooperativeSemantics.operatesOnVector(instruction) =>
-      lowered(operandTypes(site.program, instruction).map(_ => VectorOp(instruction)))
+  def lower(site: Site): PartialFunction[Instruction, Op] = scala.Function.unlift { instruction =>
+    CooperativeSemantics.productOf(instruction) match {
+      case Some((operands, target, typeId)) => Some(product(site.program, operands, target, typeId))
+      case None                             =>
+        Option.when(CooperativeSemantics.operatesOnVector(instruction))(
+          lowered(operandTypes(site.program, instruction).map(_ => VectorOp(instruction)))
+        )
+    }
   }
 
   private def component(runtime: RuntimeType): Component = runtime match {
