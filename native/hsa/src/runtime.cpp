@@ -61,7 +61,6 @@
 
 #if defined(_WIN32)
   #include <io.h>
-  #include <malloc.h>
 #endif
 
 namespace {
@@ -89,22 +88,6 @@ constexpr uint32_t QueueMaximum = 4096;
 uint64_t deviceMemoryBytes() { return gemstone::hsa::deviceModel().globalMemoryBytes; }
 constexpr uint32_t AllocationGranule = 4096;
 
-void *alignedAllocate(size_t alignment, size_t size) {
-#if defined(_WIN32)
-  return _aligned_malloc(size, alignment);
-#else
-  void *memory = nullptr;
-  return posix_memalign(&memory, alignment, size) == 0 ? memory : nullptr;
-#endif
-}
-
-void alignedRelease(void *memory) {
-#if defined(_WIN32)
-  _aligned_free(memory);
-#else
-  std::free(memory);
-#endif
-}
 constexpr uint32_t TransferBatch = 64U * 1024U;
 // GCC stack spills form many short dirty intervals; bound extra reads between them.
 constexpr uint64_t DirtyReadMaximumGap = 256;
@@ -207,7 +190,7 @@ struct Queue {
 
   ~Queue() {
     aql.reset();
-    alignedRelease(ring);
+    gemstone::platform::alignedFree(ring);
   }
 };
 using QueueRef = std::shared_ptr<Queue>;
@@ -906,13 +889,13 @@ hsa_status_t allocate(RuntimeState &runtime, uint64_t pool, size_t requested, vo
   // base back by a vector and read the bytes before it.
   const size_t size = AllocationGranule + rounded + (size_t{2} * AllocationGranule);
   void *memory = nullptr;
-  memory = alignedAllocate(AllocationGranule, size);
+  memory = gemstone::platform::alignedAllocate(AllocationGranule, size);
   if (!memory) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
   std::memset(memory, 0, size);
   void *start = static_cast<uint8_t *>(memory) + AllocationGranule;
   const uint64_t charged = owned && pool == GpuPool ? requested : 0;
   const auto status = registerRemoteAllocation(runtime, memory, size, start, pool, owned, pool == CpuPool, device, charged,
-                                               [memory] { alignedRelease(memory); });
+                                               [memory] { gemstone::platform::alignedFree(memory); });
   if (status != HSA_STATUS_SUCCESS) {
     if (traceMemory())
       std::fprintf(stderr, "Gemstone HSA allocation alias failed size=%zu error=%s\n", size, runtime.client->error().c_str());
@@ -984,7 +967,7 @@ hsa_status_t freeAllocation(RuntimeState &runtime, void *pointer, bool requireOw
     runtime.ledger.refund(allocation->device, allocation->charged);
   }
   runtime.aql->unregisterAllocation(reinterpret_cast<uint64_t>(allocation->base));
-  if (allocation->owned) alignedRelease(allocation->base);
+  if (allocation->owned) gemstone::platform::alignedFree(allocation->base);
   return HSA_STATUS_SUCCESS;
 }
 
@@ -1655,11 +1638,11 @@ void *acquireSignalSlot(RuntimeState &runtime) {
       return slot;
     }
   }
-  auto *slab = alignedAllocate(SignalSlabBytes, SignalSlabBytes);
+  auto *slab = gemstone::platform::alignedAllocate(SignalSlabBytes, SignalSlabBytes);
   if (!slab) return nullptr;
   std::memset(slab, 0, SignalSlabBytes);
   if (registerHostView(runtime, slab, SignalSlabBytes, false) != HSA_STATUS_SUCCESS) {
-    alignedRelease(slab);
+    gemstone::platform::alignedFree(slab);
     return nullptr;
   }
   std::scoped_lock const guard(runtime.signalSlotLock);
@@ -1688,7 +1671,7 @@ void releaseSignalSlabs(RuntimeState &runtime) {
   }
   for (auto *slab : slabs) {
     (void)releaseHostView(runtime, slab, SignalSlabBytes);
-    alignedRelease(slab);
+    gemstone::platform::alignedFree(slab);
   }
 }
 
@@ -2016,7 +1999,7 @@ extern "C" hsa_status_t hsa_queue_create(hsa_agent_t agent, uint32_t size, hsa_q
   try {
     const auto queue = std::make_shared<Queue>();
     queue->ringBytes = static_cast<size_t>(size) * gemstone::hsa::AqlPacketSize;
-    queue->ring = alignedAllocate(64, queue->ringBytes);
+    queue->ring = gemstone::platform::alignedAllocate(64, queue->ringBytes);
     if (!queue->ring) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
     std::memset(queue->ring, 0, queue->ringBytes);
     for (uint32_t index = 0; index < size; ++index)
