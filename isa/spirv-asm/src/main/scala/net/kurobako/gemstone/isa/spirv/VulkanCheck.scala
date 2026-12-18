@@ -2014,18 +2014,19 @@ private[spirv] object VulkanCheck {
       case _ => false
     }
 
+    private def sizeOfMode(facts: VulkanFacts, mode: VulkanFacts.ExecutionMode): Option[(Long, Long, Long)] =
+      if (mode.mode == ExecutionMode.LocalSize.toLong && mode.parameters.length >= 3)
+        Some((mode.parameters(0), mode.parameters(1), mode.parameters(2)))
+      else if (mode.mode == ExecutionMode.LocalSizeId.toLong) {
+        val values = facts.facts.instructions(mode.instruction).operands
+          .filter(_.kind.category == OperandKind.Category.Id)
+          .drop(2)
+          .flatMap(operand => facts.constant(Operand.id(operand)))
+        if (values.length >= 3) Some((values(0), values(1), values(2))) else None
+      } else None
+
     private def workGroupSize(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Option[(Long, Long, Long)] =
-      facts.entryPointModes(entry.function).flatMap { mode =>
-        if (mode.mode == ExecutionMode.LocalSize.toLong && mode.parameters.length >= 3)
-          Some((mode.parameters(0), mode.parameters(1), mode.parameters(2)))
-        else if (mode.mode == ExecutionMode.LocalSizeId.toLong) {
-          val values = facts.facts.instructions(mode.instruction).operands
-            .filter(_.kind.category == OperandKind.Category.Id)
-            .drop(2)
-            .flatMap(operand => facts.constant(Operand.id(operand)))
-          if (values.length >= 3) Some((values(0), values(1), values(2))) else None
-        } else None
-      }.headOption
+      facts.entryPointModes(entry.function).flatMap(mode => sizeOfMode(facts, mode)).headOption
 
     private def decorationRows(facts: VulkanFacts): Vec[(Int, Int, Long, Vec[Long])] = {
       val rows = Vec.newBuilder[(Int, Int, Long, Vec[Long])]
@@ -2830,16 +2831,10 @@ private[spirv] object VulkanCheck {
         .filter(_.executionModel == ExecutionModel.GLCompute.toLong)
         .flatMap { entry =>
           facts.entryPointModes(entry.function).flatMap { mode =>
-            if (mode.mode == ExecutionMode.LocalSize.toLong && mode.parameters.length >= 3)
-              Vec(WorkGroupSize(mode.instruction, mode.parameters(0), mode.parameters(1), mode.parameters(2)))
-            else if (mode.mode == ExecutionMode.LocalSizeId.toLong) {
-              val values = facts.facts.instructions(mode.instruction).operands
-                .filter(_.kind.category == OperandKind.Category.Id)
-                .drop(2)
-                .flatMap(operand => facts.constant(Operand.id(operand)))
-              if (values.length >= 3) Vec(WorkGroupSize(mode.instruction, values(0), values(1), values(2)))
-              else Vec.empty[WorkGroupSize]
-            } else Vec.empty[WorkGroupSize]
+            sizeOfMode(facts, mode) match {
+              case Some((x, y, z)) => Vec(WorkGroupSize(mode.instruction, x, y, z))
+              case None            => Vec.empty[WorkGroupSize]
+            }
           }
         }
 
