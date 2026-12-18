@@ -24,13 +24,20 @@ object FieldDecoder {
     def alternate: Boolean = form.alternate
   }
 
-  private def instructionWord(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, BigInt] =
+  private def instructionWord(
+      database: NVDisasm.Database,
+      bytes: Array[Byte]
+  )(body: BigInt => Either[String, Vec[Candidate]]): Either[String, Vec[Candidate]] =
     if (bytes.length * 8 != database.width.raw)
       Left(s"instruction requires ${database.width / 8} bytes, found ${bytes.length}")
-    else Right(BigInt(1, bytes.reverse))
+    else {
+      val word = BigInt(1, bytes.reverse)
+      if (word.bitLength > database.width) Left(s"instruction exceeds ${database.width} bits")
+      else body(word)
+    }
 
   def candidates(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, Vec[Candidate]] =
-    instructionWord(database, bytes).flatMap(word => candidates(database, word))
+    instructionWord(database, bytes)(candidates(database, _))
 
   def candidates(database: NVDisasm.Database, word: BigInt): Either[String, Vec[Candidate]] =
     if (word < 0 || word.bitLength > database.width) Left(s"instruction exceeds ${database.width} bits")
@@ -41,14 +48,11 @@ object FieldDecoder {
 
   /** The non-alternate `candidates`; alternates resolve only to tell an unrecognised word apart. */
   def primary(database: NVDisasm.Database, bytes: Array[Byte]): Either[String, Vec[Candidate]] =
-    instructionWord(database, bytes).flatMap { word =>
-      if (word.bitLength > database.width) Left(s"instruction exceeds ${database.width} bits")
-      else {
-        val split   = Word(word)
-        val matches = matching(database, split, alternate = false)
-        if (matches.nonEmpty || matching(database, split).nonEmpty) Right(matches)
-        else Left(s"unrecognised instruction 0x${word.toString(16)}")
-      }
+    instructionWord(database, bytes) { word =>
+      val split   = Word(word)
+      val matches = matching(database, split, alternate = false)
+      if (matches.nonEmpty || matching(database, split).nonEmpty) Right(matches)
+      else Left(s"unrecognised instruction 0x${word.toString(16)}")
     }
 
   private def matching(database: NVDisasm.Database, word: Word, alternate: Boolean = true): Vec[Candidate] =
