@@ -83,10 +83,6 @@ object elf {
 
   case class Relocation(offset: Long, symbol: Long >= 0, kind: Long >= 0, addend: Option[Long])
 
-  object SegmentType {
-    inline val Load = 1
-  }
-
   /** A program header: how part of the file maps into memory. */
   case class Segment(
       index: Int >= 0,
