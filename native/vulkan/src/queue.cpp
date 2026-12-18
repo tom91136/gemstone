@@ -110,10 +110,8 @@ void bindSparseRange(std::vector<MemoryBinding> &bindings, VkDeviceSize begin, V
   if (begin >= bindings.back().offset + bindings.back().size) {
     if (memory == VK_NULL_HANDLE) return;
     auto &last = bindings.back();
-    if (last.memory == memory && last.offset + last.size == begin && last.memoryOffset + last.size == memoryOffset)
-      last.size += size;
-    else
-      bindings.push_back({.offset = begin, .size = size, .memory = memory, .memoryOffset = memoryOffset});
+    if (last.memory == memory && last.offset + last.size == begin && last.memoryOffset + last.size == memoryOffset) last.size += size;
+    else bindings.push_back({.offset = begin, .size = size, .memory = memory, .memoryOffset = memoryOffset});
     return;
   }
   std::vector<MemoryBinding> result;
