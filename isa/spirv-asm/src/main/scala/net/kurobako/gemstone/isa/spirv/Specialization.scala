@@ -76,7 +76,6 @@ object Specialization {
         Bits.unsigned32(decoration.words(1).raw) -> id(target)
     }.groupMap(_._1)(_._2).view.mapValues(_.toVector).toMap
     val sizes = module.instructions.collect {
-      case Instruction.TypeBool(dest)            => id(dest) -> Some(1: Int > 0)
       case Instruction.TypeInt(dest, width, _)   => id(dest) -> bytes(width)
       case Instruction.TypeFloat(dest, width, _) => id(dest) -> bytes(width)
     }.collect { case (typeId, Some(size)) => typeId -> size }.toMap
