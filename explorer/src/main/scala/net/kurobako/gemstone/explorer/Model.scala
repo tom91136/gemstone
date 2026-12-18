@@ -70,10 +70,20 @@ trait Model {
     withMachineDefinitions(entry, form, defined, reasons)
   }
 
+  /** The machine outcomes of instances of `form`, found by `find` once per form. */
+  protected final def machineOutcomes(
+      entry: View.Entry,
+      form: View.Form
+  )(find: => Vec[(instance: String, outcome: Either[Unrendered, Definition])])
+      : Vec[(instance: String, outcome: Either[Unrendered, Definition])] = {
+    retarget(entry.target)
+    outcomes.computeIfAbsent((entry, form), _ => find)
+  }
+
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]]
 
-  /** Drops the machine outcomes an ISA model caches in its own map. */
-  protected def clearOutcomes(): Unit = ()
+  /** Drops what an ISA model caches outside the shared maps. */
+  protected def clearCaches(): Unit = ()
 
   // the caches hold one target's definitions, so a walk over the targets stays bounded
   // tracks which target the mutable caches hold; an immutable form would thread them through every caller
@@ -85,9 +95,12 @@ trait Model {
       cachedTarget = target
       found.clear()
       machined.clear()
-      clearOutcomes()
+      outcomes.clear()
+      clearCaches()
     }
 
   private val found    = ConcurrentHashMap[(View.Entry, View.Form), Either[Unavailable, Vec[Described]]]()
   private val machined = ConcurrentHashMap[(View.Entry, View.Form), Vec[Described]]()
+  private val outcomes =
+    ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: String, outcome: Either[Unrendered, Definition])]]()
 }

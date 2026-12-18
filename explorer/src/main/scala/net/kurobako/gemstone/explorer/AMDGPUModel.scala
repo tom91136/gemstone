@@ -1,6 +1,5 @@
 package net.kurobako.gemstone.explorer
 
-import java.util.concurrent.ConcurrentHashMap
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
@@ -311,11 +310,6 @@ object AMDGPUModel extends Model {
   private def described(found: Outcomes): Vec[(described: Described, operands: Map[String, String])] =
     found.collect { case (text, operands, Right(definition)) => (Described(text, definition), operands) }
 
-  private val machined =
-    ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: String, outcome: Either[Unrendered, Definition])]]()
-
-  override protected def clearOutcomes(): Unit = machined.clear()
-
   private val orderingOnly: OrderingOnly = OrderingOnly(
     (
       "s_set_gpr_idx_off",
@@ -336,17 +330,18 @@ object AMDGPUModel extends Model {
 
   private def machineSemantics(entry: View.Entry, form: View.Form): Semantics = {
     val formOperands = form.operands.map(_.name)
-    val outcomes     = machined.computeIfAbsent(
-      (entry, form),
-      _ =>
+    withMachineOutcomes(
+      entry,
+      form,
+      machineOutcomes(entry, form)(
         encoding(entry.target, entry.mnemonic, form).toVec.flatMap((_, value) =>
           instances(entry.target, entry.mnemonic, form).flatMap((target, text, operands) =>
             InstructionSemantics.machine(target, text, operands, formOperands, Some(entry.mnemonic), Some(value))
               .map((text, _))
           )
         )
+      )
     )
-    withMachineOutcomes(entry, form, outcomes)
   }
 
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]] = {

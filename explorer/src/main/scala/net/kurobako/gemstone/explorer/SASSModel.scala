@@ -1052,15 +1052,9 @@ object SASSModel extends Model {
     case _ => Set.empty
   }
 
-  private val machined =
-    ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: Instance, outcome: Either[Unrendered, Definition])]]()
-
   private val instanced = ConcurrentHashMap[(View.Entry, View.Form), Either[String, Vec[Instance]]]()
 
-  override protected def clearOutcomes(): Unit = {
-    machined.clear()
-    instanced.clear()
-  }
+  override protected def clearCaches(): Unit = instanced.clear()
 
   private def instances(entry: View.Entry, form: View.Form): Either[String, Vec[Instance]] =
     instanced.computeIfAbsent((entry, form), _ => instances(entry.target, entry.mnemonic, form.name))
@@ -1088,13 +1082,11 @@ object SASSModel extends Model {
     withMachineOutcomes(
       entry,
       form,
-      machined.computeIfAbsent(
-        (entry, form),
-        _ =>
-          instances(entry, form).toOption.toVec.flatten.flatMap(instance =>
-            machine(instance, entry.mnemonic, form.name).map((instance, _))
-          )
-      ).map((instance, outcome) => (instance.text, outcome))
+      machineOutcomes(entry, form)(
+        instances(entry, form).toOption.toVec.flatten.flatMap(instance =>
+          machine(instance, entry.mnemonic, form.name).map(outcome => (instance.text, outcome))
+        )
+      )
     )
 
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]] = {

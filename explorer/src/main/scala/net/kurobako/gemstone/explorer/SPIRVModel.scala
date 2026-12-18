@@ -295,7 +295,7 @@ object SPIRVModel extends Model {
     }
 
   override def semanticsOf(entry: View.Entry, form: View.Form): Semantics = {
-    val outcomes = machined.computeIfAbsent((entry, form), _ => MachineSemantics.machine(entry.mnemonic))
+    val outcomes = machineOutcomes(entry, form)(MachineSemantics.machine(entry.mnemonic))
     if (outcomes.nonEmpty) {
       withMachineOutcomes(entry, form, outcomes)
     } else
@@ -304,11 +304,6 @@ object SPIRVModel extends Model {
       ).orElse(noOps.get(entry.mnemonic).map(Semantics.NoOp(_)))
         .getOrElse(Semantics.of(semantics(entry, form), Vec.empty))
   }
-
-  private val machined =
-    ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: String, outcome: Either[Unrendered, Definition])]]()
-
-  override protected def clearOutcomes(): Unit = machined.clear()
 
   private val loadedReasons = ConcurrentHashMap[String, Option[String]]()
 

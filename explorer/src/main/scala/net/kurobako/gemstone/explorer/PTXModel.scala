@@ -1,13 +1,11 @@
 package net.kurobako.gemstone.explorer
 
-import java.util.concurrent.ConcurrentHashMap
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.ptx.*
 import net.kurobako.gemstone.isa.ptx.asm.*
-import net.kurobako.gemstone.semantics.render.*
 import scala.collection.mutable
 
 /** PTX instruction definitions and the specification metadata of each; PTX is a text ISA without an encoding. */
@@ -601,24 +599,19 @@ object PTXModel extends Model {
       |""".stripMargin
   val binaryExample: String = ""
 
-  private val machined =
-    ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: String, outcome: Either[Unrendered, Definition])]]()
-
-  override protected def clearOutcomes(): Unit = machined.clear()
-
   override def semanticsOf(entry: View.Entry, form: View.Form): Semantics =
     orderingOnly.semantics(entry.mnemonic, form.name).getOrElse(machineSemantics(entry, form))
 
-  private def machineSemantics(entry: View.Entry, form: View.Form): Semantics = {
-    val outcomes = machined.computeIfAbsent(
-      (entry, form),
-      _ =>
+  private def machineSemantics(entry: View.Entry, form: View.Form): Semantics =
+    withMachineOutcomes(
+      entry,
+      form,
+      machineOutcomes(entry, form)(
         instances(entry.mnemonic, form.name).flatMap((instance, registers) =>
           InstructionSemantics.machine(entry.mnemonic, instance, registers).map((instance, _))
         )
+      )
     )
-    withMachineOutcomes(entry, form, outcomes)
-  }
 
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]] = {
     val results = instances(entry.mnemonic, form.name).map((instance, registers) =>
