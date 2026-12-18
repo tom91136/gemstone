@@ -30,6 +30,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 
@@ -50,10 +51,10 @@ std::string socketDirectory() {
   std::string owner = user ? user : "user";
   for (char &character : owner) {
     const auto byte = static_cast<unsigned char>(character);
-    if (!(std::isalnum(byte) != 0 || byte == '-' || byte == '.' || byte == '_')) character = '_';
+    if (std::isalnum(byte) == 0 && byte != '-' && byte != '.' && byte != '_') character = '_';
   }
   if (owner.size() > 32) owner.resize(32);
-  const std::string root = "/tmp/gemstone-" + owner;
+  std::string root = "/tmp/gemstone-" + owner;
   if (::mkdir(root.c_str(), 0700) != 0 && errno != EEXIST) return {};
   struct stat info{};
   if (::lstat(root.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != ::getuid()) return {};
@@ -205,14 +206,14 @@ std::vector<SocketAddress> internetAddresses(std::string_view host, std::string_
 }
 
 std::string unixSocketPath(std::string_view endpointPath) {
-  const std::string path(endpointPath);
+  std::string path(endpointPath);
   if (path.size() <= SocketPathLimit) return path;
   const std::string directory = socketDirectory();
   if (directory.empty()) return path;
-  uint64_t hash = 0xcbf29ce484222325ull;
+  uint64_t hash = 0xcbf29ce484222325ULL;
   for (const char character : path) {
     hash ^= static_cast<unsigned char>(character);
-    hash *= 0x100000001b3ull;
+    hash *= 0x100000001b3ULL;
   }
   char name[24];
   std::snprintf(name, sizeof(name), "/%016llx.sock", static_cast<unsigned long long>(hash));

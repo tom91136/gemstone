@@ -1070,7 +1070,7 @@ private:
       graphPayloads.erase(graphPayloads.begin());
       const auto &arguments = request.arguments;
       GEMSTONE_RPC_REQUIRE(arguments.size() == expected.size() + 1);
-      const auto *output = std::get_if<ArgumentMemory>(&arguments[0]);
+      const auto *output = std::get_if<ArgumentMemory>(arguments.data());
       GEMSTONE_RPC_REQUIRE(output != nullptr);
       outputId = static_cast<uint64_t>(output->region.value);
       const auto outputOffset = static_cast<uint64_t>(output->offset.value);

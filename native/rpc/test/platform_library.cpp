@@ -1,5 +1,7 @@
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -10,7 +12,7 @@ void marker() {}
 
 std::filesystem::path fromUtf8(std::string_view text) {
   const auto *begin = reinterpret_cast<const char8_t *>(text.data());
-  return std::filesystem::path(std::u8string(begin, begin + text.size()));
+  return {std::u8string(begin, begin + text.size())};
 }
 } // namespace
 
@@ -20,7 +22,7 @@ TEST_CASE("the platform layer finds its own loaded image", "[rpc]") {
 }
 
 TEST_CASE("a missing library reports an error", "[rpc]") {
-  const auto library = gemstone::platform::openLibrary("gemstone-missing-library");
+  auto *const library = gemstone::platform::openLibrary("gemstone-missing-library");
   CHECK(library == gemstone::platform::InvalidLibrary);
   CHECK_FALSE(gemstone::platform::libraryError().empty());
 }
