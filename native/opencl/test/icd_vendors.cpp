@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -5,6 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <gemstone/platform.hpp>
+#include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
 
@@ -22,7 +24,7 @@ TEST_CASE("the ICD vendor file names the OpenCL provider", "[opencl][icd]") {
   std::getline(file, name);
   REQUIRE((!name.empty()));
 
-  const gemstone::platform::Library library = gemstone::platform::openLibrary(name);
+  gemstone::platform::Library library = gemstone::platform::openLibrary(name);
   INFO("loading " << name << ": " << gemstone::platform::libraryError());
   REQUIRE((library != gemstone::platform::InvalidLibrary));
 

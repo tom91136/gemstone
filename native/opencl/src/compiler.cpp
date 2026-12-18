@@ -29,6 +29,7 @@
 #include <aspartame/view.hpp>
 
 #include <gemstone/environment.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/process.hpp>
 
 #include <environment_keys.hpp>

@@ -42,6 +42,7 @@
 #include <gemstone/bytes.hpp>
 #include <gemstone/copy_out.hpp>
 #include <gemstone/devices.hpp>
+#include <gemstone/kernel_metadata.hpp>
 #include <gemstone/live_handles.hpp>
 #include <gemstone/program_binary.hpp>
 #include <gemstone/trace.hpp>

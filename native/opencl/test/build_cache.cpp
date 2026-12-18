@@ -7,6 +7,7 @@
 #include <CL/cl.h>
 #include <catch2/catch_test_macros.hpp>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "session.hpp"

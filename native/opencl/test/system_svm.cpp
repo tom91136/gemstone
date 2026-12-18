@@ -8,6 +8,8 @@
 #include <CL/cl_ext.h>
 #include <catch2/catch_test_macros.hpp>
 
+#include <gemstone/platform.hpp>
+
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "session.hpp"
 
