@@ -7,6 +7,7 @@ import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
 
 /** Pins the observable behaviour of the instruction pairs the VM fuses: the pair's fault location, seeded switch
@@ -151,12 +152,12 @@ class FusedOpsSuite extends Suite {
   }
 
   private class Recording extends LaunchObserver {
-    val issues: mutable.ArrayBuffer[(Int, Int)] = mutable.ArrayBuffer.empty
+    val issues: mutable.ArrayBuffer[(Int, Long)] = mutable.ArrayBuffer.empty
 
     override def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = {
       state match {
         case _: InvocationView =>
-          issues += at.lane.map(_.raw).getOrElse(-1) -> at.instruction.map(_.raw).getOrElse(-1)
+          issues += at.lane.map(_.raw).getOrElse(-1) -> at.instruction.map(_.raw).getOrElse(-1L)
         case other => fail(s"unexpected state $other")
       }
       Right(())
@@ -170,7 +171,7 @@ class FusedOpsSuite extends Suite {
       arguments: Vec[KernelTask.Argument],
       local: Dimensions,
       seed: Long
-  ): Vector[(Int, Int)] = {
+  ): Vector[(Int, Long)] = {
     val recorder = Recording()
     assertEquals(
       execute(
