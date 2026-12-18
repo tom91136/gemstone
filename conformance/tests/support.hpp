@@ -14,7 +14,6 @@
 
 namespace conformance_test {
 
-// A directory under the system temporary directory, removed with everything in it when it goes.
 struct TemporaryDirectory {
   std::filesystem::path path;
 
