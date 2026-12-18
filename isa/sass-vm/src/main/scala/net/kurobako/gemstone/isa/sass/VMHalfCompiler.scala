@@ -20,34 +20,14 @@ import scala.annotation.tailrec
   */
 private object VMHalfCompiler {
   private val signs               = 0x80008000L
-  private val arithmeticModifiers = Set(
-    Modifier.F32,
-    Modifier.F16_V2,
-    Modifier.SAT,
-    Modifier.FTZ,
-    Modifier.BF16_V2,
-    Modifier.E8M7_V2,
-    Modifier.MRG_H0,
-    Modifier.MRG_H1
-  )
-  private val fusedModifiers = Set(
-    Modifier.MMA,
-    Modifier.SAT,
-    Modifier.RELU,
-    Modifier.FTZ,
-    Modifier.F16_V2,
-    Modifier.BF16_V2,
-    Modifier.E8M7_V2,
-    Modifier.MRG_H0,
-    Modifier.MRG_H1
-  )
-  private val extremumModifiers = Set(Modifier.NAN, Modifier.FTZ, Modifier.F16_V2, Modifier.BF16_V2, Modifier.E8M7_V2)
-  private val mixedModifiers    = Set(Modifier.F16, Modifier.BF16, Modifier.SAT) ++ Set(
-    Modifier.RN,
-    Modifier.RM,
-    Modifier.RP,
-    Modifier.RZ
-  )
+  private val bfloat16Formats     = Set(Modifier.BF16_V2, Modifier.E8M7_V2)
+  private val halfFormats         = bfloat16Formats + Modifier.F16_V2
+  private val arithmeticModifiers = halfFormats ++
+    Set(Modifier.F32, Modifier.SAT, Modifier.FTZ, Modifier.MRG_H0, Modifier.MRG_H1)
+  private val fusedModifiers = halfFormats ++
+    Set(Modifier.MMA, Modifier.SAT, Modifier.RELU, Modifier.FTZ, Modifier.MRG_H0, Modifier.MRG_H1)
+  private val extremumModifiers = halfFormats ++ Set(Modifier.NAN, Modifier.FTZ)
+  private val mixedModifiers    = Set(Modifier.F16, Modifier.BF16, Modifier.SAT) ++ roundings
 
   def lower(using context: VMCompilationContext): Boolean = {
     import context.*
@@ -108,7 +88,7 @@ private object VMHalfCompiler {
 
   /** Whether the instruction computes on bfloat16 pairs. */
   private def bfloat16(using context: VMCompilationContext): Boolean =
-    context.modifiers.exists(PartialFunction.cond(_) { case Modifier.BF16_V2 | Modifier.E8M7_V2 => true })
+    context.modifiers.exists(bfloat16Formats)
 
   /** `count` packed sources from operand `from` on, and the index of the operand after them. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -414,10 +394,10 @@ private object VMHalfCompiler {
   }
 
   private val combiners             = Set(Modifier.AND, Modifier.OR, Modifier.XOR)
-  private val setPredicateModifiers = comparisons ++ combiners ++
-    Set(Modifier.NUM, Modifier.NAN, Modifier.F, Modifier.T, Modifier.FTZ, Modifier.H_AND, Modifier.BF16_V2)
-  private val setModifiers = comparisons ++ combiners ++
-    Set(Modifier.NUM, Modifier.NAN, Modifier.F, Modifier.T, Modifier.FTZ, Modifier.BF, Modifier.BM, Modifier.BF16_V2)
+  private val setPredicateModifiers = floatRelations ++ combiners ++
+    Set(Modifier.F, Modifier.T, Modifier.FTZ, Modifier.H_AND, Modifier.BF16_V2)
+  private val setModifiers = floatRelations ++ combiners ++
+    Set(Modifier.F, Modifier.T, Modifier.FTZ, Modifier.BF, Modifier.BM, Modifier.BF16_V2)
 
   private def setPredicates()(using context: VMCompilationContext): Unit = {
     import context.*
