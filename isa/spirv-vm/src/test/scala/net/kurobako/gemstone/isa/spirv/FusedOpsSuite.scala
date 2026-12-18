@@ -1,8 +1,11 @@
 package net.kurobako.gemstone.isa.spirv
 
+import FusedPrograms.*
 import fixtures.*
+import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
@@ -11,69 +14,9 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
 
 /** Pins the observable behaviour of the instruction pairs the VM fuses: the pair's fault location, seeded switch
-  * points, the profile issue sequence and the charged instruction count.
+  * points, the profile issue sequence, the charged instruction count and a suspended load's resumption.
   */
 class FusedOpsSuite extends Suite {
-  private val pairs = spv"""
-    $openCL
-    OpEntryPoint Kernel %main "pairs" %lid
-    OpDecorate %lid BuiltIn LocalInvocationIndex
-    %void = OpTypeVoid
-    %bool = OpTypeBool
-    %uint = OpTypeInt 32 0
-    %uint_ptr = OpTypePointer CrossWorkgroup %uint
-    %lid_ptr = OpTypePointer Input %uint
-    %uint_0 = OpConstant %uint 0
-    %lid = OpVariable %lid_ptr Input
-    %fn = OpTypeFunction %void %uint_ptr
-    %main = OpFunction %void None %fn
-    %out = OpFunctionParameter %uint_ptr
-    %entry = OpLabel
-    %lane = OpLoad %uint %lid
-    %slot = OpPtrAccessChain %uint_ptr %out %lane
-    %value = OpLoad %uint %slot
-    OpSelectionMerge %done None
-    %is_zero = OpIEqual %bool %value %uint_0
-    OpBranchConditional %is_zero %zero %done
-    %zero = OpLabel
-    OpStore %slot %value
-    OpBranch %done
-    %done = OpLabel
-    OpReturn
-    OpFunctionEnd
-  """
-
-  private val overrun = spv"""
-    $openCL
-    OpEntryPoint Kernel %main "overrun" %lid
-    OpDecorate %lid BuiltIn LocalInvocationIndex
-    %void = OpTypeVoid
-    %uint = OpTypeInt 32 0
-    %uint_ptr = OpTypePointer CrossWorkgroup %uint
-    %lid_ptr = OpTypePointer Input %uint
-    %lid = OpVariable %lid_ptr Input
-    %fn = OpTypeFunction %void %uint_ptr
-    %main = OpFunction %void None %fn
-    %out = OpFunctionParameter %uint_ptr
-    %entry = OpLabel
-    %lane = OpLoad %uint %lid
-    %slot = OpPtrAccessChain %uint_ptr %out %lane
-    %value = OpLoad %uint %slot
-    OpStore %out %value
-    OpReturn
-    OpFunctionEnd
-  """
-
-  private def pcs(module: Module, what: Instruction => Boolean): Vector[Int] = {
-    val instructions = module.instructions
-    (0 until instructions.size).filter(pc => what(instructions(pc))).toVector
-  }
-
-  private def loaded(module: Module): LoadedProgram =
-    load(module).value.asInstanceOf[LoadedProgram]
-
-  private def className(op: Op): String = op.getClass.getSimpleName
-
   test("a fault in the load half reports the load's instruction") {
     val memory = RegionMemory()
     val out    = memory.allocate(8L)
@@ -85,49 +28,85 @@ class FusedOpsSuite extends Suite {
       }
     )
     val result = execute(loaded(overrun), task("overrun", Vec(buffer(out)), local = Dimensions(4, 1, 1)), memory)
+    val expected: Either[Option[Long], Unit] = Left(Some(loads.last.toLong))
+    assertEquals(result.left.map(_.location.flatMap(_.instruction).map(_.raw)), expected)
+  }
+
+  test("the profile issue sequence is unchanged") {
+    val memory = RegionMemory()
+    val out    = memory.allocate(8L)
     assertEquals(
-      result.left.map(_.location.flatMap(_.instruction).map(_.raw)),
-      Left(Some(loads.last.toLong))
+      profile(pairs, "pairs", memory, Vec(buffer(out)), Dimensions.One),
+      Vector(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
     )
   }
 
-  test("capture: profile issue sequence") {
+  test("the instruction budget counts the same instructions") {
     val memory = RegionMemory()
     val out    = memory.allocate(8L)
-    println("PROFILE " + profile(pairs, "pairs", memory, Vec(buffer(out)), Dimensions.One).mkString(","))
+    val count  = profile(pairs, "pairs", memory, Vec(buffer(out)), Dimensions.One).size.toLong
+    val limit  = count.refine[Long > 0].value
+    def run(instructions: Long): Either[Fault, Unit] = execute(
+      loaded(pairs),
+      task("pairs", Vec(buffer(out)), local = Dimensions.One),
+      memory,
+      TaskControl(TaskControl.Limits(maxInstructions = instructions.refine[Long > 0].value))
+    )
+    assertEquals(run(count), Right(()))
+    val exhausted: Either[Fault, Unit] = Left(Fault.BudgetExceeded(limit))
+    assertEquals(run(count - 1), exhausted)
   }
 
-  test("capture: seeded issue sequence") {
+  test("a seeded schedule makes the spinner give way at its loads") {
     val memory = RegionMemory()
-    val out    = memory.allocate(8L)
-    val seen   = seeded(pairs, "pairs", memory, Vec(buffer(out)), Dimensions(2, 1, 1), seed = 7L)
-    println("SEEDED " + seen.map((lane, pc) => s"$lane:$pc").mkString(","))
+    val issues = seeded(spin, "spin", memory, Vec.empty, Dimensions(2, 1, 1), seed = 7L)
+    val first  = issues.indexWhere(_._1 == 0)
+    assert(first >= 0, issues)
+    // a fused pair that skipped the load's switch point would spin for a whole slice (65536 instructions) first
+    assert(first < 4096, s"lane 0 first issued after $first issues")
   }
 
-  test("an access chain and the load after it are lowered to one fused op") {
-    val chain = pcs(
-      pairs,
-      {
-        case _: Instruction.PtrAccessChain => true
-        case _                             => false
+  test("a load suspended by the host resumes at its own pc") {
+    val backing = RegionMemory()
+    val out     = backing.allocate(8L)
+    writeWords(backing, out, 0, 5L, 7L)
+    class Deferring extends ForwardingMemory(backing) {
+      private val pending                                = mutable.Set.empty[Long]
+      override def defersHostReads: Boolean              = true
+      override def flushHostReads(): Either[Fault, Unit] = {
+        pending.clear()
+        Right(())
       }
-    ).head
-    val ops = loaded(pairs).ops
-    assertEquals(className(ops(chain)), "Fused")
-    // the load stays in the table so a suspension between the halves resumes at it
-    assertNotEquals(className(ops(chain + 1)), "Fused")
-  }
-
-  test("a comparison and the conditional branch that tests it are lowered to one fused op") {
-    val compare = pcs(
-      pairs,
-      {
-        case _: Instruction.IEqual => true
-        case _                     => false
-      }
-    ).head
-    val ops = loaded(pairs).ops
-    assertEquals(className(ops(compare)), "Fused")
+      override def read(region: AllocationId, offset: Long >= 0, size: Int >= 0): Either[Fault, Vec[Byte]] =
+        awaitRead(readDeferred(region, offset, size, _))
+      override def readDeferred(
+          region: AllocationId,
+          offset: Long >= 0,
+          size: Int >= 0,
+          since: Long
+      ): AddressSpace.ReadResult[Vec[Byte]] =
+        if (offset.raw == 0L || pending.contains(offset)) {
+          pending -= offset
+          backing.read(region, offset, size)
+        } else {
+          pending += offset
+          Left(AddressSpace.Pending)
+        }
+      override def readValueDeferred(
+          region: AllocationId,
+          offset: Long >= 0,
+          size: Int in 1 ~ 8,
+          since: Long
+      ): AddressSpace.ReadResult[Long] =
+        readDeferred(region, offset, size.widen[Int >= 0], since).map(bytes =>
+          LittleEndian.decode(bytes, 0, size.widen[Int in 0 ~ 8])
+        )
+    }
+    assertEquals(
+      execute(loaded(pairs), task("pairs", Vec(buffer(out)), local = Dimensions(2, 1, 1)), Deferring()),
+      Right(())
+    )
+    assertEquals(words(backing, out, offset = 0, count = 2), Vec(5L, 7L))
   }
 
   private def profile(
