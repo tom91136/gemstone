@@ -137,11 +137,7 @@ object Proof {
 
   /** One definition of the whole sequence, over its live-in locations, producing the live-out ones. */
   def compose(steps: Vec[Step], liveOut: LiveOut, types: Map[String, Type]): Definition = {
-    val lanes = steps.exists { step =>
-      val definition = step.kase.definition
-      (definition.requirements ++ definition.body.map(_.term) ++ definition.results.map(_.value))
-        .exists(LaneMasks.uses(_))
-    }
+    val lanes    = steps.exists(step => Rejection.roots(step.kase.definition).exists(LaneMasks.uses(_)))
     val used     = mutable.HashSet.from(types.keys) += LaneMasks.Lane
     val indices  = Iterator.from(0)
     val inputs   = mutable.LinkedHashSet.empty[String]

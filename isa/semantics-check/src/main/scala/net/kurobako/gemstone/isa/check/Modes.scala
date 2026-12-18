@@ -61,8 +61,8 @@ object Modes {
     else Set.empty
 
   private def arithmetic(definition: Definition): Boolean =
-    terms(definition).exists(term =>
-      contains(term) {
+    Rejection.roots(definition).exists(term =>
+      Rejection.terms(term).exists {
         case Term.Primitive(owner = owner, method = method) =>
           FloatOwners(Term.simple(owner)) && AmdArithmetic(method)
         case _ => false
@@ -77,19 +77,13 @@ object Modes {
         Option.when((reachedModes(kase.definition, known) & ModeRegister.DenormalMask) != 0)(Mode.Flush)
       ).flatten
     } else {
-      val all = terms(kase.definition)
+      val all = Rejection.roots(kase.definition)
       Set(
-        Option.when(all.exists(term => contains(term)(flushes)))(Mode.Flush),
-        Option.when(all.exists(term => contains(term)(saturates)))(Mode.Saturate),
-        Option.when(all.exists(term => contains(term)(rounds)))(Mode.Rounding)
+        Option.when(all.exists(term => Rejection.terms(term).exists(flushes)))(Mode.Flush),
+        Option.when(all.exists(term => Rejection.terms(term).exists(saturates)))(Mode.Saturate),
+        Option.when(all.exists(term => Rejection.terms(term).exists(rounds)))(Mode.Rounding)
       ).flatten
     }
-
-  private def terms(definition: Definition): Vec[Term] =
-    definition.requirements ++ definition.body.map(_.term) ++ definition.results.map(_.value)
-
-  private def contains(term: Term)(found: Term => Boolean): Boolean =
-    found(term) || term.children.exists(contains(_)(found))
 
   /** A subnormal flushed to zero of its sign: a selection that keeps only the sign bit of its value. */
   private def flushes(term: Term): Boolean = term match {
@@ -118,7 +112,7 @@ object Modes {
   }
 
   private def arithmeticPrimitives(definition: Definition): Vec[Term.Primitive] =
-    terms(definition).flatMap(primitives).filter(primitive =>
+    Rejection.roots(definition).flatMap(primitives).filter(primitive =>
       FloatOwners(Term.simple(primitive.owner)) && AmdArithmetic(primitive.method)
     )
 

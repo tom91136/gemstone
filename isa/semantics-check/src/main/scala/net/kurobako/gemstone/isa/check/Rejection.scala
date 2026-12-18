@@ -16,14 +16,15 @@ object Rejection {
 
   def undefined(kase: Case): Boolean = kase.definition.body.isEmpty && kase.definition.results.isEmpty
 
-  def unsupported(kase: Case): Option[String] = {
-    val definition = kase.definition
-    val roots      = definition.body.iterator.map(_.term) ++ definition.requirements.iterator ++
-      definition.results.iterator.map(_.value)
-    roots.flatMap(terms(_)).flatMap(refusal(_)).nextOption().map(reason => s"${kase.instance} is refused: $reason")
-  }
+  def unsupported(kase: Case): Option[String] =
+    roots(kase.definition).iterator.flatMap(terms(_)).flatMap(refusal(_)).nextOption()
+      .map(reason => s"${kase.instance} is refused: $reason")
 
   def terms(term: Term): Iterator[Term] = Iterator(term) ++ term.children.iterator.flatMap(terms(_))
+
+  /** The terms a definition is made of: its requirements, each statement's term and each result's value. */
+  def roots(definition: Definition): Vec[Term] =
+    definition.requirements ++ definition.body.map(_.term) ++ definition.results.map(_.value)
 
   /** A read of a constant bank, which no instruction writes. */
   private def constant(contextType: String, method: String): Boolean =

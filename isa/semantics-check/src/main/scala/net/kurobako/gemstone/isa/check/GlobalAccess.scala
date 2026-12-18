@@ -106,9 +106,7 @@ object GlobalAccess {
     case other => other.mapChildren(plain(_))
   }
 
-  private def terms(definition: Definition): Vec[Term] =
-    (definition.requirements ++ definition.body.map(_.term) ++ definition.results.map(_.value))
-      .flatMap(Rejection.terms(_))
+  private def terms(definition: Definition): Vec[Term] = Rejection.roots(definition).flatMap(Rejection.terms(_))
 
   private def machine(method: String)(term: Term): Boolean = term match {
     case Term.Context(contextType = owner, method = called) =>

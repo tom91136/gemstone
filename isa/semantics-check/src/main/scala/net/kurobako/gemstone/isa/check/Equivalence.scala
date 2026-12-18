@@ -189,7 +189,7 @@ object Equivalence {
     steps.foldLeft[Either[String, Set[String]]](Right(Set.empty)) { (found, step) =>
       found.flatMap { ballots =>
         val definition = step.kase.definition
-        val terms      = definition.requirements ++ definition.body.map(_.term) ++ definition.results.map(_.value)
+        val terms      = Rejection.roots(definition)
         val whole      = definition.parameters.map(_.name).find(name =>
           (step.parameters(name) match {
             case Operand.Location(location) => ballots(location)
