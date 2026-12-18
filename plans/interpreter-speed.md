@@ -1,8 +1,10 @@
 # SPIR-V interpreter speed for the oneDNN programs
 
-Status: open, design only, nothing built. The profile is the earlier one (`workload-corpus.md`, the oneDNN
-interpreter bullets); the required speed-up is measured below on `mlp`. The three options are designed
-from both and from the code as it is at this commit.
+Status: open. B1 (incremental mirror censuses) is built and measured faster and is kept; B2 (optimistic reads)
+and A's first step (a scalar load path) were built, measured even, and reverted, with their numbers in
+Results. The profile is the earlier one (`workload-corpus.md`, the oneDNN interpreter bullets); the
+required speed-up is measured below on `mlp`. The three options are designed from both and from the code as
+it is at this commit.
 
 ## Goal
 
@@ -332,6 +334,8 @@ run, alternating their order; the ratio is base time / head time, so above 1 mea
 | B1 incremental censuses, CPU (user+sys of the process tree) | 10 | 1.023 | [0.984, 1.062] | inside noise |
 | B2 optimistic reads (09615daf0 against e7afcf7be), wall | 10 | 1.012 | [0.980, 1.045] | reverted |
 | B2 optimistic reads, CPU | 10 | 1.029 | [0.990, 1.068] | inside noise |
+| A1 scalar load fast path (566a7377a against e7afcf7be), wall | 10 | 1.002 | [0.961, 1.044] | reverted |
+| A1 scalar load fast path, CPU | 10 | 1.000 | [0.944, 1.056] | inside noise |
 
 Every pair favoured B1 on wall time (10 of 10). The CPU-time ratio moves less because the change removes
 lock settling and the waiting around it rather than arithmetic; the wall time is the primary measure and its
@@ -342,5 +346,9 @@ through a volatile, and a bounded optimistic copy that falls back to the lock) m
 way on wall time and 7 of 10 on CPU time, with both intervals covering 1.0, so it was reverted and only
 these numbers remain. Its optimistic path may simply be too rare on this workload, or the version bumps
 around every locked section cost what the lock removal saves; the data cannot tell the two apart.
+
+A1 (a direct scalar load path in the SPIR-V machine, skipping the `VMValue` decode when the load target is a
+scalar slot) was exactly even - mean 1.002 on wall time and 1.000 on CPU time over 10 pairs - so it was
+reverted too. One instruction's worth of allocation was too small a share of the run to see.
 
 
