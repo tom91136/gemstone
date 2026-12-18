@@ -18,15 +18,13 @@ private[isa] class AMDGPUGlobalSpace(bytes: SeededMemory) extends AddressSpace {
     Right(AddressSpace.Location.Absolute(address))
 
   override def read(address: GuestAddress, size: Int >= 0): Either[Fault, Vec[Byte]] =
-    Right(Vec.tabulate(size)(index => bytes.load(address.raw + index, 1).toByte))
+    Right(bytes.read(address.raw, size))
 
   override def readValue(address: GuestAddress, size: Int in 1 ~ 8): Either[Fault, Long] =
     Right(bytes.load(address.raw, size))
 
-  override def write(address: GuestAddress, data: Vec[Byte]): Either[Fault, Unit] = {
-    data.indices.foreach(index => bytes.store(address.raw + index, data(index).toLong, 1))
-    Right(())
-  }
+  override def write(address: GuestAddress, data: Vec[Byte]): Either[Fault, Unit] =
+    Right(bytes.write(address.raw, data))
 
   override def writeValue(address: GuestAddress, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] = {
     bytes.store(address.raw, value, size)
