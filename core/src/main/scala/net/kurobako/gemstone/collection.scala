@@ -79,6 +79,12 @@ object collection {
     /** Copies a runtime collection into mutable storage for a Java/native interop boundary. */
     def toArray[A: ClassTag](values: Vec[A]): Array[A] = values.toArray
 
+    /** The backing array of a byte vector, without copying when it is already one. The caller must not mutate it. */
+    def unsafeByteArray(values: Vec[Byte]): Option[Array[Byte]] = values match {
+      case bytes: ArraySeq.ofByte => Some(bytes.unsafeArray)
+      case _                      => None
+    }
+
     def unapplySeq[A](values: Vec[A]): Some[Seq[A]] = Some(values)
 
     def sameElements[A](left: Vec[A], right: Vec[A]): Boolean = left.sameElements(right)

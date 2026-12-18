@@ -8,7 +8,6 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.msgpack.*
 import scala.annotation.publicInBinary
 import scala.annotation.tailrec
-import scala.collection.immutable.ArraySeq
 import scala.compiletime.constValue
 import scala.compiletime.erasedValue
 import scala.compiletime.ops.int
@@ -174,10 +173,7 @@ object Wire {
     given Codec[Vec[Byte]] = instance(
       Shape.Sequence(Shape.Int8),
       (writer, values) =>
-        writer.writeBytes(values match {
-          case bytes: ArraySeq.ofByte => bytes.unsafeArray
-          case other                  => other.toArray
-        }),
+        writer.writeBytes(Vec.unsafeByteArray(values).getOrElse(values.toArray)),
       reader => reader.readBytes().map(Vec.unsafeWrapArray)
     )
 
