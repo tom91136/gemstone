@@ -16,8 +16,6 @@ private object VMResourceDecoder {
   private type Result[A] = Either[NonEmpty[String], A]
 
   extension (machine: InstructionDecoder.Decoded) {
-    private def isSet(field: EncodingField): Boolean = machine.contains(field) && machine(field) != 0
-
     private def resourceField: EncodingField =
       if (machine.contains(EncodingField.SRSRC)) EncodingField.SRSRC else EncodingField.RSRC
 

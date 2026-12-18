@@ -9,6 +9,8 @@ import net.kurobako.gemstone.isa.amdgpu.domain.*
 private object DecodedRegisters {
   extension (machine: InstructionDecoder.Decoded) {
 
+    def isSet(field: EncodingField): Boolean = machine(field) != 0
+
     /** The value `field` holds in the domain the catalogue gives that field of this encoding. */
     def slot(field: EncodingField): Option[Slot] =
       DomainCatalogue.field(machine.encoding.isa, machine.encoding.format, machine.encoding.opcode, field)

@@ -1513,10 +1513,6 @@ private object VMCompiler {
     }
   }
 
-  extension (machine: InstructionDecoder.Decoded) {
-    private def isSet(field: EncodingField): Boolean = machine(field) != 0
-  }
-
   private def decode(code: CodeStream, offset: Int): Either[NonEmpty[String], Decoded] = {
     val mode   = code.mode
     val target = mode.target
