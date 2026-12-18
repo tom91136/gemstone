@@ -127,9 +127,6 @@ private object DeviceEnqueueOps {
     }
   }
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   /** The work-group shape a launch uses: the requested one, or as much of the first dimension as a group holds. */
   def groupShape(range: NDRange): Vector[Long] =
     if (range.local.take(range.dimensions).exists(_ != 0L)) range.local.take(range.dimensions).map(math.max(1L, _))

@@ -16,9 +16,6 @@ private object CooperativeVectorOps {
   import VectorKinds.*
   import VectorKinds.Interpretation.*
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   /** Runs the cooperative vector operation `instruction` names. */
   def execute(execution: InvocationState, instruction: Instruction): Flow[Unit] = {
     val program = execution.values.program
