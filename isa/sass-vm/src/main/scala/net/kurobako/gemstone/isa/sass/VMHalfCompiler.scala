@@ -621,7 +621,7 @@ private object VMHalfCompiler {
       case Operand.Unary(inner, true, false, false) => halfConstant(inner) ^ 0x8000L
       case _ => context.unsupported(s"unsupported ${context.operation.mnemonic.raw} constant $operand")
     }
-    if (IEEE754.isNaN(bits, 16)) VMArithmetic.CanonicalNaN16 else bits
+    VMArithmetic.canonical(bits, 16)
   }
 
   @tailrec
