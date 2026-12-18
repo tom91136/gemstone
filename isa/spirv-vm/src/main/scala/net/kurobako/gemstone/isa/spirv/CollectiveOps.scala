@@ -525,9 +525,6 @@ private object CollectiveOps {
       execution.pc = request.pc + 1
     }
 
-  /** Completes a rendezvous. */
-  private val WorkgroupMemorySemantics = 0x100L
-
   /** A barrier whose semantics name workgroup memory starts a new race interval for the invocations that reach it. The
     * ordering bits are not required, because producers differ on whether they set them for a bare barrier.
     */
@@ -540,7 +537,7 @@ private object CollectiveOps {
   ): Unit = memory.races match {
     case null                     => ()
     case shadow: SharedRaceShadow =>
-      if ((semantics & WorkgroupMemorySemantics) != 0L)
+      if ((semantics & MemorySemantics.WorkgroupMemory) != 0L)
         if (scope == Scope.Workgroup) shadow.barrier()
         else {
           val members = mutable.BitSet.empty
@@ -958,7 +955,10 @@ private object CollectiveOps {
         orderSharedMemory(memory, participants, expected.scope, semantics)
         // Broader scopes publish to and refresh host memory. Fence once at the rendezvous, before lanes resume.
         val fence =
-          if (semantics == 0L || memoryScope == Scope.Workgroup || memoryScope == Scope.Subgroup || memoryScope == 4)
+          if (
+            semantics == 0L || memoryScope == Scope.Workgroup || memoryScope == Scope.Subgroup ||
+            memoryScope == Scope.Invocation
+          )
             Right(())
           else memory.fence()
         fence.map(_ => Vec.fill(participants.size)(None))
