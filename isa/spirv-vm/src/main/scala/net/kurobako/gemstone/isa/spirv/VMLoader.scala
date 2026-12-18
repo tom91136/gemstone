@@ -973,20 +973,21 @@ private object VMLoader {
     }
   }
 
+  private def body(module: Module, function: Function): Iterator[Instruction] =
+    Iterator.range(function.start + 1, function.end).map(module.instructions(_))
+
   // Fixed-point reachability uses mutable work sets to avoid rebuilding the call graph on each iteration.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def collectiveFunctions(module: Module, functions: Map[Int, Function], names: Map[Int, String]): Set[Int] = {
-    def body(function: Function): Iterator[Instruction] =
-      Iterator.range(function.start + 1, function.end).map(module.instructions(_))
     val result = mutable.HashSet.from(functions.values.collect {
-      case function if body(function).exists(collective(_, names)) => function.id
+      case function if body(module, function).exists(collective(_, names)) => function.id
     })
     var changed = true
     while (changed) {
       changed = false
       functions.values.foreach { function =>
         if (
-          !result.contains(function.id) && body(function).exists {
+          !result.contains(function.id) && body(module, function).exists {
             case Instruction.FunctionCall(function = called) => result.contains(id(called))
             case _                                           => false
           }
@@ -998,15 +999,15 @@ private object VMLoader {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def recursiveFunctions(module: Module, functions: Map[Int, Function]): Set[Int] = {
-    def body(function: Function): Iterator[Instruction] =
-      Iterator.range(function.start + 1, function.end).map(module.instructions(_))
     val all    = functions.keySet
     val direct = functions.values.map { function =>
-      function.id -> body(function).collect { case Instruction.FunctionCall(function = called) => id(called) }.toSet
+      function.id -> body(module, function).collect { case Instruction.FunctionCall(function = called) =>
+        id(called)
+      }.toSet
     }.toMap
     val indirect = functions.values.collect {
       case function
-          if body(function).exists {
+          if body(module, function).exists {
             case Instruction.FunctionPointerCallINTEL(_, _, sources) => sources.nonEmpty
             case _                                                   => false
           } =>
