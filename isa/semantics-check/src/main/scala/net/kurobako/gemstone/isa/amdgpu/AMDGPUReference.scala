@@ -67,6 +67,10 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
 
   private def dwords(tpe: Type): Int = (tpe.bits + 31) / 32
 
+  /** The spellings that name the operand `key`, then its own name. */
+  private def names(lookup: Lookup.Spellings, key: String): Vec[String] =
+    lookup.operands.collect { case (spelling, value) if value == key => spelling }.toVec :+ key
+
   private val Word       = raw"S?RSRC(?:\+(\d))?".r
   private val Coordinate = raw"VADDR[0-9A-D]?(?:\+\d)?|v\d+".r
 
@@ -97,9 +101,8 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
       random: Random
   ): Vec[Long] = if (Relative.matches(instance))
     parameters.zip(sampled).map { case ((parameter, _), value) =>
-      val spellings = lookup.operands.collect { case (spelling, key) if key == parameter => spelling }.toVec :+
-        parameter
-      if (location(spellings).contains(Location.State(RenderContext.M0))) offsets(instance, random) else value
+      if (location(names(lookup, parameter)).contains(Location.State(RenderContext.M0))) offsets(instance, random)
+      else value
     }
   else
     target.flatMap(_.refine[Target].toOption).filter(_ => instance.startsWith("image_")).fold(sampled) { selected =>
@@ -209,8 +212,7 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
   ): Either[String, Vec[Long]] = for {
     name     <- target.toRight("AMDGPU instances run on a target")
     selected <- name.refine[Target].left.map(_.raw)
-    named = (key: String) => lookup.operands.collect { case (spelling, value) if value == key => spelling }.toVec :+ key
-    code <- encoded.getOrElseUpdate(
+    code     <- encoded.getOrElseUpdate(
       (name, instance),
       for {
         program <- asm.Parser.parse(instance).left.map(_.diagnostic.raw)
@@ -226,8 +228,8 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
     ended       <- run(
       selected,
       instruction,
-      parameters.zip(inputs).map((parameter, value) => (named(parameter._1), parameter._2, value)),
-      results.map((result, tpe) => (named(result), tpe)),
+      parameters.zip(inputs).map((parameter, value) => (names(lookup, parameter._1), parameter._2, value)),
+      results.map((result, tpe) => (names(lookup, result), tpe)),
       harness
     )
   } yield ended
@@ -280,10 +282,11 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
         InstructionSource.Constant(background(index, lane, active)),
         InstructionSource.Constant(lane.toLong)
       )
+    def inputOf(state: String): Option[Long] = inputs.collectFirst {
+      case (spellings, _, value) if location(spellings).contains(Location.State(state)) => value
+    }
     // the matrix core runs only on a complete active wave64
-    val exec = inputs.collectFirst {
-      case (spellings, _, value) if location(spellings).contains(Location.State(RenderContext.Exec)) => value
-    }.getOrElse(instruction match {
+    val exec = inputOf(RenderContext.Exec).getOrElse(instruction match {
       case Instruction.VMatrix(shape = shape) if shape.layout == MatrixLayout.Core => -1L
       case _                                                                       => 1L << active
     })
@@ -298,9 +301,11 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
         MemoryAddress.Local(register, displacement),
         bytes
       )
-    def m0: Long = inputs.collectFirst {
-      case (spellings, _, value) if location(spellings).contains(Location.State(RenderContext.M0)) => value
-    }.getOrElse(0L)
+    def m0: Long = inputOf(RenderContext.M0).getOrElse(0L)
+
+    def move(target: ScalarRegisterIndex, value: Long): Instruction =
+      if (wide) Instruction.SMove64(target, InstructionSource.Constant(value))
+      else Instruction.SMove(target, InstructionSource.Constant(value))
     val shared = instruction match {
       case Instruction.Store(address = MemoryAddress.Local(register, displacement), bytes = bytes) =>
         Vec(readBack(register, displacement, bytes))
@@ -342,10 +347,7 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
       case _ => Vec.empty[(Long, MemoryAddress, Int)]
     }
     // a definition that ignores M0 names none, so the offsets it should apply are seeded all the same
-    if (
-      fields.nonEmpty &&
-      !inputs.exists((spellings, _, _) => location(spellings).contains(Location.State(RenderContext.M0)))
-    )
+    if (fields.nonEmpty && inputOf(RenderContext.M0).isEmpty)
       seeds += Instruction.SMove(
         m0Register(target.isa),
         InstructionSource.Constant(if (fields.exists(_ != RelativeField.Whole)) 0x460046L else 70L)
@@ -358,11 +360,8 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
             InstructionSource.Constant(1L),
             InstructionSource.Constant(value)
           )
-        case Some(Location.State(RenderContext.Vcc)) =>
-          seeds +=
-            (if (wide) Instruction.SMove64(Fixed.VccLo, InstructionSource.Constant(value))
-             else Instruction.SMove(Fixed.VccLo, InstructionSource.Constant(value)))
-        case Some(Location.State(RenderContext.M0)) => seeds +=
+        case Some(Location.State(RenderContext.Vcc)) => seeds += move(Fixed.VccLo, value)
+        case Some(Location.State(RenderContext.M0))  => seeds +=
             Instruction.SMove(m0Register(target.isa), InstructionSource.Constant(value))
         case Some(Location.State(RenderContext.Mode)) => seeds +=
             Instruction.SSetMode(0, 32, InstructionSource.Constant(value))
@@ -392,9 +391,7 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
         case _ => ()
       }
     }
-    seeds +=
-      (if (wide) Instruction.SMove64(Fixed.ExecLo, InstructionSource.Constant(exec))
-       else Instruction.SMove(Fixed.ExecLo, InstructionSource.Constant(exec)))
+    seeds += move(Fixed.ExecLo, exec)
     reads.foreach { (at, _, bytes) =>
       (0 until (bytes + 3) / 4).foreach { dword =>
         val size = math.min(4, bytes - dword * 4)
