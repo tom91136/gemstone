@@ -858,45 +858,27 @@ private[spirv] object VulkanCheck {
             else Vec(Finding(instruction, "Component must not be used with this type"))
         }
       case VulkanPredicate.ComponentFits(doubled) =>
-        componentTargets(facts).flatMap {
-          case (instruction, target, member, component) =>
-            val typeId = componentType(facts, target, member)
-            if (typeId < 0) Vec.empty[Finding]
-            else {
-              val (width, count) = componentWidthCount(facts, typeId)
-              if (
-                !doubled && width > 0 && width <= 32 && component + count > 4 ||
-                doubled && width == 64 && component + 2 * count > 4
-              ) Vec(Finding(instruction, "the Component decoration exceeds the components of a location"))
-              else Vec.empty[Finding]
-            }
+        componentShapes(facts).flatMap { (instruction, component, width, count) =>
+          if (
+            !doubled && width > 0 && width <= 32 && component + count > 4 ||
+            doubled && width == 64 && component + 2 * count > 4
+          ) Vec(Finding(instruction, "the Component decoration exceeds the components of a location"))
+          else Vec.empty[Finding]
         }
       case VulkanPredicate.ComponentValue64 =>
-        componentTargets(facts).flatMap {
-          case (instruction, target, member, component) =>
-            val typeId = componentType(facts, target, member)
-            if (typeId < 0) Vec.empty[Finding]
-            else {
-              val (width, count) = componentWidthCount(facts, typeId)
-              if (width == 64 && count <= 2 && (component == 1 || component == 3))
-                Vec(Finding(instruction, "Component must not be 1 or 3 for 64-bit data types"))
-              else Vec.empty[Finding]
-            }
+        componentShapes(facts).flatMap { (instruction, component, width, count) =>
+          if (width == 64 && count <= 2 && (component == 1 || component == 3))
+            Vec(Finding(instruction, "Component must not be 1 or 3 for 64-bit data types"))
+          else Vec.empty[Finding]
         }
       case VulkanPredicate.ComponentVector64 =>
-        componentTargets(facts).flatMap {
-          case (instruction, target, member, _) =>
-            val typeId = componentType(facts, target, member)
-            if (typeId < 0) Vec.empty[Finding]
-            else {
-              val (width, count) = componentWidthCount(facts, typeId)
-              if (width == 64 && count > 2)
-                Vec(Finding(
-                  instruction,
-                  "Component must not be used for a 64-bit vector with more than two components"
-                ))
-              else Vec.empty[Finding]
-            }
+        componentShapes(facts).flatMap { (instruction, _, width, count) =>
+          if (width == 64 && count > 2)
+            Vec(Finding(
+              instruction,
+              "Component must not be used for a 64-bit vector with more than two components"
+            ))
+          else Vec.empty[Finding]
         }
       case VulkanPredicate.ComponentArrayOfArrays(storageClass) =>
         facts.entryPoints
@@ -2315,6 +2297,16 @@ private[spirv] object VulkanCheck {
             if (application.member >= 0) Some(application.member) else None,
             application.parameters.head
           ))
+      }
+
+    private def componentShapes(facts: VulkanFacts): Vec[(Int, Long, Long, Long)] =
+      componentTargets(facts).flatMap { (instruction, target, member, component) =>
+        val typeId = componentType(facts, target, member)
+        if (typeId < 0) Vec.empty[(Int, Long, Long, Long)]
+        else {
+          val (width, count) = componentWidthCount(facts, typeId)
+          Vec((instruction, component, width, count))
+        }
       }
 
     private def componentType(facts: VulkanFacts, target: Int, member: Option[Int]): Int =
