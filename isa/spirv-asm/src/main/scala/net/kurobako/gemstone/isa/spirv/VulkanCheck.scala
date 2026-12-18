@@ -2138,12 +2138,7 @@ private[spirv] object VulkanCheck {
       }
 
     private def atomicPointer(facts: VulkanFacts, instruction: Instruction): Option[Int] =
-      instruction.operands.collectFirst {
-        case operand
-            if operand.kind.category == OperandKind.Category.Id && operand.kind != OperandKind.IdResultType &&
-              operand.kind != OperandKind.IdResult && pointerStorageClass(facts, Operand.id(operand)).isDefined =>
-          Operand.id(operand)
-      }
+      firstIdOfType(facts, instruction, (facts, id) => pointerStorageClass(facts, id).isDefined)
 
     private def ptrAccessChainBases(facts: VulkanFacts): Vec[(Int, Int)] =
       facts.facts.instructions.zipWithIndex.collect {
@@ -2315,8 +2310,8 @@ private[spirv] object VulkanCheck {
       }
 
     private def memberDecorated(facts: VulkanFacts, structure: Int, decoration: Long): Boolean =
-      facts.decorationApplications.exists(application =>
-        application.target == structure && application.member >= 0 && application.decoration == decoration
+      facts.facts.decorations.of(structure).exists(application =>
+        application.member >= 0 && application.decoration == decoration
       )
 
     private def missingMemberLocation(facts: VulkanFacts, structure: Int): Boolean =
@@ -2341,12 +2336,8 @@ private[spirv] object VulkanCheck {
 
     private def componentType(facts: VulkanFacts, target: Int, member: Option[Int]): Int =
       member match {
-        case Some(index) =>
-          facts.typeOf(target) match {
-            case SPIRVType.Struct(members) if index >= 0 && index < members.length => members(index)
-            case _                                                                 => -1
-          }
-        case None =>
+        case Some(index) => structMemberType(facts, target, index)
+        case None        =>
           facts.facts.definition(target) match {
             case Instruction.Variable(resultType, _, _, _) =>
               facts.typeOf(Operand.id(resultType)) match {
