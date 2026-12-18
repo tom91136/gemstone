@@ -63,17 +63,18 @@ private object VMInstructionCompiler {
 
   private type Lowered = Either[Error, VMIR.Instruction]
 
-  private val SignedTypes: Set[Modifier]   = Set(Modifier.S8, Modifier.S16, Modifier.S32, Modifier.S64)
-  private val UnsignedTypes: Set[Modifier] = Set(Modifier.U8, Modifier.U16, Modifier.U32, Modifier.U64)
-  private val BitTypes: Set[Modifier]      = Set(Modifier.B8, Modifier.B16, Modifier.B32, Modifier.B64)
-  private val FloatTypes: Set[Modifier]    = Set(Modifier.F16, Modifier.F32, Modifier.F64, Modifier.Bf16)
-  private val PackedTypes: Set[Modifier]   = Set(Modifier.F16x2, Modifier.Bf16x2, Modifier.F32x2)
-  private val IntegerTypes: Set[Modifier]  = SignedTypes ++ UnsignedTypes ++ BitTypes
-  private val Word32Types: Set[Modifier]   = Set(Modifier.S32, Modifier.U32, Modifier.B32)
-  private val Scopes: Set[Modifier]        = Set(Modifier.Cta, Modifier.Gpu, Modifier.Sys)
-  private val Orders: Set[Modifier]        = Set(Modifier.Relaxed, Modifier.Acquire, Modifier.Release, Modifier.AcqRel)
-  private val StateSpaces: Set[Modifier]   = Set(Modifier.Global, Modifier.Shared, Modifier.SharedCluster)
-  private val FullWarp: Value              = Value.Immediate(0xffffffffL)
+  private val SignedTypes: Set[Modifier]      = Set(Modifier.S8, Modifier.S16, Modifier.S32, Modifier.S64)
+  private val UnsignedTypes: Set[Modifier]    = Set(Modifier.U8, Modifier.U16, Modifier.U32, Modifier.U64)
+  private val BitTypes: Set[Modifier]         = Set(Modifier.B8, Modifier.B16, Modifier.B32, Modifier.B64)
+  private val ScalarFloatTypes: Set[Modifier] = Set(Modifier.F16, Modifier.F32, Modifier.F64)
+  private val FloatTypes: Set[Modifier]       = ScalarFloatTypes + Modifier.Bf16
+  private val PackedTypes: Set[Modifier]      = Modifier.PackedHalfTypes + Modifier.F32x2
+  private val IntegerTypes: Set[Modifier]     = SignedTypes ++ UnsignedTypes ++ BitTypes
+  private val Word32Types: Set[Modifier]      = Set(Modifier.S32, Modifier.U32, Modifier.B32)
+  private val Scopes: Set[Modifier]           = Set(Modifier.Cta, Modifier.Gpu, Modifier.Sys)
+  private val Orders: Set[Modifier]      = Set(Modifier.Relaxed, Modifier.Acquire, Modifier.Release, Modifier.AcqRel)
+  private val StateSpaces: Set[Modifier] = Set(Modifier.Global, Modifier.Shared, Modifier.SharedCluster)
+  private val FullWarp: Value            = Value.Immediate(0xffffffffL)
 
   private val builtins: Map[String, Builtin] = Map(
     "cudaGetDevice"                                               -> Builtin.GetDevice,
@@ -280,7 +281,7 @@ private object VMInstructionCompiler {
     else if (modifiers.contains(Modifier.Bf16x2)) PackedFloatFormat.BF16x2
     else PackedFloatFormat.F16x2
 
-  private val FloatingOpcodes = Set(
+  private val FloatingOpcodes = floatUnary.keySet ++ Set(
     Opcode.Add,
     Opcode.Sub,
     Opcode.Mul,
@@ -290,18 +291,9 @@ private object VMInstructionCompiler {
     Opcode.Neg,
     Opcode.Min,
     Opcode.Max,
-    Opcode.CopySign,
-    Opcode.Rcp,
-    Opcode.Rsqrt,
-    Opcode.Sqrt,
-    Opcode.Ex2,
-    Opcode.Lg2,
-    Opcode.Sin,
-    Opcode.Cos,
-    Opcode.Tanh
+    Opcode.CopySign
   )
   private val ScalarBf16Opcodes              = Set(Opcode.Fma, Opcode.Min, Opcode.Max)
-  private val ScalarFloatTypes               = Set(Modifier.F16, Modifier.F32, Modifier.F64)
   private val DirectedRoundings              = Set(Modifier.Rz, Modifier.Rm, Modifier.Rp)
   private val DirectedPackedFloat32Modifiers = DirectedRoundings ++ PackedFloat32Modifiers
   private val DirectedSaturatingModifiers    = DirectedRoundings ++ Set(Modifier.Rn, Modifier.Ftz, Modifier.Sat)
