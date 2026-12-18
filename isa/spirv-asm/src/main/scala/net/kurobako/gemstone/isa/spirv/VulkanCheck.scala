@@ -347,11 +347,8 @@ private[spirv] object VulkanCheck {
         }
       case VulkanPredicate.StaticPushConstantUnique =>
         facts.entryPoints.flatMap { entry =>
-          val reached    = facts.reachedFunctions(entry.function)
-          val referenced =
-            reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).referenced) ++
-              entry.interface
-          val count = facts.variables.count(variable =>
+          val (_, referenced) = facts.reachedOperands(entry)
+          val count           = facts.variables.count(variable =>
             variable.storageClass == StorageClass.PushConstant.toLong && referenced.contains(variable.id)
           )
           if (count <= 1) Vec.empty[Finding]
