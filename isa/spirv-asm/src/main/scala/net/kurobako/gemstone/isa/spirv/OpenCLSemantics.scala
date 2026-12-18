@@ -401,18 +401,9 @@ object OpenCLSemantics {
   inline def multiplyAdd[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
       ids: OperandIds
   ): R = width.raw match {
-    case 16 =>
-      sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(multiply(_: Float16, _: Float16)), c)(add(_: Float16, _: Float16))
-      )
-    case 32 =>
-      sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(multiply(_: Float32, _: Float32)), c)(add(_: Float32, _: Float32))
-      )
-    case _ =>
-      sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(multiply(_: Float64, _: Float64)), c)(add(_: Float64, _: Float64))
-      )
+    case 16 => sinks.ternary(ids)((a, b, c) => algebra.addAt(algebra.multiplyAt(a, b, 16), c, 16))
+    case 32 => sinks.ternary(ids)((a, b, c) => algebra.addAt(algebra.multiplyAt(a, b, 32), c, 32))
+    case _  => sinks.ternary(ids)((a, b, c) => algebra.addAt(algebra.multiplyAt(a, b, 64), c, 64))
   }
 
   /** maxmag and minmag: the operand of greater or smaller magnitude, or fmax or fmin of equal magnitudes. */
