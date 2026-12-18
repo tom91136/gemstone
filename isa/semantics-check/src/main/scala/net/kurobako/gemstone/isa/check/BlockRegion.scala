@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.check
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.flow.ControlFlowGraph
 import net.kurobako.gemstone.flow.Loop
+import net.kurobako.gemstone.flow.Window
 import net.kurobako.gemstone.profile.Architecture
 import net.kurobako.gemstone.profile.BlockAnalysis
 import net.kurobako.gemstone.profile.PipelineSimulator
@@ -32,6 +33,22 @@ private[check] object BlockRegion {
     val paths  = loop.nonEmpty && blocks.exists(index => graph.blocks(index).successors.count(inside) != 1)
     val label  = s"$function/${kind.name}@${BlockAnalysis.hex(offsets(graph.blocks(header).first).toLong)}"
     Region(label, order, paths)
+  }
+
+  /** Where the region holding `window` starts once `count` instructions stand in its place, or nothing when they empty
+    * it: the window's first instruction, or the first outside it moved by the change.
+    */
+  def anchor(graph: ControlFlowGraph, window: Window, count: Int): Option[Int] = {
+    val home    = graph.blocks(window.block)
+    val members = innermost(graph, window.block).fold(Vec(window.block))(_.body.sorted).flatMap(index =>
+      Vec.from(graph.blocks(index).first to graph.blocks(index).last)
+    )
+    val outside = (Vec.from(home.first to home.last) ++ members).filterNot(index =>
+      window.first <= index && index <= window.last
+    )
+    val moved = count - (window.last - window.first + 1)
+    if (count > 0) Some(window.first)
+    else outside.headOption.map(index => if (index > window.last) index + moved else index)
   }
 
   def timing(

@@ -322,19 +322,7 @@ final class AMDGPUBlockCost private (
     */
   def cost(window: Window, replacement: Vec[String]): Either[String, Cost] = relaid(window, replacement).flatMap {
     (laid, shift, _) =>
-      val graph   = original.graph
-      val home    = graph.blocks(window.block)
-      val members = BlockRegion.innermost(graph, window.block).fold(Vec(window.block))(_.body.sorted).flatMap(index =>
-        Vec.from(graph.blocks(index).first to graph.blocks(index).last)
-      )
-      val outside = (Vec.from(home.first to home.last) ++ members).filterNot(index =>
-        window.first <= index && index <= window.last
-      )
-      val moved  = replacement.size - (window.last - window.first + 1)
-      val anchor =
-        if (replacement.nonEmpty) Some(window.first)
-        else outside.headOption.map(index => if (index > window.last) index + moved else index)
-      anchor.fold(
+      BlockRegion.anchor(original.graph, window, replacement.size).fold(
         cost(window, original.text.slice(window.first, window.last + 1)).map(whole => Cost(0.0, whole.source, shift))
       )(costed(laid, _, shift, window, replacement.size))
   }

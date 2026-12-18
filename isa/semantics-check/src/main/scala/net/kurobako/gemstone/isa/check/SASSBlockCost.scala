@@ -295,23 +295,10 @@ final class SASSBlockCost private (
     * replacement empties costs nothing.
     */
   def cost(window: Window, replacement: Vec[DecodedInstruction]): Either[String, AMDGPUBlockCost.Cost] = {
-    val source  = original
-    val length  = window.last - window.first + 1
-    val graph   = source.graph
-    val home    = graph.blocks(window.block)
-    val members = BlockRegion.innermost(graph, window.block).fold(Vec(window.block))(_.body.sorted).flatMap(index =>
-      Vec.from(graph.blocks(index).first to graph.blocks(index).last)
-    )
-    val outside = (Vec.from(home.first to home.last) ++ members).filterNot(index =>
-      window.first <= index && index <= window.last
-    )
-    val moved  = replacement.size - length
-    val anchor =
-      if (replacement.nonEmpty) Some(window.first)
-      else outside.headOption.map(index => if (index > window.last) index + moved else index)
+    val moved = replacement.size - (window.last - window.first + 1)
     relaid(window, replacement).flatMap(code =>
-      anchor.fold(
-        cost(window, source.instructions.slice(window.first, window.last + 1)).map(whole =>
+      BlockRegion.anchor(original.graph, window, replacement.size).fold(
+        cost(window, original.instructions.slice(window.first, window.last + 1)).map(whole =>
           AMDGPUBlockCost.Cost(0.0, whole.source, moved * 16)
         )
       )(at => scheduled(code).flatMap(costed(_, at, moved * 16, window, replacement.size)))
