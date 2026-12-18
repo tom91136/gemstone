@@ -65,6 +65,23 @@ template <class Map> auto entry(Map &entries, uintptr_t address) {
   if (address - previous->first >= previous->second.size) return std::pair<uintptr_t, Pointer>{0, nullptr};
   return std::pair<uintptr_t, Pointer>{previous->first, &previous->second};
 }
+
+template <class Map> bool overlaps(const Map &entries, uintptr_t address, size_t size) {
+  const auto next = entries.lower_bound(address);
+  if (next != entries.end() && next->first < address + size) return true;
+  return next != entries.begin() && std::prev(next)->first + std::prev(next)->second.size > address;
+}
+
+// The first boundary at or after `address` that a range may not cross.
+template <class Map> uintptr_t limitAt(const Map &entries, uintptr_t address, uintptr_t limit) {
+  const auto next = entries.upper_bound(address);
+  if (next != entries.end()) limit = std::min(limit, next->first);
+  if (next != entries.begin()) {
+    const auto current = std::prev(next);
+    if (address - current->first < current->second.size) limit = std::min(limit, current->first + current->second.size);
+  }
+  return limit;
+}
 } // namespace detail
 
 struct Registry {
@@ -198,10 +215,7 @@ struct Registry {
     auto *record = physical(handle);
     if (!record || record->owner != owner) return Status::InvalidHandle;
     if (!spans(size, offset, 0, record->size)) return Status::InvalidValue;
-    const auto next = reservation->mappings.lower_bound(address);
-    if ((next != reservation->mappings.end() && next->first < address + size)
-        || (next != reservation->mappings.begin() && std::prev(next)->first + std::prev(next)->second.size > address))
-      return Status::InvalidValue;
+    if (detail::overlaps(reservation->mappings, address, size)) return Status::InvalidValue;
     if (!mapDescriptor(address, size, record->descriptor, offset)) {
       mapAnonymous(address, size, gemstone::platform::Protection::None);
       return Status::OutOfMemory;
@@ -258,11 +272,8 @@ struct Registry {
   }
 
   [[nodiscard]] static uint32_t accessAt(const Reservation &reservation, uintptr_t address) {
-    const auto next = reservation.accesses.upper_bound(address);
-    if (next == reservation.accesses.begin()) return 0;
-    const auto previous = std::prev(next);
-    if (address - previous->first >= previous->second.size) return 0;
-    return previous->second.value;
+    const auto access = detail::entry(reservation.accesses, address).second;
+    return access ? access->value : 0;
   }
 
   Status setAccess(uintptr_t owner, uintptr_t address, size_t size, uint32_t access, size_t alignment) {
@@ -272,11 +283,9 @@ struct Registry {
     if (address - base > reservation->size || size > reservation->size - (address - base)) return Status::InvalidValue;
     const uintptr_t end = address + size;
     for (uintptr_t cursor = address; cursor < end;) {
-      const auto mapping = reservation->mappings.upper_bound(cursor);
-      if (mapping == reservation->mappings.begin()) return Status::NotMapped;
-      const auto previous = std::prev(mapping);
-      if (cursor != previous->first || cursor - previous->first >= previous->second.size) return Status::NotMapped;
-      cursor = previous->first + previous->second.size;
+      const auto [mappingBase, mapping] = detail::entry(reservation->mappings, cursor);
+      if (!mapping || cursor != mappingBase) return Status::NotMapped;
+      cursor = mappingBase + mapping->size;
       if (cursor > end) return Status::NotMapped;
     }
     pruneAccesses(*reservation, address, size);
@@ -289,19 +298,9 @@ struct Registry {
     if (!reservation || reservation->owner != owner || !access) return Status::InvalidValue;
     *access = accessAt(*reservation, address);
     if (size) {
-      const auto nextAccess = reservation->accesses.upper_bound(address);
-      const auto nextMapping = reservation->mappings.upper_bound(address);
       uintptr_t limit = base + reservation->size;
-      if (nextAccess != reservation->accesses.end()) limit = std::min(limit, nextAccess->first);
-      if (nextAccess != reservation->accesses.begin()) {
-        const auto current = std::prev(nextAccess);
-        if (address - current->first < current->second.size) limit = std::min(limit, current->first + current->second.size);
-      }
-      if (nextMapping != reservation->mappings.end()) limit = std::min(limit, nextMapping->first);
-      if (nextMapping != reservation->mappings.begin()) {
-        const auto current = std::prev(nextMapping);
-        if (address - current->first < current->second.size) limit = std::min(limit, current->first + current->second.size);
-      }
+      limit = detail::limitAt(reservation->accesses, address, limit);
+      limit = detail::limitAt(reservation->mappings, address, limit);
       *size = limit - address;
     }
     return Status::Success;
