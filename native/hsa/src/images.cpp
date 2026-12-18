@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <string_view>
 
@@ -173,21 +173,9 @@ std::optional<Format> format(uint32_t channelType, uint32_t channelOrder) {
 
 namespace {
 
-uint32_t bitsOf(float value) {
-  uint32_t bits = 0;
-  std::memcpy(&bits, &value, sizeof(bits));
-  return bits;
-}
-
-float floatOf(uint32_t bits) {
-  float value = 0;
-  std::memcpy(&value, &bits, sizeof(value));
-  return value;
-}
-
 /** `value` in binary16, rounded to nearest even. */
 uint16_t half(float value) {
-  const uint32_t bits = bitsOf(value);
+  const uint32_t bits = std::bit_cast<uint32_t>(value);
   const uint32_t sign = (bits >> 16) & 0x8000U;
   const uint32_t magnitude = bits & 0x7fffffffU;
   if (magnitude > 0x7f800000U) return static_cast<uint16_t>(sign | 0x7e00U);
@@ -205,12 +193,12 @@ uint64_t channel(const Format &format, int bits, uint32_t component) {
   const uint64_t mask = bits == 32 ? 0xffffffffULL : (1ULL << bits) - 1;
   switch (format.number) {
     case Number::Unorm: {
-      const float value = floatOf(component);
+      const float value = std::bit_cast<float>(component);
       const float clamped = std::isnan(value) ? 0.0F : std::clamp(value, 0.0F, 1.0F);
       return static_cast<uint64_t>(std::round(static_cast<double>(clamped) * static_cast<double>(mask)));
     }
     case Number::Snorm: {
-      const float value = floatOf(component);
+      const float value = std::bit_cast<float>(component);
       const float clamped = std::isnan(value) ? 0.0F : std::clamp(value, -1.0F, 1.0F);
       const auto scaled = static_cast<int64_t>(std::round(static_cast<double>(clamped) * static_cast<double>(mask >> 1)));
       return static_cast<uint64_t>(scaled) & mask;
@@ -220,7 +208,7 @@ uint64_t channel(const Format &format, int bits, uint32_t component) {
       const int64_t largest = static_cast<int64_t>(mask >> 1);
       return static_cast<uint64_t>(std::clamp<int64_t>(static_cast<int32_t>(component), -largest - 1, largest)) & mask;
     }
-    case Number::Float: return bits == 16 ? half(floatOf(component)) : component;
+    case Number::Float: return bits == 16 ? half(std::bit_cast<float>(component)) : component;
   }
   return 0;
 }
