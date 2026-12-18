@@ -146,6 +146,23 @@ void appendU64(std::vector<uint8_t> &out, uint64_t value) {
   appendU32(out, static_cast<uint32_t>(value));
 }
 uint32_t readU32(const uint8_t *data) { return (uint32_t{data[0]} << 24) | (uint32_t{data[1]} << 16) | (uint32_t{data[2]} << 8) | data[3]; }
+
+template <class Span, class Transfer>
+bool transfer(platform::Socket socket, int timeoutMillis, Span bytes, Transfer exchange, platform::SocketEvent event) {
+  while (!bytes.empty()) {
+    const auto count = exchange(socket, bytes.data(), bytes.size());
+    const int error = platform::lastSocketError();
+    if (count < 0 && platform::socketInterrupted(error)) continue;
+    if (count < 0 && platform::socketWouldBlock(error)) {
+      if (platform::waitSocket(socket, event, timeoutMillis)) continue;
+      return false;
+    }
+    if (count <= 0) return false;
+    bytes = bytes.subspan(static_cast<size_t>(count));
+  }
+  return true;
+}
+
 std::atomic<std::chrono::steady_clock::rep> heartbeatTicks{0};
 void recordHeartbeat() { heartbeatTicks.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed); }
 } // namespace
@@ -222,32 +239,10 @@ bool Connection::connect() {
   return true;
 }
 bool Connection::send(std::span<const uint8_t> bytes) {
-  while (!bytes.empty()) {
-    const auto count = platform::sendNoSignal(socket.get(), bytes.data(), bytes.size());
-    const int error = platform::lastSocketError();
-    if (count < 0 && platform::socketInterrupted(error)) continue;
-    if (count < 0 && platform::socketWouldBlock(error)) {
-      if (platform::waitSocket(socket.get(), platform::SocketEvent::Write, timeoutMillis)) continue;
-      return false;
-    }
-    if (count <= 0) return false;
-    bytes = bytes.subspan(static_cast<size_t>(count));
-  }
-  return true;
+  return transfer(socket.get(), timeoutMillis, bytes, platform::sendNoSignal, platform::SocketEvent::Write);
 }
 bool Connection::receive(std::span<uint8_t> bytes) {
-  while (!bytes.empty()) {
-    const auto count = platform::receiveSocket(socket.get(), bytes.data(), bytes.size());
-    const int error = platform::lastSocketError();
-    if (count < 0 && platform::socketInterrupted(error)) continue;
-    if (count < 0 && platform::socketWouldBlock(error)) {
-      if (platform::waitSocket(socket.get(), platform::SocketEvent::Read, timeoutMillis)) continue;
-      return false;
-    }
-    if (count <= 0) return false;
-    bytes = bytes.subspan(static_cast<size_t>(count));
-  }
-  return true;
+  return transfer(socket.get(), timeoutMillis, bytes, platform::receiveSocket, platform::SocketEvent::Read);
 }
 bool Connection::exchange(std::string_view operation, std::string_view payload, uint32_t &status, std::vector<uint8_t> &response) {
   auto *const timing = TimingReport::instance();
