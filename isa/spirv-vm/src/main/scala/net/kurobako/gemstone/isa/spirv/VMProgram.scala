@@ -489,11 +489,9 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   private val sizes      = Array.fill(idBound)(-2)
   private val alignments = Array.fill(idBound)(0)
 
-  def typeSize(id: Int): Int >= 0 =
-    if (id >= 0 && id < idBound && sizes(id) >= 0) sizes(id).unsafe[Int >= 0] else typeSizeOf(id)
+  def typeSize(id: Int): Int >= 0 = typeSizeOf(id)
 
-  def typeAlignment(id: Int): Int > 0 =
-    if (id >= 0 && id < idBound && alignments(id) > 0) alignments(id).unsafe[Int > 0] else typeAlignmentOf(id)
+  def typeAlignment(id: Int): Int > 0 = typeAlignmentOf(id)
 
   private def typeSizeOf(id: Int): Int >= 0 =
     if (id >= 0 && id < idBound && sizes(id) >= 0) sizes(id).unsafe[Int >= 0]
