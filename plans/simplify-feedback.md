@@ -79,3 +79,65 @@ conformance and semantics-check:
 - `AMDGPUGenerator.anywhere` descends into fewer term children than `Rejection.terms`, which decides which definitions count as faulting. `Equivalence.typed` refuses memory live-outs that `RewriteSearch.distance` must accept.
 - `SeededMemory.load` records the loaded byte where `peek` does not. `SASSBlockCost.encode`'s fold short-circuits where `Traversal.each` would not.
 - `conformance/src/upstream_test.cpp` is copied into the miniapp staging tree and cannot include `process_support.hpp`.
+
+## Global pass, round 2 (2026-12-18): isa/amdgpu-vm, isa/amdgpu-asm, isa/ptx-*, isa/sass-asm, isa/nvidia, explorer, server, samples
+
+isa/amdgpu-vm:
+- Sharing the matrix operand helpers between `LaneRenderer` and `VMInterpreter`, or `exchanged` between `LaneRenderer` and `ResourceRender`, was not applied: one renderer is symbolic over `Term` and the other concrete over `Long` arrays and register files, and only a two-line skeleton is common to the `exchanged` pair.
+- Merging the two atomic mnemonic maps (`VMCompiler.ScalarAtomics`, `VMResourceDecoder.Atomics`) would give the scalar map the image aliases (`_uint`, `min_int`, `_flt` forms) and decode scalar opcodes that are unsupported today.
+- `Dots.roundBits` and `TranscendentalUnit.rne` both round to nearest even, but one takes an unsigned magnitude at a drop count and the other a signed value at a shift, and neither unit owns the concept for the other.
+
+isa/amdgpu-asm and isa/ptx-*:
+- `VMSequenceCompiler.halves` returns `Value`s for 16-bit halves where the local `halves` in `pairFma` returns `Register`s for 32-bit ones; unifying the type needs `Value.Register` wrappers at about ten call sites, which is longer than the five-line copy it removes.
+- `hardwareGolden.check` against `checkCore`, and `ELF.Index.materialise` against `Index.library`, would each need a helper with as many parameters as the code they replace: the shared replay takes ten parameters, and the two kernel builders differ in about eight fields.
+- The one-line operand predicates (`isAddress`, `isParenthesized`, `isVectorLiteral`, `isWithPredicate`) and the `"no handwritten semantic family"` error repeated in six fallback branches stay: a generic helper is not shorter, loses the names at the call sites, or hides which branch fell through.
+- `VMTextureCompiler.handleOf` against `target(_, 0)`: `target` accepts multi-component address vectors that `handleOf` rejects, so they are not the same function.
+- `VMCompiler.operandSymbols` against `expressionSymbols`: the expression traversal deliberately stops at memory operands and call argument lists, so sharing the wider traversal would change which symbols are counted.
+- `InstructionSemantics.lowering`'s function and prototype emission both parse a `name(r,p)` signature but emit different text, and a shared collector is the same size as the two collects.
+
+isa/sass-asm:
+- The six comparison arms of `IntegerArithmetic.simd` and `IntegerArithmetic.video` stay separate: any shared helper would need a fallback arm that loses the exhaustive check for a new `VideoOperation`.
+- The Mufu reciprocal, reciprocal-square-root and square-root prologues share only the subnormal scaling; the table, bias, shifts, exponent and sign handling differ per function, so a helper would take most of each body as parameters.
+- Rewriting `Conversions.floatingFrom`, `bfloat16From`, `signedFrom` and `unsignedFrom` as one dispatcher would need a function over every source format at every width, a bigger parameter list than the four explicit matches. `FloatSemantics.add` and `multiply` cannot share either: `algebra.floating` needs the same operation at three numeric types and there is no polymorphic function value to pass.
+
+isa/nvidia:
+- A private `Execution` factory for the five launch paths of `VMInterpreter` would take ten parameters, since each path differs in cluster shape, scheduler pace and grid sync. `LaneLoop.ballot` and `vote` differ in destination type (`Register` versus `Predicate`) and in the staging call, so only two lines would move. A typed helper for the two null-clearing matches in `VMLane.clear` would be as long as the blocks.
+- `MachineSemantics.unconverged` stays private to its layer: widening it for one fault string in `VMTensor` is more coupling than the copy costs.
+
+explorer:
+- Splitting the staged/unstaged computation out of `NvidiaReasons.of`, or the repeated `NvidiaReasons.outside` checks in `SASSReasons.unavailable`, would need extra parameters or variants of `of`/`excluded`, and the split feeds precedence decisions between the two reasons.
+- `SPIRVRuleViewSuite.nestedKinds` repeats `SPIRVModel.nestedKinds` as a test-local independent oracle. `SPIRVModel.disassemble` and `PTXModel.disassemble` have the same one-line body but call each ISA's own `ISA` and `Printer`, so a shared helper would need type plumbing and would name no new concept.
+- Caching the encoding that `AMDGPUModel.outcomes` and `machineSemantics` look up again through `instances` would change the public `instances` signature or add a private twin for a few cold UI calls. `AMDGPUSample.run()` assembles its source twice, but the sample runs once and the overload is needed for the edited program.
+
+server:
+- `Journal.Order.accept`'s `case Kind.ClientClose => previous` is unreachable but keeps the inner match exhaustive; no narrower type is available without restructuring.
+
+## Global pass, round 3 (2026-12-18): native, isa/sass-vm, tools, conformance, isa/amdgpu-asm, isa/ptx-*
+
+native:
+- `cudaMemcpy2DToArray` and its Async form differ only in the final driver call, so a helper would take the whole eight-parameter signature plus a completion lambda to save six lines. `cudaMemcpyToSymbol`/`FromSymbol` and their Async forms differ in the direction switch, `waitCommands` and the async tail, though all four already share `symbolRange`; the three occupancy entry points report `cudaErrorInvalidDeviceFunction` where `functionAttributeTarget` reports `CUDA_ERROR_INVALID_HANDLE`; and `cudaGetDeviceProperties11` and `V2` copy different prefix lengths of the same legacy struct.
+- In `hipGraphLaunch` the second `Kind::MemAlloc` loop runs only for autoFree and releases what the first marked pending, taking the lock per step, so folding them changes ordering. `copySymbol` and `deviceVariable` share their lookups, but a helper would return three values and each caller keeps its own error path.
+- The cuda tools test helpers (Delivery, Subscriber, cubinOf) duplicated across four test binaries need one test header and changes to four targets, so they were recorded rather than applied.
+- Test expectations stay independent of the helpers they check: `native/rpc/test/completion.cpp` keeps its own `0x%llx`, and `native/test/tools.cpp` keeps `reversedUuidText` beside `deviceUuidText`.
+- `gemstone_levelzero_smoke` does not go through `gemstone_levelzero_test`, whose helper adds a `pthread` link and `TIMEOUT 30`. `copyString` and `validOrdinal` stay repeated across nvml, rocm_smi and amd_smi because each returns its own vendor status type, and `sysmanDevicePciGetStats` and `sysmanMemoryGetBandwidth` memset the whole output struct where `clearPropertiesKeepHeader` preserves `stype` and `pNext`, so switching would change behaviour.
+- The `GEMSTONE_UNSUPPORTED` parsing repeated between the APPLE and WIN32 branches of `gemstone_require_abi_implementations`, and the repeated `set(unsupported_aliases)`, are only compiled by the macOS and Windows builds, which the gate cannot exercise.
+
+isa/sass-vm:
+- The additive form list in `carryConsumer` and `finish`, and the lane forms in `VMVideoCompiler.acceptsElementSelectors` and `lower`, overlap today but answer different questions (carry consumption against integer-flag writes; a refined lane count and the `sm < 50` guard only the lowering has), so deriving one from the other would couple unrelated changes.
+- The local `negated` helpers in `VMIntegerCompiler.packedSaturatingAdd` and `VMVideoCompiler.lanes` differ in that the integer one strips the reuse selector first. `VMHalfCompiler.halfConstant(operand, bfloat16)` against `halfConstant(operand)` shares the operand match but differs in encodings, NaN canonicalisation and recursion target.
+- `InstructionSemantics.describe` and `machine` share their parameter list but have different result shapes, so a shared case class would change both public signatures. The `field` helpers in `VMTensorCompiler.narrowMatrix` and `VMAsyncCompiler.tensor` take different arguments, one passing the packed value.
+- `VMIntegerCompiler.comparisons` (six ordered relations) against `ModifierLowering.comparisons` (12 float relations) are different concepts with no ordered-only subset; the local set shadows the import deliberately.
+- `VMRegisters` spells `PhysicalPredicateCount * 2 + TemporaryCount` at three sites: naming it would add an indirection for a layout constant whose uses already derive from the same expression, and no external value varies.
+
+tools:
+- Moving the remaining per-file predicate constants (`integer32Scalar` in 14 files, `integerScalar` in 8, `boolValue`, `pointer`, `integerValue`, `floating32`) into `SPIRVPredicates` was not applied: each rule file names them after its own operand vocabulary, and sharing would add an import to every rule file and make a rule's meaning depend on a definition far from the rule. The helper functions that compose them are shared already.
+
+conformance and semantics-check:
+- `LaunchArgument.Number.plus`'s four arms compute one expression, but folding them to two needs a Number-to-double extractor as long as the arms it removes. `SASSConstantBank`'s four `if (bound) super else` branches would need a helper taking the address, the size and two by-name bodies at every call.
+- `RewriteSearchRunner`'s three `if (sass(target))` splits name different types (`SASSWindows`/`AMDGPUWindows`, `SASSBlockCost`/`AMDGPUBlockCost`), and a shared record would be a union of two cost models.
+- The two generated install-code snippets in `conformance/CMakeLists.txt` (`runtime_install_code` and `offload_install_code`) differ in executable, library and preference arguments and in install component, and the install path is not exercised by the quick gate.
+
+isa/amdgpu-asm and isa/ptx-*:
+- `VMTextureCompiler.vector` against the coordinate half of `target` differs only in the error noun ("components" against "coordinates"), so a shared helper would take the noun as a parameter, the same reasoning that kept `handleOf` against `target(_, 0)`.
+- `DppControl.GcnOnly` overlaps `LaneModifiers`' wave and broadcast tables in six constants, but `DppControl` sits below `LaneModifiers`, which validates against it, so deriving would move the tables and change nothing observable. `EncodingCatalogue.dppControls` hand-spells examples of the controls `LaneModifiers` parses, and sharing needs a visibility change since `LaneModifiers` is private to the asm package.
+- `VMTensorMemoryCompiler`'s `.16x32bx2` split-offset check keeps `Either.cond(..., 0L, ...)` rather than the shared `check`, which would need a `.map(_ => 0L)` for the `Long` result. `InstructionSemantics.lowering`'s `special` set stays a named set of operand kinds rather than a bare comparison, since after the `.branchtargets` partition it only ever tests `param`.
