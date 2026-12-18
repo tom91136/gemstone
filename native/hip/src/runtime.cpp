@@ -558,17 +558,20 @@ hipError_t allocateHost(void **pointer, size_t size, unsigned flags = 0) {
   return remember(hipSuccess);
 }
 
+hipError_t deregisterHost(void *pointer, gemstone::MemoryOwnership ownership, hipError_t missing) {
+  std::scoped_lock const guard(state().lock);
+  const auto *const found = state().hostRegistrations.exact(reinterpret_cast<uintptr_t>(pointer));
+  if (!found || found->ownership != ownership) return remember(missing);
+  const hsa_status_t status = hsa_memory_deregister(pointer, found->range.size);
+  if (status == HSA_STATUS_SUCCESS) state().hostRegistrations.remove(reinterpret_cast<uintptr_t>(pointer), ownership);
+  return remember(mapHsa(status));
+}
+
 hipError_t releaseHost(void *pointer) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (!pointer) return remember(hipSuccess);
-  {
-    std::scoped_lock const guard(state().lock);
-    const auto *const found = state().hostRegistrations.exact(reinterpret_cast<uintptr_t>(pointer));
-    if (!found || found->ownership != gemstone::MemoryOwnership::Owned) return remember(hipErrorInvalidValue);
-    const hsa_status_t status = hsa_memory_deregister(pointer, found->range.size);
-    if (status != HSA_STATUS_SUCCESS) return remember(mapHsa(status));
-    state().hostRegistrations.remove(reinterpret_cast<uintptr_t>(pointer), gemstone::MemoryOwnership::Owned);
-  }
+  if (const auto status = deregisterHost(pointer, gemstone::MemoryOwnership::Owned, hipErrorInvalidValue); status != hipSuccess)
+    return status;
   std::free(pointer);
   return remember(hipSuccess);
 }
@@ -2426,13 +2429,7 @@ extern "C" hipError_t hipHostRegister(void *pointer, size_t size, unsigned int f
 extern "C" hipError_t hipHostUnregister(void *pointer) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
-  std::scoped_lock const guard(state().lock);
-  const auto *const found = state().hostRegistrations.exact(reinterpret_cast<uintptr_t>(pointer));
-  if (!found || found->ownership != gemstone::MemoryOwnership::Borrowed) return remember(hipErrorHostMemoryNotRegistered);
-  const auto status = hsa_memory_deregister(pointer, found->range.size);
-  if (status == HSA_STATUS_SUCCESS)
-    state().hostRegistrations.remove(reinterpret_cast<uintptr_t>(pointer), gemstone::MemoryOwnership::Borrowed);
-  return remember(mapHsa(status));
+  return deregisterHost(pointer, gemstone::MemoryOwnership::Borrowed, hipErrorHostMemoryNotRegistered);
 }
 extern "C" hipError_t hipHostGetDevicePointer(void **device, void *host, unsigned flags) {
   if (!device || !host || flags != 0) return remember(hipErrorInvalidValue);
