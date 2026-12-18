@@ -44,6 +44,9 @@ object LoadedProgram {
   private def unbound(kernel: CodeObjectKernel): CodeObjectKernel =
     kernel.copy(readOnly = Array.emptyByteArray, globalMemory = Array.empty)
 
+  private def manifestAliases[A](manifest: CodeObjectMetadata.KernelManifest, value: A): Vec[(String, A)] =
+    Vec(manifest.name -> value, manifest.symbol -> value, manifest.symbol.stripSuffix(".kd") -> value)
+
   private def indexUncached(program: CodeObject): Either[Fault, Indexed] =
     for {
       indexed   <- ELF.index(program.image).leftMap(error => Fault.InvalidRequest(error.message))
@@ -60,23 +63,15 @@ object LoadedProgram {
             }
           }
       )
-      metadata = manifests.view.flatMap(manifest =>
-        Vec(
-          manifest.name                      -> manifest.metadata,
-          manifest.symbol                    -> manifest.metadata,
-          manifest.symbol.stripSuffix(".kd") -> manifest.metadata
-        )
-      ).toMap
-      layouts = manifests.view.flatMap { manifest =>
-        val layout = KernargLayout(
-          manifest.metadata.parameters.take(manifest.metadata.explicitParameterCount),
-          manifest.hiddenArguments,
-          manifest.metadata.argumentBlockSize
-        )
-        Vec(
-          (manifest.name: String)            -> layout,
-          (manifest.symbol: String)          -> layout,
-          manifest.symbol.stripSuffix(".kd") -> layout
+      metadata = manifests.view.flatMap(manifest => manifestAliases(manifest, manifest.metadata)).toMap
+      layouts  = manifests.view.flatMap { manifest =>
+        manifestAliases(
+          manifest,
+          KernargLayout(
+            manifest.metadata.parameters.take(manifest.metadata.explicitParameterCount),
+            manifest.hiddenArguments,
+            manifest.metadata.argumentBlockSize
+          )
         )
       }.toMap
       kernelSymbols =
