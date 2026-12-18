@@ -3968,6 +3968,17 @@ cl_int copyMappedRows(const std::shared_ptr<_cl_mem> &mem, const BufferMapping &
                 : writeAllocationRectangle(mem->allocation, rectangle, mapping.pointer, rows.hostRow, rows.hostSlice);
 }
 
+// A successful unmap drops the mapping; a failed one leaves it usable again.
+template <class Mappings>
+void finishUnmapping(Mappings &mappings, uintptr_t key, const std::shared_ptr<BufferMapping> &mapping, cl_int status) {
+  std::scoped_lock const lock(allocationsMutex);
+  const auto [begin, end] = mappings.equal_range(key);
+  const auto found = std::find_if(begin, end, [&](const auto &entry) { return entry.second == mapping; });
+  if (found == end) return;
+  if (status == CL_SUCCESS) mappings.erase(found);
+  else mapping->unmapping = false;
+}
+
 } // namespace
 
 extern "C" {
@@ -4309,16 +4320,7 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueUnmapMemObject(cl_command_queue queueVa
         return mapping->rows ? copyMappedRows(retained, *mapping, *mapping->rows, false)
                              : writeAllocation(retained->allocation, mapping->offset, mapping->pointer, mapping->size);
       },
-      event,
-      [=](cl_int status) {
-        std::scoped_lock const lock(allocationsMutex);
-        const auto [begin, end] = retained->mappings.equal_range(key);
-        const auto found = std::find_if(begin, end, [&](const auto &entry) { return entry.second == mapping; });
-        if (found != end) {
-          if (status == CL_SUCCESS) retained->mappings.erase(found);
-          else mapping->unmapping = false;
-        }
-      });
+      event, [=](cl_int status) { finishUnmapping(retained->mappings, key, mapping, status); });
 }
 
 CL_API_ENTRY cl_int CL_API_CALL clEnqueueMigrateMemObjects(cl_command_queue queueValue, cl_uint count, const cl_mem *memoryObjects,
@@ -4696,15 +4698,7 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueSVMUnmap(cl_command_queue queueValue, v
   return submitCommand(
       queue, CL_COMMAND_SVM_UNMAP, false, count, waits,
       [=] { return allocation ? writeAllocation(allocation, mapping->offset, mapping->pointer, mapping->size) : CL_SUCCESS; }, event,
-      [=](cl_int status) {
-        std::scoped_lock const lock(allocationsMutex);
-        const auto found = svmMappings.find(key);
-        if (found != svmMappings.end() && found->second == mapping) {
-          if (status == CL_SUCCESS) svmMappings.erase(found);
-          else mapping->unmapping = false;
-        }
-      },
-      allocationUses({allocation}));
+      [=](cl_int status) { finishUnmapping(svmMappings, key, mapping, status); }, allocationUses({allocation}));
 }
 
 } // extern "C"
