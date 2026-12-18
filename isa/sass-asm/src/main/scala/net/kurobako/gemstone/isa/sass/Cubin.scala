@@ -414,8 +414,6 @@ object Cubin {
       relocator: Boolean = false
   )
 
-  private val ConstantSection = "\\.nv\\.constant[1-9][0-9]*(?:\\..*)?".r
-
   private def isSharedSection(name: String): Boolean =
     name.startsWith(".nv.shared") || name.startsWith(".nv_debug.shared")
 
@@ -457,7 +455,7 @@ object Cubin {
     module.sections.filter(section =>
       section.isRelocation &&
         module.sections.lift(section.info).exists(target =>
-          ConstantSection.matches(target.name)
+          isConstantSection(target.name)
         )
     ).flatTraverse { table =>
       val bank = module.sections(table.info)
@@ -603,23 +601,8 @@ object Cubin {
   /** The program-global name under which a constant bank section is bound. */
   def constantSymbol(section: Int >= 0): NonEmpty[String] = s"__sass_const$section"
 
-  private def attributes(info: Vec[Byte]): Either[NonEmpty[String], Vec[(Int, Vec[Byte])]] = {
-    @annotation.tailrec
-    def loop(offset: Int, result: Vec[(Int, Vec[Byte])]): Either[NonEmpty[String], Vec[(Int, Vec[Byte])]] =
-      if (offset == info.size) Right(result)
-      else if (offset + 4 > info.size) Left("truncated cubin attribute")
-      else {
-        val format    = info(offset) & 255
-        val attribute = info(offset + 1) & 255
-        val size      = LittleEndian.decodeUInt16(info, offset + 2)
-        if (format < 1 || format > 4 || (format == 4 && size > info.size - offset - 4)) Left("invalid cubin attribute")
-        else {
-          val value = if (format == 4) info.slice(offset + 4, offset + 4 + size) else info.slice(offset + 2, offset + 4)
-          loop(offset + 4 + (if (format == 4) size.raw else 0), result :+ (attribute -> value))
-        }
-      }
-    loop(0, Vec.empty)
-  }
+  private def attributes(info: Vec[Byte]): Either[NonEmpty[String], Vec[(Int, Vec[Byte])]] =
+    records(info).map(_.map(record => record.attribute -> record.payload))
 
   /** `image` with `kernel`'s code replaced by `text` of the same size. Code offsets that `.nv.info` records, such as
     * exits and barriers, must still hold.
