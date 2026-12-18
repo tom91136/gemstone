@@ -304,11 +304,6 @@ private object VMMemoryCompiler {
         requireModifiers(Set.empty)
         emit(AsyncCommit(bulk = false))
         true
-      // The legacy mask-only form waits for these scoreboards.
-      case _: Form.Depbar
-          if verifiedLegacy && modifiers.isEmpty && scoreboardMask(operands) =>
-        emit(Fence)
-        true
       // A wait on every scoreboard, or on one until a count held in a uniform register.
       case _: Form.Depbar
           if operands.isEmpty || operands.lift(1).exists(OperandQueries.isRegister(_, RegisterBank.UR)) =>
