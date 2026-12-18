@@ -303,10 +303,12 @@ object NVDisasm {
   }
   case class Row(inputs: Vec[BigInt], output: BigInt) derives ReadWriter
   case class LookupTable(name: String, rows: Vec[Row]) {
-    lazy val byOutput: Map[BigInt, Vec[Row]] = rows.groupBy(_.output)
+    lazy val byOutput: Map[BigInt, Vec[Row]]                 = rows.groupBy(_.output)
+    private lazy val byInputs: Map[Vec[BigInt], Vec[BigInt]] =
+      rows.groupBy(_.inputs).view.mapValues(_.map(_.output)).toMap
 
     /** The distinct outputs of the rows with exactly these inputs. */
-    def lookup(inputs: Vec[BigInt]): Vec[BigInt] = rows.filter(_.inputs == inputs).map(_.output).distinct
+    def lookup(inputs: Vec[BigInt]): Vec[BigInt] = byInputs.getOrElse(inputs, Vec.empty[BigInt]).distinct
   }
 
   /** The binding name of an attribute reference such as `Ra@negate`. */
