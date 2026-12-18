@@ -44,13 +44,13 @@ private object ComparisonOps {
     case instruction @ Instruction.ULessThanEqual(t, d, a, b)    => unsigned(BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.UGreaterThanEqual(t, d, a, b) => unsigned(BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.SGreaterThan(t, d, a, b)      =>
-      signed("OpSGreaterThan", BinaryOperands(t, d, a, b), instruction)
+      integerEquality("OpSGreaterThan", BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.SGreaterThanEqual(t, d, a, b) =>
-      signed("OpSGreaterThanEqual", BinaryOperands(t, d, a, b), instruction)
+      integerEquality("OpSGreaterThanEqual", BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.SLessThan(t, d, a, b) =>
-      signed("OpSLessThan", BinaryOperands(t, d, a, b), instruction)
+      integerEquality("OpSLessThan", BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.SLessThanEqual(t, d, a, b) =>
-      signed("OpSLessThanEqual", BinaryOperands(t, d, a, b), instruction)
+      integerEquality("OpSLessThanEqual", BinaryOperands(t, d, a, b), instruction)
     case instruction @ Instruction.FOrdEqual(t, d, a, b) =>
       floating("OpFOrdEqual", instruction, BinaryOperands(t, d, a, b))
     case instruction @ Instruction.FOrdNotEqual(t, d, a, b) =>
@@ -178,31 +178,6 @@ private object ComparisonOps {
     lowered(pair(operands, value => Fault.InvalidRequest(s"SPIR-V value %${value.id} is not numeric")).map { _ =>
       staged(site, instruction, CoreFamily.Comparison)
     })
-
-  private def signed(opcode: String, operands: BinaryOperands, instruction: Instruction)(using
-      site: Site
-  )
-      : Op = lowered(pair(operands, pointerFault(opcode, operands.left)).flatMap { case (leftType, rightType) =>
-    (
-      site.program.integerShape(leftType),
-      site.program.integerShape(rightType),
-      site.program.booleanLanes(operands.ids.resultType)
-    ) match {
-      case (Some((width, count)), Some((rightWidth, rightCount)), Some(resultCount))
-          if width == rightWidth && count == rightCount && count == resultCount =>
-        Right(staged(site, instruction, CoreFamily.Comparison))
-      case (None, _, _) =>
-        Left(Fault.InvalidRequest(s"$opcode left operand %${id(operands.left)} is not an integer scalar or vector"))
-      case (_, None, _) =>
-        Left(Fault.InvalidRequest(s"$opcode right operand %${id(operands.right)} is not an integer scalar or vector"))
-      case (_, _, None) =>
-        Left(Fault.InvalidRequest(s"$opcode result type %${operands.ids.resultType} is not a boolean scalar or vector"))
-      case (Some(leftShape), Some(rightShape), Some(resultLanes)) =>
-        Left(Fault.InvalidRequest(
-          s"$opcode type shapes do not match: left $leftShape, right $rightShape, result lanes $resultLanes"
-        ))
-    }
-  })
 
   private def floating(opcode: String, instruction: Instruction, operands: BinaryOperands)(using
       site: Site
