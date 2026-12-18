@@ -161,8 +161,8 @@ const std::string &bitcodeLinkerPath() {
   return path;
 }
 
-// Only the SPIR-V extensions the interpreter executes. LLVM's own backend (clang 21 and newer, earlier ones run llvm-spirv)
-// rejects an extension it does not know, so it gets only the ones every release implements.
+// Only the SPIR-V extensions the interpreter executes. LLVM's own SPIR-V backend rejects an extension it does not know,
+// so it gets only the ones every release implements.
 #define GEMSTONE_SPIRV_EXTENSIONS                                                                                                          \
   "--spirv-ext=+SPV_KHR_subgroup_rotate,+SPV_KHR_bit_instructions,+SPV_INTEL_subgroups,+SPV_KHR_linkonce_odr,"                             \
   "+SPV_KHR_shader_clock,+SPV_INTEL_bfloat16_conversion,+SPV_INTEL_split_barrier,+SPV_INTEL_media_block_io,"                               \
@@ -262,11 +262,19 @@ bool bitcodeToSpirv(const std::string &input, const std::string &output, std::st
     diagnostic += "no OpenCL compiler or llvm-spirv available for SPIR-V generation";
     return false;
   }
+  bool integrated = true;
   for (;;) {
-    const ProcessResult conversion =
-        runProcess({compilerPath(), "-target", "spirv64", "-mllvm", backendExtensions(), "-c", input, "-o", output});
+    std::vector<std::string> command = {compilerPath(), "-target", "spirv64", "-mllvm", backendExtensions()};
+    if (integrated) command.emplace_back("-fintegrated-objemitter");
+    command.insert(command.end(), {"-c", input, "-o", output});
+    const ProcessResult conversion = runProcess(command);
     diagnostic += conversion.output;
     if (conversion.status == 0) return true;
+    if (integrated && (conversion.output ^ contains_slice("-fintegrated-objemitter"))
+        && (conversion.output ^ contains_slice("unknown argument"))) {
+      integrated = false;
+      continue;
+    }
     const std::string unknown = unknownBackendExtension(conversion.output);
     if (unknown.empty() || !dropBackendExtension(unknown)) return false;
   }
