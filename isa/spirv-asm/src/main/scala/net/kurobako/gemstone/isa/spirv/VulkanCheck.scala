@@ -2041,18 +2041,9 @@ private[spirv] object VulkanCheck {
       case _                              => false
     }
 
-    private def isOpaqueOrArray(facts: VulkanFacts, typeId: Int): Boolean = {
-      val visited                        = mutable.HashSet.empty[Int]
-      def visit(candidate: Int): Boolean =
-        if (candidate < 0 || !visited.add(candidate)) false
-        else
-          facts.typeOf(candidate) match {
-            case SPIRVType.Array(element, _)     => visit(element)
-            case SPIRVType.RuntimeArray(element) => visit(element)
-            case _                               => isOpaqueType(facts, candidate)
-          }
-      visit(typeId)
-    }
+    private def isOpaqueOrArray(facts: VulkanFacts, typeId: Int): Boolean =
+      isOpaqueType(facts, facts.peelArrays(typeId))
+
     private val Acquire                = MemorySemantics.Acquire.toLong
     private val Release                = MemorySemantics.Release.toLong
     private val AcquireRelease         = MemorySemantics.AcquireRelease.toLong
@@ -2672,19 +2663,8 @@ private[spirv] object VulkanCheck {
       case other               => s"scope $other"
     }
 
-    private def isStructOrArrayOfStruct(facts: VulkanFacts, typeId: Int, arrays: Boolean): Boolean = {
-      val visited                        = mutable.HashSet.empty[Int]
-      def visit(candidate: Int): Boolean =
-        if (candidate < 0 || !visited.add(candidate)) false
-        else
-          facts.typeOf(candidate) match {
-            case SPIRVType.Struct(_)             => true
-            case SPIRVType.Array(element, _)     => arrays && visit(element)
-            case SPIRVType.RuntimeArray(element) => arrays && visit(element)
-            case _                               => false
-          }
-      visit(typeId)
-    }
+    private def isStructOrArrayOfStruct(facts: VulkanFacts, typeId: Int, arrays: Boolean): Boolean =
+      facts.typeOf(if (arrays) facts.peelArrays(typeId) else typeId).isStruct
 
     private def isIntegerOrDouble(facts: VulkanFacts, typeId: Int): Boolean = {
       val visited                        = mutable.HashSet.empty[Int]
