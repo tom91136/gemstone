@@ -129,6 +129,17 @@ private[spirv] final class VulkanFacts private (
       .getOrElse(typeId)
   }
 
+  private def children(tpe: SPIRVType): List[Int] = tpe match {
+    case SPIRVType.Vector(component, _)  => component :: Nil
+    case SPIRVType.Matrix(column, _)     => column :: Nil
+    case SPIRVType.Array(element, _)     => element :: Nil
+    case SPIRVType.RuntimeArray(element) => element :: Nil
+    case SPIRVType.Struct(members)       => members.toList
+    case SPIRVType.Pointer(_, pointee)   => pointee :: Nil
+    case SPIRVType.SampledImage(image)   => image :: Nil
+    case _                               => Nil
+  }
+
   def typeContains(typeId: Int, predicate: Int => Boolean): Boolean = {
     val visited = mutable.HashSet.empty[Int]
     @tailrec
@@ -137,19 +148,7 @@ private[spirv] final class VulkanFacts private (
       case id :: rest =>
         if (id < 0 || !visited.add(id)) visit(rest)
         else if (predicate(id)) true
-        else
-          visit(
-            typeOf(id) match {
-              case SPIRVType.Vector(component, _)  => component :: rest
-              case SPIRVType.Matrix(column, _)     => column :: rest
-              case SPIRVType.Array(element, _)     => element :: rest
-              case SPIRVType.RuntimeArray(element) => element :: rest
-              case SPIRVType.Struct(members)       => members.toList ::: rest
-              case SPIRVType.Pointer(_, pointee)   => pointee :: rest
-              case SPIRVType.SampledImage(image)   => image :: rest
-              case _                               => rest
-            }
-          )
+        else visit(children(typeOf(id)) ::: rest)
     }
     visit(List(typeId))
   }
@@ -225,18 +224,7 @@ private[spirv] final class VulkanFacts private (
     outputInterfaceVariables.foreach(variable => pending.append(dataType(variable)))
     while (pending.nonEmpty) {
       val id = pending.removeLast()
-      if (id >= 0 && visited.add(id)) {
-        typeOf(id) match {
-          case SPIRVType.Vector(component, _)  => pending.append(component)
-          case SPIRVType.Matrix(column, _)     => pending.append(column)
-          case SPIRVType.Array(element, _)     => pending.append(element)
-          case SPIRVType.RuntimeArray(element) => pending.append(element)
-          case SPIRVType.Struct(members)       => members.foreach(pending.append)
-          case SPIRVType.Pointer(_, pointee)   => pending.append(pointee)
-          case SPIRVType.SampledImage(image)   => pending.append(image)
-          case _                               =>
-        }
-      }
+      if (id >= 0 && visited.add(id)) children(typeOf(id)).foreach(pending.append)
     }
     visited.toSet
   }
