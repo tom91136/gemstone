@@ -18,10 +18,6 @@ object TimingReport {
 
   val Schema: Int = 2
 
-  private def located(instruction: ProfileStream.Instruction): String =
-    instruction.function.fold("")(name => s"${name.raw} ") +
-      instruction.address.fold("")(address => s"0x${address.raw.toHexString} ") + instruction.text
-
   private def stallName(stall: TimingReplay.Stall): String = stall.toString.toLowerCaseRoot
 
   private def stalls(value: Map[TimingReplay.Stall, Long]): ujson.Obj =
@@ -101,7 +97,7 @@ object TimingReport {
       val reasons =
         value.stalls.toVector.sortBy((stall, _) => stall.ordinal).map((stall, cycles) => s"${stallName(stall)} $cycles")
       lines += f"  ${value.held}%d held over ${value.issues}%d issues (${reasons.mkString(", ")}) at " +
-        located(value.instruction)
+        ProfileStream.located(value.instruction)
     }
     lines.result().mkString("\n")
   }

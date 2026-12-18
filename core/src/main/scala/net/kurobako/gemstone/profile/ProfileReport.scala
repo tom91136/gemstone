@@ -339,10 +339,6 @@ object ProfileReport {
     }
   }
 
-  private def located(instruction: ProfileStream.Instruction): String =
-    instruction.function.fold("")(name => s"${name.raw} ") +
-      instruction.address.fold("")(address => s"0x${address.raw.toHexString} ") + instruction.text
-
   private def placement(instruction: ProfileStream.Instruction): (Option[String], Option[Long], String) =
     (instruction.function.map(_.raw), instruction.address.map(_.raw), instruction.text)
 
@@ -362,7 +358,7 @@ object ProfileReport {
   private def costLine(cost: Cost): String =
     f"  ${cost.cycles}%.1f cycles: binds ${bindingName(cost.binds)}, ${pathText(cost)}, bound ${cost.bound}%.1f" +
       cost.dramIfMissed.fold("")(cycles => f", DRAM $cycles%.1f if every global sector misses") +
-      s" [${cost.source.kind}] at " + located(cost.instruction)
+      s" [${cost.source.kind}] at " + ProfileStream.located(cost.instruction)
 
   def summary(profile: Profile, top: Int): String = {
     val total = profile.total
@@ -398,7 +394,7 @@ object ProfileReport {
     if (ranked.nonEmpty) lines += "top findings by estimated cycles:"
     ranked.take(top).foreach(finding =>
       lines += f"  ${finding.cycles}%.1f cycles: ${finding.count} ${finding.unit} (${finding.what}) " +
-        s"[${finding.source.kind}] at " + located(finding.instruction)
+        s"[${finding.source.kind}] at " + ProfileStream.located(finding.instruction)
     )
     val priced = costs(profile).toVector.sortBy(cost => (-cost.cycles, placement(cost.instruction)))
     if (priced.nonEmpty) lines += "top instructions by estimated cycles:"
@@ -408,7 +404,8 @@ object ProfileReport {
       .sortBy((instruction, value) => (-value.plannedCycles, placement(instruction)))
     if (planned.nonEmpty) lines += "top instructions by planned cycles:"
     planned.take(top).foreach { case (instruction, value) =>
-      lines += s"  ${value.plannedCycles} planned cycles over ${value.issues} issues at " + located(instruction)
+      lines += s"  ${value.plannedCycles} planned cycles over ${value.issues} issues at " +
+        ProfileStream.located(instruction)
     }
     lines.result().mkString("\n")
   }

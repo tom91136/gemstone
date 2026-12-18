@@ -27,6 +27,11 @@ object ProfileStream {
       space: Option[Space] = None
   ) derives CanEqual
 
+  /** The instruction's text prefixed by its function and address, where the stream has them. */
+  private[profile] def located(instruction: Instruction): String =
+    instruction.function.fold("")(name => s"${name.raw} ") +
+      instruction.address.fold("")(address => s"0x${address.raw.toHexString} ") + instruction.text
+
   /** The control flow of a launched kernel, with the address of each of its instructions. */
   case class Graph(kernel: String, controlFlow: ControlFlowGraph, offsets: Vec[Long])
 
