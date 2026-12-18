@@ -554,31 +554,20 @@ private object VMCompiler {
       ordinal: Long,
       tables: Map[NonEmpty[String], Vec[NonEmpty[String]]],
       text: Instruction => Option[String]
-  )(using Scope): Either[Error, Vec[VMAssembler.Statement]] = statement match {
-    case Statement.Label(label) => Right(Vec(VMAssembler.Statement.Label(label)))
-    case Statement.Instruction(instruction @ Instruction(Form.BrxIdx(index, Operand.Symbol(table)), _, guard)) =>
-      indexedBranch(index, table, guard, tables).map(branch =>
-        Vec(
-          VMAssembler.Statement.Source(
-            ordinal.unsafe[Long >= 0],
-            text(instruction),
-            order = VMMemoryOrder.of(instruction)
-          ),
-          branch
-        )
-      )
-    case Statement.Instruction(instruction) =>
-      lowerInstruction(instruction).map(
-        VMAssembler.Statement.Source(
-          ordinal.unsafe[Long >= 0],
-          text(instruction),
-          order = VMMemoryOrder.of(instruction)
-        ) +: _
-      ).leftMap {
-        case Error.Invalid(detail)        => Error.Invalid(s"${instruction.qualifiedOpcode}: $detail")
-        case Error.Unsupported(_, detail) => Error.Unsupported(instruction.qualifiedOpcode, detail)
-      }
-    case _ => Right(Vec.empty[VMAssembler.Statement])
+  )(using Scope): Either[Error, Vec[VMAssembler.Statement]] = {
+    def source(instruction: Instruction): VMAssembler.Statement =
+      VMAssembler.Statement.Source(ordinal.unsafe[Long >= 0], text(instruction), order = VMMemoryOrder.of(instruction))
+    statement match {
+      case Statement.Label(label) => Right(Vec(VMAssembler.Statement.Label(label)))
+      case Statement.Instruction(instruction @ Instruction(Form.BrxIdx(index, Operand.Symbol(table)), _, guard)) =>
+        indexedBranch(index, table, guard, tables).map(branch => Vec(source(instruction), branch))
+      case Statement.Instruction(instruction) =>
+        lowerInstruction(instruction).map(source(instruction) +: _).leftMap {
+          case Error.Invalid(detail)        => Error.Invalid(s"${instruction.qualifiedOpcode}: $detail")
+          case Error.Unsupported(_, detail) => Error.Unsupported(instruction.qualifiedOpcode, detail)
+        }
+      case _ => Right(Vec.empty[VMAssembler.Statement])
+    }
   }
 
   private def retarget(
