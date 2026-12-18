@@ -22,6 +22,7 @@
 
 #include "gemstone/platform.hpp"
 
+#include "protection.hpp"
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/mman.h>
@@ -40,17 +41,6 @@ namespace gemstone::platform {
 namespace {
 
 int nativeDescriptor(Socket socket) { return static_cast<int>(socket); }
-
-int nativeProtection(Protection protection) {
-  switch (protection) {
-    case Protection::None: return PROT_NONE;
-    case Protection::Read: return PROT_READ;
-    case Protection::Write: return PROT_WRITE;
-    case Protection::ReadWrite: return PROT_READ | PROT_WRITE;
-    case Protection::Execute: return PROT_EXEC;
-  }
-  return PROT_NONE;
-}
 
 constexpr size_t SocketPathLimit = 100;
 

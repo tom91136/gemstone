@@ -21,6 +21,7 @@
 #include "gemstone/platform.hpp"
 
 #include "process_identity.hpp"
+#include "protection.hpp"
 #include "text.hpp"
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -52,17 +53,6 @@ bool parse(const std::string &line, Mapping &mapping) {
   mapping.writable = text.substr(space + 1, 4).contains('w');
   mapping.line = line;
   return true;
-}
-
-int nativeProtection(Protection protection) {
-  switch (protection) {
-    case Protection::None: return PROT_NONE;
-    case Protection::Read: return PROT_READ;
-    case Protection::Write: return PROT_WRITE;
-    case Protection::ReadWrite: return PROT_READ | PROT_WRITE;
-    case Protection::Execute: return PROT_EXEC;
-  }
-  return PROT_NONE;
 }
 
 // True when a limit on the address space, rather than the task's address limit, is what refuses one more page.
