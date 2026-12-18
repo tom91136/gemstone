@@ -492,7 +492,7 @@ private[spirv] object VulkanCheck {
             )
         }
       case VulkanPredicate.InputAttachmentStorageClass =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, target, decoration, _)
               if decoration == Decoration.InputAttachmentIndex.toLong &&
                 !associatedVariables(facts, target).exists(_.storageClass == StorageClass.UniformConstant.toLong) =>
@@ -844,7 +844,7 @@ private[spirv] object VulkanCheck {
         }
       case VulkanPredicate.PerVertexInput =>
         val fragmentIds = interfaceIds(facts, ExecutionModel.Fragment.toLong)
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, target, decoration, _)
               if decoration == Decoration.PerVertexKHR.toLong &&
                 !associatedVariables(facts, target).exists(variable =>
@@ -1193,7 +1193,7 @@ private[spirv] object VulkanCheck {
 
     private def feature(p: FeaturePredicate, facts: VulkanFacts): Vec[Finding] = p match {
       case VulkanPredicate.BuiltInAllowed(values) =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, _, decoration, parameters)
               if decoration == Decoration.BuiltIn.toLong && parameters.nonEmpty && !values.contains(parameters.head) =>
             Finding(instruction, s"BuiltIn ${parameters.head} is not listed in Built-In Variables")
@@ -1219,14 +1219,14 @@ private[spirv] object VulkanCheck {
           }
           .distinct
       case VulkanPredicate.FPRoundingModeAllowed(values) =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, _, decoration, parameters)
               if decoration == Decoration.FPRoundingMode.toLong && parameters.nonEmpty &&
                 !values.contains(parameters.head) =>
             Finding(instruction, "FPRoundingMode must be round-to-nearest-even or round-towards-zero")
         }
       case VulkanPredicate.InvariantStorage =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, target, decoration, _)
               if decoration == Decoration.Invariant.toLong &&
                 !associatedVariables(facts, target).exists(variable =>
@@ -1352,12 +1352,12 @@ private[spirv] object VulkanCheck {
             Finding(instruction, s"OpTypeImage must not have a Dim operand of ${imageDimName(Operand.unsigned(dim))}")
         }
       case VulkanPredicate.DecorationForbidden(values) =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, _, decoration, _) if values.contains(decoration) =>
             Finding(instruction, s"decoration ${decorationName(decoration)} is not allowed in Vulkan")
         }
       case VulkanPredicate.DecorationStorageClass(decorations, storageClasses) =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, target, decoration, _)
               if decorations.contains(decoration) && !associatedVariables(facts, target).exists(variable =>
                 storageClasses.contains(variable.storageClass)
@@ -1371,7 +1371,7 @@ private[spirv] object VulkanCheck {
         val ids = interfaceIds(facts, model)
         if (ids.isEmpty) Vec.empty[Finding]
         else
-          decorationRows(facts).collect {
+          facts.decorationRows.collect {
             case (instruction, target, decoration, _)
                 if decorations.contains(decoration) && associatedVariables(facts, target).exists(variable =>
                   ids.contains(variable.id) && variable.storageClass == storageClass
@@ -1411,7 +1411,7 @@ private[spirv] object VulkanCheck {
           else Vec.empty[Finding]
         }
       case VulkanPredicate.ComponentAtMost(limit) =>
-        decorationRows(facts).collect {
+        facts.decorationRows.collect {
           case (instruction, _, decoration, parameters)
               if decoration == Decoration.Component.toLong && parameters.headOption.exists(_ > limit) =>
             Finding(instruction, s"Component must not be greater than $limit")
@@ -1864,7 +1864,7 @@ private[spirv] object VulkanCheck {
           case _ => Vec.empty[Finding]
         }
       case VulkanPredicate.ViewportRelativeDecoration(models) =>
-        decorationRows(facts).flatMap { case (instruction, target, decoration, _) =>
+        facts.decorationRows.flatMap { case (instruction, target, decoration, _) =>
           if (decoration != Decoration.ViewportRelativeNV.toLong) Vec.empty[Finding]
           else
             facts.variable(target) match {
@@ -1887,7 +1887,7 @@ private[spirv] object VulkanCheck {
             }
         }
       case VulkanPredicate.ViewportRelativeCompanion(companions) =>
-        val relative = decorationRows(facts).collect {
+        val relative = facts.decorationRows.collect {
           case (instruction, target, decoration, _) if decoration == Decoration.ViewportRelativeNV.toLong =>
             (instruction, target)
         }
@@ -2008,19 +2008,6 @@ private[spirv] object VulkanCheck {
 
     private def workGroupSize(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Option[(Long, Long, Long)] =
       facts.entryPointModes(entry.function).flatMap(mode => sizeOfMode(facts, mode)).headOption
-
-    private def decorationRows(facts: VulkanFacts): Vec[(Int, Int, Long, Vec[Long])] = {
-      val rows = Vec.newBuilder[(Int, Int, Long, Vec[Long])]
-      (0 until facts.facts.idBound).foreach { id =>
-        if (!facts.decorationGroups.contains(id)) {
-          val instruction = facts.facts.definitions(id)
-          facts.facts.decorations.of(id).foreach(applied =>
-            rows += ((instruction, id, applied.decoration, applied.parameters))
-          )
-        }
-      }
-      rows.result()
-    }
 
     private def associatedVariables(facts: VulkanFacts, id: Int): Vec[VulkanFacts.Variable] =
       facts.variables.filter(variable =>

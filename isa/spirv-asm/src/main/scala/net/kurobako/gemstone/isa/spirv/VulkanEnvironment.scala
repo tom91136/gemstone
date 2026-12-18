@@ -19,6 +19,22 @@ private[spirv] final class VulkanFacts private (
   val decorationGroups: Set[Int] =
     facts.instructions.collect { case Instruction.DecorationGroup(dest) => Operand.id(dest) }.toSet
 
+  /** Every decoration applied to an id that is not a decoration group: the instruction defining the id, the id, the
+    * decoration and its parameters.
+    */
+  lazy val decorationRows: Vec[(Int, Int, Long, Vec[Long])] = {
+    val rows = Vec.newBuilder[(Int, Int, Long, Vec[Long])]
+    (0 until facts.idBound).foreach { id =>
+      if (!decorationGroups.contains(id)) {
+        val instruction = facts.definitions(id)
+        facts.decorations.of(id).foreach(applied =>
+          rows += ((instruction, id, applied.decoration, applied.parameters))
+        )
+      }
+    }
+    rows.result()
+  }
+
   def hasDecoration(id: Int, decoration: Long): Boolean = facts.decorations.has(id, decoration)
 
   def typeOf(id: Int): SPIRVType = facts.typeOf(id)
