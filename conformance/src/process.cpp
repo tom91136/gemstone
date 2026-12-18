@@ -424,11 +424,14 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
   bool open[2]{true, true};
   std::array<uint8_t, 4096> buffer{};
   bool expired = false;
+  const auto streamOf = [](int stream) {
+    return stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error;
+  };
   const auto closeStreams = [&] {
     for (int stream = 0; stream < 2; ++stream)
       if (open[stream]) {
         open[stream] = false;
-        child.closeStream(stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error);
+        child.closeStream(streamOf(stream));
       }
   };
   const auto consume = [&](int timeoutMilliseconds) {
@@ -439,13 +442,12 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
     }
     for (int stream = 0; stream < 2; ++stream) {
       if (!open[stream] || !(stream == 0 ? ready.output : ready.error)) continue;
-      const auto read =
-          child.read(stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error, buffer.data(), buffer.size());
+      const auto read = child.read(streamOf(stream), buffer.data(), buffer.size());
       if (read > 0) {
         (stream == 0 ? stdoutSink : stderrSink).write(buffer.data(), static_cast<size_t>(read));
       } else if (read == 0) {
         open[stream] = false;
-        child.closeStream(stream == 0 ? process::Child::Stream::Output : process::Child::Stream::Error);
+        child.closeStream(streamOf(stream));
       }
     }
   };
