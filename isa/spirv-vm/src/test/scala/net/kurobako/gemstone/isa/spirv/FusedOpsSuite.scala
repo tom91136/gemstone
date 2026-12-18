@@ -72,8 +72,10 @@ class FusedOpsSuite extends Suite {
     writeWords(backing, out, 0, 5L, 7L)
     class Deferring extends ForwardingMemory(backing) {
       private val pending                                = mutable.Set.empty[Long]
+      private val ready                                  = mutable.Set.empty[Long]
       override def defersHostReads: Boolean              = true
       override def flushHostReads(): Either[Fault, Unit] = {
+        val _ = ready.addAll(pending)
         pending.clear()
         Right(())
       }
@@ -85,11 +87,9 @@ class FusedOpsSuite extends Suite {
           size: Int >= 0,
           since: Long
       ): AddressSpace.ReadResult[Vec[Byte]] =
-        if (offset.raw == 0L || pending.contains(offset)) {
-          pending -= offset
-          backing.read(region, offset, size)
-        } else {
-          pending += offset
+        if (offset.raw == 0L || ready.contains(offset)) backing.read(region, offset, size)
+        else {
+          val _ = pending.add(offset)
           Left(AddressSpace.Pending)
         }
       override def readValueDeferred(
@@ -106,7 +106,8 @@ class FusedOpsSuite extends Suite {
       execute(loaded(pairs), task("pairs", Vec(buffer(out)), local = Dimensions(2, 1, 1)), Deferring()),
       Right(())
     )
-    assertEquals(words(backing, out, offset = 0, count = 2), Vec(5L, 7L))
+    // the loop decrements each word to zero once its deferred read has been served
+    assertEquals(words(backing, out, offset = 0, count = 2), Vec(0L, 0L))
   }
 
   private def profile(
