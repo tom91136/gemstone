@@ -174,7 +174,8 @@ private object DualIssueCodec {
       val literal = dual.literal.map(OperandCodec.Literal(_))
       def half(side: Side, candidates: Vec[(Opcode, Metadata.Encoding)]): Option[Instruction] =
         candidates.headOption.flatMap { case (definition, encoding) =>
-          operands(encoding, side).operands.filterNot(_.implicitOperand).traverse { info =>
+          val schema = operands(encoding, side).operands.filterNot(_.implicitOperand)
+          schema.traverse { info =>
             info.field.flatMap { field =>
               val raw = dual(field).toInt
               if (field == EncodingField.LITERAL) literal.map(value => Operand.IntegerLiteral(BigInt(value.value), 16))
@@ -197,7 +198,6 @@ private object DualIssueCodec {
               else OperandCodec.decode(raw, info.copy(field = Some(EncodingField.SSRC0)), literal, code.target)
             }
           }.flatMap { args =>
-            val schema = operands(encoding, side).operands.filterNot(_.implicitOperand)
             val signs  = if (format == EncodingFormat.VOPD3XY) dual(side.negate) else 0L
             val signed = schema.zip(args).map { (info, arg) =>
               val index = info.field.fold(-1)(side.sources.indexOf(_))
