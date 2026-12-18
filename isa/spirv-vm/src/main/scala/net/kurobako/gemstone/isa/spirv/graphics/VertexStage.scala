@@ -15,12 +15,11 @@ private object VertexStage {
     val integer = format.encoding == GraphicsVertexEncoding.Uint || format.encoding == GraphicsVertexEncoding.Sint
     val result  = Array(0, 0, 0, if (integer) 1 else bits(1f))
     format.widths.zipWithIndex.foreach { (widthValue, lane) =>
-      val offset  = format.widths.take(lane).foldLeft(0)((sum, width) => sum + width)
-      val bounded = widthValue.refine[Int in 1 ~ 32].fold(
+      val offset = format.widths.take(lane).foldLeft(0)((sum, width) => sum + width)
+      val width  = widthValue.refine[Int in 1 ~ 32].fold(
         _ => throw IllegalArgumentException("invalid vertex format"),
         identity
       )
-      val width = bounded
       require(lane < 4, "invalid vertex format")
       val raw = if (width.raw % 8 == 0)
         (0 until width.raw / 8).foldLeft(0)((value, byte) => value | ((source(offset / 8 + byte) & 255) << (8 * byte)))
@@ -29,7 +28,7 @@ private object VertexStage {
       val decoded = format.encoding match {
         case GraphicsVertexEncoding.Uint  => raw
         case GraphicsVertexEncoding.Sint  => signed
-        case GraphicsVertexEncoding.Unorm => bits(Normalised.decodeUnsigned(raw.toLong, bounded).toFloat)
+        case GraphicsVertexEncoding.Unorm => bits(Normalised.decodeUnsigned(raw.toLong, width).toFloat)
         case GraphicsVertexEncoding.Snorm =>
           val signedWidth =
             width.refine[Int in 2 ~ 32].fold(
