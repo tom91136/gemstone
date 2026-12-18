@@ -12,11 +12,10 @@ import scala.util.Using
 class PacingSuite extends Suite {
   private val Settle = 50L
 
-  private def stepping(pace: => Pace, count: Int, steps: AtomicInteger = AtomicInteger()): (Thread, AtomicInteger) = {
+  private def stepping(pace: Pace, count: Int, steps: AtomicInteger = AtomicInteger()): (Thread, AtomicInteger) = {
     val thread = Thread { () =>
-      val paced = pace
       (0 until count).foreach { _ =>
-        paced.step()
+        pace.step()
         val _ = steps.incrementAndGet()
       }
     }
@@ -51,6 +50,17 @@ class PacingSuite extends Suite {
     val ahead = steps.get()
     assert(ahead <= Pacing.Skew + 1, ahead)
     assert(leader.isAlive)
+    (0 until 1000).foreach(_ => slowest.step())
+    assert(finished(leader))
+    assertEquals(steps.get(), 1000)
+  }
+
+  test("a leader that registers before the slowest runs finishes even when its thread starts late") {
+    val pacing = Pacing(2)
+    pacing.engage()
+    val slowest = pacing.join()
+    // The leader's thread takes a while to start; registering the group must not depend on that thread.
+    val (leader, steps) = stepping({ Thread.sleep(100L); pacing.join() }, 1000)
     (0 until 1000).foreach(_ => slowest.step())
     assert(finished(leader))
     assertEquals(steps.get(), 1000)
