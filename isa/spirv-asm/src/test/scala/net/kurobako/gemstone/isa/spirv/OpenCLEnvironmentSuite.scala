@@ -30,27 +30,7 @@ class OpenCLEnvironmentSuite extends Suite {
          |OpFunctionEnd""".stripMargin
     )
 
-  private def rule(issue: Validation.Issue): String = issue match {
-    case Validation.Issue.InvalidRule(violation)    => violation.rule
-    case Validation.Issue.InvalidOperand(violation) => violation.rule
-    case _                                          => ""
-  }
-
-  private def tolerated(module: Module, expected: String)(using munit.Location): Unit = {
-    val environment = Validation.Environment.OpenCLCompute
-    val compatible  = Validation.check(module, environment, Validation.Policy.Compatible)
-    assertEquals(compatible.outcome, ValidationOutcome.Accepted)
-    assert(
-      compatible.warnings.exists(rule(_) == expected),
-      compatible.warnings.map(_.message).mkString("; ")
-    )
-    Validation.check(module, environment, Validation.Policy.Strict) match {
-      case Validation.Report(ValidationOutcome.Rejected(issues), warnings, _) =>
-        assert(issues.exists(rule(_) == expected), issues.map(_.message).mkString("; "))
-        assert(warnings.isEmpty, warnings.map(_.message).mkString("; "))
-      case other => fail(s"expected rejection, found ${other.outcome}")
-    }
-  }
+  private val openCL = Validation.Environment.OpenCLCompute
 
   test("a valid OpenCL kernel has no warnings") {
     val report = Validation.check(
@@ -63,7 +43,7 @@ class OpenCLEnvironmentSuite extends Suite {
   }
 
   test("a signed integer type warns by default and is rejected in strict mode") {
-    tolerated(module(types = "%sint = OpTypeInt 32 1"), "OpTypeInt.Signedness.OpenCL")
+    tolerated(module(types = "%sint = OpTypeInt 32 1"), openCL, "OpTypeInt.Signedness.OpenCL")
   }
 
   test("an arbitrary precision capability allows a non-byte integer width") {
@@ -98,7 +78,7 @@ class OpenCLEnvironmentSuite extends Suite {
   }
 
   test("a non-zero image Sampled operand warns by default and is rejected in strict mode") {
-    tolerated(module(types = "%img = OpTypeImage %void 2D 0 0 0 1 Unknown"), "OpTypeImage.Sampled.OpenCL")
+    tolerated(module(types = "%img = OpTypeImage %void 2D 0 0 0 1 Unknown"), openCL, "OpTypeImage.Sampled.OpenCL")
   }
 
   test("the relaxed printf extension allows another address space for format") {
@@ -139,6 +119,7 @@ class OpenCLEnvironmentSuite extends Suite {
         types = "%ucptr = OpTypePointer UniformConstant %uint",
         body = "%ucval = OpUndef %ucptr\n%added = OpAtomicIAdd %uint %ucval %scope %sem %one"
       ),
+      openCL,
       "OpAtomicIAdd.Pointer.OpenCL"
     )
   }

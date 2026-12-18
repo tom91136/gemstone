@@ -83,31 +83,6 @@ class ValidationPolicySuite extends Suite {
        |OpFunctionEnd""".stripMargin
   )
 
-  private def rule(issue: Validation.Issue): String = issue match {
-    case Validation.Issue.InvalidRule(violation)    => violation.rule
-    case Validation.Issue.InvalidOperand(violation) => violation.rule
-    case _                                          => ""
-  }
-
-  private def tolerated(
-      module: Module,
-      environment: Validation.Environment,
-      expected: String
-  )(using munit.Location): Unit = {
-    val compatible = Validation.check(module, environment, Validation.Policy.Compatible)
-    assertEquals(compatible.outcome, ValidationOutcome.Accepted)
-    assert(
-      compatible.warnings.exists(rule(_) == expected),
-      compatible.warnings.map(_.message).mkString("; ")
-    )
-    Validation.check(module, environment, Validation.Policy.Strict) match {
-      case Validation.Report(ValidationOutcome.Rejected(issues), warnings, _) =>
-        assert(issues.exists(rule(_) == expected), issues.map(_.message).mkString("; "))
-        assert(warnings.isEmpty, warnings.map(_.message).mkString("; "))
-      case other => fail(s"expected rejection, found ${other.outcome}")
-    }
-  }
-
   test("a forward reference drivers run is a warning by default and rejected in strict mode") {
     tolerated(forwardReference, Validation.Environment.OpenCLCompute, "L0.id.forward")
   }

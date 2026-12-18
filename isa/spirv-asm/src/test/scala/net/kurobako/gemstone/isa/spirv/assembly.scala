@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import munit.Location
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.isa.*
 
 /** SPIR-V test scaffolding for assembling and inspecting modules without executing them. */
 private object assembly extends munit.Assertions {
@@ -50,6 +51,29 @@ private object assembly extends munit.Assertions {
     else if (models.contains(ExecutionModel.GLCompute)) Validation.Environment.VulkanCompute
     else if (models.nonEmpty) Validation.Environment.VulkanGraphics
     else Validation.Environment.OpenCLLibrary
+  }
+
+  /** The rule an issue breaks, for a rule or an operand violation. */
+  def rule(issue: Validation.Issue): String = issue match {
+    case Validation.Issue.InvalidRule(violation)    => violation.rule
+    case Validation.Issue.InvalidOperand(violation) => violation.rule
+    case _                                          => ""
+  }
+
+  /** Asserts that `expected` is a warning under the compatible policy and a rejection under the strict one. */
+  def tolerated(module: Module, environment: Validation.Environment, expected: String)(using Location): Unit = {
+    val compatible = Validation.check(module, environment, Validation.Policy.Compatible)
+    assertEquals(compatible.outcome, ValidationOutcome.Accepted)
+    assert(
+      compatible.warnings.exists(rule(_) == expected),
+      compatible.warnings.map(_.message).mkString("; ")
+    )
+    Validation.check(module, environment, Validation.Policy.Strict) match {
+      case Validation.Report(ValidationOutcome.Rejected(issues), warnings, _) =>
+        assert(issues.exists(rule(_) == expected), issues.map(_.message).mkString("; "))
+        assert(warnings.isEmpty, warnings.map(_.message).mkString("; "))
+      case other => fail(s"expected rejection, found ${other.outcome}")
+    }
   }
 
   /** Raw operands, only for modules that the assembler cannot express. */
