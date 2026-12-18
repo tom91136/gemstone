@@ -48,9 +48,8 @@ object NvidiaTensorMemory {
       seed: Long,
       memory: AddressSpace
   ): Either[String, Vec[Long]] = {
-    val named               = parameters.map(_._1).zip(inputs).toMap
-    def input(name: String) = named.getOrElse(name, 0L)
-    val enable              = input("enableInputD")
+    val input  = bind(parameters, inputs)
+    val enable = input("enableInputD")
     (for {
       bits <- multiply.descriptor match {
         case VMIR.Value.Immediate(value) => Right(value)

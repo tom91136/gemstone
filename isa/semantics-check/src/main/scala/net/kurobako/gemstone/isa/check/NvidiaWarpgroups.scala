@@ -50,8 +50,7 @@ object NvidiaWarpgroups {
       memory: AddressSpace
   ): Either[String, Vec[Long]] = {
     val product                                   = operation.product
-    val named                                     = parameters.map(_._1).zip(inputs).toMap
-    def input(name: String)                       = named.getOrElse(name, 0L)
+    val input                                     = bind(parameters, inputs)
     val n                                         = product.d.columns.raw
     val k                                         = product.b.rows.raw
     val depth                                     = product.a.columns.raw

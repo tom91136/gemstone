@@ -1,9 +1,11 @@
 package net.kurobako.gemstone.isa.check
 
 import net.kurobako.gemstone.binary.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.VMIR
 import net.kurobako.gemstone.isa.nvidia.VMIR.Matrix.*
+import net.kurobako.gemstone.semantics.render.Type
 
 object NvidiaElements {
   extension (element: Element) {
@@ -15,6 +17,12 @@ object NvidiaElements {
       case Element.E2M1Byte            => (code & 0xfL) << 2
       case _                           => Bits.truncate(code, element.bits.widen)
     }
+  }
+
+  /** `parameters` bound to `inputs` by name, zero where a name is not bound. */
+  def bind(parameters: Vec[(String, Type)], inputs: Vec[Long]): String => Long = {
+    val named = parameters.map(_._1).zip(inputs).toMap
+    name => named.getOrElse(name, 0L)
   }
 
   /** The selector of a sparsity descriptor, zero when it is not a literal. */

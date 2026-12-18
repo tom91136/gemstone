@@ -41,9 +41,8 @@ object NvidiaMatrices {
       seed: Long,
       memory: AddressSpace
   ): Either[String, Vec[Long]] = {
-    val named               = parameters.map(_._1).zip(inputs).toMap
-    def input(name: String) = named.getOrElse(name, 0L)
-    val d                   = multiply.d
+    val input = bind(parameters, inputs)
+    val d     = multiply.d
     // a stepped HMMA.884 reads C in only some registers and zeros the rest, so only those elements are defined
     val shared                   = multiply.addend.diff(multiply.addend.distinct).toSet
     val (partition, row, column) =
