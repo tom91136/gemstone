@@ -317,3 +317,21 @@ design.
   only lever with a plausible path past 7 times.
 - Which programs matter: `mlp` is the smallest and needs 7 times; `heun` and the `blas-*` ones need far
   more, so a plan that reaches `mlp` may still leave seven red.
+
+## Results
+
+Measured with the fixed-budget method: `heun` from the HeCBench SYCL artifact through the emulated Level Zero
+device, one case per run, 8 worker threads, on an exclusive 3900x node, with the base and head trees built
+side by side on that node. Each run executes the same heun program (it ends with the program's own device-lost
+failure after about 300 s, not a time limit), so the time is the measure. A pair is one base run and one head
+run, alternating their order; the ratio is base time / head time, so above 1 means the head is faster.
+
+| step | pairs | mean ratio | 95% interval | verdict |
+| --- | --- | --- | --- | --- |
+| B1 incremental censuses (e7afcf7be against b800467bf), wall | 10 | 1.086 | [1.055, 1.117] | kept |
+| B1 incremental censuses, CPU (user+sys of the process tree) | 10 | 1.023 | [0.984, 1.062] | inside noise |
+
+Every pair favoured B1 on wall time (10 of 10). The CPU-time ratio moves less because the change removes
+lock settling and the waiting around it rather than arithmetic; the wall time is the primary measure and its
+interval excludes 1.0.
+
