@@ -72,7 +72,6 @@ template <class Map> bool overlaps(const Map &entries, uintptr_t address, size_t
   return next != entries.begin() && std::prev(next)->first + std::prev(next)->second.size > address;
 }
 
-// The first boundary at or after `address` that a range may not cross.
 template <class Map> uintptr_t limitAt(const Map &entries, uintptr_t address, uintptr_t limit) {
   const auto next = entries.upper_bound(address);
   if (next != entries.end()) limit = std::min(limit, next->first);

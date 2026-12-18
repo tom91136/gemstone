@@ -3968,7 +3968,6 @@ cl_int copyMappedRows(const std::shared_ptr<_cl_mem> &mem, const BufferMapping &
                 : writeAllocationRectangle(mem->allocation, rectangle, mapping.pointer, rows.hostRow, rows.hostSlice);
 }
 
-// A successful unmap drops the mapping; a failed one leaves it usable again.
 template <class Mappings>
 void finishUnmapping(Mappings &mappings, uintptr_t key, const std::shared_ptr<BufferMapping> &mapping, cl_int status) {
   std::scoped_lock const lock(allocationsMutex);

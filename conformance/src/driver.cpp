@@ -76,7 +76,6 @@ struct TestProgram {
   std::string format;
   uint32_t memoryMegabytes = 0;
 };
-// The kind of inventory and output a test program has, from the format its manifest names.
 struct CaseFormat {
   bool gtest, deqp, hecbench, listed;
   static CaseFormat of(std::string_view format) {
