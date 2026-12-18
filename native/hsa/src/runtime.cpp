@@ -1762,6 +1762,11 @@ namespace {
 
 enum class SignalUpdate { Add, And, Or, Xor };
 
+void publishSignal(RuntimeState &runtime, Signal &signal, hsa_signal_value_t value) {
+  if (signal.doorbell) __atomic_store_n(signal.doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
+  runtime.asyncChanged.notify_all();
+}
+
 hsa_signal_value_t updateSignal(hsa_signal_t signal, hsa_signal_value_t value, SignalUpdate operation) {
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
@@ -1775,8 +1780,7 @@ hsa_signal_value_t updateSignal(hsa_signal_t signal, hsa_signal_value_t value, S
     case SignalUpdate::Xor: previous = __atomic_fetch_xor(&target->value, value, __ATOMIC_SEQ_CST); break;
   }
   const auto current = __atomic_load_n(&target->value, __ATOMIC_RELAXED);
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(current), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, current);
   return previous;
 }
 
@@ -1788,8 +1792,7 @@ hsa_signal_value_t compareExchangeSignal(hsa_signal_t signal, hsa_signal_value_t
   auto observed = expected;
   __atomic_compare_exchange_n(&target->value, &observed, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
   const auto current = __atomic_load_n(&target->value, __ATOMIC_RELAXED);
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(current), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, current);
   return observed;
 }
 
@@ -1799,8 +1802,7 @@ hsa_signal_value_t exchangeSignal(hsa_signal_t signal, hsa_signal_value_t value)
   const auto target = findSignal(runtime, signal);
   if (!target) return 0;
   const auto previous = __atomic_exchange_n(&target->value, value, __ATOMIC_SEQ_CST);
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, value);
   return previous;
 }
 
@@ -1872,8 +1874,7 @@ extern "C" void hsa_signal_store_relaxed(hsa_signal_t signal, hsa_signal_value_t
   const auto target = findSignal(runtime, signal);
   if (!target) return;
   __atomic_store_n(&target->value, value, __ATOMIC_RELAXED);
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, value);
 }
 
 extern "C" void hsa_signal_store_screlease(hsa_signal_t signal, hsa_signal_value_t value) {
@@ -1886,8 +1887,7 @@ extern "C" void hsa_signal_store_screlease(hsa_signal_t signal, hsa_signal_value
                  target ? static_cast<void *>(target->doorbell) : nullptr);
   if (!target) return;
   __atomic_store_n(&target->value, value, __ATOMIC_RELEASE);
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, value);
 }
 
 extern "C" void hsa_signal_subtract_screlease(hsa_signal_t signal, hsa_signal_value_t value) {
@@ -1896,8 +1896,7 @@ extern "C" void hsa_signal_subtract_screlease(hsa_signal_t signal, hsa_signal_va
   const auto target = findSignal(runtime, signal);
   if (!target) return;
   const auto result = __atomic_fetch_sub(&target->value, value, __ATOMIC_RELEASE) - value;
-  if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(result), __ATOMIC_RELEASE);
-  runtime.asyncChanged.notify_all();
+  publishSignal(runtime, *target, result);
 }
 
 #define GEMSTONE_SIGNAL_SUBTRACT(name)                                                                                                     \
