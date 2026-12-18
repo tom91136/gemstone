@@ -230,17 +230,11 @@ object ControlWords {
     case _                                    => false
   }
 
-  private def delayInstruction(immediate: Int): Either[String, Instruction] =
+  private def controlInstruction(mnemonic: String, immediate: Int): Either[String, Instruction] =
     Instruction
-      .decode(DelayAlu, Vec(Operand.IntegerLiteral(BigInt(immediate), 10)))
+      .decode(mnemonic, Vec(Operand.IntegerLiteral(BigInt(immediate), 10)))
       .left
-      .map(error => s"$DelayAlu $immediate: $error")
-
-  private def nopInstruction(count: Int): Either[String, Instruction] =
-    Instruction
-      .decode(Nop, Vec(Operand.IntegerLiteral(BigInt(count), 10)))
-      .left
-      .map(error => s"$Nop $count: $error")
+      .map(error => s"$mnemonic $immediate: $error")
 
   private def units(operand: Operand): Vector[String] = operand match {
     case Operand.Register(RegisterFile.Scalar, first, last)         => (first to last).map(index => s"s$index").toVector
@@ -508,7 +502,7 @@ object ControlWords {
       case (accumulated, count) =>
         accumulated.flatMap { current =>
           for {
-            instruction <- nopInstruction(count - 1)
+            instruction <- controlInstruction(Nop, count - 1)
             nop         <- describe(Program.Statement.Instruction(instruction), target)
             emitted = nop.copy(cycles = count)
           } yield current.copy(
@@ -561,7 +555,7 @@ object ControlWords {
           previous.operands.headOption.collect { case Operand.IntegerLiteral(value, _) => value.toInt } match {
             case Some(last) =>
               val combined = last | (imm << 7) | (skip << 4)
-              delayInstruction(combined).map(delay =>
+              controlInstruction(DelayAlu, combined).map(delay =>
                 Some(state.copy(
                   out = state.out.updated(index, Program.Statement.Instruction(delay)),
                   lastDelayAlu = None
@@ -575,7 +569,7 @@ object ControlWords {
 
   private def create(state: State, imm: Int, pending: Map[String, Delay], sgpr: Option[String])
       : Either[String, State] =
-    delayInstruction(imm).map { delay =>
+    controlInstruction(DelayAlu, imm).map { delay =>
       state.copy(
         out = state.out :+ Program.Statement.Instruction(delay),
         delays = pending,
