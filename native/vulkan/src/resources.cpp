@@ -547,8 +547,8 @@ bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
   SubmissionResources submission(rpcExecutionMutex, execution.device ? execution.device->physicalOrdinal : 0);
   const auto program = submission.load(pipeline.image);
   if (!program) return false;
-  return launchShader(submission, pipeline, *program, resources, dispatch.pushConstants, dispatch.base, dispatch.x, dispatch.y,
-                      dispatch.z, nullptr);
+  return launchShader(submission, pipeline, *program, resources, dispatch.pushConstants, dispatch.base, dispatch.x, dispatch.y, dispatch.z,
+                      nullptr);
 }
 
 bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) {
@@ -589,8 +589,7 @@ bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) 
   const auto program = submission.load(jobs.front().shader.image);
   if (!program) return false;
   for (auto &job : jobs)
-    if (!launchShader(submission, job.shader, *program, job.resources, dispatch.pushConstants, {}, 1, 1, 1, &job.payloads))
-      return false;
+    if (!launchShader(submission, job.shader, *program, job.resources, dispatch.pushConstants, {}, 1, 1, 1, &job.payloads)) return false;
   return true;
 }
 } // namespace gemstone::vulkan
