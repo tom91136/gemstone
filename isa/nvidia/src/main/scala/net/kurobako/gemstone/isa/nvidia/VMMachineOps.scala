@@ -30,7 +30,9 @@ private[isa] object VMMachineOps {
   def eachActive(context: VMContext, lane: WorkgroupLane)(each: WorkgroupLane => Unit): Unit = {
     val base = lane.raw - lane.raw % 32
     val bits = context.active.warpBits(base)
-    (0 until 32).foreach(index => if ((bits & (1L << index)) != 0L) each(WorkgroupLane.fromIndex(base + index)))
+    WarpLane.values.foreach(index =>
+      if ((bits & (1L << index)) != 0L) each(WorkgroupLane.fromIndex(base + index))
+    )
   }
 
   def pcOf(target: Long): Either[Fault, Pc] =

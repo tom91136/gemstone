@@ -79,10 +79,10 @@ private object LaneFaults {
   /** The fault for the first lane in `members` whose predicate is undefined. */
   def undefinedVote(context: VMContext, lane: WorkgroupLane, members: Long, predicate: Predicate): Fault = {
     val warpBase = lane & ~31
-    val index    = (0 until 32).find(index =>
+    val index    = WarpLane.values.find(index =>
       (members & (1L << index)) != 0L &&
         context.lane(WorkgroupLane.fromIndex(warpBase + index)).predicate(predicate).isEmpty
-    ).getOrElse(0)
+    ).getOrElse(0.unsafe[WarpLane])
     context.undefined(WorkgroupLane.fromIndex(warpBase + index), predicate)
   }
 
