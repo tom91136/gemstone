@@ -81,19 +81,9 @@ final class SASSMoves private (
   }
 
   private def effects(sequences: Vec[Vec[DecodedInstruction]]): Vec[Option[Vec[RegisterUse]]] =
-    if (sequences.isEmpty) Vec.empty
-    else {
-      val found = staticUses(placed(sequences.flatten ++ Vec(Exit))).filter(_.size == sequences.map(_.size).sum + 1)
-      found match {
-        case Some(all) =>
-          val ends = sequences.map(_.size).scanLeft(0)(_ + _)
-          sequences.indices.toVec.map(index => Some(all.slice(ends(index), ends(index + 1))))
-        case None if sequences.size == 1 => Vec(None)
-        case None                        =>
-          val (left, right) = sequences.splitAt(sequences.size / 2)
-          effects(left) ++ effects(right)
-      }
-    }
+    Moves.effectsOf(sequences)(candidates =>
+      staticUses(placed(candidates.flatten ++ Vec(Exit))).filter(_.size == candidates.map(_.size).sum + 1)
+    )
 
   private def reoperated(
       source: DecodedInstruction,

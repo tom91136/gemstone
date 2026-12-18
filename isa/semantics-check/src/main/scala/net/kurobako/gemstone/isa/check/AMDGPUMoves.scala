@@ -77,21 +77,11 @@ final class AMDGPUMoves private (
   )
 
   private def effects(sequences: Vec[Vec[Instruction]]): Vec[Option[Vec[RegisterUse]]] =
-    if (sequences.isEmpty) Vec.empty
-    else {
-      val bytes   = sequences.flatten.flatMap(Binary.encode(_, mode).toOption.get)
+    Moves.effectsOf(sequences) { candidates =>
+      val bytes   = candidates.flatten.flatMap(Binary.encode(_, mode).toOption.get)
       val patched = code.replaceKernel(function.unsafe[NonEmpty[String]], bytes ++ end(mode))
-      val found   = patched.toOption.flatMap(value => AMDGPUModel.staticCode(value.image, function).toOption)
-        .map(_._2).filter(_.size == sequences.map(_.size).sum + 1)
-      found match {
-        case Some(all) =>
-          val ends = sequences.map(_.size).scanLeft(0)(_ + _)
-          sequences.indices.toVec.map(index => Some(all.slice(ends(index), ends(index + 1))))
-        case None if sequences.size == 1 => Vec(None)
-        case None                        =>
-          val (left, right) = sequences.splitAt(sequences.size / 2)
-          effects(left) ++ effects(right)
-      }
+      patched.toOption.flatMap(value => AMDGPUModel.staticCode(value.image, function).toOption)
+        .map(_._2).filter(_.size == candidates.map(_.size).sum + 1)
     }
 
   private def sound(used: Vec[RegisterUse]): Boolean = Moves.sound(window, exec, written, used)
@@ -299,14 +289,7 @@ object AMDGPUMoves {
     named <- target.refine[Target].left.map(_.raw)
     found <- AMDGPUModel.staticCode(image, function)
     (_, uses, assembly) = found
-    instructions <- (window.first to window.last).toVector.traverse { index =>
-      Parser.parse(assembly(index)).left.map(_.diagnostic.raw).flatMap(program =>
-        program.statements match {
-          case Vec(Program.Statement.Instruction(instruction)) => Right(instruction)
-          case _                                               => Left(s"not a single instruction: ${assembly(index)}")
-        }
-      )
-    }
+    instructions <- (window.first to window.last).toVector.traverse(index => AMDGPUForms.instruction(assembly(index)))
   } yield {
     val base       = instructions.toVec
     val windowUses = uses.slice(window.first, window.last + 1)

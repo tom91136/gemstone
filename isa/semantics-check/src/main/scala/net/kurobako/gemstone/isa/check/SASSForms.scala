@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import Traversal.each
 import java.util.concurrent.ConcurrentHashMap
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.explorer.*
@@ -13,7 +14,6 @@ import net.kurobako.gemstone.isa.sass.asm.Parser
 import net.kurobako.gemstone.isa.sass.asm.Printer
 import net.kurobako.gemstone.isa.sass.asm.Program
 import net.kurobako.gemstone.semantics.render.*
-import scala.reflect.ClassTag
 
 /** A SASS instruction as the [[Form]] an equivalence check takes, or why it takes none. The definition is the one the
   * instruction's own operands lower to, each register and predicate under its spelling, a 64-bit pair binding both its
@@ -144,11 +144,6 @@ object SASSForms {
     case Predicate() => Some(Vec(name))
     case _           => None
   }
-
-  private def each[A, B: ClassTag](values: Vec[A])(f: A => Either[String, B]): Either[String, Vec[B]] =
-    values.foldLeft[Either[String, Vec[B]]](Right(Vec.empty[B]))((found, value) =>
-      found.flatMap(done => f(value).map(done :+ _))
-    )
 
   private val forms = ConcurrentHashMap[(String, String), Either[String, Form]]()
 

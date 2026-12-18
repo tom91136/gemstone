@@ -1,5 +1,7 @@
 package net.kurobako.gemstone.isa.check
 
+import AMDGPUForms.instruction
+import Traversal.each
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
@@ -84,14 +86,8 @@ object AMDGPUBlockCost {
     timing <- AMDGPUModel.staticTiming(image, function)
   } yield Static(code._1, code._3, timing.map(_.offset), timing.map(_.pipe), timing.map(_.schedule), code._2)
 
-  private def instruction(text: String): Either[String, Instruction] =
-    Parser.parse(text).left.map(_.diagnostic.raw).flatMap(_.statements match {
-      case Vec(Program.Statement.Instruction(value)) => Right(value)
-      case _                                         => Left(s"not a single instruction: $text")
-    })
-
   private def statements(text: Vec[String]): Either[String, Vec[Program.Statement]] =
-    BlockRegion.each(text)(instruction).map(_.map(Program.Statement.Instruction(_)))
+    each(text)(instruction).map(_.map(Program.Statement.Instruction(_)))
 
   private[check] def hazardWaitStates(
       before: Vec[String],
@@ -176,7 +172,7 @@ final class AMDGPUBlockCost private (
     }
     val blocked = found.find(anchor => members(anchor).exists(held) || split(anchor.target))
     blocked.map(anchor => refused(anchor.at)).toLeft(()).flatMap(_ =>
-      BlockRegion.each(found) { anchor =>
+      each(found) { anchor =>
         val at       = anchor.at
         val before   = anchor.target - from(at) - 4
         val distance = move(anchor.target) - move(from(at)) - 4
@@ -307,7 +303,7 @@ final class AMDGPUBlockCost private (
             (),
             s"the loop at ${region.label} has more than one path and no recorded issue counts"
           )
-          _      <- BlockRegion.each(region.order.map(laid.text(_)))(memory(_))
+          _      <- each(region.order.map(laid.text(_)))(memory(_))
           stream <- StaticProfile.stream(function, graph, rows, region.order, occupied)
         } yield stream
       case Launch.Recorded(recorded, _) =>

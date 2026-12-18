@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import Traversal.each
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
@@ -238,19 +239,10 @@ object RewriteSearch {
       s"the window ${window.first}..${window.last} is not inside the block ${block.first}..${block.last}"
     )
     held <-
-      each(found._3.zip(found._2).slice(window.first, window.last + 1))((text, use) => instruction(text).map(_ -> use))
+      each(found._3.zip(found._2).slice(window.first, window.last + 1))((text, use) =>
+        AMDGPUForms.instruction(text).map(_ -> use)
+      )
   } yield new Search(AMDGPU(target), window, held.map(_._1), held.map(_._2), walker(moves), config)
-
-  private def instruction(text: String): Either[String, Instruction] =
-    Parser.parse(text).left.map(_.diagnostic.raw).flatMap(_.statements match {
-      case Vec(Program.Statement.Instruction(value)) => Right(value)
-      case _                                         => Left(s"not a single instruction: $text")
-    })
-
-  private def each[A, B: ClassTag](values: Vec[A])(f: A => Either[String, B]): Either[String, Vec[B]] =
-    values.foldLeft[Either[String, Vec[B]]](Right(Vec.empty[B]))((found, value) =>
-      found.flatMap(done => f(value).map(done :+ _))
-    )
 
   private final class Search[I: ClassTag, H, L <: Lookup](
       val isa: Isa[I, H, L],

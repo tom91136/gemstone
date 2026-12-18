@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import Traversal.each
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
@@ -65,7 +66,7 @@ object LaunchArgument {
   }
 
   def parse(text: String): Either[String, Vec[LaunchArgument]] =
-    BlockRegion.each(text.split(',').toVec)(one)
+    each(text.split(',').toVec)(one)
 
   private def one(text: String): Either[String, LaunchArgument] = text.split(':').toList match {
     case "buffer" :: size :: rest =>

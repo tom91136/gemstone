@@ -31,6 +31,24 @@ private[check] object Moves {
     Option.when(mapped.size == values.size)(mapped.flatten)
   }
 
+  /** The effects of each of `sequences`, searched together first and then by halves, so that one sequence the search
+    * cannot encode does not hide the effects of the others. `search` gives the uses of the whole concatenation, one
+    * more than the sequences hold together, or nothing.
+    */
+  def effectsOf[I](sequences: Vec[Vec[I]])(search: Vec[Vec[I]] => Option[Vec[RegisterUse]])
+      : Vec[Option[Vec[RegisterUse]]] =
+    if (sequences.isEmpty) Vec.empty
+    else
+      search(sequences) match {
+        case Some(all) =>
+          val ends = sequences.map(_.size).scanLeft(0)(_ + _)
+          sequences.indices.toVec.map(index => Some(all.slice(ends(index), ends(index + 1))))
+        case None if sequences.size == 1 => Vec(None)
+        case None                        =>
+          val (left, right) = sequences.splitAt(sequences.size / 2)
+          effectsOf(left)(search) ++ effectsOf(right)(search)
+      }
+
   def unitsOf(use: RegisterUse, names: Vec[String]): Set[String] =
     names.flatMap(name => Liveness.units(name, use.unitsOf(name))).toSet
 

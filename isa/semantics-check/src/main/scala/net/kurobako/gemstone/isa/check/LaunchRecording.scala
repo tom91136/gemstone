@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import Traversal.each
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
@@ -76,7 +77,7 @@ object LaunchRecording {
     metadata <- loaded.program.kernel(name).left.map(_.description.raw)
     explicit = metadata.parameters.take(metadata.explicitParameterCount)
     _ <- Either.cond(explicit.size == values.size, (), s"$name takes ${explicit.size} arguments, not ${values.size}")
-    arguments <- BlockRegion.each(explicit.zip(values).zipWithIndex)((pair, index) =>
+    arguments <- each(explicit.zip(values).zipWithIndex)((pair, index) =>
       argument(loaded.image.language, memory, pair._1, pair._2).left.map(error => s"argument $index of $name: $error")
     )
   } yield arguments

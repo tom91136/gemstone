@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
+import Traversal.each
 import java.util.concurrent.ConcurrentHashMap
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
@@ -7,7 +8,6 @@ import net.kurobako.gemstone.flow.Liveness
 import net.kurobako.gemstone.isa.amdgpu.*
 import net.kurobako.gemstone.isa.amdgpu.asm.*
 import net.kurobako.gemstone.semantics.render.*
-import scala.reflect.ClassTag
 import scala.util.Try
 
 /** An AMDGPU instruction as the [[Form]] an equivalence check takes, or why it takes none. The definition is the one
@@ -100,10 +100,12 @@ object AMDGPUForms {
     case _                                            => None
   }
 
-  private def each[A, B: ClassTag](values: Vec[A])(f: A => Either[String, B]): Either[String, Vec[B]] =
-    values.foldLeft[Either[String, Vec[B]]](Right(Vec.empty[B]))((found, value) =>
-      found.flatMap(done => f(value).map(done :+ _))
-    )
+  /** The one instruction `text` parses to, or why it is not one. */
+  def instruction(text: String): Either[String, Instruction] =
+    Parser.parse(text).left.map(_.diagnostic.raw).flatMap(_.statements match {
+      case Vec(Program.Statement.Instruction(value)) => Right(value)
+      case _                                         => Left(s"not a single instruction: $text")
+    })
 
   private def form(target: Target, instruction: Instruction): Either[String, Form] = {
     val own      = Printer.render(instruction)
