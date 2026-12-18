@@ -1745,7 +1745,7 @@ private object VMInterpreter {
         }
       }
       fault.fold {
-        val dwords = (layout.bits * layout.elements + 31) / 32
+        val dwords = layout.dwords
         val bits   = layout.bits
         val mask   = (1L << bits) - 1L
         foreachActive { lane =>

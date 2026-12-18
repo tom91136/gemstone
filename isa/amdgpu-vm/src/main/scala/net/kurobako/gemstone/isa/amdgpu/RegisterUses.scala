@@ -492,7 +492,7 @@ private object RegisterUses {
       case i: Instruction.GlobalWaveSync => use(vector(i.data, 1, i.bank), Unused)
       case i: Instruction.LoadTranspose  =>
         val where = address(i.address)
-        access(where, where, vector(i.dest, (i.layout.bits * i.layout.elements + 31) / 32))
+        access(where, where, vector(i.dest, i.layout.dwords))
       case i: Instruction.LoadPair =>
         val where = vector(i.address)
         access(where, where, vector(i.dest, 2 * words(i.bytes), i.bank))

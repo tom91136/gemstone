@@ -647,6 +647,9 @@ private object VMIR {
     /** The bytes each lane reads. */
     def bytes: Int = bits * elements / 8
 
+    /** The dwords each lane reads. */
+    def dwords: Int = (bytes + 3) / 4
+
     /** Whether the lane map is known for wave32 alone, as GFX12's is. */
     def wave32: Boolean = this == Blocks16 || this == InterleavedBytes
 

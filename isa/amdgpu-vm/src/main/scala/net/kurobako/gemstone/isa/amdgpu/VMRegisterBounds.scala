@@ -60,7 +60,7 @@ private object VMRegisterBounds {
         }
       case i: Instruction.VMove64       => span(i.dest, 2) && source(i.src)
       case i: Instruction.LoadTranspose =>
-        span(i.dest, (i.layout.bits * i.layout.elements + 31) / 32) && address(i.address)
+        span(i.dest, i.layout.dwords) && address(i.address)
       case i: Instruction.VScaledConvert =>
         val dwords = i.conversion.dwords
         span(i.dest, dwords.dest) && source(i.srcA, math.max(dwords.a, 1)) && source(i.srcB, math.max(dwords.b, 1)) &&
