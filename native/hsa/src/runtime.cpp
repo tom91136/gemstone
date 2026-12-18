@@ -59,7 +59,7 @@
 #include <environment_keys.hpp>
 #include <sys/stat.h>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <io.h>
 #endif
 
@@ -1745,7 +1745,7 @@ namespace {
 
 enum class SignalUpdate { Add, And, Or, Xor };
 
-void publishSignal(RuntimeState &runtime, Signal &signal, hsa_signal_value_t value) {
+void publishSignal(RuntimeState &runtime, const Signal &signal, hsa_signal_value_t value) {
   if (signal.doorbell) __atomic_store_n(signal.doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
   runtime.asyncChanged.notify_all();
 }
@@ -2100,7 +2100,8 @@ extern "C" uint64_t hsa_queue_add_write_index_relaxed(const hsa_queue_t *queue, 
   const uint64_t previous = __atomic_fetch_add(found->second->aql->writeIndex(), value, __ATOMIC_RELAXED);
   if (tracePackets())
     std::fprintf(stderr, "Gemstone HSA queue reserve queue=%p found=1 previous=%llu next=%llu write=%p\n", static_cast<const void *>(queue),
-                 static_cast<unsigned long long>(previous), static_cast<unsigned long long>(previous + value),
+                 static_cast<unsigned long long>(previous),
+                 static_cast<unsigned long long>(previous) + static_cast<unsigned long long>(value),
                  static_cast<void *>(found->second->aql->writeIndex()));
   return previous;
 }
@@ -2185,11 +2186,11 @@ std::optional<std::string> imageModule(const void *image) {
 }
 
 std::optional<std::string> fileSource(int file) {
-#if defined(__APPLE__)
+#ifdef __APPLE__
   std::array<char, 4096> path{};
   if (fcntl(file, F_GETPATH, path.data()) != 0) return std::nullopt;
   return std::string(path.data());
-#elif defined(_WIN32)
+#elifdef _WIN32
   return gemstone::hsa::hostFilePath(file);
 #else
   std::array<char, 4096> path{};
@@ -2238,7 +2239,7 @@ extern "C" hsa_status_t hsa_code_object_reader_create_from_file(hsa_file_t file,
   std::vector<uint8_t> bytes(static_cast<size_t>(info.st_size));
   size_t offset = 0;
   while (offset != bytes.size()) {
-#if defined(_WIN32)
+#ifdef _WIN32
     const auto read = _read(file, bytes.data() + offset,
                             static_cast<unsigned>(std::min<size_t>(bytes.size() - offset, std::numeric_limits<unsigned>::max())));
 #else

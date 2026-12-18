@@ -9,13 +9,15 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
+#ifdef _WIN32
   #include <io.h>
 #else
   #include <fcntl.h>
@@ -868,12 +870,12 @@ struct MemoryLockSession {
 namespace {
 std::filesystem::path fromUtf8(std::string_view text) {
   const auto *begin = reinterpret_cast<const char8_t *>(text.data());
-  return std::filesystem::path(std::u8string(begin, begin + text.size()));
+  return {std::u8string(begin, begin + text.size())};
 }
 
 std::string toUtf8(const std::filesystem::path &path) {
   const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
+  return {text.begin(), text.end()};
 }
 
 int openDescriptor(const std::filesystem::path &path) {
@@ -1402,7 +1404,7 @@ TEST_CASE("HSA images are linear over their data and read through a descriptor o
   REQUIRE((supported && minor == 0));
   hsa_ext_images_1_pfn_t table{};
   REQUIRE((hsa_system_get_major_extension_table(HSA_EXTENSION_IMAGES, 1, sizeof(table), &table) == HSA_STATUS_SUCCESS));
-#if defined(_WIN32)
+#ifdef _WIN32
   const HMODULE runtime = GetModuleHandleA(GEMSTONE_HSA_RUNTIME_NAME);
   REQUIRE((runtime != nullptr));
   const auto imageCreate = reinterpret_cast<decltype(table.hsa_ext_image_create)>(GetProcAddress(runtime, "hsa_ext_image_create"));
