@@ -32,12 +32,12 @@ private object VMTextureCompiler {
     case "S64"        => (8, true)
     case "128"        => (16, false)
   }
-  private val QueryProperties     = Vec(Image.Property.Width, Image.Property.Height, Image.Property.Depth)
-  private val BitfieldOperands    = Vec(2, 3, 4)
-  private val KeplerLoadModifiers =
-    Set("B", "CA", "CG", "CS", "CV", "U8", "S8", "U16", "S16", "32", "64", "128", "Z", "TRAP", "CLAMP")
-  private val KeplerStoreModifiers =
-    Set("B", "CA", "CG", "CS", "CV", "U8", "S8", "U16", "S16", "32", "64", "128", "IGN", "TRAP", "CLAMP")
+  private val QueryProperties       = Vec(Image.Property.Width, Image.Property.Height, Image.Property.Depth)
+  private val BitfieldOperands      = Vec(2, 3, 4)
+  private val KeplerAccessModifiers =
+    Set("B", "CA", "CG", "CS", "CV", "U8", "S8", "U16", "S16", "32", "64", "128", "TRAP", "CLAMP")
+  private val KeplerLoadModifiers  = KeplerAccessModifiers + "Z"
+  private val KeplerStoreModifiers = KeplerAccessModifiers + "IGN"
   private val KeplerClampModifiers = Set("SD", "PL", "BL", "R1", "R2", "R4", "R8", "R16")
 
   def lower(using context: VMCompilationContext): Boolean = {
