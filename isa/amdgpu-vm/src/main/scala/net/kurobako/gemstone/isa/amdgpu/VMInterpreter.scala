@@ -2150,13 +2150,12 @@ private object VMInterpreter {
       writeValue(at, lane, value, 4)
     }
 
-    private def scalarBufferLoad(load: Instruction.SBufferLoad): Either[Fault, Int] = {
-      val first  = load.resource
-      val base   = toRaw[UInt[64]](BufferResource.base(dword(first), dword(first + 1)))
-      val offset = Bits.low32(load.offset + load.scalarOffset.fold(0L)(register => scalar(register))).toLong
-      val size   = load.elementBytes
-      val start  = if (size == 4) Execute.scalarDword(offset) else offset
-      val kept   = toRaw[UInt[32]](
+    /** The address a scalar buffer access from `first` reaches at `start`, and how many `size`-byte elements of it are
+      * in range.
+      */
+    private def scalarBuffer(first: ScalarRegisterIndex, start: Long, size: Int, count: Int): (Long, Long) = (
+      toRaw[UInt[64]](BufferResource.base(dword(first), dword(first + 1))) + start,
+      toRaw[UInt[32]](
         BufferResource.scalarElements(
           generation = generation,
           word1 = dword(first + 1),
@@ -2164,12 +2163,20 @@ private object VMInterpreter {
           word3 = dword(first + 3),
           start = fromRaw[UInt[32]](start),
           size = size,
-          count = load.count
+          count = count
         )
       )
-      if (kept != 0L) seenScalar(LaunchObserver.AccessKind.Read, base + start, kept * size)
+    )
+
+    private def scalarBufferLoad(load: Instruction.SBufferLoad): Either[Fault, Int] = {
+      val first           = load.resource
+      val offset          = Bits.low32(load.offset + load.scalarOffset.fold(0L)(register => scalar(register))).toLong
+      val size            = load.elementBytes
+      val start           = if (size == 4) Execute.scalarDword(offset) else offset
+      val (address, kept) = scalarBuffer(first, start, size, load.count)
+      if (kept != 0L) seenScalar(LaunchObserver.AccessKind.Read, address, kept * size)
       (if (kept == 0L) Right(Vec.empty[Byte])
-       else dispatchMemory.readBytes(base + start, (kept * size).toInt.unsafe[Int >= 0])).map { bytes =>
+       else dispatchMemory.readBytes(address, (kept * size).toInt.unsafe[Int >= 0])).map { bytes =>
         (0 until load.count).foreach { register =>
           val value =
             if (register < kept) LittleEndian.decode(bytes, register * size, size.widen[Int in 0 ~ 8]) else 0L
@@ -4886,20 +4893,11 @@ private object VMInterpreter {
         scalarKept = count
         Execute.scalarDword(Execute.scalarAddress(pair(scalar, address.base), address.offset, added))
       } else {
-        val first = address.base
-        val start = Execute.scalarDword(Bits.low32(address.offset + added).toLong)
-        scalarKept = toRaw[UInt[32]](
-          BufferResource.scalarElements(
-            generation,
-            dword(first + 1),
-            dword(first + 2),
-            dword(first + 3),
-            fromRaw[UInt[32]](start),
-            size,
-            count
-          )
-        ).toInt
-        toRaw[UInt[64]](BufferResource.base(dword(first), dword(first + 1))) + start
+        val first      = address.base
+        val start      = Execute.scalarDword(Bits.low32(address.offset + added).toLong)
+        val (at, kept) = scalarBuffer(first, start, size, count)
+        scalarKept = kept.toInt
+        at
       }
     }
 
