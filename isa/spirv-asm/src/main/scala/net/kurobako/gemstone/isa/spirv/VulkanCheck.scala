@@ -1075,7 +1075,7 @@ private[spirv] object VulkanCheck {
       case VulkanPredicate.OffsetAligned(width) =>
         offsetTargets(facts).flatMap {
           case (instruction, offset, typeId) =>
-            if (typeId >= 0 && offset >= 0 && containsWidth(facts, typeId, width) && offset % (width / 8) != 0)
+            if (typeId >= 0 && offset >= 0 && containsElementWidth(facts, typeId, width) && offset % (width / 8) != 0)
               Vec(Finding(instruction, s"an Offset of a $width-bit object must be aligned to ${width / 8} bytes"))
             else Vec.empty[Finding]
         }
@@ -1095,7 +1095,8 @@ private[spirv] object VulkanCheck {
           val offsets = members.flatMap(member =>
             facts.memberDecorationValue(structure, member, Decoration.Offset).map(member -> _)
           )
-          val wide = members.exists(member => containsWidth(facts, structMemberType(facts, structure, member), 64L))
+          val wide =
+            members.exists(member => containsElementWidth(facts, structMemberType(facts, structure, member), 64L))
           if (offsets.isEmpty || !wide) Vector.empty[Finding]
           else {
             val sizes = offsets.map { (member, offset) =>
@@ -1120,7 +1121,8 @@ private[spirv] object VulkanCheck {
             case _                         => Vector.empty[Int]
           }
           val first = facts.memberDecorationValue(structure, 0, Decoration.Offset)
-          val wide  = members.exists(member => containsWidth(facts, structMemberType(facts, structure, member), 64L))
+          val wide  =
+            members.exists(member => containsElementWidth(facts, structMemberType(facts, structure, member), 64L))
           (first, wide) match {
             case (Some(offset), true) if offset % 8 != 0 =>
               Vector(
@@ -1721,7 +1723,7 @@ private[spirv] object VulkanCheck {
         facts.variables.collect {
           case variable
               if storageClasses.contains(variable.storageClass) &&
-                widths.exists(width => containsWidth(facts, facts.dataType(variable), width)) =>
+                widths.exists(width => containsElementWidth(facts, facts.dataType(variable), width)) =>
             Finding(
               variable.instruction,
               s"an object containing a ${widths.mkString(" or ")}-bit element must not have storage class ${storageClassName(variable.storageClass)}"
@@ -2566,17 +2568,6 @@ private[spirv] object VulkanCheck {
       case SPIRVType.Struct(members) if member >= 0 && member < members.length => members(member)
       case _                                                                   => -1
     }
-
-    private def containsWidth(facts: VulkanFacts, typeId: Int, width: Long): Boolean =
-      typeId >= 0 && facts.typeContains(
-        typeId,
-        id =>
-          facts.typeOf(id) match {
-            case SPIRVType.Integer(value, _)  => value == width
-            case SPIRVType.Floating(value, _) => value == width
-            case _                            => false
-          }
-      )
 
     private def hasUnsupportedComponentWidth(facts: VulkanFacts, typeId: Int): Boolean =
       facts.typeContains(
