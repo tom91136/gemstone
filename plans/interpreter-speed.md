@@ -330,8 +330,17 @@ run, alternating their order; the ratio is base time / head time, so above 1 mea
 | --- | --- | --- | --- | --- |
 | B1 incremental censuses (e7afcf7be against b800467bf), wall | 10 | 1.086 | [1.055, 1.117] | kept |
 | B1 incremental censuses, CPU (user+sys of the process tree) | 10 | 1.023 | [0.984, 1.062] | inside noise |
+| B2 optimistic reads (09615daf0 against e7afcf7be), wall | 10 | 1.012 | [0.980, 1.045] | reverted |
+| B2 optimistic reads, CPU | 10 | 1.029 | [0.990, 1.068] | inside noise |
 
 Every pair favoured B1 on wall time (10 of 10). The CPU-time ratio moves less because the change removes
 lock settling and the waiting around it rather than arithmetic; the wall time is the primary measure and its
 interval excludes 1.0.
+
+B2 (a per-shard seqlock version bumped around every locked section, an immutable page directory published
+through a volatile, and a bounded optimistic copy that falls back to the lock) moved 6 of 10 pairs the right
+way on wall time and 7 of 10 on CPU time, with both intervals covering 1.0, so it was reverted and only
+these numbers remain. Its optimistic path may simply be too rare on this workload, or the version bumps
+around every locked section cost what the lock removal saves; the data cannot tell the two apart.
+
 
