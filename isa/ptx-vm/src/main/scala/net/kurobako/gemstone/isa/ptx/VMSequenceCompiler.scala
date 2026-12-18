@@ -346,11 +346,7 @@ private object VMSequenceCompiler {
   private def combinedRelation(other: Option[Operand], modifiers: Vec[Modifier])(using
       scope: Scope
   ): Either[Error, (Comparison, Option[(PredicateOperation, Predicate, Boolean)])] = {
-    val combine = modifiers.collectFirst {
-      case Modifier.And => PredicateOperation.And
-      case Modifier.Or  => PredicateOperation.Or
-      case Modifier.Xor => PredicateOperation.Xor
-    }
+    val combine = modifiers.view.flatMap(VMInstructionCompiler.predicateOperation).headOption
     for {
       relation <- modifiers.headOption.flatMap(VMInstructionCompiler.comparison(_))
         .toRight(Error.Invalid("a comparison starts with its relation"))

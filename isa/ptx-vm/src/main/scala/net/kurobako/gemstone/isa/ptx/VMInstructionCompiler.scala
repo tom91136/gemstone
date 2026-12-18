@@ -180,6 +180,14 @@ private object VMInstructionCompiler {
     case _            => None
   }
 
+  /** The Boolean operation a predicate modifier names. */
+  def predicateOperation(modifier: Modifier): Option[PredicateOperation] = modifier match {
+    case Modifier.And => Some(PredicateOperation.And)
+    case Modifier.Or  => Some(PredicateOperation.Or)
+    case Modifier.Xor => Some(PredicateOperation.Xor)
+    case _            => None
+  }
+
   def comparison(modifier: Modifier): Option[Comparison] = modifier match {
     case Modifier.Num => Some(Comparison.Ordered)
     case Modifier.Nan => Some(Comparison.Unordered)
@@ -684,11 +692,7 @@ private object VMInstructionCompiler {
     def combinedComparison(other: Operand)(
         lowered: (Comparison, PredicateOperation, Vec[Modifier], Predicate, Boolean) => Lowered
     ): Lowered = {
-      val operation = modifiers.lift(1).collect {
-        case Modifier.And => PredicateOperation.And
-        case Modifier.Or  => PredicateOperation.Or
-        case Modifier.Xor => PredicateOperation.Xor
-      }
+      val operation = modifiers.lift(1).flatMap(predicateOperation)
       (modifiers.headOption.flatMap(comparison(_)), operation) match {
         case (Some(relation), Some(combine)) =>
           scope.predicateSource(other).flatMap((predicate, negated) =>
