@@ -45,24 +45,15 @@ private object ShaderReflection {
   def interfaces(program: VMProgram, entry: NonEmpty[String], stage: ShaderStageKind): Vec[ShaderInterface] = {
     val variables = mutable.Map.empty[Int, LongMap[Vec[Int]]]
     val members   = mutable.Map.empty[(Int, Int), LongMap[Vec[Int]]]
+    def record[K](into: mutable.Map[K, LongMap[Vec[Int]]], key: K, decoration: Operand): Unit =
+      into.update(
+        key,
+        into.getOrElse(key, LongMap.empty).updated(unsigned(decoration), decoration.words.drop(1).map(_.raw))
+      )
     program.module.instructions.foreach {
-      case Instruction.Decorate(target, decoration) =>
-        variables.update(
-          id(target),
-          variables.getOrElse(
-            id(target),
-            LongMap.empty
-          ).updated(unsigned(decoration), Vec.from(decoration.words.toVector.drop(1).map(_.raw)))
-        )
+      case Instruction.Decorate(target, decoration)               => record(variables, id(target), decoration)
       case Instruction.MemberDecorate(target, member, decoration) =>
-        val key = id(target) -> id(member)
-        members.update(
-          key,
-          members.getOrElse(
-            key,
-            LongMap.empty
-          ).updated(unsigned(decoration), Vec.from(decoration.words.toVector.drop(1).map(_.raw)))
-        )
+        record(members, id(target) -> id(member), decoration)
       case _ => ()
     }
     def memberDecorations(structure: Int, index: Int): Decorations =
