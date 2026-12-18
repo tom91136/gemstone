@@ -104,9 +104,6 @@ private object VMWarpgroupCompiler {
     case _ => None
   }
 
-  private def check(condition: Boolean, message: NonEmpty[String]): Either[Error, Unit] =
-    Either.cond(condition, (), Error.Invalid(message))
-
   /** The value of an immediate operand among `allowed`. */
   private def immediate(operand: Operand, name: String, allowed: Set[Long]): Either[Error, Long] =
     NumericLiteral.immediate(operand).filter(allowed).toRight(

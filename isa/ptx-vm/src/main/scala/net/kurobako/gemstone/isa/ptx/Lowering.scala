@@ -5,7 +5,7 @@ import net.kurobako.gemstone.binary.Widths.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.*
-import net.kurobako.gemstone.isa.nvidia.VMIR.{Parameter as _, *}
+import net.kurobako.gemstone.isa.nvidia.VMIR.{Instruction as _, Parameter as _, *}
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
@@ -25,6 +25,15 @@ private object Lowering {
   }
 
   def invalid[A](detail: NonEmpty[String]): Either[Error, A] = Left(Error.Invalid(detail))
+
+  def unsupported[A](instruction: Instruction, detail: String): Either[Error, A] =
+    Left(Error.Unsupported(instruction.qualifiedOpcode, detail))
+
+  def immediate(operand: Operand, what: String): Either[Error, Long] =
+    NumericLiteral.immediate(operand).toRight(Error.Invalid(s"$what must be an immediate, found $operand"))
+
+  def check(condition: Boolean, message: NonEmpty[String]): Either[Error, Unit] =
+    Either.cond(condition, (), Error.Invalid(message))
 
   def logicTable(table: Operand): Either[Error, Int in 0 ~ 255] =
     NumericLiteral.immediate(table).flatMap(_.toInt.refine[Int in 0 ~ 255].toOption)

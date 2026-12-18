@@ -76,9 +76,6 @@ private object VMTextureCompiler {
   private def reduceBytes(modifiers: Vec[Modifier]): Either[Error, Int in (4, 8)] =
     bytes(modifiers).flatMap(_.refine[Int in (4, 8)].toOption.toRight(Error.Invalid("sured takes .b32 or .b64")))
 
-  private def unsupported(instruction: Instruction, detail: String): Lowered =
-    Left(Error.Unsupported(instruction.qualifiedOpcode, detail))
-
   private val properties: Map[Modifier, Property] = Map(
     Modifier.Width            -> Property.Width,
     Modifier.Height           -> Property.Height,

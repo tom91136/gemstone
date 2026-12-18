@@ -57,12 +57,6 @@ private object VMAsyncCompiler {
     Modifier.FillMode         -> TensorMap.Field.FillMode
   )
 
-  private def unsupported(instruction: Instruction, detail: String): Lowered =
-    Left(Error.Unsupported(instruction.qualifiedOpcode, detail))
-
-  private def immediate(operand: Operand, what: String): Either[Error, Long] =
-    NumericLiteral.immediate(operand).toRight(Error.Invalid(s"$what must be an immediate, found $operand"))
-
   /** The tensor map and coordinates of a `[map, {coordinates}]` operand. */
   private def tensor(operand: Operand)(using scope: Scope): Either[Error, (Value, Vec[Value])] = operand match {
     case Operand.Address(Vec(map, coordinates)) => (scope.value(map), scope.values(coordinates)).tupled

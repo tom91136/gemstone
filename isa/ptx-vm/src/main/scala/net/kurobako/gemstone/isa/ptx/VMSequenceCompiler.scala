@@ -19,9 +19,6 @@ private object VMSequenceCompiler {
 
   private type Lowered = Either[Error, Vec[VMIR.Instruction]]
 
-  private def unsupported(instruction: Instruction, detail: String): Lowered =
-    Left(Error.Unsupported(instruction.qualifiedOpcode, detail))
-
   private def temporary(name: String)(using scope: Scope): Either[Error, Register] =
     scope.register(Operand.Register(name.unsafe[NonEmpty[String]], None))
 

@@ -306,8 +306,6 @@ private object VMTensorCompiler {
     } yield (tile = Tile(matrix, number, transpose, packing), space = space)
   }
 
-  private def check(condition: Boolean, message: NonEmpty[String]): Either[Error, Unit] =
-    Either.cond(condition, (), Error.Invalid(message))
   private def count(actual: Int, expected: Int >= 0): Either[Error, Unit] =
     check(actual == expected.raw, s"tensor fragment requires $expected registers, found $actual")
 

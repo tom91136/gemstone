@@ -63,9 +63,6 @@ private object VMTensorMemoryCompiler {
     Modifier.KindMxf4nvf4 -> Kind.MXF4NVF4
   )
 
-  private def immediate(operand: Operand, what: String): Either[Error, Long] =
-    NumericLiteral.immediate(operand).toRight(Error.Invalid(s"$what must be an immediate, found $operand"))
-
   /** The data movement a tcgen05.ld or tcgen05.st names, moving `registers` registers per thread. */
   private def movement(modifiers: Vec[Modifier], registers: Int, split: Option[Operand]): Either[Error, Movement] =
     for {
