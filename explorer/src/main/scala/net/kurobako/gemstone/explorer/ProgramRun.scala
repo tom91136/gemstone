@@ -117,7 +117,7 @@ object ProgramRun {
     * instructions cannot be listed.
     */
   def load(image: ProgramListing.Image): Either[String, Loaded] = {
-    val attempts = backends(image.language).map(backend => backend -> backend.load(image.bytes))
+    val attempts = backends(image.language).to(LazyList).map(backend => backend -> backend.load(image.bytes))
     attempts.collectFirst { case (backend, Right(program)) => backend -> program } match {
       case None =>
         Left(attempts.flatMap((_, loaded) => loaded.left.toOption.map(_.description.raw)).mkString("; "))
