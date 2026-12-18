@@ -152,7 +152,7 @@ private[spirv] object StructureCheck {
     def apply(kind: OperandKind, words: Vec[Word], offset: Int, position: Int): Unit =
       if (
         kind.category == OperandKind.Category.Id && kind != OperandKind.IdResult &&
-        !extendedInstructionOperand(instruction, position)
+        !OperandDecoder.extendedInstructionOperand(instruction, position)
       ) {
         val id = words(offset).raw
         if (!facts.isDefined(id))
@@ -210,27 +210,7 @@ private[spirv] object StructureCheck {
     while (index < instructions.length) {
       val instruction = instructions(index)
       visitor.start(instruction, index)
-      val operands = instruction.operands
-      val selector = if (operands.isEmpty) Word(0) else operands.head.words.head
-      var position = 0
-      while (position < operands.length) {
-        val operand = operands(position)
-        try {
-          val _ = OperandDecoder.walk(
-            operand.kind,
-            operand.words,
-            0,
-            position,
-            selector,
-            instruction.opcode,
-            Instruction.operandKinds,
-            facts.widths
-          )(visitor)
-        } catch {
-          case _: OperandDecoder.Invalid =>
-        }
-        position += 1
-      }
+      OperandDecoder.walkOperands(instruction, facts)(visitor)
       visitor.finish()
       index += 1
     }
@@ -263,11 +243,4 @@ private[spirv] object StructureCheck {
       case _: Instruction.Function => true
       case _                       => false
     }
-
-  /** The operands after the opcode of an extended instruction are typed by its set's grammar, not the core one. */
-  private def extendedInstructionOperand(instruction: Instruction, position: Int): Boolean = {
-    val opcode = instruction.opcodeNumber.toInt
-    (opcode == Instruction.Definition.ExtInst.opcodeNumber.toInt ||
-      opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt) && position > 3
-  }
 }

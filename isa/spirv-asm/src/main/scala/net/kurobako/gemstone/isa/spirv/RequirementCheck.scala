@@ -164,27 +164,7 @@ private[spirv] object RequirementCheck {
         case None =>
       }
       visitor.start(instruction, index)
-      val operands = instruction.operands
-      val selector = if (operands.isEmpty) Word(0) else operands.head.words.head
-      var position = 0
-      while (position < operands.length) {
-        val operand = operands(position)
-        try {
-          val _ = OperandDecoder.walk(
-            operand.kind,
-            operand.words,
-            0,
-            position,
-            selector,
-            instruction.opcode,
-            Instruction.operandKinds,
-            facts.widths
-          )(visitor)
-        } catch {
-          case _: OperandDecoder.Invalid =>
-        }
-        position += 1
-      }
+      OperandDecoder.walkOperands(instruction, facts)(visitor)
       index += 1
     }
     result.result()

@@ -80,6 +80,44 @@ private object OperandDecoder {
       }
   }
 
+  /** Walks every operand of `instruction` as the grammar nests it, swallowing an operand that does not decode: the
+    * checks that use this report what they can, and decoding reports the error.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def walkOperands(
+      instruction: Instruction,
+      facts: ModuleFacts
+  )(visit: (OperandKind, Vec[Word], Int, Int) => Unit): Unit = {
+    val operands = instruction.operands
+    val selector = if (operands.isEmpty) Word(0) else operands.head.words.head
+    var position = 0
+    while (position < operands.length) {
+      val operand = operands(position)
+      try {
+        val _ = walk(
+          operand.kind,
+          operand.words,
+          0,
+          position,
+          selector,
+          instruction.opcode,
+          Instruction.operandKinds,
+          facts.widths
+        )(visit)
+      } catch {
+        case _: Invalid =>
+      }
+      position += 1
+    }
+  }
+
+  /** The operands after the opcode of an extended instruction are typed by its set's grammar, not the core one. */
+  def extendedInstructionOperand(instruction: Instruction, position: Int): Boolean = {
+    val opcode = instruction.opcodeNumber.toInt
+    (opcode == Instruction.Definition.ExtInst.opcodeNumber.toInt ||
+      opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt) && position > 3
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def stringEnd(opcode: NonEmpty[String], words: Vec[Word], offset: Int): Int = {
     var index = offset

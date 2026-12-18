@@ -199,8 +199,6 @@ private[spirv] object ControlFlowCheck {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def walkIdOperands(facts: ModuleFacts, instruction: Instruction)(visit: Int => Unit): Unit = {
-    val operands   = instruction.operands
-    val selector   = if (operands.isEmpty) Word(0) else operands.head.words.head
     val skipLabels = instruction match {
       case Instruction.Branch(_) | Instruction.BranchConditional(_, _, _, _) | Instruction.Switch(_, _, _) |
           Instruction.LoopMerge(_, _, _) | Instruction.SelectionMerge(_, _) =>
@@ -210,28 +208,10 @@ private[spirv] object ControlFlowCheck {
     val visitor: (OperandKind, Vec[Word], Int, Int) => Unit = (kind, words, offset, position) =>
       if (
         kind.category == OperandKind.Category.Id && kind != OperandKind.IdResult &&
-        !extendedInstructionOperand(instruction, position) &&
+        !OperandDecoder.extendedInstructionOperand(instruction, position) &&
         !(skipLabels && isLabel(facts, words(offset).raw))
       ) visit(words(offset).raw)
-    var position = 0
-    while (position < operands.length) {
-      val operand = operands(position)
-      try {
-        val _ = OperandDecoder.walk(
-          operand.kind,
-          operand.words,
-          0,
-          position,
-          selector,
-          instruction.opcode,
-          Instruction.operandKinds,
-          facts.widths
-        )(visitor)
-      } catch {
-        case _: OperandDecoder.Invalid =>
-      }
-      position += 1
-    }
+    OperandDecoder.walkOperands(instruction, facts)(visitor)
   }
 
   private def isLabel(facts: ModuleFacts, id: Int): Boolean =
@@ -240,12 +220,6 @@ private[spirv] object ControlFlowCheck {
         case Instruction.Label(_) => true
         case _                    => false
       })
-
-  private def extendedInstructionOperand(instruction: Instruction, position: Int): Boolean = {
-    val opcode = instruction.opcodeNumber.toInt
-    (opcode == Instruction.Definition.ExtInst.opcodeNumber.toInt ||
-      opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt) && position > 3
-  }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def blocks(
