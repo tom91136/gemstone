@@ -58,9 +58,6 @@ private object PipeOps {
     case _ => Left(Fault.Unsupported(s"${instruction.opcode} is not a pipe operation"))
   }
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   /** A reservation of `count` packets from `start`, with the sign bit marking it valid. */
   private def reservation(start: Long, count: Long): Long = Long.MinValue | ((count & 0x7fffffffL) << 32) |
     (start & Index)

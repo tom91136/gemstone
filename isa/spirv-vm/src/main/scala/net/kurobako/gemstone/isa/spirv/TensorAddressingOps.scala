@@ -110,9 +110,6 @@ private object TensorAddressingOps {
     }
   }
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   private def layoutType(values: InvocationValues, typeId: Int): Either[Fault, TensorLayout] =
     values.program.tensorLayouts.get(typeId).toRight(Fault.InvalidRequest(s"%$typeId is not a tensor layout type"))
 

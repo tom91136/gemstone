@@ -50,9 +50,6 @@ private object TaskSequenceOps {
     case _ => Left(Fault.Unsupported(s"${instruction.opcode} is not a task sequence operation"))
   }
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   private def sequence(execution: InvocationState, operand: Int): Either[Fault, TaskSequence] =
     scalar(execution.values, operand).flatMap { handle =>
       execution.memory.taskSequences.get(handle).toRight(

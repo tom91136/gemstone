@@ -146,9 +146,6 @@ private object WorkGraphOps {
   private def valid(graph: WorkGraph.Module, declared: WorkGraph.PayloadArrayType, index: Long): Boolean =
     index >= 0L && declared.arraySize.forall(index < _) && graph.byIndex.contains(declared.baseIndex + index)
 
-  private def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
-    outcome.map(_ => execution.pc += 1)
-
   private def payloadArrayType(
       program: VMProgram,
       pointerType: Int

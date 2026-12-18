@@ -32,6 +32,10 @@ private object Op {
       }
     }
 
+  /** `outcome`, then the invocation continues at the next instruction. */
+  def advancing(execution: InvocationState)(outcome: => Flow[Unit]): Flow[Unit] =
+    outcome.map(_ => execution.pc += 1)
+
   /** Suspends the invocation at a collective rendezvous built from its current position. */
   inline def suspend(
       execution: InvocationState,
