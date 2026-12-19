@@ -91,6 +91,8 @@ foreach(name IN LISTS candidates)
   endif()
   if(project MATCHES "enable_language\\(Fortran\\)" AND NOT CONFORMANCE_HECBENCH_FORTRAN)
     list(APPEND prerequisite_failures "${name}|no Fortran compiler in the ${hecbench_model} toolchain")
+    # The benchmark enables Fortran only after its data archive is unpacked, so hide it as well.
+    file(REMOVE "${staging}/src/${name}-${hecbench_model}/CMakeLists.txt")
   else()
     list(APPEND selected "${name}")
   endif()
