@@ -1,6 +1,6 @@
 # Native toolchain
 
-Status: in progress. Steps 1 to 5 are done, and step 6 has moved the Clang CUDA, SYCL, HIP, and nvcc routes onto the sysroot; the CUDA 11.8 routes stay off it. Step 7 has moved `conformance_clang_release` to 23.1.5; the CUDA emulator now provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5. Host and container OpenCL tests run the toolchain image's pinned compiler. The four risks are settled, with the limits recorded under Risks.
+Status: done. Steps 1 to 7 are complete. Step 6 moved the Clang CUDA, SYCL, HIP, and nvcc routes onto the sysroot; the CUDA 11.8 routes stay off it, and every route records its glibc and glibcxx floor in `artifact.toml`. `Verify.cmake`'s relocation test stays. Step 7 moved `conformance_clang_release` to 23.1.5; the CUDA emulator provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5, and host and container OpenCL tests run the toolchain image's pinned compiler. The four risks are settled, with the limits recorded under Risks. CI run 50418114513 on `6f9cb1451` (2026-12-19) built every complete-profile artifact target and printed Relocation verified (T669's report has the per-target table), and its `lint`, `test (Native, ubuntu-24.04)`, `ctest`, `sanitize`, and `smoke` jobs passed.
 
 ## Goal
 
@@ -106,7 +106,7 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 
 ## Risks
 
-All four risks from the first draft are settled. One is closed, three are stated limits.
+All four risks from the first draft are settled. Each is closed, and the limits that remain are stated under it.
 
 ### C++ across the DSOs
 
@@ -122,7 +122,7 @@ Closed for the ten DSOs by T300. Every exported function is now a generated boun
 
 ### libstdc++ behaviour
 
-Closed for the native DSOs. Every native job builds in the toolchain image with Clang 23.1.5, the sysroot, and the hermetic libc++ (`/opt/libcxx`), so the sources build and the tests pass without libstdc++: 634 `ctest` cases pass in the `sanitize` job of run 47236340975, and `ctest` passed in runs 46243162857 and 46040782286. Nothing in `native/` or `conformance/` tests `__GLIBCXX__` or `_LIBCPP_*`.
+Closed for the native DSOs. Every native job builds in the toolchain image with Clang 23.1.5, the sysroot, and the hermetic libc++ (`/opt/libcxx`, and `/opt/libcxx-asan` in the `sanitize` job), so the sources build and the tests pass without libstdc++: 783 `ctest` cases pass in the `sanitize` job of run 50418114513, and `ctest` passed in runs 46243162857 and 46040782286. Nothing in `native/` or `conformance/` tests `__GLIBCXX__` or `_LIBCPP_*`.
 
 Two things still build against libstdc++, both on purpose. The conformance host driver and its unit tests (`conformanceHost`) build with the host compiler, which is GCC 13.3.0 on `ubuntu-24.04`. The conformance programs link libstdc++ dynamically, as the design requires. Polyregion keeps `-static-libstdc++`. The GCC 13 floor in `native/CMakeLists.txt` is checked by `native/gccBuild` in the `build` job, which builds the DSOs with the runner's GCC 13 in about three minutes at four CPUs. It links with lld, because `gemstone_cuda` combines its named `cuda.map` with the generated anonymous version script, which GNU ld rejects.
 
@@ -136,11 +136,11 @@ Rootless podman wrote `/output` only because `ToolchainContainer.identity` passe
 
 ### ASan with the hermetic libc++
 
-Closed, with one limit. The `sanitize` job builds every native target with `-fsanitize=address,shift,signed-integer-overflow,bounds` and links the shared ASan runtime and the uninstrumented static libc++ (`_LIBCPP_INSTRUMENTED_WITH_ASAN 0` in the image's `__config_site`). Container-overflow checks stay on, because the job sets only `detect_leaks=0`.
+Closed. The `sanitize` job builds every native target with `-fsanitize=address,shift,signed-integer-overflow,bounds` and links the shared ASan runtime and the ASan-instrumented static libc++ (`_LIBCPP_INSTRUMENTED_WITH_ASAN 1`, from `/opt/libcxx-asan`). Container-overflow checks stay on, because the job sets only `detect_leaks=0`.
 
 False reports do not occur with this combination. A probe with the same flags exercised `std::vector<std::string>`, `std::deque`, `std::ostringstream`, `std::regex`, `std::filesystem`, and `std::format`, and ASan stayed silent. A `std::vector` read past its size was reported, so the vector annotations are active. They live in the headers, so they compile into every instrumented translation unit.
 
-The limit is `std::string` with the image's single libc++. Its annotations are compiled into libc++, so a read past the size of a `std::string` that still has capacity was not reported; reads past the capacity still hit the heap redzone. A second libc++ built with `LLVM_USE_SANITIZER=Address` closes it (`_LIBCPP_INSTRUMENTED_WITH_ASAN 1`, 354 `__asan` symbols): a probe that reads one byte past the size of a heap string is silent against the plain library and reports a container-overflow against the instrumented one. It costs about 20 s of image build time at 16 jobs, 30.6 MB of image size (2.6 MB compressed in the CI cache) and no measurable pull time. I did not land it: it changes the CI image for every job, and `native/test` found no defect with it.
+`std::string` was the last limit: its annotations are compiled into libc++, so with the plain library a read past the size of a heap string that stays inside its capacity was not reported (reads past the capacity still hit the heap redzone). The image builds a second libc++ with `LLVM_USE_SANITIZER=Address` into `/opt/libcxx-asan` (`conformance/Containerfile`), and `native/toolchains/linux-x86_64-libcxx-asan.cmake` points the sanitize target at it (354 `__asan` symbols): a probe that reads one byte past the size of a heap string is silent against the plain library and reports a container-overflow against the instrumented one. It costs about 20 s of image build time at 16 jobs, 30.6 MB of image size (2.6 MB compressed in the CI cache) and no measurable pull time. It landed in `85c0acab2`, and the sanitize job passes its 783 tests with it.
 
 A false report is possible when a translation unit that mutates a container is not instrumented. A `std::vector` reserved in an instrumented unit and grown with `push_back` in an uninstrumented one gave a `container-overflow` on the next instrumented read, and the same code built entirely with ASan printed `sum=28`. The sanitiser build instruments every native unit, and no container crosses a DSO boundary, so this does not occur today. A prebuilt C++ object linked into that build would introduce it.
 
