@@ -1165,9 +1165,10 @@ private[isa] class VMMachineOps(val context: VMContext)
   }
 
   inline def releaseLock(cta: VMWorkgroup, offset: Long, holder: Long)(inline next: Long => Flow[Unit]): Flow[Unit] = {
-    val held = cta.sharedLocks.get(offset).contains(holder.toInt)
+    val held   = cta.sharedLocks.get(offset).contains(holder.toInt)
+    val result = next(if (held) 1L else 0L)
     if (held) cta.sharedLocks.subtractOne(offset)
-    next(if (held) 1L else 0L)
+    result
   }
 
   inline def loadChunk(lane: WorkgroupLane, cta: VMWorkgroup, offset: Long, packing: Matrix.Packing)(

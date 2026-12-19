@@ -32,6 +32,7 @@ private object VMObservation {
       val at       = context.offsetOf(context.frame, context.pc)
       val preamble = kind == AccessKind.Read &&
         routine.program.source(context.pc).exists(source => routine.atomicReads.contains(source.raw.toInt))
+      val locked = context.workgroup.sharedLocks.get(VMAddressSpace.sharedAddress(address)).contains(lane.toInt)
       context.races match {
         case null                     => ()
         case shadow: SharedRaceShadow =>
@@ -39,7 +40,7 @@ private object VMObservation {
             lane.toInt,
             if (routine eq context.kernel.entry.routine) at else shadow.function(routine.name.raw) | at,
             write = kind != AccessKind.Read,
-            atomic = kind == AccessKind.Atomic || preamble,
+            atomic = kind == AccessKind.Atomic || preamble || locked,
             offset = sharedOffset(address),
             bytes = count(bytes),
             cohort = context.cohort.warpBits(lane.toInt).toInt

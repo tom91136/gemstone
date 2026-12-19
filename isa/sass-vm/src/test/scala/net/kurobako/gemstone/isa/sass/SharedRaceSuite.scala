@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.sass
 
 import net.kurobako.gemstone.isa.sass.Harness.*
+import net.kurobako.gemstone.isa.sass.fixtures.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 
@@ -69,6 +70,13 @@ class SharedRaceSuite extends Suite {
   test("atomics on shared memory report nothing") {
     val checked = monitor()
     run(atomics, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("Kepler's LDSLK and STSCUL shared atomic reports no race") {
+    val checked = monitor()
+    val kernel  = load(35, Fixture.listing("keplerSharedAtomicsSm35"), "kepler_shared_atomics", shared = 24)
+    val _       = kernel.launch(64, control = TaskControl(races = Some(checked)))(Arg.zeros(24))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
