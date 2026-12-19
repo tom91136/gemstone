@@ -314,8 +314,11 @@ alpha:
 gamma:
   test:
     args: []
+eta:
+  test:
+    args: ["100"]
 ]=])
-foreach(name IN ITEMS alpha beta gamma delta epsilon zeta)
+foreach(name IN ITEMS alpha beta gamma delta epsilon zeta eta)
   write("${directory}/runs/src/${name}-cuda/CMakeLists.txt" "")
 endforeach()
 write("${directory}/runs/src/beta-hip/CMakeLists.txt" "")
@@ -327,9 +330,10 @@ write("${directory}/runs/src/delta-cuda/Makefile" "run:\n\t./main -i data/input.
 write("${directory}/runs/src/delta-cuda/data/input.dat" "payload\n")
 write("${directory}/runs/src/epsilon-cuda/Makefile" "run:\n\t./main -i data/missing.dat\n")
 write("${directory}/runs/src/zeta-cuda/Makefile" "run:\n\tfor x in a b; do ./main \$\$x; done\n")
+write("${directory}/runs/src/eta-cuda/Makefile" "run:\n\t./main data/input.dat 100\n")
 set(target_lines)
 set(built_lines)
-foreach(name IN ITEMS alpha beta gamma delta epsilon zeta)
+foreach(name IN ITEMS alpha beta gamma delta epsilon zeta eta)
   list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}|cuda")
   list(APPEND built_lines "hecbench_${name}|/nonexistent/hecbench_${name}")
 endforeach()
@@ -389,6 +393,9 @@ if(unparsed MATCHES "hecbench_zeta")
 endif()
 if(NOT runs MATCHES "\"hecbench_zeta\": \\[\"a\"\\]")
   message(FATAL_ERROR "the first iteration of a shell loop was not used: ${runs}")
+endif()
+if(NOT runs MATCHES "\"hecbench_eta\": \\[\"data/input.dat\", \"100\"\\]")
+  message(FATAL_ERROR "a yaml suffix dropped the run target's input: ${runs}")
 endif()
 
 # A run target that changes directory, wraps the program in a function, or calls a script.
