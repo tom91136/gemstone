@@ -77,6 +77,17 @@ class TritonCases(unittest.TestCase):
         self.assertIsNone(self.cases.unsupported_target("error: unsupported target: 'gfx90a'\n"))
         self.assertIsNone(self.cases.unsupported_target("RuntimeError: PassManager::run failed\n"))
 
+    def test_a_numeric_target_arch_is_not_matched(self):
+        active = self.cases.triton.runtime.driver.active
+        target = active.get_current_target
+        active.get_current_target = lambda: types.SimpleNamespace(arch=50)
+        try:
+            self.assertIsNone(self.cases.unsupported_target("error: unsupported target: '50'\n"))
+            with mock.patch.dict(self.cases.TUTORIALS, {"tutorial/probe": lambda backend: None}):
+                self.cases.run_tutorial("tutorial/probe", "cuda")
+        finally:
+            active.get_current_target = target
+
     def test_captured_errors_are_returned_and_the_stderr_is_restored(self):
         def call():
             os.write(2, b"error: unsupported target: 'gfx1012'\n")

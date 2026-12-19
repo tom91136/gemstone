@@ -57,6 +57,8 @@ def unsupported_target(text):
         arch = triton.runtime.driver.active.get_current_target().arch
     except Exception:
         return None
+    if not isinstance(arch, str):
+        return None
     match = re.search(rf"unsupported target: '{re.escape(arch)}'", text)
     return match.group(0) if match else None
 
