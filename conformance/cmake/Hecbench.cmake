@@ -416,7 +416,7 @@ function(hecbench_run_command directory output_var)
       elseif(first_word MATCHES "^(nvcc|hipcc|icpx|gcc|clang|cmake|make(\\[[0-9]+\\])?:|cd|echo|mkdir|cp|rm|mv|ln|tar|unzip)$"
           OR first_word STREQUAL "g++")
         continue()
-      elseif(line MATCHES "^(\./|\.\./)" OR line MATCHES "^(ulimit|timeout|env|taskset) ")
+      elseif(line MATCHES "^(\\./|\\.\\./)" OR line MATCHES "^(ulimit|timeout|env|taskset) ")
         set(command "${line}")
       else()
         set(fallback "${line}")

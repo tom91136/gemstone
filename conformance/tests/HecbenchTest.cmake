@@ -330,7 +330,7 @@ write("${directory}/runs/src/delta-cuda/Makefile" "run:\n\t./main -i data/input.
 write("${directory}/runs/src/delta-cuda/data/input.dat" "payload\n")
 write("${directory}/runs/src/epsilon-cuda/Makefile" "run:\n\t./main -i data/missing.dat\n")
 write("${directory}/runs/src/zeta-cuda/Makefile" "run:\n\tfor x in a b; do ./main \$\$x; done\n")
-write("${directory}/runs/src/eta-cuda/Makefile" "run:\n\t./main data/input.dat 100\n")
+write("${directory}/runs/src/eta-cuda/Makefile" "run:\n\t./main data/input.dat 100\n\t#./main other.dat 1\n")
 set(target_lines)
 set(built_lines)
 foreach(name IN ITEMS alpha beta gamma delta epsilon zeta eta)
