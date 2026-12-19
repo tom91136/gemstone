@@ -197,7 +197,8 @@ class Buffer:
 
 def launcher_path():
     utils = getattr(triton.runtime.driver.active, "utils", None)
-    path = getattr(utils, "__file__", None)
+    module = getattr(getattr(utils, "load_binary", None), "__self__", None)
+    path = getattr(utils, "__file__", None) or getattr(module, "__file__", None)
     if not path:
         raise RuntimeError("no Triton launcher library is loaded")
     return path

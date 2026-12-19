@@ -61,6 +61,16 @@ class TritonCases(unittest.TestCase):
     def test_the_launcher_is_the_library_the_utils_module_loaded(self):
         self.assertEqual(self.cases.launcher_path(), "/cache/hip_utils.so")
 
+    def test_the_launcher_is_found_through_the_function_that_defines_it(self):
+        active = self.cases.triton.runtime.driver.active
+        utils = active.utils
+        active.utils = types.SimpleNamespace(
+            load_binary=types.SimpleNamespace(__self__=types.SimpleNamespace(__file__="/cache/cuda_utils.so")))
+        try:
+            self.assertEqual(self.cases.launcher_path(), "/cache/cuda_utils.so")
+        finally:
+            active.utils = utils
+
     def test_a_missing_launcher_is_named(self):
         active = self.cases.triton.runtime.driver.active
         utils = active.utils
