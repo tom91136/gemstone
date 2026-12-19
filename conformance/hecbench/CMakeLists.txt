@@ -74,17 +74,6 @@ foreach(row IN LISTS licence_rows)
 endforeach()
 
 find_program(CONFORMANCE_HECBENCH_FORTRAN NAMES gfortran flang nvfortran)
-if(NOT CONFORMANCE_HECBENCH_FORTRAN)
-  # HeCBench adds every model's directory whatever is enabled, and a benchmark whose
-  # archive is unpacked enables Fortran; without a compiler that fails the configure.
-  file(GLOB fortran_projects "${staging}/src/*/CMakeLists.txt")
-  foreach(fortran_project IN LISTS fortran_projects)
-    file(READ "${fortran_project}" content)
-    if(content MATCHES "enable_language\\(Fortran\\)")
-      file(REMOVE "${fortran_project}")
-    endif()
-  endforeach()
-endif()
 set(selected)
 set(prerequisite_failures)
 foreach(name IN LISTS candidates)
@@ -106,6 +95,17 @@ foreach(name IN LISTS candidates)
     list(APPEND selected "${name}")
   endif()
 endforeach()
+if(NOT CONFORMANCE_HECBENCH_FORTRAN)
+  # HeCBench adds every model's directory whatever is enabled, and a benchmark whose
+  # archive is unpacked enables Fortran; without a compiler that fails the configure.
+  file(GLOB fortran_projects "${staging}/src/*/CMakeLists.txt")
+  foreach(fortran_project IN LISTS fortran_projects)
+    file(READ "${fortran_project}" content)
+    if(content MATCHES "enable_language\\(Fortran\\)")
+      file(REMOVE "${fortran_project}")
+    endif()
+  endforeach()
+endif()
 
 # HeCBench keeps runtime data in DVC archives, and a benchmark often opens data owned by
 # another model's directory (urng-cuda runs on ../urng-sycl/URNG_Input.bmp) or an archive no
