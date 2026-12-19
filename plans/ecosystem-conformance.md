@@ -394,4 +394,5 @@ Measured with `du` in the t47 lane:
 ## Open decisions
 
 - Where environments build. Decided: on the host at run time, keyed by the lock file. The Julia runs executed on Fedora 45, not in a container.
+- The conv weight-gradient tolerance. Decided (2026-12-19): the case stays red against its 1e-4 tolerance; no float64 reference or algorithm-sized tolerance is added.
 - Whether the first Julia target is CUDA.jl or AMDGPU.jl. Recommendation: CUDA.jl, since it goes through the same PTX path as Numba, then AMDGPU.jl and oneAPI.jl.
