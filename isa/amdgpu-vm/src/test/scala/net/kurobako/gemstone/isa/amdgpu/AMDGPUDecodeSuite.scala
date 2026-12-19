@@ -33,17 +33,24 @@ class AMDGPUDecodeSuite extends Suite {
     ).foreach { case ((target, bytes), expected) => assertEquals(decoded(target, bytes*), expected) }
   }
 
-  test("s_sendmsg_rtn_b64 with MSG_RTN_GET_REALTIME reads the real-time clock, and no other reply is modelled") {
+  test("s_sendmsg_rtn reads the real-time clock in its 64- and 32-bit forms, and no other reply is modelled") {
     // llvm-mc -arch=amdgcn -mcpu=<target> -show-encoding: s_sendmsg_rtn_b64 s[0:1], sendmsg(MSG_RTN_GET_REALTIME)
-    val realTime = Instruction.SReadClock(0, Clock.RealTime)
+    // and s_sendmsg_rtn_b32 s0, sendmsg(MSG_RTN_GET_REALTIME)
+    val realTime    = Instruction.SReadClock(0, Clock.RealTime)
+    val realTimeLow = Instruction.SReadClock(0, Clock.RealTimeLow)
     for (target <- Vec(Target("gfx1100"), Target("gfx1150"), Target("gfx1170"), Target("gfx1200"))) {
       assertEquals(
         decoded(target, 0x83, 0x4d, 0x80, 0xbe),
         realTime,
         target.name
       )
+      assertEquals(
+        decoded(target, 0x83, 0x4c, 0x80, 0xbe),
+        realTimeLow,
+        target.name
+      )
       assert(VMCompiler.decodeInstruction(octets(0x80, 0x4d, 0x80, 0xbe), target).isLeft, target.name)
-      assert(VMCompiler.decodeInstruction(octets(0x83, 0x4c, 0x80, 0xbe), target).isLeft, target.name)
+      assert(VMCompiler.decodeInstruction(octets(0x80, 0x4c, 0x80, 0xbe), target).isLeft, target.name)
     }
   }
 

@@ -268,7 +268,7 @@ private object VMIR {
 
   /** The clocks a wave reads: the shader clock, its cycle counter and split halves, and the 100 MHz real-time clock. */
   enum Clock derives CanEqual {
-    case Shader, ShaderCycles, ShaderCyclesHigh, ShaderCyclesLow, RealTime
+    case Shader, ShaderCycles, ShaderCyclesHigh, ShaderCyclesLow, RealTime, RealTimeLow
 
     def writesPair: Boolean = this == Shader || this == RealTime
   }

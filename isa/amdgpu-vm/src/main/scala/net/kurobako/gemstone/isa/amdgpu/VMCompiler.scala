@@ -1922,6 +1922,8 @@ private object VMCompiler {
           ))
         case SSendmsgRtnB64 if realTime(machine(EncodingField.SSRC0)) =>
           Right(Instruction.SReadClock(destination, Clock.RealTime))
+        case SSendmsgRtnB32 if realTime(machine(EncodingField.SSRC0)) =>
+          Right(Instruction.SReadClock(destination, Clock.RealTimeLow))
         case SSetpcB64 | SSetPcI64   => Right(Instruction.SSetPc(src))
         case SSwappcB64 | SSwapPcI64 => Right(Instruction.SSwapPc(destination, src))
         case SAndSaveexecB32         =>

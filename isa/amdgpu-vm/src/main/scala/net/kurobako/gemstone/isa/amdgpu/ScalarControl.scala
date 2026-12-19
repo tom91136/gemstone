@@ -130,6 +130,8 @@ private object ScalarControl {
       )(machine.advance)
     case Clock.ShaderCyclesLow =>
       machine.writeWord(dest, algebra.and(machine.clock(clock), algebra.literal(0xffffffffL)))(machine.advance)
+    case Clock.RealTimeLow =>
+      machine.writeWord(dest, algebra.and(machine.clock(clock), algebra.literal(0xffffffffL)))(machine.advance)
     case _ => machine.writePair(dest, machine.clock(clock))(machine.advance)
   }
 

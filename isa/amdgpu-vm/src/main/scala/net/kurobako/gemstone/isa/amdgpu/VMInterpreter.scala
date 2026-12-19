@@ -2418,8 +2418,8 @@ private object VMInterpreter {
 
     // the host's monotonic clock, at 1 GHz for the shader clock and 100 MHz for real time
     inline def clock(source: Clock): Long = source match {
-      case Clock.RealTime => platform.monotonicNanos / 10L
-      case _              => platform.monotonicNanos
+      case Clock.RealTime | Clock.RealTimeLow => platform.monotonicNanos / 10L
+      case _                                  => platform.monotonicNanos
     }
 
     inline def waveId: Long = (localStart / waveSize).toLong
