@@ -2316,6 +2316,56 @@ TEST_CASE("Level Zero freeing a virtual range unmaps its mappings", "[level-zero
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+TEST_CASE("Level Zero frees a virtual reservation a kernel ran on", "[level-zero][memory][virtual]") {
+  gemstone_test::RpcFixture server;
+  const gemstone_test::RpcEnvironment environment(server);
+  const auto handles = createContext();
+  constexpr size_t size = size_t{64} * 1024;
+  void *reservation = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &reservation) == ZE_RESULT_SUCCESS);
+  ze_physical_mem_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+  desc.size = size;
+  ze_physical_mem_handle_t physical = nullptr;
+  REQUIRE(zePhysicalMemCreate(handles.context, handles.device, &desc, &physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemMap(handles.context, reservation, size, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
+  server.kernelMetadata(
+      12, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 1}, {.width = 4, .offset = 8, .kind = 1, .containsPointers = 0}});
+  ze_module_desc_t moduleDesc{};
+  moduleDesc.stype = ZE_STRUCTURE_TYPE_MODULE_DESC;
+  moduleDesc.format = ZE_MODULE_FORMAT_IL_SPIRV;
+  moduleDesc.inputSize = sizeof(gemstone_test::RpcFixture::Spirv);
+  moduleDesc.pInputModule = reinterpret_cast<const uint8_t *>(gemstone_test::RpcFixture::Spirv);
+  ze_module_handle_t module = nullptr;
+  REQUIRE(zeModuleCreate(handles.context, handles.device, &moduleDesc, &module, nullptr) == ZE_RESULT_SUCCESS);
+  ze_kernel_desc_t kernelDesc{};
+  kernelDesc.stype = ZE_STRUCTURE_TYPE_KERNEL_DESC;
+  kernelDesc.pKernelName = "add";
+  ze_kernel_handle_t kernel = nullptr;
+  REQUIRE(zeKernelCreate(module, &kernelDesc, &kernel) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeKernelSetGroupSize(kernel, 1, 1, 1) == ZE_RESULT_SUCCESS);
+  uint32_t seed = 1;
+  REQUIRE(zeKernelSetArgumentValue(kernel, 0, sizeof(reservation), &reservation) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeKernelSetArgumentValue(kernel, 1, sizeof(seed), &seed) == ZE_RESULT_SUCCESS);
+  server.expect({.local = 1, .groups = 1, .global = 1});
+  server.opaqueLaunches();
+  ze_group_count_t groups{1, 1, 1};
+  auto *const list = regularListOn(handles, 0);
+  REQUIRE(zeCommandListAppendLaunchKernel(list, kernel, &groups, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandListClose(list) == ZE_RESULT_SUCCESS);
+  auto *const queue = queueOn(handles, 0, 0, ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS);
+  REQUIRE(execute(queue, list) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandQueueSynchronize(queue, 5'000'000'000ULL) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemUnmap(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
+  CHECK(zeVirtualMemFree(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandQueueDestroy(queue) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeKernelDestroy(kernel) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeModuleDestroy(module) == ZE_RESULT_SUCCESS);
+  REQUIRE(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
 TEST_CASE("Level Zero context destroy releases the memory registry entries of its context", "[level-zero][memory]") {
   auto handles = createContext();
   ze_host_mem_alloc_desc_t hostDesc{};

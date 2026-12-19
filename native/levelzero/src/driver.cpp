@@ -2444,8 +2444,9 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
   {
     std::scoped_lock const allocationLock(allocationsMutex);
     const auto allocation = allocations.find(pointer);
-    if (allocation == allocations.end() || allocation->second.use_count() != 1) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+    if (allocation == allocations.end()) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
     allocationId = allocation->second->id;
+    allocations.erase(allocation);
   }
   if (remote.mode() == ClientMode::Ready && allocationId) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
@@ -2461,10 +2462,6 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
       return ZE_RESULT_ERROR_UNKNOWN;
   }
   gemstone::platform::unmapRange(reinterpret_cast<uintptr_t>(gemstone::apiAddress(pointer)), size);
-  {
-    std::scoped_lock const allocationLock(allocationsMutex);
-    if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
-  }
   virtualMemory.reservations.erase(base);
   return ZE_RESULT_SUCCESS;
 }
