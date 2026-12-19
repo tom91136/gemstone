@@ -713,9 +713,16 @@ for name in sorted(module.instructions):
       else None
     }
     val supplement = parseLLVM(references.resolve("llvm/llvm/lib/Target/AMDGPU"), additions ++ inherited ++ gfx1170)
+    val assembled  = additions ++ inherited ++ historical ++ carryAliases ++ legacyNames ++ supplement ++ gfx1170
+    // RDNA4's ISA document drops the legacy S_WAITCNT (SOPP opcode 9), but gfx12 hardware still decodes it and
+    // ROCm-built kernels execute it, so the RDNA3.5 encoding carries over. RDNA4 documents no operand split for
+    // it, so the carried record has none and the VM reads it as a plain wait.
+    val carriedWait = assembled.filter(entry => entry.isa == "RDNA3_5" && entry.name == "s_waitcnt").map(
+      _.copy(isa = "RDNA4", operands = Vector.empty)
+    )
     // CDNA's mixed-precision multiply-adds fuse, as LLVM spells them, though AMD's documents name them MAD
     val records =
-      (additions ++ inherited ++ historical ++ carryAliases ++ legacyNames ++ supplement ++ gfx1170).map(record =>
+      (assembled ++ carriedWait).map(record =>
         if (CdnaGenerationSet(record.isa) && record.name.startsWith("v_mad_mix"))
           record.copy(name = record.name.replace("v_mad_", "v_fma_"))
         else record

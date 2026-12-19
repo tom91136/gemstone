@@ -54,6 +54,11 @@ class AMDGPUDecodeSuite extends Suite {
     }
   }
 
+  test("the legacy s_waitcnt encoding decodes as a wait on RDNA4") {
+    // llvm-mc -arch=amdgcn -mcpu=gfx1200 --disassemble: f7 03 89 bf -> s_waitcnt vmcnt(0), from a ROCm PyTorch kernel
+    assertEquals(decoded(Target("gfx1200"), 0xf7, 0x03, 0x89, 0xbf), Instruction.Wait)
+  }
+
   test("scheduling hints, explicit waits and code-end padding decode as waits") {
     // s_code_end (gfx1036), s_setprio.
     Vec(
