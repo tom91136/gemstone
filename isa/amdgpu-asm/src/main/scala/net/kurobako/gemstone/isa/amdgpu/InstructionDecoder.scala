@@ -112,7 +112,11 @@ private object InstructionDecoder {
     }
     found.headOption.toRight[NonEmpty[String]](
       if (truncated(stream, offset)) s"truncated instruction at byte $offset"
-      else s"unknown instruction encoding for ${target.name} at byte $offset"
+      else {
+        val word =
+          if (stream.bytes.length - offset >= 4) f" (0x${LittleEndian.decodeInt32(stream.bytes, offset)}%08x)" else ""
+        s"unknown instruction encoding for ${target.name} at byte $offset$word"
+      }
     )
       .flatMap { first =>
         val group = OpcodeIndex.canonical(found.filter(_.layout eq first.layout), target)(_.definition)
