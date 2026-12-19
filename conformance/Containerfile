@@ -586,7 +586,7 @@ ARG CUDA_PACKAGE_VERSION
 ARG CUDA_TARGET_TRIPLE=x86_64-linux
 COPY --from=cuda-sdk /usr/local/ /usr/local/
 COPY --from=cuda-sdk /NGC-DL-CONTAINER-LICENSE /usr/local/share/licenses/cuda/NGC-DL-CONTAINER-LICENSE
-RUN apt-install curl xz-utils g++-11 \
+RUN apt-install curl xz-utils g++-11 imagemagick unzip bzip2 \
     && rm -f /usr/local/cuda \
     && ln -s "cuda-$(echo "${CUDA_PACKAGE_VERSION}" | tr - .)" /usr/local/cuda
 ENV CUDAHOSTCXX=/usr/bin/g++-11
