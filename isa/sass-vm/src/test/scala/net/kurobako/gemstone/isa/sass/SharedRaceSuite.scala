@@ -42,9 +42,58 @@ class SharedRaceSuite extends Suite {
     "@!P3 BRA `(retry)"
   ))
 
-  private def run(lines: Vector[String], races: Option[RaceMonitor]): Unit =
+  private val maxwellAddSpin = kernel(Vector(
+    "MOV R19, 0x1",
+    "MOV R20, RZ",
+    "BAR.SYNC 0",
+    "SSY `(done)",
+    "LDS.U.64 R16, [RZ]",
+    "IADD R13.CC, R16, R19",
+    "IADD.X R6, R17, R20",
+    "retry: MOV R10, R13",
+    "MOV R11, R6",
+    "MOV R8, R16",
+    "MOV R9, R17",
+    "ATOMS.CAS.U64 R10, [RZ], R8, R10",
+    "IADD RZ.CC, -R10, R16",
+    "ISETP.EQ.U32.X.AND P2, PT, R17, R11, PT",
+    "@!P2 IADD R13.CC, R10, R19",
+    "@!P2 MOV R16, R10",
+    "@!P2 MOV R17, R11",
+    "@!P2 IADD.X R6, R11, R20",
+    "@!P2 BRA `(retry)",
+    "SYNC",
+    "done: MOV R4, R10"
+  ))
+
+  private val maxwellMinSpin = kernel(Vector(
+    "MOV R10, R0",
+    "MOV R11, RZ",
+    "MOV R6, 0x100",
+    "MOV R7, RZ",
+    "ISETP.EQ.U32.AND P0, PT, R0, RZ, PT",
+    "@P0 STS.64 [RZ], R6",
+    "BAR.SYNC 0",
+    "SSY `(done)",
+    "LDS.U.64 R18, [RZ]",
+    "retry: IADD RZ.CC, -R18, R10",
+    "ISETP.GE.U32.X.AND P2, PT, R11, R19, PT",
+    "@P2 SYNC",
+    "MOV R8, R18",
+    "MOV R9, R19",
+    "ATOMS.CAS.U64 R6, [RZ], R8, R10",
+    "IADD RZ.CC, R6, -R18",
+    "MOV R18, R6",
+    "ISETP.NE.U32.X.AND P2, PT, R7, R19, PT",
+    "MOV R19, R7",
+    "@P2 BRA `(retry)",
+    "SYNC",
+    "done: MOV R4, RZ"
+  ))
+
+  private def run(lines: Vector[String], races: Option[RaceMonitor], sm: Int = 86): Unit =
     program(
-      86,
+      sm,
       lines.mkString("; "),
       shared = 256
     ).launch(64, control = TaskControl(races = races))(Arg.zeros(16)): Unit
@@ -83,6 +132,18 @@ class SharedRaceSuite extends Suite {
   test("the expected-value load of a compare-and-store spin reports no race with its CAS") {
     val checked = monitor()
     run(spin, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("Maxwell's 64-bit ATOMS.CAS.U64 spin loop reports no race with its preamble load") {
+    val checked = monitor()
+    run(maxwellAddSpin, Some(checked), sm = 50)
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("Maxwell's 64-bit ATOMS.CAS.U64 min spin with predicated SYNC reports no race") {
+    val checked = monitor()
+    run(maxwellMinSpin, Some(checked), sm = 50)
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 

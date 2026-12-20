@@ -87,4 +87,38 @@ class SpinPreambleSuite extends Suite {
       Set.empty[Int]
     )
   }
+
+  test("a Maxwell ATOMS.CAS.U64 spin with condition-code compare and SYNC is a preamble") {
+    assertEquals(
+      preambles(
+        "LDS.U.64 R16, [0x70]; SSY `(done); MOV R10, R16; MOV R11, R17; retry: MOV R8, R16; MOV R9, R17; " +
+          "ATOMS.CAS.U64 R10, [0x70], R8, R10; IADD RZ.CC, -R10, R16; ISETP.EQ.U32.X.AND P2, PT, R17, R11, PT; " +
+          "@!P2 MOV R16, R10; @!P2 MOV R17, R11; @!P2 BRA `(retry); SYNC; done: MOV R0, R10; MOV R13, R11; EXIT"
+      ),
+      Set(0)
+    )
+  }
+
+  test("a Maxwell 64-bit min spin with RZ.CC compare and predicated SYNC early exit is a preamble") {
+    assertEquals(
+      preambles(
+        "SSY `(done); LDS.U.64 R18, [0x40]; retry: IADD RZ.CC, -R18, R0; " +
+          "ISETP.GE.U32.X.AND P2, PT, R5, R19, PT; @P2 SYNC; MOV R8, R18; MOV R9, R19; " +
+          "STG.E [R2], RZ; ATOMS.CAS.U64 R2, [0x40], R8, R10; IADD RZ.CC, R2, -R18; MOV R18, R2; " +
+          "ISETP.NE.U32.X.AND P2, PT, R3, R19, PT; MOV R19, R3; @P2 BRA `(retry); SYNC; done: EXIT"
+      ),
+      Set(0x10)
+    )
+  }
+
+  test("a Maxwell preamble load whose value is stored before the CAS is not a preamble") {
+    assertEquals(
+      preambles(
+        "SSY `(done); LDS.U.64 R16, [0x38]; STS.64 [0x80], R16; retry: MOV R8, R16; MOV R9, R17; " +
+          "ATOMS.CAS.U64 R10, [0x38], R8, R10; IADD RZ.CC, -R10, R16; ISETP.EQ.U32.X.AND P2, PT, R17, R11, PT; " +
+          "@!P2 BRA `(retry); SYNC; done: EXIT"
+      ),
+      Set.empty[Int]
+    )
+  }
 }

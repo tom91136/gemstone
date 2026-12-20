@@ -44,14 +44,32 @@ private object SpinPreamble {
     case _           => false
   }
 
+  private def isSync(instruction: DecodedInstruction): Boolean = instruction.operation.form match {
+    case _: Form.Sync | _: Form.Bsync | _: Form.Brk => true
+    case _: Form.Nop                                => instruction.modifiers.lastOption.contains(Modifier.S)
+    case _                                          => false
+  }
+
+  private def setsCarry(instruction: DecodedInstruction): Boolean =
+    instruction.operands.headOption.exists(OperandQueries.has(_, OperandSelector.CC))
+
+  private def readsCarry(instruction: DecodedInstruction): Boolean =
+    instruction.modifiers.contains(Modifier.X)
+
   private def predicateDestination(instruction: DecodedInstruction): Option[Int] =
     instruction.operands.headOption.flatMap(predicateOf)
 
   private def wide(instruction: DecodedInstruction): Boolean =
-    instruction.modifiers.contains(Modifier.`64`) || instruction.mnemonic.raw.startsWith("DADD")
+    instruction.modifiers.contains(Modifier.`64`) ||
+      ((isLoad(instruction) || isAtomic(instruction) || instruction.mnemonic.raw.startsWith("ST")) &&
+        instruction.modifiers.exists(modifier =>
+          modifier == Modifier.U64 || modifier == Modifier.S64 || modifier == Modifier.F64
+        )) ||
+      instruction.mnemonic.raw.startsWith("DADD")
 
   private def mentions(operand: Operand): Vec[Word] = operand match {
-    case Operand.Register(bank, index)            => Vec((bank, index.raw))
+    case register @ Operand.Register(bank, index) =>
+      if (OperandQueries.isZero(register)) Vec.empty else Vec((bank, index.raw))
     case Operand.Qualified(inner, _)              => mentions(inner)
     case Operand.Unary(inner, _, _, _)            => mentions(inner)
     case Operand.Group(values)                    => values.flatMap(mentions)
@@ -139,6 +157,7 @@ private object SpinPreamble {
     val at      = address.get
     var taint   = loaded
     var guarded = Set.empty[Int]
+    var carried = false
     var found   = -1
     var index   = start + 1
     while (found < 0 && index < instructions.length) {
@@ -148,11 +167,11 @@ private object SpinPreamble {
       else {
         if (
           instruction.guard.exists(guard => guard.predicate.index.map(_.raw).exists(guarded)) &&
-          !isBranch(instruction)
+          !isBranch(instruction) && !isSync(instruction)
         ) return false
         if (
           instruction.operands.flatMap(predicateOf).exists(guarded) &&
-          predicateDestination(instruction).isEmpty && !isBranch(instruction)
+          predicateDestination(instruction).isEmpty && !isBranch(instruction) && !isSync(instruction)
         ) return false
         if (isCompareStore(instruction)) casParts(instruction) match {
           case Some((_, casAddress, compare, _)) if sameAddress(casAddress, at) && words(compare).exists(taint) =>
@@ -164,34 +183,40 @@ private object SpinPreamble {
         if (found < 0) {
           val written = writes(instruction)
           val read    = reads(instruction)
+          val uses    = read.exists(taint) || (carried && readsCarry(instruction))
           predicateDestination(instruction) match {
-            case Some(predicate)               => if (read.exists(taint)) guarded += predicate
+            case Some(predicate)               => if (uses) guarded += predicate
             case None if written.exists(taint) =>
               if (!alu(instruction)) return false
-              else if (!read.exists(taint)) taint = taint -- written
-            case None if read.exists(taint) =>
+              else if (!uses) taint = taint -- written
+            case None if uses =>
               if (alu(instruction)) taint = taint ++ written
               else return false
             case None => ()
           }
+          if (setsCarry(instruction)) carried = uses
         }
         index += 1
       }
     }
     found >= 0 && {
       retries(instructions, found, load.address.raw, labels) match {
-        case Some(branch) => !escapes(instructions, branch, taint)
+        case Some(branch) => !escapes(instructions, branch, taint -- writes(instructions(found)))
         case None         => false
       }
     }
   }
 
   private def alu(instruction: DecodedInstruction): Boolean =
-    !isLoad(instruction) && !isAtomic(instruction) && !isBranch(instruction) &&
+    !isLoad(instruction) && !isAtomic(instruction) && !isBranch(instruction) && !isSync(instruction) &&
       !instruction.mnemonic.raw.startsWith("ST") &&
       !instruction.mnemonic.raw.startsWith("BAR") &&
       !instruction.mnemonic.raw.startsWith("BSYNC") &&
       !instruction.mnemonic.raw.startsWith("BSSY") &&
+      !instruction.mnemonic.raw.startsWith("SYNC") &&
+      !instruction.mnemonic.raw.startsWith("SSY") &&
+      !instruction.mnemonic.raw.startsWith("PBK") &&
+      !instruction.mnemonic.raw.startsWith("BRK") &&
       !instruction.mnemonic.raw.startsWith("EXIT") &&
       !instruction.mnemonic.raw.startsWith("RET") &&
       !instruction.mnemonic.raw.startsWith("YIELD") &&
@@ -229,16 +254,19 @@ private object SpinPreamble {
     val cas         = instructions(casIndex)
     val destination = casParts(cas).map(_._1).getOrElse(Vec.empty[Word])
     var derived     = cas.operands.lift(addressIndex(cas) - 1).flatMap(predicateOf).toSet
+    var carried     = false
     var index       = casIndex + 1
     while (index < instructions.length) {
       val instruction = instructions(index)
+      val read        = reads(instruction)
+      val uses        = read.exists(words(destination)) || (carried && readsCarry(instruction))
       predicateDestination(instruction).foreach { predicate =>
-        val read = reads(instruction)
         if (
-          read.exists(words(destination)) ||
+          uses ||
           instruction.operands.exists(operand => predicateOf(operand).exists(derived))
         ) derived += predicate
       }
+      if (setsCarry(instruction)) carried = uses
       if (isBranch(instruction)) {
         val target = instruction.operands.lastOption.flatMap(OperandQueries.integer)
         if (target.exists(_ <= cas.address.raw)) {
@@ -253,7 +281,7 @@ private object SpinPreamble {
     None
   }
 
-  private val PostBoundary = Set("BAR", "BSYNC", "EXIT", "RET", "YIELD", "NOP")
+  private val PostBoundary = Set("BAR", "BSYNC", "SYNC", "EXIT", "RET", "YIELD", "NOP")
 
   private def escapes(instructions: Vec[DecodedInstruction], branch: Int, loaded: Set[Word]): Boolean = {
     var remaining = loaded
