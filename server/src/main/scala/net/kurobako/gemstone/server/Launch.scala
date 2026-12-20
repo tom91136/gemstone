@@ -187,7 +187,7 @@ object Launch {
     if (apis(API.OpenCL)) {
       dynamic += "OCL_ICD_FILENAMES" -> s"${library(API.OpenCL)}"
       // the Khronos ICD loader concatenates the entries of this directory onto the value, so it must end in a separator
-      dynamic += "OCL_ICD_VENDORS" -> s"${root.resolve("opencl").resolve("vendors")}${host.pathSeparator}"
+      dynamic += "OCL_ICD_VENDORS" -> s"${root.resolve("opencl").resolve("vendors")}${host.directorySeparator}"
     }
     if (apis(API.LevelZero)) {
       dynamic += "ZE_ENABLE_ALT_DRIVERS"        -> s"${library(API.LevelZero)}"

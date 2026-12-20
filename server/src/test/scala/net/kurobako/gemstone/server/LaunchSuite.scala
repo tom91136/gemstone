@@ -82,6 +82,11 @@ class LaunchSuite extends Suite {
 
   private def separator(host: HostPlatform): String = host.pathSeparator
 
+  private def directorySeparator(host: HostPlatform): String = host match {
+    case HostPlatform.Windows => "\\"
+    case _                    => "/"
+  }
+
   for (host <- hosts)
     test(s"all selected APIs coexist in one environment on $host") {
       val inherited = host.preloadVariable.map(_ -> "/existing.so").toMap + (host.libraryPathVariable -> "/vendor/lib")
@@ -108,7 +113,7 @@ class LaunchSuite extends Suite {
       assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
       assertEquals(
         environment.set("OCL_ICD_VENDORS"),
-        s"${root.resolve("opencl").resolve("vendors")}${separator(host)}"
+        s"${root.resolve("opencl").resolve("vendors")}${directorySeparator(host)}"
       )
       assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
       assertEquals(environment.set(env.RpcEndpoint), s"$endpoint")
@@ -127,9 +132,10 @@ class LaunchSuite extends Suite {
     test(s"the OpenCL environment serves both ICD loader conventions on $host") {
       val environment = Launch.prepareEnvironment(selected(API.OpenCL), root, endpoint, client, Map.empty, host)
       assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
-      val vendors = environment.set("OCL_ICD_VENDORS")
-      assert(vendors.endsWith(separator(host)))
-      assertEquals(Path.of(vendors.dropRight(separator(host).length)), root.resolve("opencl").resolve("vendors"))
+      val vendors  = environment.set("OCL_ICD_VENDORS")
+      val trailing = directorySeparator(host)
+      assert(vendors.endsWith(trailing))
+      assertEquals(Path.of(vendors.dropRight(trailing.length)), root.resolve("opencl").resolve("vendors"))
       host.frameworkVariable match {
         case Some(name) => assertEquals(environment.set(name), root.toString)
         case None       => assert(!environment.set.contains("DYLD_FRAMEWORK_PATH"))
@@ -192,6 +198,14 @@ class LaunchSuite extends Suite {
       val library = native.directory.resolve(host.library(api.lib))
       assert(Files.isRegularFile(library), s"missing native library for $api: $library")
     }
+  }
+
+  test("OCL_ICD_VENDORS reaches the generated OpenCL vendor file by concatenation") {
+    val environment = Launch.prepareEnvironment(selected(API.OpenCL), native.directory, endpoint, client, Map.empty)
+    val vendors     = environment.set("OCL_ICD_VENDORS")
+    assert(Files.isDirectory(Path.of(vendors)), s"OCL_ICD_VENDORS is not a directory: $vendors")
+    val icd = Path.of(s"${vendors}gemstone.icd")
+    assert(Files.isRegularFile(icd), s"OCL_ICD_VENDORS concatenation does not reach vendor file: $icd")
   }
 
 }

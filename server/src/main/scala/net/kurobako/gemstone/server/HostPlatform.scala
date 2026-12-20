@@ -26,6 +26,11 @@ enum HostPlatform derives CanEqual {
     case _       => ":"
   }
 
+  def directorySeparator: String = this match {
+    case Windows => "\\"
+    case _       => "/"
+  }
+
   def providers: Set[API] = this match {
     case Linux   => API.values.toSet
     case Darwin  => Set(API.OpenCL, API.Vulkan)
