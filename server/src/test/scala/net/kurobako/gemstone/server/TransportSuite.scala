@@ -108,6 +108,24 @@ class TransportSuite extends Suite {
         assert(Journal.inspect(archive).replayable)
       }
     }
+
+    test(s"writing to a peer-closed socket fails with IOException over unix=$unix") {
+      files.temporary { directory =>
+        val bind = if (unix) Bind.Unix(directory.resolve("closed.sock")) else Bind.Tcp()
+        Using.resource(Sockets.listen(bind)) { listener =>
+          Using.resource(Sockets.connect(listener.endpoint, 5000)) { client =>
+            Using.resource(listener.accept())(_ => ())
+            val payload = Array.fill[Byte](65536)(0x42.toByte)
+            val _       = intercept[IOException] {
+              (0 until 200).foreach { _ =>
+                client.output.write(payload)
+                client.output.flush()
+              }
+            }
+          }
+        }
+      }
+    }
   }
 
   test("Unix listeners preserve existing paths, including paths replaced after binding") {

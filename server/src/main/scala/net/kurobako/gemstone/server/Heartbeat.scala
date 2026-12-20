@@ -14,9 +14,10 @@ import scala.util.control.NonFatal
   * heartbeat is only written between `begin` and `respond`, so the client sees them in order, ahead of the response.
   */
 class Heartbeat(raw: OutputStream) extends AutoCloseable {
-  private val lock   = ReentrantLock()
-  private val closed = AtomicBoolean(false)
-  private val frame  = ByteBuffer.allocate(Integer.BYTES).putInt(ExecutionRPC.HeartbeatMagic).array()
+  private val lock         = ReentrantLock()
+  private val stateChanged = lock.newCondition()
+  private val closed       = AtomicBoolean(false)
+  private val frame        = ByteBuffer.allocate(Integer.BYTES).putInt(ExecutionRPC.HeartbeatMagic).array()
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private var executing = false
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -34,7 +35,7 @@ class Heartbeat(raw: OutputStream) extends AutoCloseable {
       started.setDaemon(true)
       started.start()
       thread = Some(started)
-    }
+    } else stateChanged.signalAll()
   }
 
   def respond(write: => Unit): Unit = lock.withLock {
@@ -44,24 +45,27 @@ class Heartbeat(raw: OutputStream) extends AutoCloseable {
 
   private def run(): Unit =
     try
-      while (!closed.get()) {
-        Thread.sleep(ExecutionRPC.HeartbeatMillis.raw / 2L)
-        lock.withLock {
-          val now = platform.monotonicNanos
-          if (executing && now - lastWrite >= interval) {
-            raw.write(frame)
-            raw.flush()
-            lastWrite = now
+      lock.withLock {
+        while (!closed.get())
+          if (!executing) stateChanged.await()
+          else {
+            val remaining = interval - (platform.monotonicNanos - lastWrite)
+            if (remaining > 0L) {
+              val _ = stateChanged.awaitNanos(remaining)
+            } else {
+              raw.write(frame)
+              raw.flush()
+              lastWrite = platform.monotonicNanos
+            }
           }
-        }
       }
     catch { case NonFatal(_) | _: InterruptedException => () }
 
   override def close(): Unit = if (closed.compareAndSet(false, true)) {
-    val running = lock.withLock(thread)
-    running.foreach { value =>
-      value.interrupt()
-      value.join(1000L)
+    val running = lock.withLock {
+      stateChanged.signalAll()
+      thread
     }
+    running.foreach(_.join(1000L))
   }
 }

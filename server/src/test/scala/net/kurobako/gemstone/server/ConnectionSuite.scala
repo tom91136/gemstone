@@ -10,6 +10,7 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
@@ -108,6 +109,46 @@ class ConnectionSuite extends Suite {
     val input = serveWithSlowFactory(ByteArrayOutputStream())(())
     assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
     assertEquals(input.readInt(), 0)
+  }
+
+  test("heartbeat closes promptly across concurrent cycles and failed writes") {
+    val failed  = CountDownLatch(1)
+    val failing = new OutputStream {
+      override def write(value: Int): Unit = {
+        failed.countDown()
+        throw IOException("peer closed")
+      }
+      override def write(bytes: Array[Byte], offset: Int, length: Int): Unit = {
+        failed.countDown()
+        throw IOException("peer closed")
+      }
+    }
+    Using.resource(Heartbeat(failing)) { heartbeat =>
+      heartbeat.begin()
+      assert(failed.await(5L, TimeUnit.SECONDS))
+    }
+
+    val workers = 8
+    val done    = CountDownLatch(workers)
+    val threads = Vector.tabulate(workers) { index =>
+      val thread = Thread(
+        () =>
+          try
+            (0 until 20).foreach { round =>
+              Using.resource(Heartbeat(ByteArrayOutputStream())) { heartbeat =>
+                heartbeat.begin()
+                if ((index + round) % 2 == 0) heartbeat.respond(())
+              }
+            }
+          finally done.countDown(),
+        s"heartbeat-close-$index"
+      )
+      thread.setDaemon(true)
+      thread.start()
+      thread
+    }
+    assert(done.await(15L, TimeUnit.SECONDS))
+    threads.foreach(_.join(1000L))
   }
 
   test("a session factory failure is an execution failure, not malformed input") {
