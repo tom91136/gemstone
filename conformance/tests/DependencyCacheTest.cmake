@@ -40,7 +40,7 @@ endfunction()
 
 function(run_manifest mode output)
   execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${manifest}" "-DDEPENDENCY_CACHE=${cache}"
-    "-DDEPENDENCY_CACHE_MODE=${mode}" ${ARGN} -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
+    "-DDEPENDENCY_CACHE_MODE=${mode}" -DDEPENDENCY_DOWNLOAD_RETRY_DELAY=0 ${ARGN} -P "${CMAKE_CURRENT_FUNCTION_LIST_FILE}"
     RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE error)
   set(${output} "${status}|${out}${error}" PARENT_SCOPE)
 endfunction()
@@ -105,4 +105,120 @@ run_manifest(verify result)
 if(result MATCHES "^0\\|")
   message(FATAL_ERROR "Unverified completion marker was accepted")
 endif()
+
+find_program(python python3 REQUIRED)
+set(flaky_payload "${directory}/flaky_payload.txt")
+file(WRITE "${flaky_payload}" "complete download payload\n")
+file(SHA256 "${flaky_payload}" flaky_sha256)
+file(SIZE "${flaky_payload}" flaky_size)
+set(flaky_driver "${directory}/flaky_server.py")
+file(WRITE "${flaky_driver}" [=[
+import http.server
+import subprocess
+import sys
+import threading
+
+payload = open(sys.argv[1], "rb").read()
+count_path = sys.argv[2]
+command = sys.argv[3:]
+counts = {}
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        counts[self.path] = counts.get(self.path, 0) + 1
+        attempt = counts[self.path]
+        with open(count_path, "a", encoding="ascii") as handle:
+            handle.write(f"{self.path} {attempt}\n")
+        if self.path == "/corrupt-once.bin" and attempt == 1:
+            body = b"truncated\n"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/error-once.bin" and attempt == 1:
+            body = b"busy\n"
+            self.send_response(503)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/always-corrupt.bin":
+            body = b"wrong\n"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    def log_message(self, format, *args):
+        pass
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+port = server.server_address[1]
+thread = threading.Thread(target=server.serve_forever, daemon=True)
+thread.start()
+try:
+    expanded = [arg.replace("@URL@", f"http://127.0.0.1:{port}") for arg in command]
+    completed = subprocess.run(expanded)
+    sys.exit(completed.returncode)
+finally:
+    server.shutdown()
+    server.server_close()
+]=])
+
+set(flaky_cache "${directory}/flaky-cache")
+set(flaky_manifest "${directory}/flaky-ok.cmake")
+file(WRITE "${flaky_manifest}"
+  "pinned_dependency(flaky_hash DOWNLOAD_NO_EXTRACT YES FILENAME flaky_hash.txt SIZE ${flaky_size}\n"
+  "  URL \"\${FLAKY_URL}/corrupt-once.bin\" URL_HASH SHA256=${flaky_sha256})\n"
+  "pinned_dependency(flaky_status DOWNLOAD_NO_EXTRACT YES FILENAME flaky_status.txt SIZE ${flaky_size}\n"
+  "  URL \"\${FLAKY_URL}/error-once.bin\" URL_HASH SHA256=${flaky_sha256})\n")
+set(ok_counts "${directory}/ok-counts.txt")
+execute_process(COMMAND "${python}" "${flaky_driver}" "${flaky_payload}" "${ok_counts}"
+  "${CMAKE_COMMAND}" "-DMANIFEST=${flaky_manifest}" "-DDEPENDENCY_CACHE=${flaky_cache}"
+  -DDEPENDENCY_CACHE_MODE=populate -DDEPENDENCY_DOWNLOAD_RETRY_DELAY=0 "-DFLAKY_URL=@URL@"
+  -P "${CMAKE_CURRENT_LIST_FILE}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Flaky download did not recover on retry (exit ${status}): ${out}${error}")
+endif()
+file(READ "${flaky_cache}/flaky_hash/flaky_hash.txt" content)
+if(NOT content STREQUAL "complete download payload\n")
+  message(FATAL_ERROR "Retried hash-mismatch download wrote wrong payload")
+endif()
+file(READ "${flaky_cache}/flaky_status/flaky_status.txt" content)
+if(NOT content STREQUAL "complete download payload\n")
+  message(FATAL_ERROR "Retried HTTP-error download wrote wrong payload")
+endif()
+file(STRINGS "${ok_counts}" ok_lines)
+if(NOT "/corrupt-once.bin 2" IN_LIST ok_lines OR NOT "/error-once.bin 2" IN_LIST ok_lines)
+  message(FATAL_ERROR "Expected two attempts for each flaky download, got: ${ok_lines}")
+endif()
+
+set(fail_manifest "${directory}/flaky-fail.cmake")
+file(WRITE "${fail_manifest}"
+  "pinned_dependency(always_bad DOWNLOAD_NO_EXTRACT YES FILENAME always_bad.txt SIZE ${flaky_size}\n"
+  "  URL \"\${FLAKY_URL}/always-corrupt.bin\" URL_HASH SHA256=${flaky_sha256})\n")
+set(fail_counts "${directory}/fail-counts.txt")
+execute_process(COMMAND "${python}" "${flaky_driver}" "${flaky_payload}" "${fail_counts}"
+  "${CMAKE_COMMAND}" "-DMANIFEST=${fail_manifest}" "-DDEPENDENCY_CACHE=${flaky_cache}"
+  -DDEPENDENCY_CACHE_MODE=populate -DDEPENDENCY_DOWNLOAD_RETRY_DELAY=0 "-DFLAKY_URL=@URL@"
+  -P "${CMAKE_CURRENT_LIST_FILE}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE error)
+set(fail_output "${out}${error}")
+if(status EQUAL 0 OR NOT fail_output MATCHES "always_bad")
+  message(FATAL_ERROR "Persistent hash mismatch did not fail naming the dependency (exit ${status}): ${fail_output}")
+endif()
+if(EXISTS "${flaky_cache}/always_bad/always_bad.txt")
+  message(FATAL_ERROR "Partial file was left behind after failed retries")
+endif()
+file(STRINGS "${fail_counts}" fail_lines)
+list(LENGTH fail_lines fail_attempt_count)
+if(NOT fail_attempt_count EQUAL 3)
+  message(FATAL_ERROR "Expected 3 bounded download attempts, got ${fail_attempt_count}: ${fail_lines}")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
