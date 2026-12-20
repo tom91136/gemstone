@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.LockSupport
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
@@ -43,7 +44,8 @@ class ServerLifecycleSuite extends Suite {
         started.countDown()
         val deadline = platform.monotonicNanos + TimeUnit.SECONDS.toNanos(5)
         try {
-          while (!context.control.isCancelled && platform.monotonicNanos < deadline) Thread.sleep(1)
+          while (!context.control.isCancelled && platform.monotonicNanos < deadline)
+            LockSupport.parkNanos(1_000_000L)
           Left(Fault.Backend("stopped"))
         } finally if (context.control.isCancelled) cancelled.countDown()
       }

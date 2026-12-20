@@ -3,6 +3,7 @@ package net.kurobako.gemstone.server
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
@@ -32,7 +33,8 @@ private object checkpoints {
       val deadline = 30.seconds.fromNow
       while (!Files.exists(directory.resolve(s"host-$suffix"))) {
         if (deadline.isOverdue()) throw IllegalStateException(s"host checkpoint timed out: $suffix")
-        Thread.sleep(1)
+        LockSupport.parkNanos(1_000_000L)
+        if (Thread.interrupted()) throw InterruptedException(s"host checkpoint interrupted: $suffix")
       }
     }
 
