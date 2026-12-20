@@ -49,8 +49,13 @@ class AMDGPUDecodeSuite extends Suite {
         realTimeLow,
         target.name
       )
+      assertEquals(
+        decoded(target, 0x80, 0x4c, 0x80, 0xbe),
+        Instruction.SMove(0, InstructionSource.Constant(0x0badL)),
+        target.name
+      )
       assert(VMCompiler.decodeInstruction(octets(0x80, 0x4d, 0x80, 0xbe), target).isLeft, target.name)
-      assert(VMCompiler.decodeInstruction(octets(0x80, 0x4c, 0x80, 0xbe), target).isLeft, target.name)
+      assert(VMCompiler.decodeInstruction(octets(0x81, 0x4c, 0x80, 0xbe), target).isLeft, target.name)
     }
   }
 

@@ -1924,6 +1924,15 @@ private object VMCompiler {
           Right(Instruction.SReadClock(destination, Clock.RealTime))
         case SSendmsgRtnB32 if realTime(machine(EncodingField.SSRC0)) =>
           Right(Instruction.SReadClock(destination, Clock.RealTimeLow))
+        case SSendmsgRtnB32 if machine(EncodingField.SSRC0) == DoorbellMessage =>
+          // a wave in the emulator has no doorbell id, which the ISA document encodes as 0x0bad
+          Right(Instruction.SMove(destination, InstructionSource.Constant(NoDoorbellId)))
+        case SSendmsgRtnB32 | SSendmsgRtnB64 =>
+          Left(
+            s"${machine.definition} sendmsg(${machine(EncodingField.SSRC0)}) execution is not implemented".unsafe[
+              NonEmpty[String]
+            ]
+          )
         case SSetpcB64 | SSetPcI64   => Right(Instruction.SSetPc(src))
         case SSwappcB64 | SSwapPcI64 => Right(Instruction.SSwapPc(destination, src))
         case SAndSaveexecB32         =>
@@ -2049,6 +2058,10 @@ private object VMCompiler {
 
   /** MSG_RTN_GET_REALTIME, which LLVM sends for the steady counter on every target from GFX11. */
   private val RealTimeMessage = 0x83L
+
+  /** MSG_RTN_GET_DOORBELL, the queue's doorbell id, and the value the ISA document gives when a wave has none. */
+  private val DoorbellMessage = 0x80L
+  private val NoDoorbellId    = 0x0badL
 
   /** Whether a returning message asks for the real-time clock. */
   private def realTime(message: Long): Boolean = message == RealTimeMessage
