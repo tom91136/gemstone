@@ -137,15 +137,21 @@ jobs:
           restore-keys: |
             references-${{ hashFiles('tools/codegen/**/References.scala') }}-
             references-
+      - &dependencies-key
+        name: Conformance dependency cache key
+        id: dependencies-key
+        run: |
+          key=$(cmake -DMANIFEST=conformance/dependencies.cmake -DDEPENDENCY_CACHE_MODE=key -P conformance/cmake/DependencyCache.cmake)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
       - &dependencies
         name: Restore conformance dependencies
         id: dependencies
         uses: actions/cache/restore@v6
         with:
           path: .cache/conformance
-          key: conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake', 'conformance/cmake/RocmLibraries.cmake') }}
+          key: conformance-dependencies-${{ steps.dependencies-key.outputs.key }}
           restore-keys: |
-            conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake', 'conformance/cmake/RocmLibraries.cmake') }}-
+            conformance-dependencies-${{ steps.dependencies-key.outputs.key }}-
             conformance-dependencies-
       - name: Generated sources
         run: |
@@ -318,6 +324,7 @@ jobs:
       - *coursier
       - *tools-cache
       - *tools
+      - *dependencies-key
       - *dependencies
       - name: llvm-offload key
         id: offload
@@ -439,6 +446,7 @@ jobs:
       - *toolchain-image
       - *toolchain-image-load
       - *references
+      - *dependencies-key
       - *dependencies
       - &download-build
         if: ${{ !env.ACT && runner.os == 'Linux' }}
@@ -642,6 +650,7 @@ jobs:
       - *toolchain-image
       - *toolchain-image-load
       - *references
+      - *dependencies-key
       - *dependencies
       - *download-build
       - *unpack
@@ -666,6 +675,7 @@ jobs:
       - *coursier
       - *tools-cache
       - *tools
+      - *dependencies-key
       - *dependencies
       - run: |
           sbt --server --batch 'set conformance / conformanceLintTargets := Seq("lint-${{ matrix.backend }}")' conformance/lintBackends
@@ -715,6 +725,7 @@ jobs:
       - *tools-cache
       - *tools
       - *references
+      - *dependencies-key
       - *dependencies
       - if: ${{ !env.ACT }}
         uses: actions/download-artifact@v8

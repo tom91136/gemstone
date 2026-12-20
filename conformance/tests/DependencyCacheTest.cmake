@@ -221,4 +221,58 @@ if(NOT fail_attempt_count EQUAL 3)
   message(FATAL_ERROR "Expected 3 bounded download attempts, got ${fail_attempt_count}: ${fail_lines}")
 endif()
 
+set(dependency_cache_script "${CMAKE_CURRENT_LIST_DIR}/../cmake/DependencyCache.cmake")
+set(list_manifest "${directory}/list-manifest.cmake")
+set(included_datasets "${directory}/included-datasets.cmake")
+file(WRITE "${included_datasets}"
+  "pinned_dependency(extra_data DOWNLOAD_NO_EXTRACT YES FILENAME extra.bin SIZE 42\n"
+  "  URL https://example.invalid/extra.bin URL_HASH SHA256=${flaky_sha256})\n")
+file(WRITE "${list_manifest}"
+  "pinned_dependency(base_dep SOURCE_ONLY\n"
+  "  URL https://example.invalid/base.tar.gz URL_HASH SHA256=${archive_hash})\n"
+  "include(\"\${CMAKE_CURRENT_LIST_DIR}/included-datasets.cmake\")\n")
+
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${list_manifest}" -DDEPENDENCY_CACHE_MODE=list
+  -P "${dependency_cache_script}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE listing ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Dependency listing failed (exit ${status}): ${listing}${error}")
+endif()
+if(NOT listing MATCHES "base_dep\\|https://example\\.invalid/base\\.tar\\.gz\\|SHA256=${archive_hash}\\|"
+    OR NOT listing MATCHES "extra_data\\|https://example\\.invalid/extra\\.bin\\|SHA256=${flaky_sha256}\\|42\\|extra\\.bin\\|")
+  message(FATAL_ERROR "Dependency listing missed resolved entries: ${listing}")
+endif()
+
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${list_manifest}" -DDEPENDENCY_CACHE_MODE=key
+  -P "${dependency_cache_script}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE key_before OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE error)
+if(NOT status EQUAL 0 OR NOT key_before MATCHES "^[0-9a-f]+$")
+  message(FATAL_ERROR "Dependency key failed (exit ${status}): ${key_before}${error}")
+endif()
+string(SHA256 expected_key "${listing}")
+if(NOT key_before STREQUAL expected_key)
+  message(FATAL_ERROR "Dependency key ${key_before} did not match SHA256 of listing ${expected_key}")
+endif()
+
+file(APPEND "${included_datasets}"
+  "pinned_dependency(second_data DOWNLOAD_NO_EXTRACT YES FILENAME second.bin SIZE 99\n"
+  "  URL https://example.invalid/second.bin URL_HASH SHA256=${flaky_sha256})\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${list_manifest}" -DDEPENDENCY_CACHE_MODE=key
+  -P "${dependency_cache_script}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE key_after OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_VARIABLE error)
+if(NOT status EQUAL 0 OR key_after STREQUAL key_before)
+  message(FATAL_ERROR "Adding a dataset in an included file did not change the dependency key: ${key_after}")
+endif()
+
+execute_process(COMMAND "${CMAKE_COMMAND}"
+  "-DMANIFEST=${CMAKE_CURRENT_LIST_DIR}/../dependencies.cmake" -DDEPENDENCY_CACHE_MODE=list
+  -P "${dependency_cache_script}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE real_listing ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Real dependency manifest listing failed (exit ${status}): ${real_listing}${error}")
+endif()
+if(NOT real_listing MATCHES "rocm_libraries\\|" OR NOT real_listing MATCHES "hecbench_data_text8\\|")
+  message(FATAL_ERROR "Real dependency manifest listing missed included entries: ${real_listing}")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
