@@ -2349,7 +2349,7 @@ TEST_CASE("Level Zero frees a virtual reservation a kernel ran on", "[level-zero
   REQUIRE(zeKernelSetArgumentValue(kernel, 1, sizeof(seed), &seed) == ZE_RESULT_SUCCESS);
   server.expect({.local = 1, .groups = 1, .global = 1});
   server.opaqueLaunches();
-  ze_group_count_t groups{1, 1, 1};
+  const ze_group_count_t groups{.groupCountX = 1, .groupCountY = 1, .groupCountZ = 1};
   auto *const list = regularListOn(handles, 0);
   REQUIRE(zeCommandListAppendLaunchKernel(list, kernel, &groups, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS);
   REQUIRE(zeCommandListClose(list) == ZE_RESULT_SUCCESS);
