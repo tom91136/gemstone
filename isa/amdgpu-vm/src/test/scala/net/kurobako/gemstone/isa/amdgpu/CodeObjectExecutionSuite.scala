@@ -471,4 +471,14 @@ class CodeObjectExecutionSuite extends Suite {
     )
   }
 
+  test("rdna4 architected ttmp8 exposes each wave's workgroup ordinal in bits 29:25") {
+    // s_bfe_u32 s34, ttmp8, 0x50019
+    val bfe = words(0x9322ff74, 0x00050019)
+    for (target <- Seq(Target("gfx1200"), Target("gfx1201"))) {
+      val operations = laneRuns.program(target, bfe) :+ Instruction.VMove(2, InstructionSource.Scalar(34))
+      val results    = laneRuns.laneResults(target, Vec.fill(128)(Vec.empty), operations, result = 2)
+      assertEquals(results, Vec.tabulate(128)(lane => (lane / 32).toLong))
+    }
+  }
+
 }

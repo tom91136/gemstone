@@ -802,9 +802,10 @@ private object VMInterpreter {
       if (enabled(kernel.computePgmRsrc2, 0) && PrivateSegment.wavefrontOffset(program.isa))
         scalar(reserve(1)) = scratchOffset.toLong
       if (program.isa == ISA.RDNA4) {
-        // RDNA4 architected workgroup IDs: TTMP9=X, TTMP7={Z[15:0],Y[15:0]}.
+        // RDNA4 architected workgroup and wave IDs: TTMP9=X, TTMP7={Z[15:0],Y[15:0]}, TTMP8[29:25]=wave ID.
         scalar(Source.TTMP_GFX9PLUS_MIN + 9) = Bits.unsigned32(group.x).toLong
         scalar(Source.TTMP_GFX9PLUS_MIN + 7) = (group.y & 0xffffL) | ((group.z & 0xffffL) << 16)
+        scalar(Source.TTMP_GFX9PLUS_MIN + 8) = (waveIndex.toLong & 0x1fL) << 25
       }
       val enabledWorkItemIds = (kernel.computePgmRsrc2 >>> 11) & 0x3
       val packedIds          = program.isa match {
