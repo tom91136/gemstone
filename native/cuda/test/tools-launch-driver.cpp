@@ -29,12 +29,14 @@ const gemstone_test::Environment Target(gemstone::environment::TargetArch, "sm_8
 using ExportId = std::array<unsigned char, 16>;
 
 constexpr ExportId SubscriberId{0x2c, 0x8e, 0x0a, 0xd8, 0x07, 0x10, 0xab, 0x4e, 0x90, 0xdd, 0x54, 0x71, 0x9f, 0xe5, 0xf7, 0x4b};
+constexpr ExportId LaunchDriverId{0x6e, 0x16, 0x3f, 0xbe, 0xb9, 0x58, 0x44, 0x4d, 0x83, 0x5c, 0xe1, 0x82, 0xaf, 0xf1, 0x99, 0x1e};
 constexpr ExportId TimestampDriverId{0x35, 0x77, 0x0f, 0x1b, 0x09, 0x2e, 0x03, 0x48, 0xa4, 0x8e, 0x05, 0x6f, 0xc4, 0x23, 0x96, 0x8d};
 constexpr ExportId DeviceDriverId{0x41, 0xae, 0x71, 0x7d, 0xa9, 0xeb, 0xa6, 0x4f, 0x99, 0x9b, 0xe3, 0xc2, 0x7f, 0x3c, 0x14, 0x0f};
 
 constexpr size_t SubscriberRegisterSlot = 11;
 constexpr size_t SubscriberReleaseSlot = 4;
 constexpr size_t SubscriberEnableSlot = 6;
+constexpr size_t LaunchRecordBeginSlot = 68;
 constexpr uint32_t LaunchDomain = 3;
 constexpr uint32_t LaunchBeginCallback = 1;
 constexpr uint32_t LaunchEndCallback = 9;
@@ -221,7 +223,10 @@ class Subscriber {
   uint32_t id = 0;
 
 public:
-  Subscriber() { REQUIRE(slot<SubscriberRegister>(SubscriberId, SubscriberRegisterSlot)(&id, observe, &launch) == CUDA_SUCCESS); }
+  Subscriber() : Subscriber(observe, &launch) {}
+  Subscriber(DriverCallback callback, void *argument) {
+    REQUIRE(slot<SubscriberRegister>(SubscriberId, SubscriberRegisterSlot)(&id, callback, argument) == CUDA_SUCCESS);
+  }
   Subscriber(const Subscriber &) = delete;
   Subscriber &operator=(const Subscriber &) = delete;
   ~Subscriber() {
@@ -231,6 +236,18 @@ public:
     REQUIRE(slot<SubscriberEnable>(SubscriberId, SubscriberEnableSlot)(1, id, domain, callback) == CUDA_SUCCESS);
   }
 };
+
+struct BeginObserver {
+  DriverSlot recordBegin = nullptr;
+  bool active = true;
+};
+
+void observeBegin(void *argument, uint32_t domain, uint32_t callback, const void *params) {
+  const auto *const state = static_cast<const BeginObserver *>(argument);
+  if (!state->active || domain != LaunchDomain || callback != LaunchBeginCallback) return;
+  const auto *const words = static_cast<const uint64_t *>(params);
+  CHECK(state->recordBegin(words[11], words[4], words[2], 0, 8, 0) == CUDA_SUCCESS);
+}
 
 } // namespace
 
@@ -328,4 +345,88 @@ TEST_CASE("CUDA launch driver slots report the record the real driver recorded",
   CHECK(cuStreamDestroy(launch.stream) == CUDA_SUCCESS);
   CHECK(cuModuleUnload(launch.module) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(launch.context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA launch timings keep positive durations when batch sizes grow across flushes", "[cuda][tools-launch-driver]") {
+  auto *const context = createContext();
+  const auto cubin = cubinOf("kernel");
+  CUmodule module = nullptr;
+  REQUIRE(cuModuleLoadData(&module, cubin.data()) == CUDA_SUCCESS);
+  CUfunction function = nullptr;
+  REQUIRE(cuModuleGetFunction(&function, module, "kernel") == CUDA_SUCCESS);
+  CUdeviceptr allocation = 0;
+  REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
+  uint32_t seed = 0;
+  void *arguments[]{&allocation, &seed};
+
+  const DriverSlot timestamps = slot<DriverSlot>(TimestampDriverId, 8);
+  BeginObserver observer{.recordBegin = slot<DriverSlot>(LaunchDriverId, LaunchRecordBeginSlot), .active = true};
+  const Subscriber subscriber(observeBegin, &observer);
+  subscriber.enable(LaunchDomain, LaunchBeginCallback);
+  subscriber.enable(LaunchDomain, LaunchEndCallback);
+
+  const auto runLaunches = [&](size_t count) {
+    for (size_t index = 0; index < count; ++index) {
+      fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
+      REQUIRE(cuLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
+      REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+    }
+  };
+
+  const auto contextWord = reinterpret_cast<uint64_t>(context);
+  for (const size_t batch : {size_t{1}, size_t{10}, size_t{32}, size_t{1}}) {
+    runLaunches(batch);
+    std::vector<uint64_t> out(4 * batch, 0);
+    REQUIRE(timestamps(contextWord, 0, 0, 0, reinterpret_cast<uint64_t>(out.data()), out.size() * sizeof(uint64_t)) == CUDA_SUCCESS);
+    for (size_t index = 0; index < batch; ++index) {
+      CAPTURE(batch, index);
+      CHECK(out[4 * index] > 0);
+      CHECK(out[(4 * index) + 3] > out[4 * index]);
+      if (index > 0) CHECK(out[4 * index] >= out[4 * (index - 1)]);
+    }
+  }
+
+  observer.active = false;
+  runLaunches(4);
+  const auto wallNow = [] {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  };
+  const uint64_t beforeProfiled = wallNow();
+  observer.active = true;
+  runLaunches(1);
+  const uint64_t afterProfiled = wallNow();
+  uint64_t single[4]{};
+  REQUIRE(timestamps(contextWord, 0, 0, 0, reinterpret_cast<uint64_t>(single), sizeof single) == CUDA_SUCCESS);
+  CHECK(single[0] >= beforeProfiled);
+  CHECK(single[3] > single[0]);
+  CHECK(single[3] <= afterProfiled);
+
+  runLaunches(6);
+  uint64_t head[8]{};
+  uint64_t tail[16]{};
+  REQUIRE(timestamps(contextWord, 0, 0, 0x80, reinterpret_cast<uint64_t>(head), sizeof head) == CUDA_SUCCESS);
+  REQUIRE(timestamps(contextWord, 0, 0, 0, reinterpret_cast<uint64_t>(tail), sizeof tail) == CUDA_SUCCESS);
+  for (size_t index = 0; index < 2; ++index) {
+    CHECK(head[4 * index] > 0);
+    CHECK(head[(4 * index) + 3] > head[4 * index]);
+  }
+  for (size_t index = 0; index < 4; ++index) {
+    CHECK(tail[4 * index] > 0);
+    CHECK(tail[(4 * index) + 3] > tail[4 * index]);
+  }
+  CHECK(head[4] <= tail[0]);
+
+  for (size_t round = 0; round < 50; ++round) {
+    runLaunches(1);
+    uint64_t one[4]{};
+    REQUIRE(timestamps(contextWord, 0, 0, 0, reinterpret_cast<uint64_t>(one), sizeof one) == CUDA_SUCCESS);
+    CAPTURE(round);
+    CHECK(one[0] > 0);
+    CHECK(one[3] > one[0]);
+  }
+
+  CHECK(cuMemFree_v2(allocation) == CUDA_SUCCESS);
+  CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

@@ -3215,23 +3215,37 @@ struct ToolsLaunchTiming {
   uint64_t end;
 };
 
+struct ToolsLaunchHistory {
+  std::deque<ToolsLaunchTiming> timings;
+  size_t unread = 0;
+  size_t window = 0;
+  bool sawBegin = false;
+};
+
 std::mutex toolsLaunchTimingMutex;
-std::map<CUcontext, std::deque<ToolsLaunchTiming>> toolsLaunchTimings;
+std::map<CUcontext, ToolsLaunchHistory> toolsLaunchTimings;
 std::optional<CUcontext> toolsLastLaunchContext;
-size_t toolsLaunchCapacity = 0;
 
 uint64_t hostNanoseconds() {
   return static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
 
-void recordLaunchTiming(CUcontext context, uint64_t start, uint64_t end) {
+void recordLaunchTiming(CUcontext context, uint64_t start, uint64_t end, bool began) {
   const std::scoped_lock lock(toolsLaunchTimingMutex);
-  auto &timings = toolsLaunchTimings[context];
-  timings.push_back(ToolsLaunchTiming{.start = start, .end = end});
+  auto &history = toolsLaunchTimings[context];
+  if (history.sawBegin && history.window > 0 && !began) return;
+  if (began && !history.sawBegin) {
+    history.sawBegin = true;
+    history.timings.clear();
+    history.unread = 0;
+  }
+  history.timings.push_back(ToolsLaunchTiming{.start = start, .end = end});
+  ++history.unread;
   toolsLastLaunchContext = context;
-  while (toolsLaunchCapacity > 0 && timings.size() > toolsLaunchCapacity)
-    timings.pop_front();
+  const size_t keep = std::max(history.unread, history.window);
+  while (history.timings.size() > keep)
+    history.timings.pop_front();
 }
 
 void forgetLaunchTimings(CUcontext context) {
@@ -3240,23 +3254,35 @@ void forgetLaunchTimings(CUcontext context) {
   if (toolsLastLaunchContext == context) toolsLastLaunchContext.reset();
 }
 
-CUresult toolsLaunchTimingsQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t *out, size_t bytes) {
+CUresult toolsLaunchTimingsQuery(CUcontext requestedContext, uint64_t, uint64_t, uint64_t offset, uint64_t *out, size_t bytes) {
   if (!out) return CUDA_ERROR_INVALID_VALUE;
   const size_t capacity = bytes / (4 * sizeof(uint64_t));
+  if (capacity == 0) return CUDA_SUCCESS;
   const std::scoped_lock lock(toolsLaunchTimingMutex);
-  toolsLaunchCapacity = std::max(toolsLaunchCapacity, capacity);
-  if (!toolsLastLaunchContext) return CUDA_SUCCESS;
-  const auto found = toolsLaunchTimings.find(*toolsLastLaunchContext);
+  auto found = requestedContext ? toolsLaunchTimings.find(requestedContext) : toolsLaunchTimings.end();
+  if (found == toolsLaunchTimings.end() && toolsLastLaunchContext) found = toolsLaunchTimings.find(*toolsLastLaunchContext);
   if (found == toolsLaunchTimings.end()) return CUDA_SUCCESS;
-  auto &timings = found->second;
-  while (timings.size() > toolsLaunchCapacity)
-    timings.pop_front();
+  auto &history = found->second;
+  auto &timings = history.timings;
   const size_t count = std::min(capacity, timings.size());
-  const size_t first = timings.size() - count;
+  const bool chunked = offset != 0 && history.unread > capacity;
+  const size_t first = chunked ? timings.size() - history.unread : timings.size() - count;
   for (size_t index = 0; index < count; ++index) {
     out[4 * index] = timings[first + index].start;
     out[(4 * index) + 3] = timings[first + index].end;
   }
+  if (chunked) {
+    history.unread -= count;
+    history.window = std::max(history.window, timings.size());
+  } else if (history.unread > 0) {
+    history.window = capacity;
+    history.unread = 0;
+  } else {
+    history.window = std::max(history.window, capacity);
+  }
+  const size_t keep = std::max(history.unread, history.window);
+  while (timings.size() > keep)
+    timings.pop_front();
   return CUDA_SUCCESS;
 }
 
@@ -8197,14 +8223,23 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
                                          .descriptorB = descriptorB,
                                          .tail = tail});
     }
+    const bool began = observed && record.words[59] == ToolsLaunchRecordFlag;
     const auto queued = enqueueCommand(
         stream, Kind::Kernel,
-        [launch = std::move(launch), encoding = entry->module->encoding, context, instrumented] -> int32_t {
+        [launch = std::move(launch), encoding = entry->module->encoding, context, instrumented, began] -> int32_t {
           std::string error;
           CompletionResult result;
           const uint64_t executionStart = hostNanoseconds();
+          const auto monotonicStart = std::chrono::steady_clock::now();
           const bool launched = launchAndCollect(launch, result, error);
-          if (instrumented) recordLaunchTiming(context, executionStart, hostNanoseconds());
+          if (instrumented) {
+            const auto elapsed =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - monotonicStart).count();
+            const uint64_t rawEnd = hostNanoseconds();
+            const uint64_t executionEnd =
+                rawEnd > executionStart ? rawEnd : executionStart + static_cast<uint64_t>(std::max<decltype(elapsed)>(elapsed, 1));
+            recordLaunchTiming(context, executionStart, executionEnd, began);
+          }
           if (launched) return CUDA_SUCCESS;
           if (result.failure == gemstone::execution::FailureKind::AssertionFailed
               || result.failure == gemstone::execution::FailureKind::TimedOut)
