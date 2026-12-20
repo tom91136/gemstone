@@ -275,4 +275,29 @@ if(NOT real_listing MATCHES "rocm_libraries\\|" OR NOT real_listing MATCHES "hec
   message(FATAL_ERROR "Real dependency manifest listing missed included entries: ${real_listing}")
 endif()
 
+string(TOUPPER "${flaky_sha256}" upper_sha256)
+set(upper_cache "${directory}/upper-cache")
+set(upper_manifest "${directory}/upper-manifest.cmake")
+file(WRITE "${upper_manifest}"
+  "pinned_dependency(upper_hash DOWNLOAD_NO_EXTRACT YES FILENAME upper.txt SIZE ${flaky_size}\n"
+  "  URL file://${flaky_payload} URL_HASH SHA256=${upper_sha256})\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${upper_manifest}" "-DDEPENDENCY_CACHE=${upper_cache}"
+  -DDEPENDENCY_CACHE_MODE=populate -DDEPENDENCY_DOWNLOAD_RETRY_DELAY=0 -P "${CMAKE_CURRENT_LIST_FILE}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Uppercase pinned hash failed to populate (exit ${status}): ${out}${error}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${upper_manifest}" "-DDEPENDENCY_CACHE=${upper_cache}"
+  -DDEPENDENCY_CACHE_MODE=verify -P "${CMAKE_CURRENT_LIST_FILE}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE error)
+if(NOT status EQUAL 0)
+  message(FATAL_ERROR "Uppercase pinned hash failed to verify (exit ${status}): ${out}${error}")
+endif()
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DMANIFEST=${upper_manifest}" -DDEPENDENCY_CACHE_MODE=list
+  -P "${dependency_cache_script}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE upper_listing ERROR_VARIABLE error)
+if(NOT status EQUAL 0 OR NOT upper_listing MATCHES "upper_hash\\|file://.*\\|SHA256=${upper_sha256}\\|${flaky_size}\\|upper\\.txt\\|FALSE")
+  message(FATAL_ERROR "Uppercase pinned hash listing did not preserve manifest case (exit ${status}): ${upper_listing}${error}")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
