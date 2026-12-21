@@ -32,6 +32,7 @@ object Journal {
   private val Version                = 6
   private val RecordFramingBytes     = 8L
   private val RecordOverheadBytes    = 4096
+  private val FrameOverheadBytes     = 4096
   private val MetadataRecordLimit    = 4096
   private val HeaderRecordLimit      = ExecutionRPC.MaximumSchemaBytes.raw + MetadataRecordLimit
   private val FooterReserve          = MetadataRecordLimit.toLong + RecordFramingBytes
@@ -66,7 +67,7 @@ object Journal {
   object ArchiveByteSize extends Newtype[Long > MinimumArchiveBytes.type]
 
   case class Limits(
-      maxFrameBytes: FrameByteSize = FrameByteSize(134221824),
+      maxFrameBytes: FrameByteSize = (ExecutionRPC.MaximumPayload.raw + FrameOverheadBytes).unsafe[FrameByteSize],
       maxArchiveBytes: ArchiveByteSize = ArchiveByteSize(8589934592L),
       maxEvents: Int > 0 = 1000000
   )
