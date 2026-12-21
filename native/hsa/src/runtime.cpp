@@ -1053,7 +1053,7 @@ extern "C" hsa_status_t hsa_system_get_info(hsa_system_info_t attribute, void *v
     case HSA_AMD_SYSTEM_INFO_EXT_VERSION_MINOR: return copyStatus(value, uint16_t(HSA_AMD_INTERFACE_VERSION_MINOR));
     case HSA_AMD_SYSTEM_INFO_MWAITX_ENABLED: return copyStatus(value, false);
     case HSA_AMD_SYSTEM_INFO_DMABUF_SUPPORTED: return copyStatus(value, false);
-    case HSA_AMD_SYSTEM_INFO_XNACK_ENABLED: return copyStatus(value, false);
+    case HSA_AMD_SYSTEM_INFO_XNACK_ENABLED: return copyStatus(value, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
     case HSA_AMD_SYSTEM_INFO_VIRTUAL_MEM_API_SUPPORTED: return copyStatus(value, false);
     default: return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   }
@@ -1361,8 +1361,9 @@ extern "C" hsa_status_t hsa_isa_get_info_alt(hsa_isa_t isa, hsa_isa_info_t attri
   if (!value) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   // LLVM's AMDGPU offload plugin consumes the HSA ISA name as an LLVM target
   // triple, rather than the older human-readable AMD:AMDGPU spelling.
-  const std::string name = std::string("amdgcn-amd-amdhsa--") + gemstone::hsa::targetArch()
-                           + (gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? ":xnack+" : "");
+  const std::string name =
+      std::string("amdgcn-amd-amdhsa--")
+      + gemstone::amd_device::targetId(gemstone::hsa::targetArch(), gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
   switch (attribute) {
     case HSA_ISA_INFO_NAME_LENGTH: return copyStatus(value, static_cast<uint32_t>(name.size() + 1));
     case HSA_ISA_INFO_NAME:

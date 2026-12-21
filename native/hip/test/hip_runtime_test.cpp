@@ -66,9 +66,15 @@ TEST_CASE("HIP legacy device properties symbol", "[hip]") {
   REQUIRE((word(276) == 32));                                              // warpSize in the unversioned HIP ABI
   REQUIRE((std::cmp_equal(word(336), gemstone::hsa::EmulatedProcessors))); // multiProcessorCount
   REQUIRE((word(392) == 1036));                                            // gcnArch
-  REQUIRE((word(656) == 1));                                               // cooperativeLaunch
-  REQUIRE((word(356) & (1 << 7)));                                         // arch.hasDoubles
-  REQUIRE((word(356) & (1 << 5)));                                         // arch.hasGlobalInt64Atomics
+  {
+    const gemstone_test::Environment gfx90a(gemstone::environment::TargetArch, "gfx90a");
+    REQUIRE((query(properties.data(), 0) == hipSuccess));
+    REQUIRE((word(392) == 910)); // gcnArch: 9.0.10
+    REQUIRE((std::strcmp(reinterpret_cast<const char *>(properties.data() + 396), "gfx90a:sramecc+:xnack-") == 0));
+  }
+  REQUIRE((word(656) == 1));       // cooperativeLaunch
+  REQUIRE((word(356) & (1 << 7))); // arch.hasDoubles
+  REQUIRE((word(356) & (1 << 5))); // arch.hasGlobalInt64Atomics
   const gemstone_test::Environment paging(gemstone::environment::SystemPagingOn, "1");
   REQUIRE((query(properties.data(), 0) == hipSuccess));
   REQUIRE((word(784) == 1)); // pageableMemoryAccess in Polyregion's 792-byte ABI
@@ -271,7 +277,7 @@ TEST_CASE("HIP event elapsed time covers the work between the records", "[hip]")
 }
 
 TEST_CASE("HIP extended module launch records the events it is given", "[hip]") {
-  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
   hipModule_t module{};
@@ -918,7 +924,7 @@ TEST_CASE("HIP launch-buffer and runtime behaviour", "[hip]") {
   REQUIRE((std::strcmp(name, "Gemstone gfx1010") == 0));
   hipDeviceProp_tR0600 properties{};
   REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
-  REQUIRE((std::strcmp(properties.gcnArchName, "gfx1010") == 0));
+  REQUIRE((std::strcmp(properties.gcnArchName, "gfx1010:xnack-") == 0));
   REQUIRE((properties.major == 10 && properties.minor == 1));
   REQUIRE((properties.unifiedAddressing == 1));
   REQUIRE((properties.canMapHostMemory == 1));
@@ -1832,6 +1838,24 @@ TEST_CASE("HIP device preset selects its target when GEMSTONE_TARGET_ARCH is uns
   REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
   CHECK((std::strcmp(properties.gcnArchName, "gfx1201") == 0));
   CHECK((properties.warpSize == 32));
+}
+
+TEST_CASE("HIP gcnArchName carries the target id features ROCm reports", "[hip]") {
+  const auto archName = [](const char *target, bool paging) {
+    const gemstone_test::Environment arch(gemstone::environment::TargetArch, target);
+    const gemstone_test::Environment xnack(gemstone::environment::SystemPagingOn, paging ? "1" : "0");
+    hipDeviceProp_tR0600 properties{};
+    REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+    return std::string(properties.gcnArchName);
+  };
+  CHECK((archName("gfx906", false) == "gfx906:sramecc+:xnack-"));
+  CHECK((archName("gfx906", true) == "gfx906:sramecc+:xnack+"));
+  CHECK((archName("gfx90a", false) == "gfx90a:sramecc+:xnack-"));
+  CHECK((archName("gfx942", false) == "gfx942:sramecc+:xnack-"));
+  CHECK((archName("gfx900", false) == "gfx900:xnack-"));
+  CHECK((archName("gfx90c", false) == "gfx90c:xnack-"));
+  CHECK((archName("gfx1150", false) == "gfx1150"));
+  CHECK((archName("gfx1036", false) == "gfx1036"));
 }
 
 TEST_CASE("HIP occupancy follows the multiprocessors of the selected device preset", "[hip]") {

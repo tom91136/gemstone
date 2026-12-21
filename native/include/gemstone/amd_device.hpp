@@ -43,6 +43,7 @@ inline std::string_view vendorName() {
 struct TargetVersion {
   unsigned major = 0;
   unsigned minor = 0;
+  unsigned stepping = 0;
 };
 
 /**
@@ -52,19 +53,36 @@ struct TargetVersion {
  */
 inline TargetVersion targetVersion(std::string_view target) noexcept {
   if (target.size() < 4 || target[0] != 'g' || target[1] != 'f' || target[2] != 'x' || target[3] < '0' || target[3] > '9') return {};
+  const auto digit = [&](size_t index) -> unsigned {
+    if (index >= target.size()) return 0;
+    const char character = target[index];
+    if (character >= '0' && character <= '9') return static_cast<unsigned>(character - '0');
+    if (character >= 'a' && character <= 'f') return static_cast<unsigned>(character - 'a' + 10);
+    return 0;
+  };
 
   const unsigned first = static_cast<unsigned>(target[3] - '0');
-  if ((first == 1U || first == 2U) && target.size() > 4 && target[4] >= '0' && target[4] <= '9') {
-    return TargetVersion{.major = (first * 10U) + static_cast<unsigned>(target[4] - '0'),
-                         .minor = target.size() > 5 && target[5] >= '0' && target[5] <= '9' ? static_cast<unsigned>(target[5] - '0') : 0U};
-  }
-  return TargetVersion{.major = first,
-                       .minor = target.size() > 4 && target[4] >= '0' && target[4] <= '9' ? static_cast<unsigned>(target[4] - '0') : 0U};
+  if ((first == 1U || first == 2U) && target.size() > 4 && target[4] >= '0' && target[4] <= '9')
+    return TargetVersion{.major = (first * 10U) + static_cast<unsigned>(target[4] - '0'), .minor = digit(5), .stepping = digit(6)};
+  return TargetVersion{.major = first, .minor = digit(4), .stepping = digit(5)};
 }
 
 inline TargetVersion targetVersion() { return targetVersion(targetArch()); }
 
 inline unsigned waveSize() { return gemstone::amdgpu::defaultWaveSize(targetArch()); }
+
+/** The target ID feature suffix real ROCm reports: SRAMECC when the target supports it, then XNACK's mode. */
+inline std::string targetIdFeatures(std::string_view target, bool xnackEnabled) {
+  std::string features;
+  if (gemstone::amdgpu::supportsSramecc(target)) features.append(":sramecc+");
+  if (gemstone::amdgpu::supportsXnack(target)) features.append(xnackEnabled ? ":xnack+" : ":xnack-");
+  return features;
+}
+
+/** The LLVM target ID for the target, which ROCm reports as `gfxNNN[:sramecc+][:xnack±]`. */
+inline std::string targetId(std::string_view target, bool xnackEnabled) {
+  return std::string(target).append(targetIdFeatures(target, xnackEnabled));
+}
 
 inline constexpr size_t GroupMemoryBytes = size_t{64} * 1024;
 inline constexpr size_t GlobalMemoryBytes = size_t{1} << 30U;

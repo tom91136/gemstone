@@ -5,7 +5,6 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -1922,9 +1921,11 @@ extern "C" hipError_t hipGetDevicePropertiesR0600(hipDeviceProp_tR0600 *properti
   std::memset(properties, 0, sizeof(*properties));
   const auto model = gemstone::hsa::deviceModel();
   const std::string target = gemstone::hsa::targetArch();
+  const std::string archName =
+      gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
   const std::string name = gemstone::amd_device::name(target);
   std::strncpy(properties->name, name.c_str(), sizeof(properties->name) - 1U);
-  std::strncpy(properties->gcnArchName, target.c_str(), sizeof(properties->gcnArchName) - 1U);
+  std::strncpy(properties->gcnArchName, archName.c_str(), sizeof(properties->gcnArchName) - 1U);
   properties->totalGlobalMem = model.globalMemoryBytes;
   properties->sharedMemPerBlock = DeviceSharedMemoryPerBlock;
   properties->sharedMemPerBlockOptin = DeviceSharedMemoryPerBlock;
@@ -2005,9 +2006,11 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipGetDeviceProperties(void *propertie
   std::memset(bytes, 0, Size);
   const auto model = gemstone::hsa::deviceModel();
   const std::string target = gemstone::hsa::targetArch();
+  const std::string archName =
+      gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
   const std::string name = gemstone::amd_device::name(target);
   std::strncpy(reinterpret_cast<char *>(bytes + Name), name.c_str(), NameSize - 1);
-  std::strncpy(reinterpret_cast<char *>(bytes + ArchName), target.c_str(), 255);
+  std::strncpy(reinterpret_cast<char *>(bytes + ArchName), archName.c_str(), 255);
   const auto write = [bytes](size_t offset, auto value) { std::memcpy(bytes + offset, &value, sizeof(value)); };
   write(TotalGlobalMem, model.globalMemoryBytes);
   write(SharedMemPerBlock, DeviceSharedMemoryPerBlock);
@@ -2023,9 +2026,7 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipGetDeviceProperties(void *propertie
   write(MultiProcessorCount, int(model.processors()));
   write(Arch, uint32_t((1U << 5) | (1U << 7))); // global int64 atomics and doubles
   write(MaxSharedMemoryPerMultiProcessor, model.groupMemoryPerProcessor());
-  int gcnArch = 0;
-  if (target.size() > 3) (void)std::from_chars(target.data() + 3, target.data() + target.size(), gcnArch);
-  write(GcnArch, gcnArch);
+  write(GcnArch, int((version.major * 100) + (version.minor * 10) + version.stepping));
   write(CooperativeLaunch, 1);
   write(ManagedMemory, 1);
   write(ConcurrentManagedAccess, 1);

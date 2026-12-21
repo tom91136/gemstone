@@ -234,6 +234,9 @@ TEST_CASE("HSA system paging ISA feature", "[hsa]") {
   REQUIRE((hsa_isa_get_info_alt(isa, HSA_ISA_INFO_NAME, name.data()) == HSA_STATUS_SUCCESS));
   REQUIRE((name.back() == '\0'));
   REQUIRE((name.contains("xnack+")));
+  bool xnackEnabled = false;
+  REQUIRE((hsa_system_get_info(static_cast<hsa_system_info_t>(HSA_AMD_SYSTEM_INFO_XNACK_ENABLED), &xnackEnabled) == HSA_STATUS_SUCCESS));
+  REQUIRE((xnackEnabled));
   std::array<bool, 3> rounding{};
   REQUIRE((hsa_isa_get_info_alt(isa, HSA_ISA_INFO_DEFAULT_FLOAT_ROUNDING_MODES, rounding.data()) == HSA_STATUS_SUCCESS));
   REQUIRE((!rounding[HSA_DEFAULT_FLOAT_ROUNDING_MODE_DEFAULT] && !rounding[HSA_DEFAULT_FLOAT_ROUNDING_MODE_ZERO]
@@ -252,6 +255,41 @@ TEST_CASE("HSA system paging ISA feature", "[hsa]") {
   REQUIRE((hsa_amd_memory_unlock(hostValues.data()) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_amd_memory_unlock(hostValues.data()) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
+}
+
+TEST_CASE("HSA ISA name carries the target id features ROCm reports", "[hsa]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const auto isaName = [](const char *target, bool paging) {
+    const gemstone_test::Environment arch(gemstone::environment::TargetArch, target);
+    const gemstone_test::Environment xnack(gemstone::environment::SystemPagingOn, paging ? "1" : "0");
+    REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+    const auto gpu = gpuAgent();
+    REQUIRE((gpu.handle != 0));
+    hsa_isa_t isa{};
+    REQUIRE((hsa_agent_iterate_isas(
+                 gpu,
+                 [](hsa_isa_t value, void *data) {
+                   *static_cast<hsa_isa_t *>(data) = value;
+                   return HSA_STATUS_SUCCESS;
+                 },
+                 &isa)
+             == HSA_STATUS_SUCCESS));
+    uint32_t length = 0;
+    REQUIRE((hsa_isa_get_info_alt(isa, HSA_ISA_INFO_NAME_LENGTH, &length) == HSA_STATUS_SUCCESS));
+    std::string name(length, '\0');
+    REQUIRE((hsa_isa_get_info_alt(isa, HSA_ISA_INFO_NAME, name.data()) == HSA_STATUS_SUCCESS));
+    REQUIRE((name.back() == '\0'));
+    REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
+    name.pop_back();
+    return name;
+  };
+  CHECK((isaName("gfx906", false) == "amdgcn-amd-amdhsa--gfx906:sramecc+:xnack-"));
+  CHECK((isaName("gfx906", true) == "amdgcn-amd-amdhsa--gfx906:sramecc+:xnack+"));
+  CHECK((isaName("gfx90a", false) == "amdgcn-amd-amdhsa--gfx90a:sramecc+:xnack-"));
+  CHECK((isaName("gfx900", false) == "amdgcn-amd-amdhsa--gfx900:xnack-"));
+  CHECK((isaName("gfx1150", false) == "amdgcn-amd-amdhsa--gfx1150"));
+  CHECK((isaName("gfx1036", false) == "amdgcn-amd-amdhsa--gfx1036"));
 }
 
 TEST_CASE("HSA runtime facade", "[hsa]") {
