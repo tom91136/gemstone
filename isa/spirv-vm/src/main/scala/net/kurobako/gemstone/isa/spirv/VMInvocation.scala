@@ -261,6 +261,23 @@ private object VMInvocation {
     case FunctionReturn(function: Int)
   }
 
+  object InvocationState {
+
+    /** One invocation's state. Every state except a collective wait is a singleton, so the hot predicates compare by
+      * identity.
+      */
+    private[spirv] enum Status derives CanEqual {
+      case Running
+      case WaitingMemory
+      case WaitingCollective(request: CollectiveRequest)
+      case Completed
+
+      def completed: Boolean     = this eq Completed
+      def memoryPending: Boolean = this eq WaitingMemory
+      def yielded: Boolean       = this ne Running
+    }
+  }
+
   // PC, call stack and collective suspension are the mutable state of one invocation machine.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   class InvocationState(
@@ -274,18 +291,13 @@ private object VMInvocation {
       val timeline: VMTimeline,
       var memory: MemoryState
   ) derives CanEqual {
-    private enum Status derives CanEqual {
-      case Running
-      case WaitingMemory
-      case WaitingCollective(request: CollectiveRequest)
-      case Completed
-    }
+    import InvocationState.Status
     val storage: Arena                       = Arena()
     var partials: Array[Long]                = Array.emptyLongArray
     var loops: List[CallLoop]                = Nil
     private var status: Status               = Status.Running
-    def completed: Boolean                   = status == Status.Completed
-    def memoryPending: Boolean               = status == Status.WaitingMemory
+    def completed: Boolean                   = status.completed
+    def memoryPending: Boolean               = status.memoryPending
     def suspended: Option[CollectiveRequest] = status match {
       case Status.WaitingCollective(request) => Some(request)
       case _                                 => None
@@ -392,7 +404,7 @@ private object VMInvocation {
     }
 
     /** The invocation stopped at a point another lane or the scheduler must resolve. */
-    def yielded: Boolean = status != Status.Running || quadRequest.nonEmpty || reconvergenceJoin.nonEmpty
+    def yielded: Boolean = status.yielded || quadRequest.nonEmpty || reconvergenceJoin.nonEmpty
 
     var tracksInstances: Boolean = false
 
