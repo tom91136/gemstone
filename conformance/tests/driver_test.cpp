@@ -761,12 +761,15 @@ TEST_CASE("hecbench programs expose one case and classify its run", "[driver]") 
   const auto reports = directory.path / "reports";
   fs::create_directories(artifact);
   fs::create_directories(reports);
-  std::ofstream(artifact / "test-programs.txt")
-      << "hecbench_demo\t2\thecbench\t512\nhecbench_hang\t1\thecbench\nhecbench_args\t2\thecbench\n";
+  std::ofstream(artifact / "test-programs.txt") << "hecbench_demo\t2\thecbench\t512\nhecbench_hang\t1\thecbench\n"
+                                                   "hecbench_args\t2\thecbench\nhecbench_complete\t2\thecbench\n"
+                                                   "hecbench_crash\t2\thecbench\n";
   for (const auto &[name, body] : std::vector<std::pair<std::string, std::string>>{
            {"hecbench_demo", "#!/bin/sh\necho PASS\n"},
            {"hecbench_hang", "#!/bin/sh\nsleep 5\n"},
-           {"hecbench_args", "#!/bin/sh\necho \"args: $@\"\necho \"pwd: $(pwd)\"\necho PASS\n"}}) {
+           {"hecbench_args", "#!/bin/sh\necho \"args: $@\"\necho \"pwd: $(pwd)\"\necho PASS\n"},
+           {"hecbench_complete", "#!/bin/sh\necho 'elapsed 1.2 s'\n"},
+           {"hecbench_crash", "#!/bin/sh\necho 'starting'\nexit 3\n"}}) {
     const auto path = artifact / name;
     std::ofstream(path) << body;
     fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
@@ -776,7 +779,7 @@ TEST_CASE("hecbench programs expose one case and classify its run", "[driver]") 
   workload.includePrograms = {"hecbench_*"};
   const RunOptions options;
   const auto tests = discoverCases(options, workload, artifact, {}, "cuda-sass/sm_89", reports);
-  REQUIRE(tests.size() == 3);
+  REQUIRE(tests.size() == 5);
   CHECK(tests[0].identity == "hecbench_demo");
   CHECK(tests[0].program == "hecbench_demo");
   CHECK(tests[0].timeoutSeconds == 2);
@@ -784,6 +787,8 @@ TEST_CASE("hecbench programs expose one case and classify its run", "[driver]") 
   CHECK(tests[1].memoryMegabytes == 0);
   CHECK(tests[1].identity == "hecbench_hang");
   CHECK(tests[2].identity == "hecbench_args");
+  CHECK(tests[3].identity == "hecbench_complete");
+  CHECK(tests[4].identity == "hecbench_crash");
 
   ExecutionConfig configuration;
   configuration.directory = artifact.string();
@@ -807,6 +812,59 @@ TEST_CASE("hecbench programs expose one case and classify its run", "[driver]") 
   const auto output = read(reports / "args" / "hecbench_args" / "0" / "output.log");
   CHECK(output.contains("args: --flag custom_val"));
   CHECK(output.contains("pwd: " + working.string()));
+
+  configuration.programArguments.clear();
+  configuration.programDirectories.clear();
+  configuration.reportDirectory = (reports / "complete").string();
+  const auto completed = executeCase(configuration, tests[3]);
+  CHECK(completed.status == 0);
+  CHECK(completed.classification == "completion");
+  CHECK(completed.message == "completion only");
+  configuration.reportDirectory = (reports / "crash").string();
+  const auto crashed = executeCase(configuration, tests[4]);
+  CHECK(crashed.status == 3);
+  CHECK(crashed.classification == "fail");
+}
+
+TEST_CASE("hecbench completion-only cases are reported apart from passes", "[driver][process]") {
+  const TemporaryDirectory directory;
+  const auto artifact = directory.path / "artifacts/opencl";
+  fs::create_directories(artifact);
+  fs::copy_file(Fixture, artifact / ("conformance-device" + Fixture.extension().string()));
+  std::ofstream(artifact / "artifact.toml") << "backend = 'opencl'\n";
+  std::ofstream(artifact / "test-programs.txt")
+      << "hecbench_pass\t10\thecbench\nhecbench_complete\t10\thecbench\nhecbench_crash\t10\thecbench\n";
+  for (const auto &[name, body] :
+       std::vector<std::pair<std::string, std::string>>{{"hecbench_pass", "#!/bin/sh\necho 'result: PASS'\n"},
+                                                        {"hecbench_complete", "#!/bin/sh\necho 'elapsed 1.2 s'\n"},
+                                                        {"hecbench_crash", "#!/bin/sh\necho 'starting'\nexit 3\n"}}) {
+    const auto path = artifact / name;
+    std::ofstream(path) << body;
+    fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  }
+  const auto workloads = directory.path / "workloads";
+  fs::create_directories(workloads);
+  std::ofstream(workloads / "ci.toml") << "specs = ['*']\ninclude_programs = ['hecbench_*']\n";
+  const auto reports = directory.path / "reports";
+  auto environment = baseEnvironment();
+  environment[conformance::environment::JobCount] = "1";
+  const auto result = runProcess({Driver.string(), "run", "--direct", "--artifacts", artifact.parent_path().string(), "--output",
+                                  reports.string(), "--workloads", workloads.string(), "--workload", "ci", "opencl"},
+                                 directory.path, environment, 30s, {}, true);
+  INFO(result.output);
+  CHECK(result.status == 1);
+  CHECK(result.output.contains("1 passed, 1 completion only, 0 skipped, 1 failed (0 time limit)"));
+  REQUIRE(fs::exists(reports / "direct"));
+  for (const auto &report : fs::directory_iterator(reports / "direct")) {
+    const auto junit = read(report.path() / "junit.xml");
+    CHECK(junit.contains("tests=\"3\""));
+    CHECK(junit.contains("failures=\"1\""));
+    CHECK(junit.contains("skipped=\"1\""));
+    CHECK(junit.contains("name=\"opencl/hecbench_complete/hecbench_complete\""));
+    CHECK(junit.contains("<skipped message=\"completion only\"/>"));
+    CHECK(junit.contains("name=\"opencl/hecbench_crash/hecbench_crash\""));
+    CHECK(junit.contains("<failure type=\"fail\" message=\"exit status 3\"/>"));
+  }
 }
 
 TEST_CASE("a program whose discovery fails is one failed case and the others still run", "[driver]") {
@@ -1263,7 +1321,7 @@ TEST_CASE("an interrupted run keeps finished cases and marks in-flight and unsta
   CHECK(std::chrono::steady_clock::now() - start < 5s);
   CHECK(exited((*hung)[1]));
   CHECK(exited((*hung)[2]));
-  CHECK(result.output.contains("1 passed (0 completion only), 0 skipped, 0 failed (0 time limit), 2 not run of 3 cases"));
+  CHECK(result.output.contains("1 passed, 0 completion only, 0 skipped, 0 failed (0 time limit), 2 not run of 3 cases"));
   checkInterruptedReports(reports, fmt::format("interrupted by signal {}", SIGTERM));
 }
 
@@ -1282,7 +1340,7 @@ TEST_CASE("a run past its deadline keeps finished cases and marks in-flight and 
   INFO(result.output);
   CHECK(result.status == 124);
   CHECK(std::chrono::system_clock::now() < deadline + 5s);
-  CHECK(result.output.contains("1 passed (0 completion only), 0 skipped, 0 failed (0 time limit), 2 not run of 3 cases"));
+  CHECK(result.output.contains("1 passed, 0 completion only, 0 skipped, 0 failed (0 time limit), 2 not run of 3 cases"));
   const auto hung = hungPids(reports);
   if (!hung) FAIL("hung process ids were not recorded");
   CHECK(exited((*hung)[0]));
@@ -2746,7 +2804,7 @@ esac
     const auto result = run();
     INFO(result.output);
     CHECK(result.status == 1);
-    CHECK(result.output.contains("0 passed (0 completion only), 0 skipped, 1 failed (0 time limit), 0 not run of 1 cases"));
+    CHECK(result.output.contains("0 passed, 0 completion only, 0 skipped, 1 failed (0 time limit), 0 not run of 1 cases"));
     for (const auto &report : fs::directory_iterator(reports / "direct")) {
       const auto junit = read(report.path() / "junit.xml");
       CHECK(junit.contains("failures=\"1\""));

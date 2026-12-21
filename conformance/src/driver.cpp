@@ -940,8 +940,12 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
     classification = std::string(hecbenchOutcomeName(outcome));
     switch (outcome) {
       case HecbenchOutcome::Fail:
-        if (status == 0) status = 1;
-        reason = "output reports failure";
+        if (status == 0) {
+          status = 1;
+          reason = "output reports failure";
+        } else {
+          reason = fmt::format("exit status {}", status);
+        }
         break;
       case HecbenchOutcome::TimeLimit: reason = fmt::format("time limit after {} s", test.timeoutSeconds); break;
       case HecbenchOutcome::Completion: reason = "completion only"; break;
@@ -1128,13 +1132,13 @@ uint64_t CaseMemory::overallMegabytes() const {
   return overallPeak >> 20;
 }
 namespace {
-enum class CaseCategory { Passed, Skipped, NotRun, ExpectedFailure, Failed };
+enum class CaseCategory { Passed, Completed, Skipped, NotRun, ExpectedFailure, Failed };
 CaseCategory caseCategory(const CaseResult &result) {
   if (result.notRun) return CaseCategory::NotRun;
   if (result.expectedFailure) return CaseCategory::ExpectedFailure;
   if (result.expectedFailureProblem) return CaseCategory::Failed;
   if (result.status == SkipReturnCode) return CaseCategory::Skipped;
-  if (result.status == 0) return CaseCategory::Passed;
+  if (result.status == 0) return result.classification == "completion" ? CaseCategory::Completed : CaseCategory::Passed;
   return CaseCategory::Failed;
 }
 bool skipped(const CaseResult &result) { return caseCategory(result) == CaseCategory::Skipped; }
@@ -1143,7 +1147,8 @@ const char *resultLabel(const CaseResult &result) {
   switch (caseCategory(result)) {
     case CaseCategory::NotRun: return "Not run";
     case CaseCategory::ExpectedFailure: return "Expected failure";
-    case CaseCategory::Passed: return result.classification == "completion" ? "Completed" : "Passed";
+    case CaseCategory::Passed: return "Passed";
+    case CaseCategory::Completed: return "Completed";
     case CaseCategory::Skipped: return "Skipped";
     case CaseCategory::Failed: return "***Failed";
   }
@@ -1185,6 +1190,7 @@ void writeJunit(const fs::path &path, const std::vector<CaseReport> &reports) {
   for (const auto &report : reports)
     switch (caseCategory(report.result)) {
       case CaseCategory::Failed: ++failures; break;
+      case CaseCategory::Completed:
       case CaseCategory::Skipped:
       case CaseCategory::NotRun:
       case CaseCategory::ExpectedFailure: ++skips; break;
@@ -1218,6 +1224,7 @@ void writeJunit(const fs::path &path, const std::vector<CaseReport> &reports) {
         if (result.expectedFailure)
           file << fmt::format(R"(<skipped message="expected failure: {}"/>)", xmlEscaped(*result.expectedFailure));
         break;
+      case CaseCategory::Completed: file << R"(<skipped message="completion only"/>)"; break;
       case CaseCategory::Skipped: file << fmt::format(R"(<skipped message="{}"/>)", xmlEscaped(failureMessage(result))); break;
       case CaseCategory::Failed: {
         const auto message = result.expectedFailureProblem.value_or(failureMessage(result));
@@ -1742,18 +1749,18 @@ int32_t run(RunOptions configuration) {
   size_t timeLimit = 0;
   std::vector<const CaseReport *> failures;
   for (const auto &report : results) {
-    if (report.result.classification == "completion") ++completion;
     if (report.result.classification == "time limit") ++timeLimit;
     switch (caseCategory(report.result)) {
       case CaseCategory::Passed: ++passed; break;
+      case CaseCategory::Completed: ++completion; break;
       case CaseCategory::Skipped: ++skips; break;
       case CaseCategory::NotRun: ++notRun; break;
       case CaseCategory::ExpectedFailure: ++expectedFailures; break;
       case CaseCategory::Failed: failures.push_back(&report); break;
     }
   }
-  auto summary = fmt::format("conformance: {} passed ({} completion only), {} skipped, {} failed ({} time limit)", passed, completion,
-                             skips, failures.size(), timeLimit);
+  auto summary = fmt::format("conformance: {} passed, {} completion only, {} skipped, {} failed ({} time limit)", passed, completion, skips,
+                             failures.size(), timeLimit);
   if (expectedFailures != 0) summary += fmt::format(", {} expected failure{}", expectedFailures, expectedFailures == 1 ? "" : "s");
   summary += fmt::format(", {} not run of {} cases in {:.1f} s\n", notRun, total,
                          std::chrono::duration<double>(std::chrono::steady_clock::now() - executed).count());
