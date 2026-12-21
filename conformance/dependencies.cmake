@@ -31,6 +31,13 @@ pinned_dependency(opencl_headers SOURCE_ONLY
 pinned_dependency(opencl_spirv_headers SOURCE_ONLY
   URL https://github.com/KhronosGroup/SPIRV-Headers/archive/refs/tags/vulkan-sdk-1.4.357.0.zip
   URL_HASH SHA256=7d40c8c1983c1aba6f6f2fcbcf7be345d33a5693aeee0cc5b8c579fb8e3f2fea)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/OpenCLToolchain.cmake")
+pinned_dependency(spirv_llvm_translator SOURCE_ONLY
+  URL "${conformance_spirv_llvm_translator_url}"
+  URL_HASH SHA256=${conformance_spirv_llvm_translator_sha256})
+pinned_dependency(spirv_headers_translator SOURCE_ONLY
+  URL "${conformance_spirv_headers_url}"
+  URL_HASH SHA256=${conformance_spirv_headers_sha256})
 pinned_dependency(sycl_cts SOURCE_ONLY
   URL https://codeload.github.com/KhronosGroup/SYCL-CTS/tar.gz/5ea625931cdbe608bab67046356722270449c883
   URL_HASH SHA256=d0db51864d7f754f14daf6f5638e52fba50b2b92f19db4b03772c98a6ddcba88)

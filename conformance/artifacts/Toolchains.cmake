@@ -3,6 +3,7 @@ cmake_policy(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ContainerBuild.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/RocmLibraries.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/OpenCLToolchain.cmake")
 
 # Every file .dockerignore lets into the build context can reach an image, so each one keys every image tag.
 function(conformance_context_inputs output)
@@ -69,10 +70,6 @@ set(conformance_clang_tools_release_sha256_aarch64 44f1e4b7a125b2763d56386a19992
 set(conformance_clang_tools_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 set(conformance_clang_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 string(REGEX MATCH "^[0-9]+" conformance_clang_version "${conformance_clang_release}")
-set(conformance_spirv_llvm_translator_release 23.1.4)
-set(conformance_spirv_llvm_translator_sha256 8fdf6e9f1991b883af31e7592bb535f7191a1f24438ad8b833099a0989725e86)
-set(conformance_spirv_headers_commit 5c6004e758e0c80185ef2cee93ae5c10fa342a5b)
-set(conformance_spirv_headers_sha256 cc1bdb9d3ecee75c00eab4e60387909d27152ec5f13ac928ee984ae952b6f70c)
 
 set(conformance_host_architecture "${CMAKE_HOST_SYSTEM_PROCESSOR}")
 if(NOT conformance_host_architecture)
@@ -471,8 +468,15 @@ function(conformance_opencl_commands backend architecture source output compile_
     if(NOT conformance_opencl_host_clang)
       message(FATAL_ERROR "OpenCL C compilation on macOS needs a clang with the SPIR-V backend")
     endif()
-    set(compile "${conformance_opencl_host_clang}" -target spirv64 -x cl -cl-std=CL3.0
-      ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}")
+    if(CONFORMANCE_HOST_LLVM_SPIRV_EXE AND opencl_TRANSLATE)
+      set(compile "${conformance_opencl_host_clang}" -cc1 -triple spir64 -cl-std=CL2.0
+        -finclude-default-header -emit-llvm-bc ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}.bc")
+      set(translate "${CONFORMANCE_HOST_LLVM_SPIRV_EXE}" "${output}.bc" -o "${output}")
+      set(${opencl_TRANSLATE} "${translate}" PARENT_SCOPE)
+    else()
+      set(compile "${conformance_opencl_host_clang}" -target spirv64 -x cl -cl-std=CL3.0
+        ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}")
+    endif()
     set(${compile_output} "${compile}" PARENT_SCOPE)
     return()
   endif()

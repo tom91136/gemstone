@@ -188,6 +188,12 @@ set(CONFORMANCE_LIBRARY_MANIFEST "${conformance_library_manifest_default}" CACHE
     "Per-architecture manifest of the ROCm libraries the HIP interpreter shims read")
 set(CONFORMANCE_TIMEOUT_INTERPRETER 900)
 include(dependencies.cmake)
+if(APPLE AND CONFORMANCE_BACKEND MATCHES "^(opencl|sycl|levelzero)$")
+  FetchContent_MakeAvailable(spirv_llvm_translator spirv_headers_translator)
+  conformance_opencl_host_translator(conformance_opencl_llvm_spirv)
+  set(CONFORMANCE_HOST_LLVM_SPIRV_EXE "${conformance_opencl_llvm_spirv}" CACHE INTERNAL
+      "llvm-spirv built for the macOS host OpenCL route")
+endif()
 if(CONFORMANCE_BACKEND MATCHES "^(cuda|openacc)$")
   list(LENGTH CMAKE_CUDA_ARCHITECTURES conformance_architecture_count)
 elseif(CONFORMANCE_BACKEND MATCHES "^(hip|hsa)$")
@@ -585,7 +591,12 @@ if(CONFORMANCE_BACKEND MATCHES "^(opencl|sycl|levelzero)$")
   set(conformance_opencl_toolchain "/opt/intel/oneapi/compiler/latest")
   # The plain clang driver: icpx's Intel compatibility mode parses the generic
   # address-space keyword as _Generic and defaults to fast floating point.
-  if(EXISTS "${conformance_opencl_toolchain}/bin/compiler/clang")
+  if(APPLE)
+    if(conformance_opencl_llvm_spirv)
+      install(PROGRAMS "${conformance_opencl_llvm_spirv}"
+        DESTINATION "opencl-toolchain/bin/compiler" COMPONENT support)
+    endif()
+  elseif(EXISTS "${conformance_opencl_toolchain}/bin/compiler/clang")
     install(PROGRAMS
       "${conformance_opencl_toolchain}/bin/compiler/clang"
       "${conformance_opencl_toolchain}/bin/compiler/llvm-spirv"
@@ -797,7 +808,15 @@ string(CONCAT runtime_install_code
   "  LIBRARIES \${bundled_runtime_libraries}\n"
   "  DESTINATION \"\${runtime_root}/licences/runtime\"\n"
   "  MANIFEST \"\${runtime_root}/licences/runtime-libraries.tsv\")\n")
-install(CODE "${runtime_install_code}" COMPONENT support)
+# The runtime bundler is ELF-only (patchelf, .so names); Mach-O programs carry @loader_path/lib and need only the
+# OpenCL shim beside them.
+if(APPLE)
+  if(OpenCL_LIBRARY AND EXISTS "${OpenCL_LIBRARY}" AND NOT IS_DIRECTORY "${OpenCL_LIBRARY}")
+    install(PROGRAMS "${OpenCL_LIBRARY}" DESTINATION lib COMPONENT support)
+  endif()
+else()
+  install(CODE "${runtime_install_code}" COMPONENT support)
+endif()
 
 if(conformance_offload_libraries)
   conformance_install_arguments(conformance_offload_libraries offload_library_arguments)
