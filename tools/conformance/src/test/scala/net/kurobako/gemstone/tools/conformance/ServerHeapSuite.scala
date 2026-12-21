@@ -97,6 +97,19 @@ class ServerHeapSuite extends munit.FunSuite {
     )
   }
 
+  test("execution workers fill the machine, whatever the case concurrency") {
+    assertEquals(CLI.executionWorkers(1), 1)
+    assertEquals(CLI.executionWorkers(4), 4)
+    assertEquals(CLI.executionWorkers(128), 64)
+    assume(sys.env.get(environment.ExecutionThreadCount).forall(_.isEmpty))
+    val heap = CLI.serverHeapMegabytes(2, runner, reserved)
+    for (jobs <- Seq(1, 2, 4)) {
+      val settings = CLI.emulationSettings(jobs, 4, runner, heap, reserved)
+      assertEquals(settings(environment.ExecutionThreadCount), "4", s"jobs $jobs")
+      assertEquals(settings("OMP_NUM_TEAMS_DEV"), "2", s"jobs $jobs")
+    }
+  }
+
   test("an -Xmx override of the server options sets the advertised device memory") {
     val heap = CLI.effectiveHeapMegabytes(8, 64L << 30, reserved, Vector("-Xmx4g"))
     assertEquals(heap, 4096L)

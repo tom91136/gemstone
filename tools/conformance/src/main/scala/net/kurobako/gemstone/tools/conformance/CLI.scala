@@ -177,6 +177,10 @@ object CLI {
       .fold(throw IllegalArgumentException(s"$name must be a positive integer: $value"))(_.toInt)
   }
 
+  private[conformance] def executionWorkers(processors: Int): Int = math.max(1, math.min(64, processors))
+
+  private def ompTeams(processors: Int): Int = math.max(1, math.min(16, processors / 2))
+
   private def timeoutScale: String =
     configuration.lookup(sys.env, environment.TimeoutScale).fold(s"${environment.TimeoutScaleDefault.raw}") { value =>
       configuration.scale(value).fold(
@@ -307,7 +311,8 @@ object CLI {
       heapMegabytes: Long,
       reserved: Long
   ): Map[String, String] = {
-    val workers = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
+    val workers = positive(environment.ExecutionThreadCount, executionWorkers(processors))
+    val teams   = ompTeams(processors)
     Map(
       conformanceEnvironment.OpenclCtsAtomicIterationCount -> "16",
       conformanceEnvironment.OpenclCtsAtomicThreadCount    -> "128",
@@ -316,7 +321,7 @@ object CLI {
       conformanceEnvironment.OpenclCtsTimeoutSeconds       -> "600",
       conformanceEnvironment.ThreadCount                   -> s"$processors",
       conformanceEnvironment.TimeoutScale                  -> timeoutScale,
-      "OMP_NUM_TEAMS_DEV"                                  -> s"$workers",
+      "OMP_NUM_TEAMS_DEV"                                  -> s"$teams",
       "OMP_TEAMS_THREAD_LIMIT_DEV"                         -> "2",
       environment.ExecutionMaxInstructionCount             -> MaxInstructions
     ).map((key, default) => key -> sys.env.getOrElse(key, default)) ++ Map(
