@@ -325,6 +325,40 @@ class RewriteSearchSuite extends Suite {
     }
   }
 
+  test("the trace holds each distinct candidate once, with the proved deletion's move, opcode and gain") {
+    installed()
+    val text   = assembly(dead)
+    val report = searchOf(dead, deadWindow)
+    assertEquals(report.trials.map(_.candidate).distinct.size, report.trials.size)
+    assertEquals(report.trials.count(_.cost.exists(_.isRight)), report.candidates)
+    assert(report.proposed >= report.trials.size - 1, report)
+    report.rewrites.foreach { rewrite =>
+      val trial = report.trials.find(_.candidate == rewrite.candidate).getOrElse(fail(s"no trial of $rewrite"))
+      assertEquals(trial.proved, Some(rewrite.before.cycles - rewrite.after.cycles))
+    }
+    val deletion = report.trials.find(_.candidate == Vec(text(0), text(2))).getOrElse(fail(s"no deletion: $report"))
+    assertEquals((deletion.move, deletion.opcode), ("Delete", "v_add_nc_u32"))
+    assert(deletion.proved.isDefined, deletion)
+    assertEquals(report.trials.count(_.proved.isDefined), report.rewrites.size)
+  }
+
+  test("a proposal that favours deletions evaluates them first and proves the same rewrites") {
+    installed()
+    def example(move: String, proved: Boolean) =
+      RewriteProposal.Example("k", "0..1", 0, move, "v_add_nc_u32", proved, if (proved) 1.0 else 0.0, 1.0)
+    val text   = assembly(dead)
+    val others = Vec("Opcode", "Swap", "Insert", "Immediate").map(example(_, false))
+    val favour = RewriteProposal.fit(example("Delete", true) +: others)
+    val uniform = searchOf(dead, deadWindow)
+    val ranked  = searchOf(dead, deadWindow, search.copy(proposal = favour))
+    def first(report: RewriteSearch.Report): Int = report.trials.indexWhere(_.proved.isDefined)
+    assertEquals(ranked.trials.head.move, "Delete")
+    assert(first(ranked) < first(uniform), (ranked.trials.map(_.move), uniform.trials.map(_.move)))
+    Vec(uniform, ranked).foreach(report =>
+      assert(report.rewrites.exists(_.candidate == Vec(text(0), text(2))), report.rewrites)
+    )
+  }
+
   test("the same seed and budget give the same report") {
     installed()
     def rows(report: RewriteSearch.Report): Vec[(Vec[String], Vec[String], Double, String)] =
