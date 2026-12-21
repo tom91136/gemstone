@@ -2,8 +2,10 @@ package net.kurobako.gemstone.isa.amdgpu
 
 import VMIR.*
 import laneRuns.*
+import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.semantics.prelude.*
 import net.kurobako.gemstone.testing.*
 
 /** gfx950's scaled conversions (CDNA4 ISA, 7.3 and 12.11), which hipcc emits for `__builtin_amdgcn_cvt_scalef32_*`
@@ -14,7 +16,8 @@ import net.kurobako.gemstone.testing.*
   * `llvm-mc -triple=amdgcn -mcpu=gfx950 -show-encoding`.
   */
 class AMDGPUScaledConversionSuite extends Suite {
-  private val gfx950 = Target("gfx950")
+  private val gfx950  = Target("gfx950")
+  private val gfx1250 = Target("gfx1250")
 
   /** `result` after `code` with v2 onwards holding `inputs`, MODE.FP16_OVFL set when `saturating`. */
   private def run(code: Vec[Int], inputs: Vec[Long], result: Int = 5, saturating: Boolean = false): Long = {
@@ -23,12 +26,15 @@ class AMDGPUScaledConversionSuite extends Suite {
   }
 
   /** `results` after `code` with the registers `registers` maps set first, for blocks wider than the lane inputs. */
-  private def block(code: Vec[Int], registers: Map[Int, Long], results: Range): Vec[Long] = {
+  private def block(code: Vec[Int], registers: Map[Int, Long], results: Range): Vec[Long] =
+    blockOn(gfx950, code, registers, results)
+
+  private def blockOn(target: Target, code: Vec[Int], registers: Map[Int, Long], results: Range): Vec[Long] = {
     val moves = Vec.from(registers.toSeq.sortBy(_._1).map((index, value) =>
       Instruction.VMove(index.unsafe[VectorRegisterIndex], InstructionSource.Constant(value))
     ))
     Vec.from(results.map(index =>
-      laneResults(gfx950, Vec(Vec(0L)), moves ++ program(gfx950, octets(code*)), index.unsafe[VectorRegisterIndex]).head
+      laneResults(target, Vec(Vec(0L)), moves ++ program(target, octets(code*)), index.unsafe[VectorRegisterIndex]).head
     ))
   }
 
@@ -111,5 +117,72 @@ class AMDGPUScaledConversionSuite extends Suite {
     assertEquals(run(unsigned, Vec(0x1000L, 0xffff0000L, 4L, stale)), 0x00ffL)
     val accumulate = Vec(0x05, 0x00, 0xf0, 0xd1, 0x02, 0x07, 0x02, 0x00)
     assertEquals(run(accumulate, Vec(0x43480000L, 2L, 0L, stale)), 0x12c85678L)
+  }
+
+  // llvm-mc 23.1.6 -triple=amdgcn -mcpu=gfx1250 -show-encoding
+  test("V_CVT_SCALE_PK8_* widens eight packed elements in order") {
+    val widen    = Vec(0x08, 0x00, 0xaa, 0xd6, 0x02, 0x09, 0x02, 0x02)
+    val elements = Vec(0x38L, 0x40L, 0xb8L, 0x3cL, 0x00L, 0x7eL, 0x01L, 0x7fL)
+    val registers = Map(
+      2 -> (elements(0) | (elements(1) << 8) | (elements(2) << 16) | (elements(3) << 24)),
+      3 -> (elements(4) | (elements(5) << 8) | (elements(6) << 16) | (elements(7) << 24)),
+      4 -> 0x40000000L
+    )
+    val expected = elements.map(element =>
+      toRaw(Minifloats.widenScaled(fromRaw[UInt[32]](element), Float32(2.0), Minifloat.E4M3, Minifloats.Wide.Single))
+    )
+    assertEquals(blockOn(gfx1250, widen, registers, 8 to 15), expected)
+  }
+
+  test("V_CVT_SCALEF32_PK16_* narrows sixteen packed elements across word boundaries") {
+    val narrow = Vec(0x06, 0x00, 0xce, 0xd6, 0x08, 0x31, 0x02, 0x02)
+    val values = Vec.tabulate(16)(index => 0x3f800000L + index.toLong)
+    val registers = values.zipWithIndex.map { case (value, index) => (8 + index) -> value }.toMap + (24 -> 0x40000000L)
+    def pack(codes: Vec[Long], width: Int): Vec[Long] = {
+      val words = (codes.size * width + 31) / 32
+      codes.zipWithIndex.foldLeft(Vec.fill(words)(0L)) { case (packed, (code, index)) =>
+        val (word, offset) = (width * index / 32, width * index % 32)
+        val updated        = packed.updated(word, packed(word) | ((code << offset) & 0xffffffffL))
+        if (offset + width > 32) updated.updated(word + 1, updated(word + 1) | (code >>> (32 - offset)))
+        else updated
+      }
+    }
+    val expected = pack(
+      values.map(value =>
+        toRaw(Minifloats.narrowScaled(
+          fromRaw[UInt[32]](value),
+          Float32(2.0),
+          fromRaw[UInt[32]](0L),
+          Minifloats.Wide.Single,
+          Minifloat.E3M2
+        ))
+      ),
+      6
+    )
+    assertEquals(blockOn(gfx1250, narrow, registers, 6 to 8), expected)
+  }
+
+  test("V_CVT_SCALEF32_SR_PK8_* rounds stochastically and advances the seed") {
+    val stochastic = Vec(0x06, 0x00, 0x98, 0xd6, 0x08, 0x21, 0x46, 0x04)
+    val values     = Vec.tabulate(8)(index => 0x3f808000L + index.toLong)
+    val registers  = values.zipWithIndex.map { case (value, index) => (8 + index) -> value }.toMap ++
+      Map(16 -> 0x9e3779b9L, 17 -> 0x40000000L)
+    val expected = values.zipWithIndex
+      .map { case (value, index) =>
+        val seed = (0 until index).foldLeft(0x9e3779b9L)((state, _) => toRaw(Minifloats.prng(fromRaw[UInt[32]](state))))
+        toRaw(Minifloats.stochasticScaled(
+          fromRaw[UInt[32]](value),
+          fromRaw[UInt[32]](seed),
+          Float32(2.0),
+          fromRaw[UInt[32]](0L),
+          Minifloats.Wide.Single,
+          Minifloat.E4M3
+        ))
+      }
+      .zipWithIndex
+      .foldLeft(Vec(0L, 0L)) { case (words, (code, index)) =>
+        words.updated(index / 4, words(index / 4) | (code << (8 * (index % 4))))
+      }
+    assertEquals(blockOn(gfx1250, stochastic, registers, 6 to 7), expected)
   }
 }

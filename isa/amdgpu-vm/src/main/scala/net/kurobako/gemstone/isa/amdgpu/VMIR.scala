@@ -684,6 +684,8 @@ private object VMIR {
       case NarrowStochasticPair
       case WidenBlock(format: Minifloat)
       case NarrowBlock(format: Minifloat, interleaved: Boolean, stochastic: Boolean)
+      case WidenPack(format: Minifloat, elements: Int)
+      case NarrowPack(format: Minifloat, elements: Int, stochastic: Boolean)
     }
   }
 
@@ -707,6 +709,10 @@ private object VMIR {
             if (interleaved) 16 else 1,
             if (interleaved || stochastic) 1 else 0
           )
+        case ScaledConversion.Layout.WidenPack(format, elements) =>
+          (if (single) elements else elements / 2, (elements * format.width + 31) / 32, 1, 0)
+        case ScaledConversion.Layout.NarrowPack(format, elements, stochastic) =>
+          ((elements * format.width + 31) / 32, if (single) elements else elements / 2, 1, if (stochastic) 1 else 0)
       }
     }
   }

@@ -162,7 +162,96 @@ private object ScaledConversionSemantics {
           }
           packed6(algebra, codes.result())
         }
+      case ScaledConversion(side, Layout.WidenPack(format, elements)) =>
+        sinks.block(dest, dwords.dest, sources) { (inputs, _) =>
+          val scale   = inputs.last
+          val results = IndexedSeq.newBuilder[V]
+          var index   = 0
+          while (index < elements)
+            if (side == Minifloats.Wide.Single) {
+              results += widened(
+                algebra,
+                packedField(algebra, inputs, format.width * index, format.width),
+                scale,
+                format,
+                side
+              )
+              index += 1
+            } else {
+              results += algebra.pack(
+                widened(algebra, packedField(algebra, inputs, format.width * index, format.width), scale, format, side),
+                widened(
+                  algebra,
+                  packedField(algebra, inputs, format.width * (index + 1), format.width),
+                  scale,
+                  format,
+                  side
+                )
+              )
+              index += 2
+            }
+          results.result()
+        }
+      case ScaledConversion(side, Layout.NarrowPack(format, elements, stochastic)) =>
+        sinks.block(dest, dwords.dest, sources) { (inputs, _) =>
+          val scale = inputs.last
+          val codes = IndexedSeq.newBuilder[V]
+          var seed  = inputs(dwords.a)
+          var index = 0
+          while (index < elements) {
+            val element =
+              if (side == Minifloats.Wide.Single) inputs(index)
+              else field(algebra, inputs(index / 2), offset = 16 * (index & 1), width = 16)
+            codes += (
+              if (stochastic) {
+                if (index > 0) seed = algebra.primitive(seed)(Minifloats.prng)
+                this.stochastic(algebra, element, seed, scale, side, format)
+              } else narrowed(algebra, element, scale, algebra.literal(0L), side, format)
+            )
+            index += 1
+          }
+          packedFields(algebra, codes.result(), format.width)
+        }
     }
+  }
+
+  /** `width` bits from bit `offset` of the dwords `inputs` concatenates. */
+  private inline def packedField[V](inline algebra: Algebra[V], inputs: IndexedSeq[V], offset: Int, width: Int): V = {
+    val (word, bit) = (offset / 32, offset % 32)
+    if (bit + width <= 32) field(algebra, inputs(word), offset = bit, width = width)
+    else
+      algebra.and(
+        algebra.or(
+          algebra.shiftRightLogical(inputs(word), algebra.literal(bit.toLong)),
+          algebra.shiftLeft(inputs(word + 1), algebra.literal((32 - bit).toLong))
+        ),
+        algebra.literal((1L << width) - 1L)
+      )
+  }
+
+  /** The `codes` of `width` bits each packed into dwords from the low bits of the first. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private inline def packedFields[V](inline algebra: Algebra[V], codes: IndexedSeq[V], width: Int): IndexedSeq[V] = {
+    def shifted(index: Int, word: Int): V = {
+      val offset = width * index - 32 * word
+      if (offset >= 0) algebra.shiftLeft(codes(index), algebra.literal(offset.toLong))
+      else algebra.shiftRightLogical(codes(index), algebra.literal((-offset).toLong))
+    }
+    val words  = (codes.size * width + 31) / 32
+    val result = IndexedSeq.newBuilder[V]
+    var word   = 0
+    while (word < words) {
+      var index  = 32 * word / width
+      var packed = shifted(index, word)
+      index += 1
+      while (index < codes.length && width * index < 32 * word + 32) {
+        packed = algebra.or(packed, shifted(index, word))
+        index += 1
+      }
+      result += packed
+      word += 1
+    }
+    result.result()
   }
 
   /** The 6-bit `codes` packed into six dwords from the low bits of the first. */

@@ -365,7 +365,8 @@ private object RegisterUses {
           case ScaledConversion(
                 _,
                 ScaledConversion.Layout.WidenPair(_) | ScaledConversion.Layout.WidenBlock(_) |
-                ScaledConversion.Layout.NarrowBlock(_, _, _)
+                ScaledConversion.Layout.NarrowBlock(_, _, _) | ScaledConversion.Layout.WidenPack(_, _) |
+                ScaledConversion.Layout.NarrowPack(_, _, _)
               ) => Unused
         }
         use(

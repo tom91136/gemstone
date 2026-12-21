@@ -874,7 +874,21 @@ private object VMCompiler {
       narrow(from).zip(wide(to)).map((format, side) => ScaledConversion(side, layout(format)))
     def narrowing(from: String, to: String)(layout: Minifloat => Layout): Option[ScaledConversion] =
       wide(from).zip(narrow(to)).map((side, format) => ScaledConversion(side, layout(format)))
-    if (!mnemonic.startsWith("v_cvt_scalef32_")) None
+    def packedWidening(tokens: Vec[String]): Option[ScaledConversion] = tokens match {
+      case Vec("pk8", to, from)  => widening(from, to)(Layout.WidenPack(_, 8))
+      case Vec("pk16", to, from) => widening(from, to)(Layout.WidenPack(_, 16))
+      case _                    => None
+    }
+    def packedNarrowing(tokens: Vec[String]): Option[ScaledConversion] = tokens match {
+      case Vec("pk8", to, from)       => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = false))
+      case Vec("pk16", to, from)      => narrowing(from, to)(Layout.NarrowPack(_, 16, stochastic = false))
+      case Vec("sr", "pk8", to, from) => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = true))
+      case Vec("sr", "pk16", to, from) => narrowing(from, to)(Layout.NarrowPack(_, 16, stochastic = true))
+      case _                         => None
+    }
+    if (mnemonic.startsWith("v_cvt_scale_"))
+      packedWidening(mnemonic.stripPrefix("v_cvt_scale_").split('_').toVec)
+    else if (!mnemonic.startsWith("v_cvt_scalef32_")) None
     else mnemonic.stripPrefix("v_cvt_scalef32_").split('_').toVec match {
       case Vec(to, from)       => widening(from, to)(Layout.Widen(_))
       case Vec("pk", to, from) =>
@@ -888,7 +902,7 @@ private object VMCompiler {
         narrowing(from, to)(Layout.NarrowBlock(_, interleaved = true, stochastic = false))
       case Vec("sr", "pk32", to, from) =>
         narrowing(from, to)(Layout.NarrowBlock(_, interleaved = false, stochastic = true))
-      case _ => None
+      case tokens => packedNarrowing(tokens)
     }
   }
 
