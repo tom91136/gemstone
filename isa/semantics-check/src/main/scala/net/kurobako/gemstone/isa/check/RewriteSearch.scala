@@ -427,7 +427,7 @@ object RewriteSearch {
         move -> RewriteProposal.opcode(move, isa.text(current), isa.text(candidate.instructions))
       }
 
-      def visit(walk: Walk, candidate: Moves.Candidate[I]): Walk = {
+      def visit(proposed: Vec[I])(walk: Walk, candidate: Moves.Candidate[I]): Walk = {
         val key     = isa.text(candidate.instructions).mkString("; ")
         val started = System.nanoTime()
         val bits    = isa.steps(candidate.instructions).flatMap(right =>
@@ -438,7 +438,7 @@ object RewriteSearch {
         ).toOption
         val priced = bits.map(_ => costs.getOrElseUpdate(key, cost(window, candidate.instructions)))
         if (!trials.contains(key)) {
-          val (move, opcode) = feature(walk.sequence)(candidate)
+          val (move, opcode) = feature(proposed)(candidate)
           trials.update(
             key,
             Trial(
@@ -483,11 +483,12 @@ object RewriteSearch {
             if (iteration == 0) config.proposal.ranked(pool :+ deleted)(feature(current.sequence))
             else if (pool.isEmpty) Vec.empty[Moves.Candidate[I]]
             else Vec(config.proposal.draw(pool, random)(feature(current.sequence)))
-          walk(iteration + 1, considered.foldLeft(current.copy(proposed = current.proposed + pool.size))(visit))
+          val offered    = current.copy(proposed = current.proposed + pool.size)
+          walk(iteration + 1, considered.foldLeft(offered)(visit(current.sequence)))
         }
 
       val start   = Walk(moves, original, before.cycles, 0L, 0, 0, 0)
-      val walked  = if (idle) visit(start, deleted) else walk(0, start)
+      val walked  = if (idle) visit(original)(start, deleted) else walk(0, start)
       val proving = System.nanoTime()
       val cheaper = seen.values.filter((_, bits, after) =>
         bits == 0L && gain(before, Measure(after.cycles, after.source, after.noise))
