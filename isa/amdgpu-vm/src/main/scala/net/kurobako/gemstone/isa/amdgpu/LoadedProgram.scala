@@ -136,23 +136,25 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
         } yield loadBase.set(base)
     )
 
-  private val libraries = java.util.concurrent.ConcurrentHashMap[Int, Either[Fault, VMIR.Kernel]]()
+  private val libraries = java.util.concurrent.ConcurrentHashMap[(Int, Int), Either[Fault, VMIR.Kernel]]()
 
-  // Another program's wave can enter any function of the text; the library decodes all of it for the caller's wave size.
-  private def library(caller: CodeObjectKernel): Either[Fault, PeerCode.Program] =
+  private def library(caller: CodeObjectKernel, address: Long): Either[Fault, Option[PeerCode.Program]] =
     initialised.flatMap { program =>
-      libraries.computeIfAbsent(
-        caller.waveSize.raw,
-        _ =>
-          if (!program.index.target.compatible(caller.target))
-            Left(Fault.Unsupported(s"AMDGPU code for ${program.index.target.name} cannot run on ${caller.target.name}"))
-          else {
-            val code = program.index.library(caller.waveSize)
-            if (code.waveSize != caller.waveSize)
-              Left(Fault.Unsupported(s"AMDGPU code for ${code.target.name} cannot run in wave${caller.waveSize.raw}"))
-            else program.compiler.compileLinked(code)
+      if (!program.index.target.compatible(caller.target))
+        Left(Fault.Unsupported(s"AMDGPU code for ${program.index.target.name} cannot run on ${caller.target.name}"))
+      else {
+        val code = program.index.library(caller.waveSize)
+        if (code.waveSize != caller.waveSize)
+          Left(Fault.Unsupported(s"AMDGPU code for ${code.target.name} cannot run in wave${caller.waveSize.raw}"))
+        else
+          program.compiler.functionRange(code, address) match {
+            case None                     => Right(None)
+            case Some(range @ (start, _)) =>
+              libraries
+                .computeIfAbsent((caller.waveSize.raw, start), _ => program.compiler.compileRange(code, range))
+                .map(compiled => Some(PeerCode.Program(compiled, start, Vec.toArray(bindings))))
           }
-      ).map(PeerCode.Program(_, Vec.toArray(bindings)))
+      }
     }
 
   private case class Bound(value: GlobalMapping, memory: AddressSpace) derives CanEqual
@@ -282,9 +284,9 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
       )
     } yield (program, alias, prepared)
 
-  private def peers(context: TaskContext): PeerCode = (window, caller) =>
+  private def peers(context: TaskContext): PeerCode = (window, address, caller) =>
     context.programs.programAt(window) match {
-      case Some(other: LoadedProgram) => other.library(caller).map(Some(_))
+      case Some(other: LoadedProgram) => other.library(caller, address)
       case _                          => Right(None)
     }
 
@@ -339,7 +341,8 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
         bindings,
         layout,
         peers(context),
-        program.index.globalRegions
+        program.index.globalRegions,
+        program.compiler
       )
     } yield ()
 }

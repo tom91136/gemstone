@@ -247,6 +247,20 @@ class CrossProgramCallSuite extends Suite {
     ).isLeft)
   }
 
+  test("a cross-program call decodes only the called function and ignores unrelated invalid code") {
+    val peer = LoadedProgram.load(CodeObject.decode(Vec.unsafeWrapArray(
+      elfImage.amdgpu(
+        bytes.words(0xffffffff, returns),
+        kernargSize = 0,
+        kernelCodeProperties = 0x0a,
+        extraSymbols = Seq(elfImage.Symbol("callee", 2, 4, 0x1004L, 4L))
+      )
+    )).value)
+    val first   = caller(window(2) + TextOffset + 4)
+    val context = session(first, peer)
+    assertEquals(run(first, context), trapAt(2, window(1) + TextOffset + 20))
+  }
+
   test("a session reuses a released code window for the next program") {
     def image(trap: Int): Vec[Byte] =
       Vec.unsafeWrapArray(elfImage.amdgpu(bytes.words(0xbf920000 + trap), kernargSize = 0, kernelCodeProperties = 0x0a))

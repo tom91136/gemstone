@@ -25,6 +25,7 @@ import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.amdgpu.domain.*
 import net.kurobako.gemstone.vm.*
+import scala.annotation.tailrec
 import scala.collection.immutable.IntMap
 
 private object VMCompiler {
@@ -1281,64 +1282,60 @@ private object VMCompiler {
     Either.cond[NonEmpty[String], Unit](code.size >= 4, (), "truncated instruction at byte 0")
       .flatMap(_ => decode(CodeStream(Vec.toArray(code), TargetMode(target)), 0).map(_.operation))
 
-  private def selfContained(program: DecodedProgram): Boolean = {
-    def constant(source: InstructionSource): Option[Long] = source match {
-      case InstructionSource.Constant(value) => Some(value)
-      case InstructionSource.Literal(value)  => Some(value)
-      case _                                 => None
-    }
-    def relativeJump(index: Int, source: InstructionSource): Option[Int] =
-      if (index < 4) None
-      else (program.operations.slice(index - 4, index), source) match {
-        // Prove the destination of the long-branch sequence PC + constant, on ordinary SGPRs only.
-        case (
-              Vec(
-                Instruction.SGetPc(base, offset),
-                Instruction.SBinary(ScalarBinaryOperation.AddI32, temporary, left, right),
-                Instruction.SBinary(
-                  ScalarBinaryOperation.AddU32,
-                  low,
-                  InstructionSource.Scalar(lowSource),
-                  InstructionSource.Scalar(addend)
-                ),
-                Instruction.SBinary(
-                  ScalarBinaryOperation.AddCarryU32,
-                  high,
-                  InstructionSource.Scalar(highSource),
-                  zero
-                )
-              ),
-              InstructionSource.Scalar(jump)
-            )
-            if base >= 0 && base < 105 && temporary >= 0 && temporary < 106 &&
-              base == jump && low == base && lowSource == base && high.raw == base + 1 && highSource == high &&
-              addend == temporary && temporary != base && temporary != high && constant(zero).contains(0L) =>
-          for {
-            a <- constant(left)
-            b <- constant(right)
-            target = offset.toLong + 4L + Bits.low32(a + b).toLong
-            instruction <-
-              Option.when(target <= Int.MaxValue.toLong)(target.toInt).flatMap(program.instructionIndices.get)
-          } yield instruction
-        case _ => None
-      }
-    val jumps = program.operations.zipWithIndex.collect {
-      case (Instruction.SSetPc(source), index) => index -> relativeJump(index, source)
-    }
-    val destinations = program.operations.collect { case Instruction.Branch(_, target) => target } ++
-      jumps.flatMap(_._2)
-    !program.operations.exists {
-      case Instruction.SSwapPc(_, _) | Instruction.BranchRelative(_, _) | Instruction.CallRelative(_, _) => true
-      case _                                                                                             => false
-    } && jumps.forall { case (index, target) =>
-      target.nonEmpty && !destinations.exists(destination => destination > index - 4 && destination <= index)
-    }
+  private def relativeTarget(offset: Int, instruction: Instruction): Option[Long] = instruction match {
+    case Instruction.BranchRelative(_, displacement)           => Some(offset.toLong + 4L + displacement.toLong * 4L)
+    case Instruction.SubvectorLoopRelative(_, _, displacement) => Some(offset.toLong + 4L + displacement.toLong * 4L)
+    case Instruction.ForkRelative(_, displacement)             => Some(offset.toLong + 4L + displacement.toLong * 4L)
+    case Instruction.CallRelative(_, displacement)             => Some(offset.toLong + 4L + displacement.toLong * 4L)
+    case _                                                     => None
   }
+
+  @tailrec private def rangeContaining(
+      ranges: Vec[(Int, Int)],
+      offset: Long,
+      low: Int,
+      high: Int
+  ): Option[(Int, Int)] =
+    if (low > high) None
+    else {
+      val mid           = (low + high) >>> 1
+      val (start, size) = ranges(mid)
+      if (offset < start.toLong) rangeContaining(ranges, offset, low, mid - 1)
+      else if (offset >= start.toLong + size.toLong) rangeContaining(ranges, offset, mid + 1, high)
+      else Some((start, size))
+    }
+
+  private def rangeContaining(ranges: Vec[(Int, Int)], offset: Long): Option[(Int, Int)] =
+    if (offset < 0L || ranges.isEmpty) None
+    else rangeContaining(ranges, offset, 0, ranges.size - 1)
+
+  @tailrec private def decodeReachable(
+      code: Vec[Byte],
+      mode: TargetMode,
+      allRanges: Vec[(Int, Int)],
+      current: Vec[(Int, Int)]
+  ): Either[NonEmpty[String], DecodedProgram] =
+    decodeDeferringExternalBranches(code, mode, current) match {
+      case Left(error)    => Left(error)
+      case Right(program) =>
+        val targets = program.operations.indices.flatMap(index =>
+          relativeTarget(program.instructionOffsets(index), program.operations(index))
+        )
+        if (targets.isEmpty) Right(program)
+        else {
+          val present = current.view.map(_._1).toSet
+          val added   = targets.flatMap(rangeContaining(allRanges, _))
+            .filterNot(range => present.contains(range._1))
+            .distinct
+          if (added.isEmpty) decodeProgram(code, mode, current)
+          else decodeReachable(code, mode, allRanges, (current ++ added).sortBy(_._1))
+        }
+    }
 
   // Validate and coalesce linked text ranges in one ordered scan.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def linkedTextRanges(base: Long, code: Vec[Byte], sizes: Map[Long, Int]): Vec[(Int, Int)] = {
-    val bytes  = Vec.toArray(code)
+    val bytes  = Vec.unsafeByteArray(code).getOrElse(Vec.toArray(code))
     val length = bytes.length
     val ranges = sizes.view.flatMap { case (address, size) =>
       val relative = address - base
@@ -1375,7 +1372,7 @@ private object VMCompiler {
       functionRanges: Vec[(Int, Int)]
   )(external: (Instruction, NonEmpty[String]) => Either[NonEmpty[String], Instruction])
       : Either[NonEmpty[String], DecodedProgram] = {
-    val bytes      = Vec.toArray(code)
+    val bytes      = Vec.unsafeByteArray(code).getOrElse(Vec.toArray(code))
     val stream     = CodeStream(bytes, mode)
     val ranges     = if (functionRanges.nonEmpty) functionRanges else Vec(0 -> bytes.length)
     val result     = Vec.newBuilder[(Int, Instruction)]
@@ -4780,21 +4777,21 @@ private object VMCompiler {
     ).toRight[NonEmpty[String]](s"unknown SDWA destination-unused mode $encoding")
 }
 
-/** One compiler per loaded code object; kernels with device calls share decoded linked text. */
+/** One compiler per loaded code object; functions decoded on demand are shared across waves and launches. */
 private class VMCompiler {
   import VMCompiler.*
 
-  private val linked = java.util.concurrent.ConcurrentHashMap[(Long, Int), Either[NonEmpty[String], DecodedProgram]]()
+  private val rangesByText = java.util.concurrent.ConcurrentHashMap[Long, Vec[(Int, Int)]]()
+  private val functions    =
+    java.util.concurrent.ConcurrentHashMap[(Long, Int, Int), Either[NonEmpty[String], DecodedProgram]]()
 
-  private def linkedProgram(kernel: CodeObjectKernel): Either[NonEmpty[String], DecodedProgram] =
-    linked.computeIfAbsent(
-      (kernel.textAddress - kernel.loadBase, kernel.waveSize.raw),
-      _ =>
-        decodeProgram(
-          kernel.text,
-          kernel.mode,
-          linkedTextRanges(kernel.textAddress, kernel.text, kernel.functionSizes)
-        )
+  private def textRanges(kernel: CodeObjectKernel): Vec[(Int, Int)] =
+    rangesByText.computeIfAbsent(
+      kernel.textAddress - kernel.loadBase,
+      _ => {
+        val defined = linkedTextRanges(kernel.textAddress, kernel.text, kernel.functionSizes)
+        if (defined.nonEmpty) defined else Vec(0 -> kernel.text.size)
+      }
     )
 
   private def kernelAt(kernel: CodeObjectKernel, program: DecodedProgram, entry: Int): Kernel =
@@ -4808,26 +4805,48 @@ private class VMCompiler {
       skippable(program.operations)
     )
 
-  /** Every function of the text, entered at its first instruction by a call from another program. */
-  def compileLinked(kernel: CodeObjectKernel): Either[Fault, Kernel] =
-    linkedProgram(kernel).leftMap(detail => Fault.InvalidProgram(detail)).map(kernelAt(kernel, _, 0))
+  def functionRange(kernel: CodeObjectKernel, address: Long): Option[(Int, Int)] =
+    rangeContaining(textRanges(kernel), address - kernel.textAddress)
+
+  def compileRange(kernel: CodeObjectKernel, range: (Int, Int)): Either[Fault, Kernel] = {
+    val allRanges = textRanges(kernel)
+    val key       = (kernel.textAddress - kernel.loadBase, kernel.waveSize.raw, range._1)
+    functions
+      .computeIfAbsent(key, _ => decodeReachable(kernel.text, kernel.mode, allRanges, Vec(range)))
+      .leftMap(detail => Fault.InvalidProgram(detail))
+      .map(kernelAt(kernel, _, 0))
+  }
 
   def compile(kernel: CodeObjectKernel): Either[Fault, Kernel] = {
-    val entryRange = linkedTextRanges(kernel.textAddress, kernel.text, Map(kernel.entry -> kernel.entrySize))
-    decodeDeferringExternalBranches(kernel.text, kernel.mode, entryRange)
-      .flatMap { program =>
-        // Decode unrelated functions only when the entry can transfer outside its own range.
-        if (selfContained(program)) Right(program) else linkedProgram(kernel)
-      }
-      .leftMap(detail => Fault.InvalidProgram(detail))
-      .flatMap { program =>
-        val entryOffset = kernel.entry - kernel.textAddress
-        Option.when(entryOffset >= 0L && entryOffset <= Int.MaxValue.toLong)(entryOffset.toInt)
+    val entryOffset = kernel.entry - kernel.textAddress
+    if (entryOffset < 0L || entryOffset >= kernel.text.size.toLong)
+      Left(Fault.InvalidProgram(
+        f"AMDGPU kernel ${kernel.name} entry 0x${kernel.entry}%X is not an instruction in .text"
+      ))
+    else {
+      val size =
+        kernel.functionSizes.get(kernel.entry).fold(kernel.entrySize.raw)(math.min(kernel.entrySize.raw, _))
+      val entryRange               = linkedTextRanges(kernel.textAddress, kernel.text, Map(kernel.entry -> size))
+      val allRanges                = textRanges(kernel)
+      val initial: Vec[(Int, Int)] =
+        if (entryRange.nonEmpty) entryRange
+        else if (kernel.functionSizes.isEmpty) Vec(0 -> kernel.text.size)
+        else Vec.empty
+      val decoded =
+        if (initial.isEmpty)
+          Left(Fault.InvalidProgram(
+            f"AMDGPU kernel ${kernel.name} entry 0x${kernel.entry}%X is not an instruction in .text"
+          ))
+        else
+          decodeReachable(kernel.text, kernel.mode, allRanges, initial).leftMap(detail => Fault.InvalidProgram(detail))
+      decoded.flatMap { program =>
+        Option.when(entryOffset <= Int.MaxValue.toLong)(entryOffset.toInt)
           .flatMap(program.instructionIndices.get)
           .toRight(Fault.InvalidProgram(
             f"AMDGPU kernel ${kernel.name} entry 0x${kernel.entry}%X is not an instruction in .text"
           ))
           .map(kernelAt(kernel, program, _))
       }
+    }
   }
 }

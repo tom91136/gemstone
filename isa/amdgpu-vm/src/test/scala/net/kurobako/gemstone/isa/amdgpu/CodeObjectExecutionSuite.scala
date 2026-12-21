@@ -119,7 +119,7 @@ class CodeObjectExecutionSuite extends Suite {
     )).isLeft)
   }
 
-  test("linked kernels share decoded text while retaining distinct entry points") {
+  test("linked kernels decode reachable functions and share cached function ranges") {
     // Two external branches: the first enters a trap, the second reaches endpgm.
     val text   = words(0xbf820002, 0xbf820000, 0xbf810000, 0xbf920002)
     val source = codeKernel(
@@ -131,12 +131,16 @@ class CodeObjectExecutionSuite extends Suite {
     )
     val compiler = VMCompiler()
     val first    = compiler.compile(source).value
-    val second   = compiler.compile(source.copy(name = "end_entry", entry = 0x1004L))
-      .value
-    assert(first.instructions eq second.instructions)
-    assert(first.instructionIndices eq second.instructionIndices)
+    val second   = compiler.compile(source.copy(name = "end_entry", entry = 0x1004L)).value
+    assertEquals(first.instructions.size, 2)
+    assertEquals(second.instructions.size, 2)
     assertEquals(first.entryInstruction, 0)
-    assertEquals(second.entryInstruction, 1)
+    assertEquals(second.entryInstruction, 0)
+    val sharedRange  = compiler.functionRange(source, 0x1008L).get
+    val sharedFirst  = compiler.compileRange(source, sharedRange).value
+    val sharedSecond = compiler.compileRange(source.copy(name = "end_entry"), sharedRange).value
+    assert(sharedFirst.instructions eq sharedSecond.instructions)
+    assert(sharedFirst.instructionIndices eq sharedSecond.instructionIndices)
     val dispatch = singleTask()
     assert(executeKernel(first, dispatch, RegionMemory()).isLeft)
     assertEquals(executeKernel(second, dispatch, RegionMemory()), Right(()))
@@ -199,7 +203,7 @@ class CodeObjectExecutionSuite extends Suite {
       )
     }
 
-  test("proven local PC-relative branches keep unrelated functions isolated") {
+  test("indirect PC-relative branches keep unrelated functions isolated") {
     val dwords = Vec[Int](0xbea01f00, 0x812284ff, 0x00000010, 0x80202220,
       0x82218021, 0xbe802020, 0xbf810000)
     val code        = words(dwords*)
@@ -220,23 +224,121 @@ class CodeObjectExecutionSuite extends Suite {
       functionSizes = Map(0xfffffff0L -> 4, 0xfffffff4L -> code.size)
     )
     assertEquals(executeKernel(compileKernel(crossing), dispatch, RegionMemory()), Right(()))
-    val aliased = words(dwords.updated(1, 0x812084ff)*)
-    assert(VMCompiler().compile(kernel.copy(entrySize = aliased.nonNegativeSize, text = unsupported ++ aliased)).isLeft)
+    val aliased         = words(dwords.updated(1, 0x812084ff)*)
+    val aliasedCompiled =
+      VMCompiler().compile(kernel.copy(entrySize = aliased.nonNegativeSize, text = unsupported ++ aliased)).value
+    assert(executeKernel(aliasedCompiled, dispatch, RegionMemory()).isLeft)
 
-    // Entry in the middle invalidates the proof even though the instruction bytes still match.
-    val intoMiddle = words(0xbf820005) ++ code
-    assert(VMCompiler().compile(kernel.copy(
+    val intoMiddle     = words(0xbf820005) ++ code
+    val middleCompiled = VMCompiler().compile(kernel.copy(
       entrySize = intoMiddle.nonNegativeSize,
       text = unsupported ++ intoMiddle,
       functionSizes = Map(0x1000L -> 4, 0x1004L -> intoMiddle.size)
-    )).isLeft)
-    // An unproven indirect target must still require the complete linked program.
-    val unknown = words(0xbe802024, 0xbf810000)
-    assert(VMCompiler().compile(kernel.copy(
+    )).value
+    assert(executeKernel(middleCompiled, dispatch, RegionMemory()).isLeft)
+
+    val unknown         = words(0xbe802024, 0xbf810000)
+    val unknownCompiled = VMCompiler().compile(kernel.copy(
       entrySize = unknown.nonNegativeSize,
       text = unsupported ++ unknown,
       functionSizes = Map(0x1000L -> 4, 0x1004L -> unknown.size)
-    )).isLeft)
+    )).value
+    assert(executeKernel(unknownCompiled, dispatch, RegionMemory()).isLeft)
+  }
+
+  test("indirect subroutine calls keep unrelated functions isolated") {
+    val unsupported                         = Vec.fill(4)(0xff.toByte)
+    val target                              = Target("gfx1030")
+    val mode                                = TargetMode(target, 64)
+    def assemble(source: String): Vec[Byte] =
+      asm.Assembler.encode(asm.Parser.parse(source).value, mode).value
+
+    val internalCaller = assemble(
+      """s_mov_b32 s4, 0x1018
+        |s_mov_b32 s5, 0
+        |s_swappc_b64 s[2:3], s[4:5]
+        |s_endpgm
+        |s_mov_b32 s0, 42
+        |s_setpc_b64 s[2:3]
+        |""".stripMargin
+    )
+    val internalKernel = codeKernel(
+      target = target,
+      entrySize = Some(internalCaller.nonNegativeSize),
+      entry = 0x1004L,
+      textAddress = 0x1000L,
+      code = unsupported ++ internalCaller,
+      functionSizes = Map(0x1000L -> 4, 0x1004L -> internalCaller.size)
+    )
+    assertEquals(executeKernel(compileKernel(internalKernel), singleTask(), RegionMemory()), Right(()))
+
+    val crossCaller = assemble(
+      """s_mov_b32 s4, 0x1018
+        |s_mov_b32 s5, 0
+        |s_swappc_b64 s[2:3], s[4:5]
+        |s_endpgm
+        |""".stripMargin
+    )
+    val crossCallee = assemble(
+      """s_mov_b32 s0, 42
+        |s_setpc_b64 s[2:3]
+        |""".stripMargin
+    )
+    val crossKernel = codeKernel(
+      target = target,
+      entrySize = Some(crossCaller.nonNegativeSize),
+      entry = 0x1004L,
+      textAddress = 0x1000L,
+      code = unsupported ++ crossCaller ++ crossCallee,
+      functionSizes = Map(
+        0x1000L                      -> 4,
+        0x1004L                      -> crossCaller.size,
+        (0x1004L + crossCaller.size) -> crossCallee.size
+      )
+    )
+    assertEquals(executeKernel(compileKernel(crossKernel), singleTask(), RegionMemory()), Right(()))
+
+    val intoInvalidCall = assemble(
+      """s_mov_b32 s4, 0x1000
+        |s_mov_b32 s5, 0
+        |s_swappc_b64 s[2:3], s[4:5]
+        |s_endpgm
+        |""".stripMargin
+    )
+    val badCallKernel = codeKernel(
+      target = target,
+      entrySize = Some(intoInvalidCall.nonNegativeSize),
+      entry = 0x1004L,
+      textAddress = 0x1000L,
+      code = unsupported ++ intoInvalidCall,
+      functionSizes = Map(0x1000L -> 4, 0x1004L -> intoInvalidCall.size)
+    )
+    val compiledBadCall = VMCompiler().compile(badCallKernel).value
+    assert(executeKernel(compiledBadCall, singleTask(), RegionMemory()).left.exists {
+      case _: Fault.InvalidProgram => true
+      case _                       => false
+    })
+
+    val intoInvalidJump = assemble(
+      """s_mov_b32 s4, 0x1000
+        |s_mov_b32 s5, 0
+        |s_setpc_b64 s[4:5]
+        |s_endpgm
+        |""".stripMargin
+    )
+    val badJumpKernel = codeKernel(
+      target = target,
+      entrySize = Some(intoInvalidJump.nonNegativeSize),
+      entry = 0x1004L,
+      textAddress = 0x1000L,
+      code = unsupported ++ intoInvalidJump,
+      functionSizes = Map(0x1000L -> 4, 0x1004L -> intoInvalidJump.size)
+    )
+    val compiledBadJump = VMCompiler().compile(badJumpKernel).value
+    assert(executeKernel(compiledBadJump, singleTask(), RegionMemory()).left.exists {
+      case _: Fault.InvalidProgram => true
+      case _                       => false
+    })
   }
 
   private val allocationHigh: Int = (AddressLayout.AllocationBase >>> 32).toInt

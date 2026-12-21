@@ -81,7 +81,8 @@ private object VMInterpreter {
       globalBindings: Vec[GlobalMapping],
       layout: Option[KernargLayout] = None,
       peers: PeerCode = PeerCode.Alone,
-      globalImages: Array[(Long, Array[Byte])] = Array.empty
+      globalImages: Array[(Long, Array[Byte])] = Array.empty,
+      compiler: VMCompiler = VMCompiler()
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, _) = launch
     val guest                              = context.layout
@@ -119,7 +120,8 @@ private object VMInterpreter {
         heap,
         layout.flatMap(_.hidden.find(_.valueKind == "hidden_hostcall_buffer")).map(_.offset),
         peers,
-        globalImages
+        globalImages,
+        compiler
       )
     } yield ()
   }
@@ -216,7 +218,8 @@ private object VMInterpreter {
       heap: Option[HeapRegion],
       hostcallOffset: Option[Int],
       peers: PeerCode,
-      globalImages: Array[(Long, Array[Byte])]
+      globalImages: Array[(Long, Array[Byte])],
+      compiler: VMCompiler
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, workgroups) = launch
     val memory                                      = context.memory
@@ -268,7 +271,8 @@ private object VMInterpreter {
         kernel.name.raw,
         memory,
         math.min(dispatch.geometry.groupTotal, Int.MaxValue.toLong).toInt
-      )).orNull
+      )).orNull,
+      compiler
     )
     val schedule = launch.context.schedule
     val result   =
@@ -1034,10 +1038,9 @@ private object VMInterpreter {
       codeBase = next.base
     }
 
-    /** The instruction `address` names in another program of the session, which the wave then runs. */
+    /** The instruction `address` names in another decoded function or program, which the wave then runs. */
     private def crossed(address: Long, missing: => NonEmpty[String]): Either[Fault, Int] =
-      if (slice.contains(address)) Left(Fault.Backend(missing))
-      else slices.at(address) match {
+      slices.at(address) match {
         case Left(fault)       => Left(fault)
         case Right(None)       => Left(Fault.Backend(missing))
         case Right(Some(next)) =>
@@ -2580,15 +2583,25 @@ private object VMInterpreter {
               writeScalar64(link, returnAddress)
               Right(targetIndex)
             case None =>
-              slice.program.source.functionTargets.get(target) match {
-                case Some(name) => Left(Fault.Unsupported(s"AMDGPU call to $name is not implemented"))
-                case None       =>
-                  crossed(target, f"AMDGPU call target 0x$target%X is not present in the code object").map { index =>
-                    writeScalar64(link, returnAddress)
-                    index
+              slices.at(target) match {
+                case Left(fault)       => Left(fault)
+                case Right(Some(next)) =>
+                  next.indexOf(target) match {
+                    case Some(index) =>
+                      enter(next)
+                      writeScalar64(link, returnAddress)
+                      Right(index)
+                    case None => missingCallTarget(target)
                   }
+                case Right(None) => missingCallTarget(target)
               }
           }
+      }
+
+    private def missingCallTarget(target: Long): Either[Fault, Int] =
+      slice.program.source.functionTargets.get(target) match {
+        case Some(name) => Left(Fault.Unsupported(s"AMDGPU call to $name is not implemented"))
+        case None       => Left(Fault.Backend(f"AMDGPU call target 0x$target%X is not present in the code object"))
       }
 
     // Split the instruction switch into JIT-sized methods. The complete switch is too large for C2 to compile.
