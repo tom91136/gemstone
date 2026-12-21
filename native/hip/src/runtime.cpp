@@ -3527,8 +3527,8 @@ extern "C" hipError_t hipModuleLaunchCooperativeKernel(hipFunction_t function, u
 }
 extern "C" GEMSTONE_PUBLIC_API hipError_t hipExtModuleLaunchKernel(hipFunction_t function, uint32_t globalX, uint32_t globalY,
                                                                    uint32_t globalZ, uint32_t localX, uint32_t localY, uint32_t localZ,
-                                                                   size_t shared, hipStream_t stream, void **args, void **extra, hipEvent_t,
-                                                                   hipEvent_t, uint32_t) {
+                                                                   size_t shared, hipStream_t stream, void **args, void **extra,
+                                                                   hipEvent_t start, hipEvent_t stop, uint32_t) {
   if (!function) return remember(hipErrorInvalidDeviceFunction);
   auto *functionState = functionHandle(function);
   if (!functionState->module || !functionState->module->loaded) return remember(hipErrorInvalidResourceHandle);
@@ -3543,9 +3543,12 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipExtModuleLaunchKernel(hipFunction_t
   const dim3 global(globalX, globalY, globalZ);
   // Like the vendor extended launch path, fit a nominal workgroup inside a smaller whole grid.
   const dim3 local(std::min(localX, globalX), std::min(localY, globalY), std::min(localZ, globalZ));
-  return dispatchKernel(functionState->kernel,
-                        dim3(workgroupCount(globalX, local.x), workgroupCount(globalY, local.y), workgroupCount(globalZ, local.z)), local,
-                        args, shared, stream, launchBuffer, &global);
+  if (start && !commands().recordEvent(start, stream)) return remember(hipErrorInvalidResourceHandle);
+  const hipError_t status = dispatchKernel(
+      functionState->kernel, dim3(workgroupCount(globalX, local.x), workgroupCount(globalY, local.y), workgroupCount(globalZ, local.z)),
+      local, args, shared, stream, launchBuffer, &global);
+  if (stop && !commands().recordEvent(stop, stream)) return remember(hipErrorInvalidResourceHandle);
+  return status;
 }
 
 extern "C" hipError_t hipEventCreateWithFlags(hipEvent_t *event, unsigned int flags) {

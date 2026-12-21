@@ -270,6 +270,35 @@ TEST_CASE("HIP event elapsed time covers the work between the records", "[hip]")
   REQUIRE((hipStreamDestroy(stream) == hipSuccess));
 }
 
+TEST_CASE("HIP extended module launch records the events it is given", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  hipModule_t module{};
+  hipFunction_t function{};
+  REQUIRE((hipModuleLoadData(&module, image.data()) == hipSuccess));
+  REQUIRE((hipModuleGetFunction(&function, module, "add") == hipSuccess));
+  void *output = nullptr;
+  REQUIRE((hipMalloc(&output, sizeof(uint32_t)) == hipSuccess));
+  uint32_t seed = 1;
+  void *arguments[] = {&output, &seed};
+  hipEvent_t start{};
+  hipEvent_t stop{};
+  REQUIRE((hipEventCreate(&start) == hipSuccess));
+  REQUIRE((hipEventCreate(&stop) == hipSuccess));
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
+  REQUIRE((hipExtModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr, start, stop, 0) == hipSuccess));
+  REQUIRE((hipEventSynchronize(stop) == hipSuccess));
+  float elapsed = 0;
+  REQUIRE((hipEventElapsedTime(&elapsed, start, stop) == hipSuccess));
+  CHECK((elapsed > 0.0F));
+  fixture.check();
+  REQUIRE((hipEventDestroy(start) == hipSuccess));
+  REQUIRE((hipEventDestroy(stop) == hipSuccess));
+  REQUIRE((hipFree(output) == hipSuccess));
+  REQUIRE((hipModuleUnload(module) == hipSuccess));
+}
+
 TEST_CASE("HIP pitched copies outside an allocation are invalid values", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
