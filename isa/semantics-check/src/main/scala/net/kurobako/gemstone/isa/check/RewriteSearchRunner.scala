@@ -7,12 +7,14 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
 import net.kurobako.gemstone.isa.amdgpu.*
 import net.kurobako.gemstone.profile.PipelineSimulator
+import scala.jdk.CollectionConverters.*
 
 object RewriteSearchRunner {
 
   private val usage =
     "usage: RewriteSearchRunner <code-object> <kernel> <target> [--seed n] [--budget n] [--temperature t] " +
-      "[--window n] [--lanes n] [--shared bytes] [--placement n,n,...] [--record groups [--arguments arg,arg,...]]"
+      "[--window n] [--lanes n] [--shared bytes] [--placement n,n,...] [--record groups [--arguments arg,arg,...]] " +
+      "[--proposal counts.tsv] [--trace trace.txt]"
 
   private val flags = Set(
     "--seed",
@@ -23,7 +25,9 @@ object RewriteSearchRunner {
     "--shared",
     "--placement",
     "--record",
-    "--arguments"
+    "--arguments",
+    "--proposal",
+    "--trace"
   )
 
   /** The launch the flags state. `--record` has the VM launch that many workgroups of `--lanes` lanes of the kernel and
@@ -79,13 +83,21 @@ object RewriteSearchRunner {
       case _                                 => throw IllegalArgumentException(usage)
     }.toMap
     val defaults = RewriteSearch.Config.default
-    val config   = RewriteSearch.Config(
+    val proposal = options.get("--proposal").fold(RewriteProposal.uniform)(counts =>
+      RewriteProposal.read(Files.readAllLines(Path.of(counts)).iterator.asScala).fold(
+        reason => throw IllegalArgumentException(reason),
+        identity
+      )
+    )
+    val config = RewriteSearch.Config(
       seed = options.get("--seed").fold(defaults.seed)(_.toLong),
       budget = options.get("--budget").fold(defaults.budget)(_.toInt),
       temperature = options.get("--temperature").fold(defaults.temperature)(_.toDouble),
       states = defaults.states,
-      limit = defaults.limit
+      limit = defaults.limit,
+      proposal = proposal
     )
+    val trace = options.get("--trace").map(out => Files.newBufferedWriter(Path.of(out)))
     val file    = Path.of(path)
     val image   = Vec.unsafeWrapArray(Files.readAllBytes(file))
     val label   = file.getFileName.toString.takeWhile(_ != '.')
@@ -99,12 +111,18 @@ object RewriteSearchRunner {
     launch(image, kernel, target, options).flatMap(stated => windows.map(_ -> stated)) match {
       case Left(reason)           => throw IllegalArgumentException(reason)
       case Right((found, stated)) =>
-        found.foreach { window =>
-          val result =
-            if (sass(target)) RewriteSearch.sass(image, kernel, target, window, stated, config)
-            else RewriteSearch.amdgpu(image, kernel, target, window, stated, config)
-          RewriteSearch.lines(label, window, result).foreach(println)
-        }
+        try
+          found.foreach { window =>
+            val result =
+              if (sass(target)) RewriteSearch.sass(image, kernel, target, window, stated, config)
+              else RewriteSearch.amdgpu(image, kernel, target, window, stated, config)
+            RewriteSearch.lines(label, window, result).foreach(println)
+            trace.foreach { writer =>
+              RewriteSearch.trace(label, window, result).foreach(line => writer.write(line + "\n"))
+              writer.flush()
+            }
+          }
+        finally trace.foreach(_.close())
     }
   }
 }

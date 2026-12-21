@@ -24,7 +24,14 @@ import scala.util.Random
 @SuppressWarnings(Array("bonsai:test-only-member", "bonsai:data-clump"))
 object RewriteSearch {
 
-  case class Config(seed: Long, budget: Int, temperature: Double, states: Int, limit: Int)
+  case class Config(
+      seed: Long,
+      budget: Int,
+      temperature: Double,
+      states: Int,
+      limit: Int,
+      proposal: RewriteProposal = RewriteProposal.uniform
+  )
 
   object Config {
     val default: Config = Config(seed = 1L, budget = 64, temperature = 1.0, states = 8, limit = 16)
@@ -53,6 +60,20 @@ object RewriteSearch {
         s"${candidate.mkString("; ")} for ${original.mkString("; ")} ($reason)"
   }
 
+  /** A distinct candidate as the search first evaluated it: `bits` is absent where the differential filter refused it,
+    * `cost` where it was not costed, and `proved` holds the gain of a proved rewrite. `nanos` is the time of filtering
+    * and costing it.
+    */
+  case class Trial(
+      move: String,
+      opcode: String,
+      candidate: Vec[String],
+      bits: Option[Long],
+      cost: Option[Either[String, Measure]],
+      nanos: Long,
+      proved: Option[Double]
+  )
+
   case class Report(
       window: Window,
       seed: Long,
@@ -62,7 +83,11 @@ object RewriteSearch {
       wrong: Int,
       before: Measure,
       rewrites: Vec[Rewrite],
-      uncosted: Vec[(candidate: String, reason: String)]
+      uncosted: Vec[(candidate: String, reason: String)],
+      trials: Vec[Trial] = Vec.empty,
+      proposed: Int = 0,
+      accepted: Int = 0,
+      proving: Long = 0L
   )
 
   private enum Distance derives CanEqual {
@@ -222,6 +247,29 @@ object RewriteSearch {
     }
   }
 
+  /** The `[spend]` line of a searched window and one `[trial]` line per distinct candidate, in evaluation order. */
+  def trace(label: String, window: Window, result: Either[String, Report]): Vec[String] = result match {
+    case Left(_)       => Vec.empty
+    case Right(report) =>
+      val head   = s"$label ${window.first}..${window.last}"
+      val trials = report.trials
+      val costed = trials.filter(_.cost.exists(_.isRight))
+      val spend  =
+        s"[spend] $head proposed=${report.proposed} evaluated=${report.evaluated} distinct=${trials.size} " +
+          s"filtered=${trials.count(_.bits.isEmpty)} wrong=${trials.count(_.bits.exists(_ > 0L))} " +
+          s"costed=${costed.size} exact=${costed.count(_.bits.contains(0L))} proved=${report.rewrites.size} " +
+          s"accepted=${report.accepted} " + f"search-ms=${trials.map(_.nanos).sum / 1e6}%.1f " +
+          f"proof-ms=${report.proving / 1e6}%.1f source=${report.before.source.kind}"
+      def or[A](value: Option[A])(text: A => String): String = value.fold("-")(text)
+      spend +: trials.zipWithIndex.map { (trial, index) =>
+        val measure = trial.cost.flatMap(_.toOption)
+        s"[trial] $head index=$index move=${trial.move} opcode=${trial.opcode} bits=${or(trial.bits)(_.toString)} " +
+          s"cycles=${or(measure)(m => f"${m.cycles}%.4f")} source=${or(measure)(_.source.kind)} " +
+          s"proved=${or(trial.proved)(gain => f"$gain%.4f")} " + f"ms=${trial.nanos / 1e6}%.3f " +
+          s"candidate=${trial.candidate.mkString("; ")}"
+      }
+  }
+
   private def search(
       image: Vec[Byte],
       function: String,
@@ -350,9 +398,12 @@ object RewriteSearch {
 
     private case class Walk(
         moves: Walker[I],
+        sequence: Vec[I],
         cycles: Double,
         distance: Long,
-        evaluated: Int
+        evaluated: Int,
+        accepted: Int,
+        proposed: Int
     )
 
     def run(priced: Costing[I]): Either[String, Report] = walked(floored(isa.text, original)(priced))
@@ -368,18 +419,42 @@ object RewriteSearch {
       val random  = Random(config.seed)
       val costs   = mutable.LinkedHashMap.empty[String, Either[String, AMDGPUBlockCost.Cost]]
       val seen    = mutable.LinkedHashMap.empty[String, (Vec[I], Long, AMDGPUBlockCost.Cost)]
+      val trials  = mutable.LinkedHashMap.empty[String, Trial]
       val deleted = Moves.Candidate(Moves.Kind.Delete, Vec.empty[I], Vec.empty[RegisterUse])
 
+      def feature(current: Vec[I])(candidate: Moves.Candidate[I]): (String, String) = {
+        val move = candidate.kind.toString
+        move -> RewriteProposal.opcode(move, isa.text(current), isa.text(candidate.instructions))
+      }
+
       def visit(walk: Walk, candidate: Moves.Candidate[I]): Walk = {
-        val key   = isa.text(candidate.instructions).mkString("; ")
+        val key     = isa.text(candidate.instructions).mkString("; ")
+        val started = System.nanoTime()
+        val bits    = isa.steps(candidate.instructions).flatMap(right =>
+          distance(originalSteps, right, out) match {
+            case Distance.Bits(bits)   => Right(bits)
+            case Distance.Refused(why) => Left(why)
+          }
+        ).toOption
+        val priced = bits.map(_ => costs.getOrElseUpdate(key, cost(window, candidate.instructions)))
+        if (!trials.contains(key)) {
+          val (move, opcode) = feature(walk.sequence)(candidate)
+          trials.update(
+            key,
+            Trial(
+              move,
+              opcode,
+              isa.text(candidate.instructions),
+              bits,
+              priced.map(_.map(after => Measure(after.cycles, after.source, after.noise))),
+              System.nanoTime() - started,
+              None
+            )
+          )
+        }
         val found = for {
-          bits <- isa.steps(candidate.instructions).flatMap(right =>
-            distance(originalSteps, right, out) match {
-              case Distance.Bits(bits)   => Right(bits)
-              case Distance.Refused(why) => Left(why)
-            }
-          ).toOption
-          after <- costs.getOrElseUpdate(key, cost(window, candidate.instructions)).toOption
+          bits  <- bits
+          after <- priced.flatMap(_.toOption)
         } yield (bits, after)
         found.fold(walk.copy(evaluated = walk.evaluated + 1)) { (bits, after) =>
           if (!seen.contains(key)) seen.update(key, (candidate.instructions, bits, after))
@@ -387,11 +462,13 @@ object RewriteSearch {
           val current  = walk.distance.toDouble + walk.cycles
           val accepted = value <= current || random.nextDouble() < math.exp((current - value) / config.temperature)
           if (accepted)
-            Walk(
-              walk.moves.from(candidate.instructions).getOrElse(walk.moves),
-              after.cycles,
-              bits,
-              walk.evaluated + 1
+            walk.copy(
+              moves = walk.moves.from(candidate.instructions).getOrElse(walk.moves),
+              sequence = candidate.instructions,
+              cycles = after.cycles,
+              distance = bits,
+              evaluated = walk.evaluated + 1,
+              accepted = walk.accepted + 1
             )
           else walk.copy(evaluated = walk.evaluated + 1)
         }
@@ -403,14 +480,15 @@ object RewriteSearch {
         else {
           val pool       = current.moves.propose(random.nextLong(), config.limit)
           val considered =
-            if (iteration == 0) pool :+ deleted
+            if (iteration == 0) config.proposal.ranked(pool :+ deleted)(feature(current.sequence))
             else if (pool.isEmpty) Vec.empty[Moves.Candidate[I]]
-            else Vec(pool(random.nextInt(pool.size)))
-          walk(iteration + 1, considered.foldLeft(current)(visit))
+            else Vec(config.proposal.draw(pool, random)(feature(current.sequence)))
+          walk(iteration + 1, considered.foldLeft(current.copy(proposed = current.proposed + pool.size))(visit))
         }
 
-      val start   = Walk(moves, before.cycles, 0L, 0)
+      val start   = Walk(moves, original, before.cycles, 0L, 0, 0, 0)
       val walked  = if (idle) visit(start, deleted) else walk(0, start)
+      val proving = System.nanoTime()
       val cheaper = seen.values.filter((_, bits, after) =>
         bits == 0L && gain(before, Measure(after.cycles, after.source, after.noise))
       ).toVec
@@ -444,6 +522,9 @@ object RewriteSearch {
           }
         }
       }
+      val proved = rewrites.map(rewrite =>
+        rewrite.candidate.mkString("; ") -> (rewrite.before.cycles - rewrite.after.cycles)
+      ).toMap
       Report(
         window,
         config.seed,
@@ -453,7 +534,11 @@ object RewriteSearch {
         seen.values.count(_._2 > 0L),
         before,
         rewrites,
-        costs.collect { case (candidate, Left(reason)) => (candidate = candidate, reason = reason) }.toVec
+        costs.collect { case (candidate, Left(reason)) => (candidate = candidate, reason = reason) }.toVec,
+        trials.map((key, trial) => trial.copy(proved = proved.get(key))).toVec,
+        walked.proposed,
+        walked.accepted,
+        System.nanoTime() - proving
       )
     }
   }
