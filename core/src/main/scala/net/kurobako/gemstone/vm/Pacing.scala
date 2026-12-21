@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.vm
 
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
 import java.util.concurrent.locks.ReentrantLock
@@ -84,9 +85,8 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
   private val waiters          = Array.ofDim[PlatformConcurrency.Waiter](slots)
   private val spins            = if (slots <= PlatformConcurrency.processors()) Spins else 0
   private val claiming         = AtomicLong(0L)
-  // One bit per slot marks it free, so claiming a slot is one CAS on a word and an empty slot is never reported as
-  // exhaustion because another joiner moved a probe past it.
-  private val free = AtomicLongArray((slots + 63) / 64)
+  private val available        = AtomicInteger(slots)
+  private val free             = AtomicLongArray((slots + 63) / 64)
   // A registration and a floor advance must not interleave: the advance checks a level and then moves the floor, and a
   // group that registered between the two would be left below the floor for good. Checks, steps, and publishes never
   // take the lock; only registering a group and moving the floor do.
@@ -314,24 +314,28 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     if (waiting.get(slot * Stride) > 0L) wake(slot, clock)
   }
 
+  private def reserve(): Unit = {
+    var left = available.get()
+    while (left > 0 && !available.compareAndSet(left, left - 1)) left = available.get()
+    if (left == 0) throw IllegalStateException(s"more than $slots work-groups of one launch run at once")
+  }
+
   private def claim(): Int = {
+    reserve()
     var slot = -1
     while (slot < 0) {
-      val start = (claiming.getAndIncrement() % free.length()).toInt
+      val start = ((claiming.getAndIncrement() & Long.MaxValue) % free.length()).toInt
       var word  = 0
-      var any   = false
       while (slot < 0 && word < free.length()) {
         val at   = (start + word) % free.length()
         var bits = free.get(at)
         while (slot < 0 && bits != 0L) {
-          any = true
           val bit = bits & -bits
           if (free.compareAndSet(at, bits, bits ^ bit)) slot = at * 64 + java.lang.Long.numberOfTrailingZeros(bit)
           else bits = free.get(at)
         }
         word += 1
       }
-      if (slot < 0 && !any) throw IllegalStateException(s"more than $slots work-groups of one launch run at once")
     }
     slot
   }
@@ -341,6 +345,7 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     val bit  = 1L << (slot % 64)
     var bits = free.get(word)
     while (!free.compareAndSet(word, bits, bits | bit)) bits = free.get(word)
+    val _ = available.incrementAndGet()
   }
 }
 

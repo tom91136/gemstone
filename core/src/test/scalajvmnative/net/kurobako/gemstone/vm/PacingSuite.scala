@@ -4,8 +4,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicIntegerArray
+import java.util.concurrent.atomic.AtomicReference
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.testing.*
+import scala.annotation.tailrec
 import scala.concurrent.duration.*
 import scala.util.Using
 
@@ -215,5 +218,71 @@ class PacingSuite extends Suite {
     assert(!pacing.pending)
     pacing.engage()
     assertEquals(started.get(), 1)
+  }
+
+  test("joining across multiple slot words never fails while slots remain available") {
+    val slots  = WorkerPool.Residency
+    val pacing = Pacing(slots)
+    pacing.engage()
+    val held = (0 until slots).map(_ => pacing.join())
+    held(0).leave()
+    held(1).leave()
+    val stop    = AtomicBoolean()
+    val failure = AtomicReference[Option[Throwable]](None)
+    val threads = (0 until 2).map { _ =>
+      val thread = Thread { () =>
+        @tailrec def loop(remaining: Int): Unit =
+          if (remaining > 0 && !stop.get()) {
+            val pace = pacing.join()
+            pace.leave()
+            loop(remaining - 1)
+          }
+        try loop(200000)
+        catch {
+          case error: Throwable =>
+            val _ = failure.compareAndSet(None, Some(error))
+            stop.set(true)
+        }
+      }
+      thread.setDaemon(true)
+      thread.start()
+      thread
+    }
+    try {
+      assert(threads.forall(finished(_)))
+      failure.get().foreach(error => fail(s"spurious slot exhaustion: ${error.getMessage}", error))
+    } finally {
+      stop.set(true)
+      held.drop(2).foreach(_.leave())
+    }
+  }
+
+  test("a decoupled look-back launch larger than residency finishes under gfx90a residency and pacing") {
+    val groups   = 586
+    val geometry = LaunchGeometry.forLaunch(LaunchGeometry.Dimensions(1, 1, 1), LaunchGeometry.Dimensions(586, 1, 1))
+      .fold(message => fail(message), identity)
+    Using.resource(WorkerPool(2, multiprocessors = 4)) { pool =>
+      (0 until 5).foreach { round =>
+        val published = AtomicIntegerArray(groups)
+        val result    = Dispatch.forEachGroup(geometry, pool) { (index, _, pace) =>
+          val id = index.raw.toInt
+          if (id > 0) {
+            pace.engage()
+            val deadline = 10.seconds.fromNow
+            while (published.get(id - 1) == 0 && deadline.hasTimeLeft()) pace.step()
+            if (published.get(id - 1) == 0)
+              Left(Fault.Hang(s"round $round: group $id timed out waiting on ${id - 1}"))
+            else {
+              published.set(id, 1)
+              Right(())
+            }
+          } else {
+            published.set(0, 1)
+            Right(())
+          }
+        }
+        assertEquals(result, Right(()), s"round $round")
+      }
+    }
   }
 }
