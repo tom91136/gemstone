@@ -342,6 +342,16 @@ class RewriteSearchSuite extends Suite {
     assertEquals(report.trials.count(_.proved.isDefined), report.rewrites.size)
   }
 
+  test("a trial's opcode is read from the sequence its move was proposed on, whatever the walk accepts meanwhile") {
+    installed()
+    val original = assembly(dead).slice(deadWindow.first, deadWindow.last + 1)
+    val report   = searchOf(dead, deadWindow, search.copy(budget = 1))
+    assert(report.accepted > 0, report)
+    report.trials.foreach(trial =>
+      assertEquals(trial.opcode, RewriteProposal.opcode(trial.move, original, trial.candidate), trial)
+    )
+  }
+
   test("a proposal that favours deletions evaluates them first and proves the same rewrites") {
     installed()
     def example(move: String, proved: Boolean) =
