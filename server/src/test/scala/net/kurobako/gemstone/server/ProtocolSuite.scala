@@ -94,6 +94,17 @@ class ProtocolSuite extends Suite {
     }
   }
 
+  test("request headers accept payload sizes past the former 128 MiB limit up to the maximum") {
+    for (payloadSize <- Seq(128 * 1024 * 1024 + 1, 512 * 1024 * 1024)) {
+      val prefix = ByteBuffer.allocate(ExecutionRPC.RequestHeaderBytes - 4 + 3)
+        .putLong(1L).putLong(1L).putLong(1L).putInt(3).putInt(payloadSize).put("tag".getBytes("UTF-8")).array()
+      assertEquals(readHeader(DataInputStream(ByteArrayInputStream(prefix))).payloadSize.raw, payloadSize)
+    }
+    val oversized = ByteBuffer.allocate(ExecutionRPC.RequestHeaderBytes - 4 + 3)
+      .putLong(1L).putLong(1L).putLong(1L).putInt(3).putInt(512 * 1024 * 1024 + 1).put("tag".getBytes("UTF-8")).array()
+    intercept[IllegalArgumentException](readHeader(DataInputStream(ByteArrayInputStream(oversized))))
+  }
+
   test("exact reads preserve empty frames, partial-read diagnostics, and stream position") {
     val input = DataInputStream(FragmentedInput(ByteArrayInputStream(Array[Byte](1, 2, 3))))
     assertEquals(readExactly(input, 0, EOFException(_)).toSeq, Seq.empty[Byte])

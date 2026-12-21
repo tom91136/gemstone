@@ -23,7 +23,7 @@ object ExecutionRPC {
   val MaximumSchemaBytes: Int > 0       = 1048576
   val MaximumHelloMessageBytes: Int > 0 = 4096
   val MaximumTagBytes: Int > 0          = 256
-  val MaximumPayload: Int > 0           = 134217728
+  val MaximumPayload: Int > 0           = 536870912
   val MaximumElements: Int > 0          = (MaximumPayload / 64).unsafe[Int > 0]
   val PageElements: Int > 0             = 16384
   val MaximumTextBytes: Int > 0         = 8192

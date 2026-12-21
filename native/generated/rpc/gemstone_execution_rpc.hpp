@@ -24,8 +24,8 @@ namespace gemstone::execution {
 inline constexpr uint32_t RequestMagic = static_cast<uint32_t>(0x474d4533);
 inline constexpr uint32_t ResponseMagic = static_cast<uint32_t>(0x474d4633);
 inline constexpr uint32_t GraphicsPushConstantBytes = 128U;
-inline constexpr uint32_t MaximumPayload = 134217728U;
-inline constexpr uint32_t MaximumElements = 2097152U;
+inline constexpr uint32_t MaximumPayload = 536870912U;
+inline constexpr uint32_t MaximumElements = 8388608U;
 inline constexpr uint32_t PageElements = 16384U;
 inline constexpr uint32_t MaximumTextBytes = 8192U;
 inline constexpr uint32_t HelloMagic = 1196247092U;

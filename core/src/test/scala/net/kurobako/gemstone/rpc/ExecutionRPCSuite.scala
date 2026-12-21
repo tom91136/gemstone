@@ -365,6 +365,15 @@ class ExecutionRPCSuite extends Suite {
     assertEquals(Wire.Codec[String].encode("ok", limits).flatMap(Wire.Codec[String].decode(_, limits)), Right("ok"))
   }
 
+  test("a write payload past the former 128 MiB limit encodes and one past the maximum is rejected") {
+    def write(size: Int): Either[String, (String, Array[Byte])] = {
+      val bytes = Vec.unsafeWrapArray(Array.ofDim[Byte](size))
+      Wire.Protocol[Operation].encodePayload(Operation.WriteAllocation(allocation, 0L, bytes), ExecutionRPC.Limits)
+    }
+    assert(write(128 * 1024 * 1024 + 1).isRight)
+    assert(write(512 * 1024 * 1024 + 1).isLeft)
+  }
+
   test("maximum-sized element collections decode without consuming the call stack") {
     val values = Vec.fill(ExecutionRPC.MaximumElements)(1)
     assertEquals(

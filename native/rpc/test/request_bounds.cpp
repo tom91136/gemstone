@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -26,6 +27,14 @@ TEST_CASE("execution RPC enforces wire encoding bounds", "[rpc]") {
 
   std::vector<uint8_t> boundary(MaximumPayload);
   checkEncodingLimit(client->call(WriteAllocation{.allocation = {1}, .offset = {0}, .bytes = std::move(boundary)}));
+}
+
+TEST_CASE("execution RPC wire constraints accept payloads past the former 128 MiB limit up to the maximum", "[rpc]") {
+  constexpr size_t former = size_t{128} << 20;
+  constexpr size_t maximum = size_t{512} << 20;
+  REQUIRE((wire::valid(WriteAllocation{.allocation = {1}, .offset = {0}, .bytes = std::vector<uint8_t>(former + 1)})));
+  REQUIRE((wire::valid(WriteAllocation{.allocation = {1}, .offset = {0}, .bytes = std::vector<uint8_t>(maximum)})));
+  REQUIRE_FALSE((wire::valid(WriteAllocation{.allocation = {1}, .offset = {0}, .bytes = std::vector<uint8_t>(maximum + 1)})));
 }
 
 TEST_CASE("execution RPC round trips descriptor alternatives with mip tables and typed samplers", "[rpc]") {
