@@ -102,6 +102,24 @@ class VMModelSuite extends Suite {
     assertEquals(second.checkpoint(), Right(()))
   }
 
+  test("a scoped control shares the allowance and cancels without cancelling its parent") {
+    val parent = TaskControl(TaskControl.Limits(maxInstructions = 3L))
+    val scoped = parent.scoped()
+    assert(scoped.checkpoint().isRight)
+    assertEquals(parent.usedInstructions.raw, 1L)
+    scoped.cancel()
+    assertEquals(scoped.checkpoint(), Left(Fault.Cancelled))
+    assert(!parent.isCancelled)
+    assert(parent.checkpoint().isRight)
+
+    val other = parent.scoped()
+    assert(other.checkpoint().isRight)
+    assertEquals(other.checkpoint(), Left(Fault.BudgetExceeded(3L)))
+    parent.cancel()
+    assert(other.isCancelled)
+    assertEquals(other.checkpoint(), Left(Fault.Cancelled))
+  }
+
   test("sequential scheduling stops at the first fault") {
     val visited = AtomicInteger()
     val result  = Workgroups.Sequential.forEach(5L, parallel = false) { index =>

@@ -223,7 +223,7 @@ private object VMInterpreter {
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, workgroups) = launch
     val memory                                      = context.memory
-    val control                                     = context.control
+    val control                                     = context.control.scoped()
     val observer: LaunchObserver | Null             = control.observer.orNull
     val kernel                                      = program.source
     // Kernels using enable_sgpr_dispatch_ptr read the HSA packet directly;
@@ -279,7 +279,7 @@ private object VMInterpreter {
       if (dispatch.cooperative) runResident(slices, dispatch, control, observer, schedule)
       else if (schedule.seeded) runSeeded(slices, dispatch, control, observer, schedule)
       else
-        Dispatch.forEachGroup(dispatch.geometry, workgroups)((_, group, pace) =>
+        Dispatch.forEachGroup(dispatch.geometry, workgroups, () => control.cancel())((_, group, pace) =>
           runGroup(slices, dispatch, group, control, observer, pace, schedule.forWorkgroup(group))
         )
     slices.globalRaces match {

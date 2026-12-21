@@ -702,7 +702,7 @@ private object VMInterpreter {
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, workgroups) = launch
     val memory                                      = context.memory
-    val control                                     = context.control
+    val control                                     = context.control.scoped()
     val geometry                                    = dispatch.geometry
     val stageInterfaces                             = stageInterfaceVariables(program, dispatch.kernelName).toSet
     val stageInitialisers                           = stageInterfaces.toVector.flatMap { variable =>
@@ -992,7 +992,7 @@ private object VMInterpreter {
     val result =
       if (context.schedule.seeded) runSeeded()
       else if (inStep)
-        Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
+        Dispatch.forEachGroup(geometry, workgroups, () => control.cancel()) { (_, group, _) =>
           val stepped =
             GroupRun(group, MemoryState(storage, timeline.observer.orNull), Reuse(totalLocal), inStep = true)
           stepped.start().flatMap { _ =>
@@ -1002,7 +1002,7 @@ private object VMInterpreter {
           }
         }
       else
-        Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
+        Dispatch.forEachGroup(geometry, workgroups, () => control.cancel()) { (_, group, _) =>
           if (parallel) runGroup(group, MemoryState(storage, timeline.observer.orNull), Reuse(totalLocal))
           else runGroup(group, state, sequential)
         }

@@ -1,9 +1,13 @@
 package net.kurobako.gemstone.isa.amdgpu
 
 import CodeKernels.*
+import EncodingConstants.Fixed
 import VMIR.*
 import fixtures.*
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
 import net.kurobako.gemstone.*
@@ -171,6 +175,82 @@ class GlobalWorkerSuite extends Suite {
       ).map(_.raw),
       Right(20)
     )
+  }
+
+  test("a faulting workgroup cancels a peer spinning on its flag") {
+    val flag   = AllocationId(1)
+    val memory = RegionMemory()
+    memory.allocate(flag, 8, GuestAddress(0x8000L))
+    memory.putInt(flag, 0, 0)
+    memory.putInt(flag, 4, 0)
+    val source = codeKernel(target = Target("gfx90a"), computePgmRsrc2 = 0x80)
+    val kernel = irKernel(
+      Vec(
+        Instruction.VMove64(0, InstructionSource.Constant(0x8000L)),
+        Instruction.SCmp(ScalarCompareOperation.EqualU32, InstructionSource.Scalar(0), InstructionSource.Constant(0)),
+        Instruction.Branch(ScalarBranchCondition.SccZero, 7),
+        Instruction.Load(
+          2,
+          MemoryAddress.Global(0, None, 4),
+          4,
+          signed = false,
+          LoadPlacement.Full,
+          order = MemoryOrder.strong(MemoryScope.Device)
+        ),
+        Instruction.VCompare(
+          VectorComparison(VectorComparisonKind.Unsigned32, VectorComparisonRelation.Equal, updateExec = false),
+          Fixed.VccLo,
+          InstructionSource.VectorRegister(2),
+          InstructionSource.Constant(0)
+        ),
+        Instruction.Branch(ScalarBranchCondition.VccNonZero, 3),
+        Instruction.Trap(1),
+        Instruction.VMove(3, InstructionSource.Constant(1)),
+        Instruction.Store(
+          3,
+          MemoryAddress.Global(0, None, 4),
+          4,
+          high = false,
+          order = MemoryOrder.strong(MemoryScope.Device)
+        ),
+        Instruction.Load(
+          2,
+          MemoryAddress.Global(0, None, 0),
+          4,
+          signed = false,
+          LoadPlacement.Full,
+          order = MemoryOrder.strong(MemoryScope.Device)
+        ),
+        Instruction.VCompare(
+          VectorComparison(VectorComparisonKind.Unsigned32, VectorComparisonRelation.Equal, updateExec = false),
+          Fixed.VccLo,
+          InstructionSource.VectorRegister(2),
+          InstructionSource.Constant(0)
+        ),
+        Instruction.Branch(ScalarBranchCondition.VccNonZero, 9),
+        Instruction.End
+      ),
+      source
+    )
+    val dispatch = KernelTask.validated("trap_while_peer_spins", Dimensions.One, testDimensions(2), Vec.empty).value
+    val control  = TaskControl(TaskControl.Limits(100000000L))
+    Using.resource(WorkerPool(parallelism = 2, minGroups = 1L, minWorkItems = 1L)) { workers =>
+      val run    = FutureTask[Either[Fault, Unit]](() => executeKernel(kernel, dispatch, memory, control, workers))
+      val thread = Thread(run, "trap-while-peer-spins")
+      thread.setDaemon(true)
+      thread.start()
+      val outcome =
+        try run.get(5L, TimeUnit.SECONDS)
+        catch { case _: TimeoutException => fail("spinning peer hung after sibling workgroup trapped") }
+        finally {
+          control.cancel()
+          thread.join(5000L)
+        }
+      outcome match {
+        case Left(_: Fault.Trap) => ()
+        case other               => fail(s"expected trap fault, got $other")
+      }
+    }
   }
 
   /** Memory that holds each batch of staged reads for a moment, and notes a batch two waves hand it at once. */

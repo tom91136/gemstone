@@ -50,6 +50,11 @@ class TaskControl(
   def cancel(): Unit       = cancelled.set(true)
   def isCancelled: Boolean = cancelled.get()
 
+  /** A view that draws on this control's allowance and issue counter but can be cancelled on its own. Cancelling this
+    * control cancels the view; cancelling the view leaves this control and its other views running.
+    */
+  def scoped(): TaskControl = Scoped(this)
+
   /** The ordinal of the next issue within the launch, counting every issue in order. A backend that reports a timeline
     * takes its time axis from here; under a sequential workgroup schedule the order is the order the machine issued in,
     * and under a parallel one it is the order the workers happened to reach it in.
@@ -67,7 +72,7 @@ class TaskControl(
 
   final def checkpointAt(cell: Int, cost: Int > 0): Either[Fault, Unit] = checkpointAt(cell, cost.widen[Long > 0])
 
-  final def checkpointAt(cell: Int, cost: Long > 0): Either[Fault, Unit] =
+  def checkpointAt(cell: Int, cost: Long > 0): Either[Fault, Unit] =
     if (PlatformConcurrency.getOpaque(cancelled)) Left(Fault.Cancelled)
     else if (spend(cell, cost) || refill(cell, cost) || reclaimed(cell, cost)) Accepted
     else Left(Fault.BudgetExceeded(limits.maxInstructions))
@@ -141,4 +146,14 @@ class TaskControl(
     math.max(granted.get() - unspent, 0L).unsafe[Long >= 0]
   }
   def remainingInstructions: Long >= 0 = limits.maxInstructions - usedInstructions
+}
+
+private final class Scoped(parent: TaskControl)
+    extends TaskControl(parent.limits, parent.observer, () => (), parent.races, parent.strict) {
+  override def isCancelled: Boolean                                         = super.isCancelled || parent.isCancelled
+  override def nextIssue(): Long                                            = parent.nextIssue()
+  override def issued(): Long                                               = parent.issued()
+  override def checkpointAt(cell: Int, cost: Long > 0): Either[Fault, Unit] =
+    if (super.isCancelled) Left(Fault.Cancelled) else parent.checkpointAt(cell, cost)
+  override def usedInstructions: Long >= 0 = parent.usedInstructions
 }

@@ -424,12 +424,13 @@ private[isa] object VMInterpreter {
       cluster: Option[Dimensions] = None,
       cooperative: Boolean = false
   ): Either[Fault, Unit] = {
-    val checked = device.control.races.fold(device)(monitor =>
-      device.copy(globalRaces =
+    val scoped  = device.copy(control = device.control.scoped())
+    val checked = scoped.control.races.fold(scoped)(monitor =>
+      scoped.copy(globalRaces =
         GlobalRaceShadow(
           monitor,
           kernel.name.raw,
-          device.memory,
+          scoped.memory,
           math.min(geometry.groupTotal, Int.MaxValue.toLong).toInt
         )
       )
@@ -478,7 +479,7 @@ private[isa] object VMInterpreter {
         case _ if device.schedule.seeded =>
           seeded(kernel, geometry, shape, parameterBlock, device, dynamicSharedBytes, allLanes, log)
         case _ =>
-          Dispatch.forEachGroup(geometry, device.workgroups) { (index, group, pace) =>
+          Dispatch.forEachGroup(geometry, device.workgroups, () => device.control.cancel()) { (index, group, pace) =>
             val block = borrow(laneCount)
             try {
               val result = Execution(
@@ -680,7 +681,7 @@ private[isa] object VMInterpreter {
     val count     = clusterCount(geometry, shape)
     val size      = clusterSize(shape)
     LaunchGeometry.forLaunch(geometry.groupSize, count).left.map(Fault.InvalidRequest(_)).flatMap { grid =>
-      Dispatch.forEachGroup(grid, device.workgroups) { (index, origin, pace) =>
+      Dispatch.forEachGroup(grid, device.workgroups, () => device.control.cancel()) { (index, origin, pace) =>
         val blocks = borrow(laneCount, size)
         try {
           val sync   = ClusterSync()

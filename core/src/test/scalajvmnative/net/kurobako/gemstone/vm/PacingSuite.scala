@@ -285,4 +285,37 @@ class PacingSuite extends Suite {
       }
     }
   }
+
+  test("a failing or throwing workgroup cancels a spinning peer and keeps the first fault") {
+    val geometry = LaunchGeometry.forLaunch(LaunchGeometry.Dimensions(1, 1, 1), LaunchGeometry.Dimensions(2, 1, 1))
+      .fold(message => fail(message), identity)
+    Using.resource(WorkerPool(2, minGroups = 1L, minWorkItems = 1L)) { pool =>
+      def check(failFirst: () => Either[Fault, Unit]): Either[Fault, Unit] = {
+        val spinning  = CountDownLatch(1)
+        val cancelled = AtomicBoolean()
+        val peer      = AtomicReference(Option.empty[Either[Fault, Unit]])
+        val outcome   = Dispatch.forEachGroup(geometry, pool, () => cancelled.set(true)) { (index, _, pace) =>
+          if (index == 0L) {
+            assert(spinning.await(5L, TimeUnit.SECONDS))
+            failFirst()
+          } else {
+            spinning.countDown()
+            val deadline = 5.seconds.fromNow
+            while (!cancelled.get() && deadline.hasTimeLeft()) pace.step()
+            val result = if (cancelled.get()) Left(Fault.Cancelled) else Left(Fault.Hang("peer was not cancelled"))
+            peer.set(Some(result))
+            result
+          }
+        }
+        assertEquals(peer.get(), Some(Left(Fault.Cancelled)))
+        outcome
+      }
+      val expected = Left(Fault.InvalidRequest("first failure"))
+      assertEquals(check(() => expected), expected)
+      check(() => throw IllegalStateException("unexpected failure")) match {
+        case Left(fault: Fault.Backend) => assert(fault.message.raw.contains("unexpected failure"))
+        case other                      => fail(s"expected backend fault, got $other")
+      }
+    }
+  }
 }
