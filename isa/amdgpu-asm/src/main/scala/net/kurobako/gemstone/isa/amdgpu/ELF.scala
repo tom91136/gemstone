@@ -46,14 +46,14 @@ private object ELF {
       kernelCodeProperties: Int
   )
 
-  /** Validated AMDGPU code-object index. Kernel bytes and read-only data are copied only when a named kernel is first
-    * requested; successful materialisations are shared by concurrent callers.
+  /** Validated AMDGPU code-object index. The sections it serves later are copied out of the source image while
+    * indexing, so the image itself is not retained; kernel bytes and read-only data are materialised on first request
+    * and shared by concurrent callers.
     */
   // a companion factory would expose the private KernelRecord its constructor takes
   @SuppressWarnings(Array("scalafix:QualifiedPrivate.companion-factory"))
   class Index private[ELF] (
       val target: Target,
-      private val image: elf.Image,
       private val records: Map[String, KernelRecord],
       private val functionTargets: Map[Long, String],
       private val functionSizes: Map[Long, Int],
@@ -61,6 +61,7 @@ private object ELF {
       private val text: Vec[Byte],
       private val readOnlySection: Option[elf.Section],
       private val globalSections: Map[Int, elf.Section],
+      private val globalContents: Map[Int, Vec[Byte]],
       private val globalSymbols: Map[NonEmpty[String], elf.Symbol],
       private val globalRelocations: Vec[GlobalRelocation],
       private val linkedGlobals: Vec[CodeObjectGlobal],
@@ -85,8 +86,6 @@ private object ELF {
       at(address) -> name
     }
 
-    lazy val notes: Vec[Vec[Byte]] = image.sections.filter(_.sectionType == SectionType.Note).map(image.contents)
-
     private val materialised    = ConcurrentHashMap[String, CodeObjectKernel]()
     private val globalImageLock = ReentrantLock()
     private lazy val readOnly   = readOnlySection.fold(0L -> Array.emptyByteArray) { section =>
@@ -96,7 +95,7 @@ private object ELF {
       val images = globalSections.view.map { case (index, section) =>
         index ->
           (if (section.sectionType == SectionType.NoBits) Array.ofDim[Byte](section.size)
-           else Vec.toArray(image.contents(section)))
+           else Vec.toArray(globalContents(index)))
       }.toMap
       globalRelocations.foreach { case GlobalRelocation(address, value, pointsIntoImage) =>
         globalSections.view.collectFirst {
@@ -185,13 +184,12 @@ private object ELF {
     val kernelNames: Set[NonEmpty[String]] = records.values.map(_.name).toSet
 
     /** Make a session-local view over the immutable parsed index, with the image loaded at `loadBase`. Mutable global
-      * images and lazy kernel materialisation intentionally remain private to the view; the code-object bytes and
-      * parsed tables are safe to share.
+      * images and lazy kernel materialisation intentionally remain private to the view; the copied sections and parsed
+      * tables are safe to share.
       */
     def fork(loadBase: Long = 0L): Index =
       Index(
         target,
-        image,
         records,
         functionTargets,
         functionSizes,
@@ -199,6 +197,7 @@ private object ELF {
         text,
         readOnlySection,
         globalSections,
+        globalContents,
         globalSymbols,
         globalRelocations,
         linkedGlobals,
@@ -351,9 +350,12 @@ private object ELF {
           name -> symbol
       }.toMap
       globalRelocations <- readGlobalRelocations(image)
+      // Sections the index serves later are copied now, so the source image need not stay reachable.
+      globalContents = globalSections.view.map { case (index, section) =>
+        index -> (if (section.sectionType == SectionType.NoBits) Vec.empty[Byte] else image.contents(section))
+      }.toMap
     } yield Index(
       target,
-      image,
       records,
       functionTargets,
       functionSizes,
@@ -361,6 +363,7 @@ private object ELF {
       image.contents(textSection),
       readOnlySection,
       globalSections,
+      globalContents,
       globalSymbols,
       globalRelocations,
       describeGlobals(globalSymbols, globalRelocations)

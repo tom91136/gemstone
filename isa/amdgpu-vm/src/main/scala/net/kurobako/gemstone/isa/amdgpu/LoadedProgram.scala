@@ -20,8 +20,11 @@ import net.kurobako.gemstone.vm.*
 import scala.collection.mutable
 
 object LoadedProgram {
-  def load(program: CodeObject, workgroups: Workgroups = Workgroups.Sequential): LoadedProgram =
-    LoadedProgram(program, workgroups)
+  def load(program: CodeObject, workgroups: Workgroups = Workgroups.Sequential): LoadedProgram = {
+    val loaded = LoadedProgram(workgroups)
+    loaded.source.set(program.image)
+    loaded
+  }
 
   // Compilation reads neither the relocated globals nor the launch configuration, so decoded kernels are shared by every
   // program of the image; the kernels hold sourceless code that each program rebinds to its own forked index.
@@ -38,8 +41,8 @@ object LoadedProgram {
   // Only immutable load data is cached; every program forks the index for its own relocated globals and kernels.
   private val images = ImageCache[Fault, Indexed]()
 
-  private def index(program: CodeObject): Either[Fault, ImageCache.Lease[Indexed]] =
-    images.acquire(ImageKey(program.image))(indexUncached(program))
+  private def index(image: Vec[Byte]): Either[Fault, ImageCache.Lease[Indexed]] =
+    images.acquire(ImageKey(image))(indexUncached(image))
 
   private def unbound(kernel: CodeObjectKernel): CodeObjectKernel =
     kernel.copy(readOnly = Array.emptyByteArray, globalMemory = Array.empty)
@@ -47,11 +50,11 @@ object LoadedProgram {
   private def manifestAliases[A](manifest: CodeObjectMetadata.KernelManifest, value: A): Vec[(String, A)] =
     Vec(manifest.name -> value, manifest.symbol -> value, manifest.symbol.stripSuffix(".kd") -> value)
 
-  private def indexUncached(program: CodeObject): Either[Fault, Indexed] =
+  private def indexUncached(image: Vec[Byte]): Either[Fault, Indexed] =
     for {
-      indexed   <- ELF.index(program.image).leftMap(error => Fault.InvalidRequest(error.message))
-      manifests <- CodeObjectMetadata.decodeNotes(indexed.notes)
-        .leftMap(error => Fault.InvalidRequest(error.message))
+      indexed   <- ELF.index(image).leftMap(error => Fault.InvalidRequest(error.message))
+      manifests <- ELF.notes(image).leftMap(error => Fault.InvalidRequest(error.message))
+        .flatMap(CodeObjectMetadata.decodeNotes(_).leftMap(error => Fault.InvalidRequest(error.message)))
         .map(_.getOrElse(Vec.empty[CodeObjectMetadata.KernelManifest]))
       aliases = KernelVariants.select(
         indexed.kernelNames.toSet[String],
@@ -102,16 +105,23 @@ object LoadedProgram {
   }
 }
 
-class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extends Backend.Program {
+class LoadedProgram private (workgroups: Workgroups) extends Backend.Program {
   private val compiled = java.util.concurrent.ConcurrentHashMap[String, Either[Fault, VMIR.Kernel]]()
   private val leased   = AtomicReference(Option.empty[ImageCache.Lease[LoadedProgram.Indexed]])
+  // Consumed by the first index, which copies every section it serves later.
+  private val source = AtomicReference(Vec.empty[Byte])
 
   private val loadBase = AtomicLong(0L)
   private val forked   = AtomicBoolean(false)
 
-  private lazy val shared: Either[Fault, LoadedProgram.Indexed] = LoadedProgram.index(program).map { lease =>
-    leased.set(Some(lease))
-    lease.value
+  private lazy val shared: Either[Fault, LoadedProgram.Indexed] = {
+    val image  = source.get()
+    val loaded = LoadedProgram.index(image)
+    if (loaded.isRight) source.set(Vec.empty[Byte])
+    loaded.map { lease =>
+      leased.set(Some(lease))
+      lease.value
+    }
   }
 
   private lazy val initialised: Either[Fault, LoadedProgram.Indexed] = shared.map { indexed =>
