@@ -496,15 +496,10 @@ AMDGPU	.*	s_wakeup_barrier	.*	NotImplemented	it is not implemented: no public do
 AMDGPU	.*	(tensor_load_to_lds|tensor_store_from_lds)	.*	NotImplemented	it belongs to the tensor data mover, which copies tiles between global memory and LDS by descriptors in SGPRs
 AMDGPU	(gfx1250|gfx1251)	(v_cos_bf16|v_exp_bf16|v_log_bf16|v_rcp_bf16|v_rsq_bf16|v_sin_bf16|v_sqrt_bf16|v_tanh_bf16|v_tanh_f16|v_tanh_f32)	(CDNA5\ VOP1|CDNA5\ VOP1_INST_LITERAL|CDNA5\ VOP1_INST_LITERAL64|CDNA5\ VOP1_VOP_DPP16|CDNA5\ VOP1_VOP_DPP8)	NotImplemented	VOP1 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_cos_bf16|v_exp_bf16|v_log_bf16|v_rcp_bf16|v_rsq_bf16|v_sin_bf16|v_sqrt_bf16|v_tanh_bf16|v_tanh_f16|v_tanh_f32)	(CDNA5\ VOP3|CDNA5\ VOP3_INST_LITERAL|CDNA5\ VOP3_VOP_DPP16|CDNA5\ VOP3_VOP_DPP8)	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scale_pk16_bf16_bf6|v_cvt_scale_pk16_bf16_fp6|v_cvt_scale_pk16_f16_bf6|v_cvt_scale_pk16_f16_fp6|v_cvt_scale_pk16_f32_bf6|v_cvt_scale_pk16_f32_fp6)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scale_pk8_bf16_bf8|v_cvt_scale_pk8_bf16_fp4|v_cvt_scale_pk8_bf16_fp8|v_cvt_scale_pk8_f16_bf8|v_cvt_scale_pk8_f16_fp4|v_cvt_scale_pk8_f16_fp8)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scale_pk8_f32_bf8|v_cvt_scale_pk8_f32_fp4|v_cvt_scale_pk8_f32_fp8|v_cvt_scalef32_pk16_bf6_bf16|v_cvt_scalef32_pk16_bf6_f16|v_cvt_scalef32_pk16_bf6_f32)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_pk16_fp6_bf16|v_cvt_scalef32_pk16_fp6_f16|v_cvt_scalef32_pk16_fp6_f32|v_cvt_scalef32_pk8_bf8_bf16|v_cvt_scalef32_pk8_bf8_f16)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_pk8_bf8_f32|v_cvt_scalef32_pk8_fp4_bf16|v_cvt_scalef32_pk8_fp4_f16|v_cvt_scalef32_pk8_fp4_f32|v_cvt_scalef32_pk8_fp8_bf16)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_pk8_fp8_f16|v_cvt_scalef32_pk8_fp8_f32|v_cvt_scalef32_sr_pk16_bf6_bf16|v_cvt_scalef32_sr_pk16_bf6_f16|v_cvt_scalef32_sr_pk16_bf6_f32)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_sr_pk16_fp6_bf16|v_cvt_scalef32_sr_pk16_fp6_f16|v_cvt_scalef32_sr_pk16_fp6_f32|v_cvt_scalef32_sr_pk8_bf8_bf16|v_cvt_scalef32_sr_pk8_bf8_f16)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_sr_pk8_bf8_f32|v_cvt_scalef32_sr_pk8_fp4_bf16|v_cvt_scalef32_sr_pk8_fp4_f16|v_cvt_scalef32_sr_pk8_fp4_f32|v_cvt_scalef32_sr_pk8_fp8_bf16)	.*	NotImplemented	VOP3 execution is not implemented
-AMDGPU	.*	(v_cvt_scalef32_sr_pk8_fp8_f16|v_cvt_scalef32_sr_pk8_fp8_f32|v_cvt_sr_bf8_f16|v_cvt_sr_fp8_f16|v_cvt_sr_pk_bf16_f32|v_cvt_sr_pk_f16_f32|v_perm_pk16_b4_u4)	.*	NotImplemented	VOP3 execution is not implemented
+AMDGPU	(gfx1250|gfx1251)	(v_cvt_scale_pk8_.*|v_cvt_scale_pk16_.*)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 operand formats and descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
+AMDGPU	(gfx1250|gfx1251)	(v_cvt_scalef32_pk8_.*|v_cvt_scalef32_pk16_.*)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 operand formats and descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
+AMDGPU	(gfx1250|gfx1251)	(v_cvt_scalef32_sr_pk8_.*|v_cvt_scalef32_sr_pk16_.*)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 operand formats and descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
+AMDGPU	.*	(v_cvt_sr_bf8_f16|v_cvt_sr_fp8_f16|v_cvt_sr_pk_bf16_f32|v_cvt_sr_pk_f16_f32|v_perm_pk16_b4_u4)	.*	NotImplemented	VOP3 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_div_fixup_f64|v_div_fmas_f64)	CDNA5\ VOP3_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	v_div_scale_f64	CDNA5\ VOP3_SDST_ENC_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_fma_mix_f32_bf16|v_fma_mixhi_bf16|v_fma_mixlo_bf16)	(CDNA5\ VOP3P_VOP_DPP16|CDNA5\ VOP3P_VOP_DPP8)	NotImplemented	DPP execution is not implemented

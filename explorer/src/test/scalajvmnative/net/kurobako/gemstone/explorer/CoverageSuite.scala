@@ -18,8 +18,13 @@ class CoverageSuite extends Suite {
   // classifying every target of every ISA takes about two minutes on 8 CPUs
   override def baseTimeout: FiniteDuration = 15.minutes
   private val lanes                        = Set("Lane", "Machine", "Both", "LoadTime")
-  private val exceptions                   = Set("NoOp", "NotModelled", "NotImplemented", "NotInstantiated")
-  private val ratchetPath                  = "explorer/src/test/resources/coverage/ratchet.tsv"
+  private val executable                   = Set("Lane", "Machine", "Both")
+
+  /** The classes a policy row may expect. `Unverified` marks a form with executable semantics taken from documentation
+    * rather than hardware evidence: its row must match an executable form, where the others must equal its class.
+    */
+  private val exceptions  = Set("NoOp", "NotModelled", "NotImplemented", "NotInstantiated", "Unverified")
+  private val ratchetPath = "explorer/src/test/resources/coverage/ratchet.tsv"
 
   private case class Classified(isa: String, target: Option[String], mnemonic: String, name: String, actual: String) {
     def label: String                = s"$isa ${target.getOrElse("-")} $mnemonic $name"
@@ -154,7 +159,7 @@ class CoverageSuite extends Suite {
   test("each form has the class of its first matching policy row") {
     val mismatches = classified.flatMap(form =>
       ruleFor(form)
-        .filter(_.expected != form.actual)
+        .filter(rule => if (rule.expected == "Unverified") !executable(form.actual) else rule.expected != form.actual)
         .map(rule => s"${form.label}: expected ${rule.expected}, got ${form.actual}")
     )
     assert(mismatches.isEmpty, mismatches.mkString("\n"))
