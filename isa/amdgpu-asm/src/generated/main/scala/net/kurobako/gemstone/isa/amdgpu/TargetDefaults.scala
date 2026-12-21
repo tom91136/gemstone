@@ -1,4 +1,4 @@
-// Generated from LLVM processor wavefront defaults. Regenerate with: sbt codegen
+// Generated from LLVM processor defaults. Regenerate with: sbt codegen
 package net.kurobako.gemstone.isa.amdgpu
 
 import javax.annotation.processing.Generated
@@ -12,4 +12,36 @@ object TargetDefaults {
       32
     case _ => 64
   }
+
+  private val supportsXnackTargets: Set[String] = Set(
+    "carrizo",
+    "gfx10-1-generic",
+    "gfx1010",
+    "gfx1011",
+    "gfx1012",
+    "gfx1013",
+    "gfx12-5-generic",
+    "gfx1250",
+    "gfx1251",
+    "gfx801",
+    "gfx810",
+    "gfx9-4-generic",
+    "gfx9-generic",
+    "gfx900",
+    "gfx902",
+    "gfx904",
+    "gfx906",
+    "gfx908",
+    "gfx909",
+    "gfx90a",
+    "gfx90c",
+    "gfx942",
+    "gfx950",
+    "stoney"
+  )
+  def supportsXnack(target: Target): Boolean = supportsXnackTargets(target.name.raw)
+
+  private val supportsSrameccTargets: Set[String] =
+    Set("gfx12-5-generic", "gfx1250", "gfx1251", "gfx9-4-generic", "gfx906", "gfx908", "gfx90a", "gfx942", "gfx950")
+  def supportsSramecc(target: Target): Boolean = supportsSrameccTargets(target.name.raw)
 }

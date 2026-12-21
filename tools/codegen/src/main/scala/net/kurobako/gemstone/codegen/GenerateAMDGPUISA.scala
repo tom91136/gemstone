@@ -405,20 +405,39 @@ for name in sorted(module.instructions):
       val next = enabled ++ enabled.flatMap(name => features(name)("Implies").arr.map(_("def").str))
       if (next == enabled) enabled else expand(next)
     }
+    val processors                                   = tables("Processor").obj.values.toVector
+    def enabled(processor: ujson.Value): Set[String] = expand(processor("Features").arr.map(_("def").str).toSet)
     // LLVM defaults GCN processors without an explicit wave64 feature to wave32.
-    val wave32 = tables("Processor").obj.values.toVector.collect {
+    val wave32 = processors.collect {
       case processor if {
-            val enabled = expand(processor("Features").arr.map(_("def").str).toSet)
-            enabled("FeatureWavefrontSize32") || (enabled.exists(generations) && !enabled("FeatureWavefrontSize64"))
+            val active = enabled(processor)
+            active("FeatureWavefrontSize32") || (active.exists(generations) && !active("FeatureWavefrontSize64"))
           } => processor("Name").str
     }.toSet
     require(wave32("gfx1200"), "LLVM processor defaults lack RDNA wave32 metadata")
     // Accepted legacy/family aliases absent from LLVM's processor records.
-    val aliases = ProcessorAliases.collect {
-      case (alias, processor) if wave32(processor) => alias
-    }
-    val names       = (wave32.toVector ++ aliases).sorted.map(Emission.literal)
-    val scalaSource = GeneratedHeader.scala("from LLVM processor wavefront defaults") +
+    def withAliases(names: Set[String]): Vector[String] =
+      (names.toVector ++ ProcessorAliases.collect { case (alias, processor) if names(processor) => alias }).sorted
+    // A target feature a processor enables, directly or through the features it implies.
+    def supporting(feature: String): Vector[String] =
+      withAliases(processors.collect { case processor if enabled(processor)(feature) => processor("Name").str }.toSet)
+    val names   = withAliases(wave32).map(Emission.literal)
+    val xnack   = supporting("FeatureSupportsXNACK").map(Emission.literal)
+    val sramecc = supporting("FeatureSupportsSRAMECC").map(Emission.literal)
+    def lookup(feature: String, targets: Vector[String]): String =
+      if (targets.isEmpty) s"""  def $feature(target: Target): Boolean = false"""
+      else
+        s"""  private val ${feature}Targets: Set[String] = Set(${targets.mkString(", ")})
+           |  def $feature(target: Target): Boolean = ${feature}Targets(target.name.raw)""".stripMargin
+    def nativeLookup(feature: String, targets: Vector[String]): String =
+      if (targets.isEmpty) s"""inline bool $feature(std::string_view) noexcept { return false; }"""
+      else
+        s"""inline bool $feature(std::string_view target) noexcept {
+           |  constexpr std::string_view targets[] = {${targets.mkString(", ")}};
+           |  for (auto name : targets) if (target == name) return true;
+           |  return false;
+           |}""".stripMargin
+    val scalaSource = GeneratedHeader.scala("from LLVM processor defaults") +
       s"""|package net.kurobako.gemstone.isa.amdgpu
           |
           |import net.kurobako.gemstone.constraint.*
@@ -428,9 +447,13 @@ for name in sorted(module.instructions):
           |    case ${names.mkString(" | ")} => 32
           |    case _ => 64
           |  }
+          |
+          |${lookup("supportsXnack", xnack)}
+          |
+          |${lookup("supportsSramecc", sramecc)}
           |}
           |""".stripMargin
-    val native = GeneratedHeader.cpp("from LLVM processor wavefront defaults") +
+    val native = GeneratedHeader.cpp("from LLVM processor defaults") +
       s"""|#pragma once
           |#include <string_view>
           |
@@ -440,6 +463,10 @@ for name in sorted(module.instructions):
           |  for (auto name : wave32) if (target == name) return 32;
           |  return 64;
           |}
+          |
+          |${nativeLookup("supportsXnack", xnack)}
+          |
+          |${nativeLookup("supportsSramecc", sramecc)}
           |} // namespace gemstone::amdgpu
           |""".stripMargin
     (scalaSource, native)

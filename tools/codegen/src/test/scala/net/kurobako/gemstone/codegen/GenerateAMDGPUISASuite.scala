@@ -16,8 +16,10 @@ class GenerateAMDGPUISASuite extends Suite {
       "Processor"                     -> processors,
       "GCNSubtargetFeatureGeneration" -> ujson.Obj("Modern" -> ujson.Obj(), "Legacy" -> ujson.Obj()),
       "SubtargetFeature"              -> ujson.Obj(
-        "Modern"                 -> ujson.Obj("Implies" -> refs()),
-        "Legacy"                 -> ujson.Obj("Implies" -> refs("FeatureWavefrontSize64")),
+        "Modern"                 -> ujson.Obj("Implies" -> refs("FeatureSupportsXNACK")),
+        "Legacy"                 -> ujson.Obj("Implies" -> refs("FeatureWavefrontSize64", "FeatureSupportsSRAMECC")),
+        "FeatureSupportsXNACK"   -> ujson.Obj("Implies" -> refs()),
+        "FeatureSupportsSRAMECC" -> ujson.Obj("Implies" -> refs()),
         "FeatureWavefrontSize32" -> ujson.Obj("Implies" -> refs()),
         "FeatureWavefrontSize64" -> ujson.Obj("Implies" -> refs())
       )
@@ -26,8 +28,18 @@ class GenerateAMDGPUISASuite extends Suite {
     for (source <- Vector(scala, native)) {
       for (name <- Vector("gfx1036", "gfx1200", "gfx12", "gfx1250", "gfx1251"))
         assert(source.contains(s"\"$name\""))
-      assert(!source.contains("\"gfx90a\""))
+      assert(source.contains("supportsXnack"))
+      assert(source.contains("supportsSramecc"))
     }
+    val nativeWave = native.substring(native.indexOf("wave32[]"), native.indexOf("return 64"))
+    assert(!nativeWave.contains("\"gfx90a\""))
+    val nativeXnack = native.substring(native.indexOf("supportsXnack"), native.indexOf("supportsSramecc"))
+    assert(nativeXnack.contains("\"gfx1036\""))
+    assert(nativeXnack.contains("\"gfx12\""))
+    assert(!nativeXnack.contains("\"gfx90a\""))
+    val nativeSramecc = native.substring(native.indexOf("supportsSramecc"))
+    assert(nativeSramecc.contains("\"gfx90a\""))
+    assert(!nativeSramecc.contains("\"gfx1036\""))
     tables("Processor") = ujson.Obj()
     intercept[IllegalArgumentException](GenerateAMDGPUISA.renderTargetDefaults(tables))
   }
