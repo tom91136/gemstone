@@ -735,7 +735,8 @@ private object VMInterpreter {
     )(_.raw)
     val enqueuedSubgroups = (totalLocal.toLong + subgroup.toLong - 1L) / subgroup.toLong
     val inStep            =
-      program.subgroupSizes.contains(function.id) && subgroup > 1 && totalLocal > 1 && !context.schedule.seeded
+      program.subgroupSizes.contains(function.id) && subgroup > 1 && totalLocal > 1 && !context.schedule.seeded &&
+        program.laneObservingFunctions.contains(function.id)
     val hasStaticCollectives = program.collectiveFunctions.contains(function.id)
     val hasCollectives       = hasStaticCollectives || memory.defersHostReads
     val parallel             = workgroups.shouldParallel(geometry.groupTotal, geometry.groupVolume.widen[Long >= 0])

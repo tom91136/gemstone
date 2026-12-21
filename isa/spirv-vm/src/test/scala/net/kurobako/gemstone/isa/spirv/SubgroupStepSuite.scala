@@ -86,6 +86,59 @@ class SubgroupStepSuite extends Suite {
       assertEquals(exchangeResults(Some(four), four, schedule), exchangeResults(None, four, schedule))
   }
 
+  private def store(readBack: Boolean): Module = spv"""
+    ${openCLWith("OpCapability SubgroupDispatch")}
+    OpEntryPoint Kernel %main "store" %lid
+    OpExecutionMode %main LocalSize $four 1 1
+    OpExecutionMode %main SubgroupSize $four
+    OpDecorate %lid BuiltIn LocalInvocationIndex
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %lid_ptr = OpTypePointer Input %uint
+    %fn = OpTypeFunction %void %uint_ptr
+    %ten = OpConstant %uint 10
+    %lid = OpVariable %lid_ptr Input
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %lane = OpLoad %uint %lid
+    %value = OpIAdd %uint %lane %ten
+    %slot = OpPtrAccessChain %uint_ptr %out %lane
+    OpStore %slot %value
+    ${if (readBack) "%seen = OpLoad %uint %slot" else ""}
+    OpReturn
+    OpFunctionEnd
+  """
+
+  private def issueOrder(module: Module): Vector[Int] = {
+    val order                    = Vector.newBuilder[Int]
+    val observer: LaunchObserver = (at, _) => { order ++= at.lane.map(_.raw); Right(()) }
+    val memory                   = RegionMemory()
+    val region                   = memory.allocate((four * 4).toLong.refine[Long > 0].value)
+    assertEquals(
+      execute(
+        load(module).value,
+        task("store", Vec(buffer(region)), local = testDimensions(four.refine[Int > 0].value)),
+        memory,
+        TaskControl(observer = Some(observer))
+      ),
+      Right(())
+    )
+    assertEquals(words(memory, region, 0, four), Vec(10L, 11L, 12L, 13L))
+    order.result()
+  }
+
+  test("lanes that never read memory another lane wrote run one after another") {
+    val order = issueOrder(store(readBack = false))
+    assertEquals(order, order.sorted)
+  }
+
+  test("lanes that read global memory stay in step") {
+    val order = issueOrder(store(readBack = true))
+    assertNotEquals(order, order.sorted)
+  }
+
   private def branches(fixed: Boolean): Module = spv"""
     ${openCLWith("OpCapability SubgroupDispatch")}
     OpEntryPoint Kernel %main "branches" %lid

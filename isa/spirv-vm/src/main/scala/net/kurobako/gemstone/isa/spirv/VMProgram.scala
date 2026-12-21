@@ -168,6 +168,7 @@ private object VMProgram {
       functions: Map[Int, Function],
       names: Map[Int, String],
       collectiveFunctions: Set[Int],
+      laneObservingFunctions: Set[Int],
       valueTypes: Map[Int, Int],
       untypedPointee: Int,
       workGraph: WorkGraph.Module,

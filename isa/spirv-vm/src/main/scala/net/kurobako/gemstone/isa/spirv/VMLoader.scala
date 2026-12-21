@@ -851,6 +851,7 @@ private object VMLoader {
     val definedFunctions = functions.toMap.view.mapValues { function =>
       function.copy(recursive = recursive.contains(function.id))
     }.toMap
+    val collectives = collectiveFunctions(module, definedFunctions, definedNames)
     Right(Tables(
       module = module,
       types = types.toMap,
@@ -883,7 +884,8 @@ private object VMLoader {
       workGroupSizeHints = workGroupSizeHints.toMap,
       functions = definedFunctions,
       names = definedNames,
-      collectiveFunctions = collectiveFunctions(module, definedFunctions, definedNames),
+      collectiveFunctions = collectives,
+      laneObservingFunctions = laneObservingFunctions(module, definedFunctions, collectives, types, valueTypes),
       valueTypes = valueTypes.toMap,
       untypedPointee = untypedPointee,
       workGraph = workGraph,
@@ -976,11 +978,49 @@ private object VMLoader {
   private def body(module: Module, function: Function): Iterator[Instruction] =
     Iterator.range(function.start + 1, function.end).map(module.instructions(_))
 
+  private def collectiveFunctions(module: Module, functions: Map[Int, Function], names: Map[Int, String]): Set[Int] =
+    reaching(module, functions)(collective(_, names))
+
+  /** Functions whose invocations can see what another invocation wrote or wait for one: the collectives, and every
+    * function that reads or orders memory shared beyond one invocation, or hands such a pointer to a call.
+    */
+  private def laneObservingFunctions(
+      module: Module,
+      functions: Map[Int, Function],
+      collectives: Set[Int],
+      types: scala.collection.Map[Int, RuntimeType],
+      valueTypes: scala.collection.Map[Int, Int]
+  ): Set[Int] = {
+    def pointerClass(value: Int): Option[Int] = valueTypes.get(value).flatMap(types.get).collect {
+      case RuntimeType.Pointer(storageClass, _) => storageClass
+    }
+    def sharedClass(storageClass: Int): Boolean = storageClass match {
+      case StorageClass.Function | StorageClass.Private | StorageClass.Input | StorageClass.Output |
+          StorageClass.UniformConstant | StorageClass.PushConstant => false
+      case _ => true
+    }
+    def read(pointer: Operand): Boolean             = pointerClass(id(pointer)).forall(sharedClass)
+    def observes(instruction: Instruction): Boolean = instruction match {
+      case Instruction.Load(_, _, pointer, _)                                            => read(pointer)
+      case Instruction.CopyMemory(_, source, _, _)                                       => read(source)
+      case Instruction.CopyMemorySized(_, source, _, _, _)                               => read(source)
+      case Instruction.Store(_, _, _)                                                    => false
+      case Instruction.FunctionCall(function = called) if functions.contains(id(called)) => false
+      case other                                                                         =>
+        val opcode = other.opcode
+        VMLowering.isMemoryPoint(opcode) || opcode == "OpControlBarrier" || opcode.contains("FunctionPointerCall") ||
+        opcode.contains("Enqueue") || opcode.startsWith("OpGroup") || opcode.startsWith("OpSubgroup") ||
+        ((opcode == "OpFunctionCall" || opcode == "OpExtInst") &&
+          other.operands.exists(operand => operand.words.nonEmpty && pointerClass(id(operand)).exists(sharedClass)))
+    }
+    reaching(module, functions)(instruction => observes(instruction)) ++ collectives
+  }
+
   // Fixed-point reachability uses mutable work sets to avoid rebuilding the call graph on each iteration.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private def collectiveFunctions(module: Module, functions: Map[Int, Function], names: Map[Int, String]): Set[Int] = {
+  private def reaching(module: Module, functions: Map[Int, Function])(direct: Instruction => Boolean): Set[Int] = {
     val result = mutable.HashSet.from(functions.values.collect {
-      case function if body(module, function).exists(collective(_, names)) => function.id
+      case function if body(module, function).exists(direct) => function.id
     })
     var changed = true
     while (changed) {
