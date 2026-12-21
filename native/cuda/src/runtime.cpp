@@ -3945,10 +3945,14 @@ CUresult toolsTopology(ToolsTopologyRequest *request) {
   });
 }
 
-CUresult toolsMemoryPartitions(ToolsTopologyRequest *request) {
+uint32_t deviceMemoryPartitions() {
   const int bus = targetMemory().busWidthBits;
   const int each = bus >= gemstone::StackedBusBitsFrom ? gemstone::StackedPartitionBusBits : gemstone::PartitionBusBits;
-  const auto partitions = static_cast<uint32_t>(std::max(1, bus / each));
+  return static_cast<uint32_t>(std::max(1, bus / each));
+}
+
+CUresult toolsMemoryPartitions(ToolsTopologyRequest *request) {
+  const auto partitions = deviceMemoryPartitions();
   return toolsEntries(request, [&](ToolsTopologyEntry &entry) {
     const auto answer = [&](uint32_t value) {
       entry.value = entry.unit < partitions ? value : 0;
@@ -3980,6 +3984,101 @@ CUresult toolsMemoryPartitions(ToolsTopologyRequest *request) {
     }
     return CUDA_SUCCESS;
   });
+}
+
+struct ToolsReleaseRequest {
+  uint64_t size;
+  uint64_t object;
+};
+
+CUresult toolsDeviceRelease(ToolsReleaseRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (request->size < sizeof(ToolsReleaseRequest)) return ToolsStatusBadParameter;
+  return toolsHandleStatus(request->object);
+}
+
+struct ToolsRegisterOp {
+  uint8_t operation;
+  uint8_t space;
+  uint8_t status;
+  uint8_t flags;
+  uint32_t groupMask;
+  uint32_t subGroupMask;
+  uint32_t offset;
+  uint32_t valueHi;
+  uint32_t valueLo;
+  uint32_t andNMaskHi;
+  uint32_t andNMaskLo;
+};
+static_assert(sizeof(ToolsRegisterOp) == 32);
+
+struct ToolsRegisterOpsRequest {
+  uint64_t size;
+  uint64_t object;
+  ToolsRegisterOp *ops;
+  uint64_t count;
+};
+
+constexpr int32_t AmpereArchitectureId = 0x170;
+constexpr uint32_t AmpereFuseOptFbio = 0x820c14;
+constexpr uint32_t AmpereFuseOptGpc = 0x820c1c;
+constexpr uint32_t AmpereFuseOptTpcGpcBase = 0x820c38;
+constexpr uint32_t AmpereFuseOptFbp = 0x820d38;
+constexpr uint32_t AmpereFuseOptRopL2FbpBase = 0x820d70;
+constexpr uint32_t AmpereFuseOptPesGpcBase = 0x820dbc;
+constexpr uint32_t AmpereMaxGpcCount = 12;
+constexpr uint32_t AmpereMaxFbpCount = 16;
+
+std::optional<uint32_t> ampereFloorsweepRegister(uint32_t offset, const std::vector<gemstone::GraphicsCluster> &clusters,
+                                                 uint32_t partitions) {
+  const auto clusterMask = [&](uint32_t physical, uint32_t gemstone::GraphicsCluster::*field) {
+    for (const auto &cluster : clusters)
+      if (cluster.physical == physical) return cluster.*field;
+    return uint32_t{0};
+  };
+  const uint32_t partitionMask = partitions >= 32 ? ~uint32_t{0} : (uint32_t{1} << partitions) - 1;
+  if (offset == AmpereFuseOptGpc) {
+    uint32_t gpcMask = 0;
+    for (const auto &cluster : clusters)
+      if (cluster.physical < 32) gpcMask |= uint32_t{1} << cluster.physical;
+    return ~gpcMask;
+  }
+  if (offset >= AmpereFuseOptTpcGpcBase && offset < AmpereFuseOptTpcGpcBase + (AmpereMaxGpcCount * 4)
+      && (offset - AmpereFuseOptTpcGpcBase) % 4 == 0)
+    return ~clusterMask((offset - AmpereFuseOptTpcGpcBase) / 4, &gemstone::GraphicsCluster::textureClusters);
+  if (offset >= AmpereFuseOptPesGpcBase && offset < AmpereFuseOptPesGpcBase + (AmpereMaxGpcCount * 4)
+      && (offset - AmpereFuseOptPesGpcBase) % 4 == 0)
+    return ~clusterMask((offset - AmpereFuseOptPesGpcBase) / 4, &gemstone::GraphicsCluster::mask4);
+  if (offset == AmpereFuseOptFbio || offset == AmpereFuseOptFbp) return ~partitionMask;
+  if (offset >= AmpereFuseOptRopL2FbpBase && offset < AmpereFuseOptRopL2FbpBase + (AmpereMaxFbpCount * 4)
+      && (offset - AmpereFuseOptRopL2FbpBase) % 4 == 0) {
+    const uint32_t fbp = (offset - AmpereFuseOptRopL2FbpBase) / 4;
+    return ~(fbp < partitions ? gemstone::PartitionMask2 : uint32_t{0});
+  }
+  return std::nullopt;
+}
+
+CUresult toolsDeviceRegisterOps(ToolsRegisterOpsRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (request->size < sizeof(ToolsRegisterOpsRequest)) return ToolsStatusBadParameter;
+  if (const auto status = toolsHandleStatus(request->object); status != CUDA_SUCCESS) return status;
+  if (request->count && !request->ops) return CUDA_ERROR_INVALID_VALUE;
+  if (request->count == 0) return CUDA_SUCCESS;
+  const auto identity = describedChipIdentity();
+  const auto clusters = deviceGraphicsClusters();
+  if (!identity || identity->architectureId != AmpereArchitectureId || !clusters)
+    return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register ops of an unsupported target");
+  const uint32_t partitions = deviceMemoryPartitions();
+  for (uint64_t i = 0; i < request->count; ++i) {
+    auto &op = request->ops[i];
+    if (op.operation != 0 || op.space != 0) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register op of an unsupported kind");
+    const auto value = ampereFloorsweepRegister(op.offset, *clusters, partitions);
+    if (!value) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register read of an unobserved offset");
+    op.status = 0;
+    op.valueHi = 0;
+    op.valueLo = *value;
+  }
+  return CUDA_SUCCESS;
 }
 
 CUresult toolsMultiprocessorPlacement(ToolsPlacementRequest *request) {
@@ -4258,6 +4357,8 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
     {"f6d3f4d92de380409f0c058cf1b2906b", {{2, slotFunction(toolsDeviceModes)}}},
     {"41ae717d kind 4",
      {{4, slotFunction(toolsDeviceHandle)},
+      {5, slotFunction(toolsDeviceRelease)},
+      {6, slotFunction(toolsDeviceRegisterOps)},
       {8, slotFunction(toolsDeviceList)},
       {9, slotFunction(toolsDeviceInfo)},
       {10, slotFunction(toolsDeviceName)},

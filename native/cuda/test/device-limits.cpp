@@ -1543,6 +1543,139 @@ TEST_CASE("CUDA tools memory partitions answer the queries Blackwell asks", "[cu
   CHECK(entries[2].reserved[3] == 0x66);
 }
 
+TEST_CASE("CUDA tools device handle release validates its handle", "[cuda][limits]") {
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  struct ToolsReleaseRequest {
+    uint64_t size = 0x10;
+    uint64_t object = 0;
+  };
+  const auto release = toolsSlot<CUresult (*)(void *)>(interface, 5);
+  CHECK(release(nullptr) == CUDA_ERROR_INVALID_VALUE);
+  ToolsReleaseRequest small{.size = 8, .object = toolsHandle(interface)};
+  CHECK(release(&small) == 5);
+  ToolsReleaseRequest missing{.object = 0};
+  CHECK(release(&missing) == 5);
+  uint64_t forged = 0;
+  ToolsReleaseRequest unknown{.object = reinterpret_cast<uintptr_t>(&forged)};
+  CHECK(release(&unknown) == 7);
+  ToolsReleaseRequest valid{.object = toolsHandle(interface)};
+  CHECK(release(&valid) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA tools register ops report Ampere floorsweep masks matching topology and memory partitions", "[cuda][limits]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_87");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  struct ToolsRegisterOp {
+    uint8_t operation = 0;
+    uint8_t space = 0;
+    uint8_t status = 0x55;
+    uint8_t flags = 0;
+    uint32_t groupMask = 0;
+    uint32_t subGroupMask = 0;
+    uint32_t offset = 0;
+    uint32_t valueHi = 0x55555555;
+    uint32_t valueLo = 0x55555555;
+    uint32_t andNMaskHi = 0;
+    uint32_t andNMaskLo = 0;
+  };
+  static_assert(sizeof(ToolsRegisterOp) == 32);
+  struct ToolsRegisterOpsRequest {
+    uint64_t size = 0x20;
+    uint64_t object = 0;
+    ToolsRegisterOp *ops = nullptr;
+    uint64_t count = 0;
+  };
+  const auto regOps = toolsSlot<CUresult (*)(void *)>(interface, 6);
+  const uint64_t handle = toolsHandle(interface);
+
+  const auto read = [&](uint32_t offset) {
+    ToolsRegisterOp op{.offset = offset};
+    ToolsRegisterOpsRequest request{.object = handle, .ops = &op, .count = 1};
+    REQUIRE(regOps(&request) == CUDA_SUCCESS);
+    CHECK(op.status == 0);
+    CHECK(op.valueHi == 0);
+    return op.valueLo;
+  };
+
+  const uint32_t gpcCount = toolsTopology(interface, 1).unit;
+  REQUIRE(gpcCount == 1);
+  CHECK(read(0x820c1c) == ~uint32_t{1});
+  CHECK(read(0x820c38) == ~toolsTopology(interface, 3, 0).value);
+  CHECK(read(0x820c3c) == ~uint32_t{0});
+  CHECK(read(0x820dbc) == ~toolsTopology(interface, 4, 0).value);
+  CHECK(read(0x820dc0) == ~uint32_t{0});
+
+  const uint32_t fbpMask = toolsTopology(interface, 1, 0, 58).unit;
+  CHECK(read(0x820c14) == ~fbpMask);
+  CHECK(read(0x820d38) == ~fbpMask);
+  CHECK(read(0x820d70) == ~toolsTopology(interface, 2, 0, 58).value);
+  CHECK(read(0x820d74) == ~toolsTopology(interface, 2, 1, 58).value);
+  CHECK(read(0x820d78) == ~uint32_t{0});
+
+  ToolsRegisterOpsRequest empty{.object = handle};
+  CHECK(regOps(&empty) == CUDA_SUCCESS);
+  CHECK(regOps(nullptr) == CUDA_ERROR_INVALID_VALUE);
+  ToolsRegisterOpsRequest small{.size = 16, .object = handle};
+  CHECK(regOps(&small) == 5);
+  ToolsRegisterOpsRequest noHandle{.count = 1};
+  CHECK(regOps(&noHandle) == 5);
+  uint64_t forged = 0;
+  ToolsRegisterOp validOp{.offset = 0x820c1c};
+  ToolsRegisterOpsRequest badHandle{.object = reinterpret_cast<uintptr_t>(&forged), .ops = &validOp, .count = 1};
+  CHECK(regOps(&badHandle) == 7);
+  ToolsRegisterOpsRequest missingOps{.object = handle, .count = 1};
+  CHECK(regOps(&missingOps) == CUDA_ERROR_INVALID_VALUE);
+
+  for (const uint32_t unknownOffset : {0x22430U, 0x22480U, 0x22704U, 0x820db8U, 0x820c3aU}) {
+    CAPTURE(unknownOffset);
+    ToolsRegisterOp op{.offset = unknownOffset};
+    ToolsRegisterOpsRequest request{.object = handle, .ops = &op, .count = 1};
+    CHECK(regOps(&request) == CUDA_ERROR_NOT_SUPPORTED);
+  }
+  ToolsRegisterOp writeOp{.operation = 1, .offset = 0x820c1c};
+  ToolsRegisterOpsRequest writeRequest{.object = handle, .ops = &writeOp, .count = 1};
+  CHECK(regOps(&writeRequest) == CUDA_ERROR_NOT_SUPPORTED);
+  ToolsRegisterOp contextOp{.space = 1, .offset = 0x820c1c};
+  ToolsRegisterOpsRequest contextRequest{.object = handle, .ops = &contextOp, .count = 1};
+  CHECK(regOps(&contextRequest) == CUDA_ERROR_NOT_SUPPORTED);
+}
+
+TEST_CASE("CUDA tools register ops refuse non-Ampere targets", "[cuda][limits]") {
+  const auto *const arch = GENERATE("sm_75", "sm_89", "sm_90");
+  CAPTURE(arch);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, arch);
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  struct ToolsRegisterOp {
+    uint8_t operation = 0;
+    uint8_t space = 0;
+    uint8_t status = 0;
+    uint8_t flags = 0;
+    uint32_t groupMask = 0;
+    uint32_t subGroupMask = 0;
+    uint32_t offset = 0x820c1c;
+    uint32_t valueHi = 0;
+    uint32_t valueLo = 0;
+    uint32_t andNMaskHi = 0;
+    uint32_t andNMaskLo = 0;
+  };
+  struct ToolsRegisterOpsRequest {
+    uint64_t size = 0x20;
+    uint64_t object = 0;
+    ToolsRegisterOp *ops = nullptr;
+    uint64_t count = 1;
+  };
+  const auto regOps = toolsSlot<CUresult (*)(void *)>(interface, 6);
+  ToolsRegisterOp op{};
+  ToolsRegisterOpsRequest request{.object = toolsHandle(interface), .ops = &op, .count = 1};
+  CHECK(regOps(&request) == CUDA_ERROR_NOT_SUPPORTED);
+}
+
 TEST_CASE("CUDA tools device profiling setup classifies the driver object once", "[cuda][limits]") {
   createContext();
   const auto *const interface = toolsDeviceInterface();
