@@ -2058,7 +2058,8 @@ class VulkanRuleSuite extends Suite {
        |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
 
   private val inputAttachmentArrayPrelude =
-    """|%element = OpTypeImage %float SubpassData 0 0 0 2 Unknown
+    """|OpDecorate %var InputAttachmentIndex 0
+       |%element = OpTypeImage %float SubpassData 0 0 0 2 Unknown
        |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
 
   private val uniformTexelArrayPrelude =
@@ -2335,7 +2336,11 @@ class VulkanRuleSuite extends Suite {
         VulkanDeviceValue("maxComputeWorkGroupSize[1]", 1024L),
         VulkanDeviceValue("maxComputeWorkGroupSize[2]", 64L),
         VulkanDeviceValue("maxComputeWorkGroupInvocations", invocations),
-        VulkanDeviceValue("maxComputeSharedMemorySize", 65536L)
+        VulkanDeviceValue("maxComputeSharedMemorySize", 65536L),
+        VulkanDeviceValue("minTexelOffset", -8L),
+        VulkanDeviceValue("maxTexelOffset", 7L),
+        VulkanDeviceValue("minTexelGatherOffset", -8L),
+        VulkanDeviceValue("maxTexelGatherOffset", 7L)
       )
     )
 
@@ -2495,6 +2500,127 @@ class VulkanRuleSuite extends Suite {
        |%entry = OpLabel
        |OpReturn
        |OpFunctionEnd""".stripMargin
+
+  private val enqueueVertex =
+    s"""${vulkanWith("OpCapability ShaderEnqueueAMDX")}
+       |OpEntryPoint Vertex %main "main"
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val enqueueCompute =
+    s"""${vulkanWith("OpCapability ShaderEnqueueAMDX")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val graphCapabilityCompute =
+    s"""${vulkanWith("OpCapability GraphARM")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def subpassArrayImage(decorate: Boolean): String =
+    s"""${vulkanWith()}
+       |OpEntryPoint Fragment %main "main"
+       |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |OpDecorate %var NonWritable
+       |OpDecorate %var NonReadable
+       |${if (decorate) "OpDecorate %var InputAttachmentIndex 0" else ""}
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%uint = OpTypeInt 32 0
+       |%two = OpConstant %uint 2
+       |%img = OpTypeImage %float SubpassData 0 0 0 2 Unknown
+       |%arr = OpTypeArray %img %two
+       |%ptr = OpTypePointer UniformConstant %arr
+       |%var = OpVariable %ptr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def groupBroadcast(capability: String, opcode: String, index: String): String =
+    s"""${vulkanWith(s"OpCapability $capability")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%subgroup = OpConstant %uint 3
+       |%one = OpConstant %uint 1
+       |%two = OpConstant %uint 2
+       |%value = OpConstant %uint 7
+       |%index = $index
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%result = $opcode %uint %subgroup %value %index
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def copyMemorySized(size: Int): String =
+    computeWith(
+      types =
+        s"""|%uint = OpTypeInt 32 0
+            |%size = OpConstant %uint $size
+            |%ptr = OpTypePointer Function %uint""".stripMargin,
+      body =
+        """|%target = OpVariable %ptr Function
+           |%source = OpVariable %ptr Function
+           |OpCopyMemorySized %target %source %size""".stripMargin
+    )
+
+  private def imageOffset(gather: Boolean, x: Int, y: Int): String = {
+    val operation = if (gather) "OpImageGather %v4 %image %coord %component"
+    else
+      "OpImageSampleImplicitLod %v4 %image %coord"
+    s"""${vulkanWith()}
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%int = OpTypeInt 32 1
+       |%uint = OpTypeInt 32 0
+       |%v2 = OpTypeVector %float 2
+       |%v4 = OpTypeVector %float 4
+       |%iv2 = OpTypeVector %int 2
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%sampled = OpTypeSampledImage %img
+       |%ptr = OpTypePointer UniformConstant %sampled
+       |%var = OpVariable %ptr UniformConstant
+       |%f0 = OpConstant %float 0
+       |%i0 = OpConstant %int 0
+       |%coord = OpConstantComposite %v2 %f0 %f0
+       |%component = OpConstant %uint 0
+       |%ix = OpConstant %int $x
+       |%iy = OpConstant %int $y
+       |%offset = OpConstantComposite %iv2 %ix %iy
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%image = OpLoad %sampled %var
+       |%result = $operation ConstOffset %offset
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+  }
 
   private def cooperativeMatrix(scope: Long): String =
     s"""${vulkanWith("OpCapability CooperativeMatrixKHR")}
@@ -3969,6 +4095,74 @@ class VulkanRuleSuite extends Suite {
       convertUToPtr32,
       Vector("VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710"),
       Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "ShaderEnqueueAMDX in a vertex shader breaks 09191",
+      enqueueVertex,
+      Vector("VUID-RuntimeSpirv-ShaderEnqueueAMDX-09191"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "GraphARM in a shader module breaks 09922",
+      graphCapabilityCompute,
+      Vector("VUID-RuntimeSpirv-GraphARM-09922"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an arrayed SubpassData image without InputAttachmentIndex breaks 09644",
+      subpassArrayImage(decorate = false),
+      Vector("VUID-RuntimeSpirv-OpTypeImage-09644"),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a non-constant QuadBroadcast index breaks 06276",
+      groupBroadcast("GroupNonUniformQuad", "OpGroupNonUniformQuadBroadcast", "OpIAdd %uint %one %two"),
+      Vector("VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06276"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a non-constant Broadcast id breaks 06277",
+      groupBroadcast("GroupNonUniform", "OpGroupNonUniformBroadcast", "OpIAdd %uint %one %two"),
+      Vector("VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06277"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "an OpCopyMemorySized Size that is not a multiple of 4 breaks 11165",
+      copyMemorySized(2),
+      Vector("VUID-RuntimeSpirv-Size-11165"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a gather offset below minTexelGatherOffset breaks 06376",
+      imageOffset(gather = true, -9, 0),
+      Vector("VUID-RuntimeSpirv-OpImage-06376"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a gather offset above maxTexelGatherOffset breaks 06377",
+      imageOffset(gather = true, 8, 0),
+      Vector("VUID-RuntimeSpirv-OpImage-06377"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a sample offset below minTexelOffset breaks 06435",
+      imageOffset(gather = false, -9, 0),
+      Vector("VUID-RuntimeSpirv-OpImageSample-06435"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a sample offset above maxTexelOffset breaks 06436",
+      imageOffset(gather = false, 8, 0),
+      Vector("VUID-RuntimeSpirv-OpImageSample-06436"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
     )
   )
 
@@ -4639,7 +4833,50 @@ class VulkanRuleSuite extends Suite {
     ),
     accepted("VUID-StandaloneSpirv-Input-09557", "no interface pointer is accepted", compute),
     accepted("VUID-StandaloneSpirv-OpTypeForwardPointer-04711", "no forward pointer is accepted", compute),
-    accepted("VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710", "no pointer conversion is accepted", compute)
+    accepted("VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710", "no pointer conversion is accepted", compute),
+    accepted("VUID-RuntimeSpirv-ShaderEnqueueAMDX-09191", "ShaderEnqueueAMDX in compute is accepted", enqueueCompute),
+    accepted("VUID-RuntimeSpirv-GraphARM-09922", "no GraphARM capability is accepted", compute),
+    accepted(
+      "VUID-RuntimeSpirv-OpTypeImage-09644",
+      "an arrayed SubpassData image with InputAttachmentIndex is accepted",
+      subpassArrayImage(decorate = true),
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06276",
+      "a constant QuadBroadcast index is accepted",
+      groupBroadcast("GroupNonUniformQuad", "OpGroupNonUniformQuadBroadcast", "OpConstant %uint 0")
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06277",
+      "a constant Broadcast id is accepted",
+      groupBroadcast("GroupNonUniform", "OpGroupNonUniformBroadcast", "OpConstant %uint 0")
+    ),
+    accepted("VUID-RuntimeSpirv-Size-11165", "a Size that is a multiple of 4 is accepted", copyMemorySized(4)),
+    accepted(
+      "VUID-RuntimeSpirv-OpImage-06376",
+      "a gather offset within the device range is accepted",
+      imageOffset(gather = true, 0, 0),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-OpImage-06377",
+      "a gather offset within the device range is accepted",
+      imageOffset(gather = true, 0, 0),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-OpImageSample-06435",
+      "a sample offset within the device range is accepted",
+      imageOffset(gather = false, 0, 0),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-OpImageSample-06436",
+      "a sample offset within the device range is accepted",
+      imageOffset(gather = false, 0, 0),
+      device = Some(vulkanDevice())
+    )
   )
 
   private val deviceBrokenCases: Vector[Broken] = Vector(
