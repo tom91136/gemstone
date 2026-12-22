@@ -34,6 +34,7 @@ Done for the CUDA nvcc 13.3 fatbin route at sm_89.
 Build results at this commit:
 
 - 559 CUDA benchmark directories are listed, 555 have a permissive or copyleft licence, and 554 are selected. 537 built.
+- Offline configure and build (user decision, 2026-12-21): with the container's network disabled (`--network=none`), the CUDA artifact configured from the pinned dependency cache and built 536 of the 554 selected benchmarks in 1114 s. Nothing is fetched at configure time: the DVC archives, cxxopts and fmt are read from the cache.
 - 17 selected benchmarks did not build: diamond (`zlib.h` missing), heun (`cudnn.h` missing), minmax (`thrust::distance` is absent under CUDA 13.3), and 14 that configure skips because the image lacks their dependency: allreduce, ccl, halo-finder, miniWeather, moe-combine, pingpong, and sparkler (MPI); ge-spmm, gerbil, hbc, mmcsf, and warpsort (Boost); stsg (GDAL); xlqc (Eigen).
 - axhelm is not selected because the CUDA 13.3 image has no Fortran compiler; its BlasLapack archive is not staged. It is listed separately in the failure report.
 - Four families are left out by licence: cm (CC-BY-NC-3.0), vanGenuchten (Dhara non-commercial), complex (NVIDIA proprietary), and wedford (unknown, its licence file is only an apex URL). The generated classification over the 559 CUDA directories is 526 permissive, 29 copyleft, 2 non-commercial, 1 proprietary, and 1 unknown.
@@ -104,6 +105,8 @@ New or confirmed emulator defects (fail under emulation, pass on hardware; the s
 - `ssm2 100 8 2048 80 1 64 128`: at the shipped size with the conformance instruction budget it runs to the case's 2400 s time limit, so it stays red. A smaller run (`ssm2 1 2 256 8 2 32 64`) passes the 32 and 64 chunk paths and stops on the 128 chunk at the instruction budget of a plain CLI run (100000000). A JFR profile of a 360 s shortened run has no dominant method (the ten hottest hold about 46% of samples, all interpreter bookkeeping or instruction semantics), and the measured rate is about 4.0M issued instructions per second (`fwd_wmma`: 1.38G issues in 342 s). `launch_forward` runs four kernels per repeat for each of the three chunk sizes over 100 repeats, so `fwd_wmma` alone is 300 launches of about 1.38G issues, near 28.5 hours at that rate; the shipped case cannot reach 2400 s by micro-optimising the interpreter.
 
 The bounded workload is green under emulation on `cuda-sass/sm_89`: 8 passed (2 completion only), 0 failed, 0 time limit in 154.2 s, so the earlier defects in `abacus`, `sdma`, `fsm` and `streamcluster` no longer reproduce with the bounded arguments.
+
+Completion-only results in CI (user decision, 2026-12-21): completion-only benchmarks are part of the CI workload and are reported apart from verified passes. A HeCBench case whose output carries no pass or fail marker is a completion; it stays green (exit 0) but is its own outcome, counted apart in the summary (`N passed, M completion only, ...`) and marked in the JUnit report as skipped with `completion only`. A crash (a nonzero exit without a marker) is still a failure and a hang is still a time limit. The set is derived from each run's output every time, never from a list of benchmark names; the bounded workload already carries two such programs (`minimod` and `streamcluster`), and `long` and `xlong` run it.
 
 The first classification's defect list was built on the broken harness and is superseded by this one.
 
@@ -368,6 +371,4 @@ Step 5 (seeded runs):
 
 ## Open decisions
 
-- Whether completion-only benchmarks are in the CI workload. Recommendation: yes, since a crash or a hang is still a failure, but reported apart from verified results.
-- Whether to compare results across models of the same benchmark where the benchmark does not verify itself. Recommendation: later, only for benchmarks whose output is deterministic.
-- How configure-time downloads are fed. Recommendation: pin the DVC archives and the cxxopts and fmt sources in the dependency cache, as for the other conformance sources, so the build needs neither git nor network.
+- Cross-model comparison: later, deterministic outputs only (user, 2026-12-21).
