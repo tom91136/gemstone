@@ -1,0 +1,87 @@
+# gfx1036 shared pipe queue, per-wave timings on the Ryzen 9 9950X3D integrated GPU
+# (2 CUs, 1 WGP, 4 SIMDs, wave32), Linux amdgpu, ROCm 7.2 hipcc, 2026-12-22.
+# 12 waves in one block, three per SIMD; simd and waveid are hw_id bits 9-8 and 3-0.
+# kind order: 32 independent v_mul_f64 per wave with no clock read inside the burst, one
+#   s_memtime (with wait) after the last op; ops is 32 and end is that stamp. delay
+#   staggers the warps by a dependent v_fma_f32 chain of delay * (2 - waveid) iterations.
+# kind share: a loop of 16 independent v_mul_f64 plus one clock check, run until a shared
+#   deadline window cycles after the block's first clock read; ops is how many each wave
+#   issued and end is its clock after the loop.
+# kind single: the same share loop with one wave per SIMD.
+kind	delay	window	simd	waveid	ops	end
+order	0	0	0	0	32	364272
+order	0	0	0	1	32	364737
+order	0	0	0	2	32	365233
+order	0	0	1	0	32	364274
+order	0	0	1	1	32	364741
+order	0	0	1	2	32	365231
+order	0	0	2	0	32	364268
+order	0	0	2	1	32	364735
+order	0	0	2	2	32	365227
+order	0	0	3	0	32	364270
+order	0	0	3	1	32	364739
+order	0	0	3	2	32	365229
+order	8	0	0	0	32	366694
+order	8	0	0	1	32	366836
+order	8	0	0	2	32	366966
+order	8	0	1	0	32	366672
+order	8	0	1	1	32	366799
+order	8	0	1	2	32	366959
+order	8	0	2	0	32	366674
+order	8	0	2	1	32	366814
+order	8	0	2	2	32	366961
+order	8	0	3	0	32	366639
+order	8	0	3	1	32	366796
+order	8	0	3	2	32	366957
+order	16	0	0	0	32	360935
+order	16	0	0	1	32	360252
+order	16	0	0	2	32	359497
+order	16	0	1	0	32	360917
+order	16	0	1	1	32	360211
+order	16	0	1	2	32	359499
+order	16	0	2	0	32	360957
+order	16	0	2	1	32	360184
+order	16	0	2	2	32	359495
+order	16	0	3	0	32	360973
+order	16	0	3	1	32	360266
+order	16	0	3	2	32	359493
+share	0	20000	0	0	1536	377176
+share	0	20000	0	1	304	377425
+share	0	20000	0	2	48	377762
+share	0	20000	1	0	1536	377144
+share	0	20000	1	1	304	377530
+share	0	20000	1	2	48	377741
+share	0	20000	2	0	1536	377093
+share	0	20000	2	1	304	377477
+share	0	20000	2	2	48	377760
+share	0	20000	3	0	1536	377142
+share	0	20000	3	1	304	377526
+share	0	20000	3	2	48	377743
+share	8	20000	0	0	1504	49034
+share	8	20000	0	1	304	49298
+share	8	20000	0	2	64	49513
+share	8	20000	1	0	1504	49067
+share	8	20000	1	1	304	49331
+share	8	20000	1	2	80	49700
+share	8	20000	2	0	1504	49000
+share	8	20000	2	1	304	49264
+share	8	20000	2	2	64	49508
+share	8	20000	3	0	1504	48985
+share	8	20000	3	1	304	49249
+share	8	20000	3	2	64	49524
+share	16	20000	0	0	1440	381030
+share	16	20000	0	1	320	381234
+share	16	20000	0	2	96	381512
+share	16	20000	1	0	1440	380940
+share	16	20000	1	1	320	381264
+share	16	20000	1	2	96	381492
+share	16	20000	2	0	1440	380983
+share	16	20000	2	1	320	381232
+share	16	20000	2	2	96	381506
+share	16	20000	3	0	1440	381050
+share	16	20000	3	1	320	381254
+share	16	20000	3	2	96	381498
+single	0	20000	0	0	1616	371110
+single	0	20000	1	0	1616	371112
+single	0	20000	2	0	1616	371106
+single	0	20000	3	0	1616	371108
