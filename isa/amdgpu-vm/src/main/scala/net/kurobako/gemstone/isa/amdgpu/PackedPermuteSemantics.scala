@@ -55,7 +55,9 @@ private object PackedPermuteSemantics {
     )
   }
 
-  /** `value`'s `width` bits placed at bit `start` of the 128-bit value `high:low`. */
+  /** `value`'s `width` bits placed at bit `start` of the 128-bit value `high:low`. Each accumulator appears once in the
+    * result, so the rendered term of a whole lookup stays linear in its elements.
+    */
   private inline def placed[V](
       inline algebra: Algebra[V],
       low: V,
@@ -71,7 +73,7 @@ private object PackedPermuteSemantics {
       signed = false
     )
     (
-      algebra.select(inLow, algebra.or(low, algebra.shiftLeft(value, start)), low),
+      algebra.or(low, algebra.select(inLow, algebra.shiftLeft(value, start), algebra.literal(0L))),
       algebra.or(
         high,
         algebra.select(
