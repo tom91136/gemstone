@@ -87,7 +87,13 @@ class AMDGPUGfx1250Suite extends Suite {
     "v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)" ->
       Vec(0x02, 0x09, 0x0c, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f),
     "v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]" ->
-      Vec(0x02, 0x09, 0x0c, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f)
+      Vec(0x02, 0x09, 0x0c, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f),
+    "v_fma_mix_f32_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]" ->
+      Vec(0x05, 0x00, 0x3d, 0xcc, 0x02, 0x07, 0x12, 0x1c),
+    "v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]" ->
+      Vec(0x05, 0x00, 0x3e, 0xcc, 0x02, 0x07, 0x12, 0x1c),
+    "v_fma_mixhi_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]" ->
+      Vec(0x05, 0x00, 0x3f, 0xcc, 0x02, 0x07, 0x12, 0x1c)
   )
 
   private def code(text: String): Vec[Byte] = Vec.from(encodings(text).map(_.toByte))
@@ -335,8 +341,8 @@ class AMDGPUGfx1250Suite extends Suite {
 
   test("v_div_scale_f64, v_div_fmas_f64 and v_div_fixup_f64 route their first source under DPP") {
     val inputs = Vec(
-      doubleWords(2.0) ++ doubleWords(4.0) ++ Vec(0L, 0L, 0L, 0L),
-      doubleWords(3.0) ++ doubleWords(4.0) ++ Vec(0L, 0L, 0L, 0L)
+      doubleWords(2.0) ++ doubleWords(4.0) ++ doubleWords(4.0),
+      doubleWords(3.0) ++ doubleWords(4.0) ++ doubleWords(4.0)
     )
     def routed(text: String): Vec[Long] = {
       val operations = program(gfx1250, assembled(text))
@@ -350,11 +356,21 @@ class AMDGPUGfx1250Suite extends Suite {
     )
     assertEquals(
       routed("v_div_fmas_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
-      Vec(doubleBits(12.0), doubleBits(8.0))
+      Vec(doubleBits(16.0), doubleBits(12.0))
     )
     assertEquals(
       routed("v_div_fixup_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
       Vec(doubleBits(3.0), doubleBits(2.0))
     )
+  }
+
+  test("v_fma_mix_f32_bf16 widens bf16 halves and v_fma_mixlo/hi_bf16 round the result back") {
+    val inputs = Vec(0x4000L, 0x4040L, 0x40800000L)
+    assertEquals(run("v_fma_mix_f32_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", inputs), 0x41200000L)
+    assertEquals(run("v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", inputs), 0x4120L)
+    assertEquals(run("v_fma_mixhi_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", inputs), 0x41200000L)
+    // 1 + 2^-8 is halfway between bf16 1 and 1 + 2^-7, so nearest-even keeps 1; one bit more rounds up
+    assertEquals(run("v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", Vec(0x3f80L, 0x3f80L, 0x3b800000L)), 0x3f80L)
+    assertEquals(run("v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", Vec(0x3f80L, 0x3f80L, 0x3b800001L)), 0x3f81L)
   }
 }
