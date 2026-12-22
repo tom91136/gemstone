@@ -24,6 +24,13 @@ file(WRITE "${directory}/main.c"
 execute_process(COMMAND "${CONFORMANCE_TEST_CC}" -o "${directory}/program" "${directory}/main.c"
   "${directory}/lib/libconformance_needed.so.1" COMMAND_ERROR_IS_FATAL ANY)
 
+# rocBLAS finds its kernels and Tensile data under lib/rocblas/library, so a library's data
+# directory travels with the library, without a per-program install.
+file(MAKE_DIRECTORY "${directory}/lib/conformance_needed/library")
+file(WRITE "${directory}/lib/conformance_needed/library/data.txt" "kernels\n")
+file(MAKE_DIRECTORY "${directory}/lib/conformance_unused/library")
+file(WRITE "${directory}/lib/conformance_unused/library/data.txt" "unused\n")
+
 set(runtime_input "${directory}")
 file(MAKE_DIRECTORY "${directory}/bin")
 file(WRITE "${directory}/bin/patchelf" "#!/bin/sh\nexit 0\n")
@@ -41,10 +48,20 @@ endif()
 if(EXISTS "${directory}/support/lib/libconformance_unused.so.1")
   message(FATAL_ERROR "the support closure bundled a library no executable needs")
 endif()
+if(NOT EXISTS "${directory}/support/lib/conformance_needed/library/data.txt")
+  message(FATAL_ERROR "the support closure dropped the data directory of a library it bundled: ${resolved}")
+endif()
+if(EXISTS "${directory}/support/lib/conformance_unused")
+  message(FATAL_ERROR "the support closure bundled the data directory of a library no executable needs")
+endif()
 
 file(READ "${CMAKE_CURRENT_LIST_DIR}/../CMakeLists.txt" conformance_cmake)
 if(conformance_cmake MATCHES "libhiprand")
   message(FATAL_ERROR "the HIP support closure names libhiprand by hand instead of deriving it from the programs")
+endif()
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../unified/CMakeLists.txt" unified_cmake)
+if(unified_cmake MATCHES "rocblas/library")
+  message(FATAL_ERROR "the HIP support closure installs rocBLAS's library data by hand instead of deriving it from the library")
 endif()
 
 file(REMOVE_RECURSE "${directory}")

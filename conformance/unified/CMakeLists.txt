@@ -158,7 +158,6 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
       HINTS ${_unified_rocm_hints} PATH_SUFFIXES lib lib64 NO_DEFAULT_PATH REQUIRED)
     get_filename_component(ROCBLAS_LIBRARY_DIR "${ROCBLAS_LIBRARY}" DIRECTORY)
     conformance_runtime_plugins("${ROCBLAS_LIBRARY}")
-    set(ROCBLAS_TENSILE_LIBRARY_DIR "${ROCBLAS_LIBRARY_DIR}/rocblas/library")
     gemstone_library_manifest_without_gemm("${CONFORMANCE_LIBRARY_MANIFEST}" "${CMAKE_HIP_ARCHITECTURES}"
       hip_architectures_without_gemm)
     if(hip_architectures_without_gemm)
@@ -217,10 +216,6 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
     # before any distribution compatibility runtime.
     target_link_options(unified PRIVATE "-L${ROCBLAS_LIBRARY_DIR}")
     target_link_libraries(unified PRIVATE "${ROCBLAS_LIBRARY}")
-  endif()
-  if(CONFORMANCE_HIP_ENABLE_ROCBLAS)
-    install(DIRECTORY "${ROCBLAS_TENSILE_LIBRARY_DIR}" DESTINATION lib/rocblas
-      COMPONENT support OPTIONAL PATTERN "TensileManifest.txt" EXCLUDE)
   endif()
 
 elseif(CONFORMANCE_BACKEND STREQUAL "sycl")
