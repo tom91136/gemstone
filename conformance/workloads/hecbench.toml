@@ -2,3 +2,41 @@
 # comes from each run's output.
 specs = ['*']
 include_programs = ['hecbench_*']
+
+# The shipped run targets are sized for a real GPU, so most cases reach the 600 s
+# case limit under emulation. These arguments are smaller ones that keep each
+# program's own check passing (or, where a program checks nothing, let it complete),
+# with the measured case time after them: cuda-sass/sm_89, six concurrent cases on
+# an eight-CPU job, so a loaded machine has headroom. "completion" marks a program
+# whose output carries no pass or fail marker. Each shipped argument list reached
+# the 120 s probe cap before its reduction.
+[program_arguments]
+hecbench_adam = ['1000', '20', '1']                                                    # 15.6 s, was 10000 200 100
+hecbench_adamw = ['10000', '10']                                                       # 42.5 s, was 1000000 100
+hecbench_adjacent = ['100000', '1']                                                    # 7.5 s, was 100000000 1000
+hecbench_attentionMergeState = ['32', '4', '16', '2']                                  # 34.0 s, was 1024 256 128 1000
+hecbench_axpby = ['1']                                                                 # 58.2 s, was 1000
+hecbench_background-subtract = ['512', '256', '1', '2']                                # 3.4 s, was 4096 2048 1 102
+hecbench_boxfilter = ['../boxfilter-sycl/data/lenaRGB.ppm', '1']                       # 72.9 s, was the same image with repeat 10000
+hecbench_btree = ['1000', '1000']                                                      # 28.2 s, was 50000000 50000000
+hecbench_burger = ['65', '65', '2']                                                    # 21.1 s, was 8193 8193 100
+hecbench_bwt = ['100000']                                                              # 86.5 s, was 10000000
+hecbench_cbsfil = ['512', '512', '2']                                                  # 5.2 s, was 10000 10000 5
+hecbench_ccsd-trpdrv = ['16', '16']                                                    # 10.2 s, was 200 200
+hecbench_channelShuffle = ['2', '8', '8', '1']                                         # 10.9 s completion, was 2 224 224 100
+hecbench_colorwheel = ['10', '512', '2']                                               # 21.5 s, was 10 4096 100
+hecbench_cooling = ['10000', '10']                                                     # 28.2 s, was 1000000 1000
+hecbench_coordinates = ['100000', '10']                                                # 21.2 s, was 10000000 1000
+hecbench_cross = ['100000', '10']                                                      # 28.0 s, was 10000000 100
+hecbench_damage = ['1000000', '10']                                                    # 13.8 s, was 50000000 1000
+hecbench_dct8x8 = ['512', '512', '2']                                                  # 6.0 s, was 8192 8192 100
+hecbench_debayer = ['512', '512', '2']                                                 # 6.9 s completion, was 8192 8192 100
+hecbench_depixel = ['256', '256', '1']                                                 # 5.2 s completion, was 2048 2048 10
+hecbench_divergence = ['input.txt', '100']                                             # 2.2 s completion, was input.txt 10000
+hecbench_ecdh = ['100000', '2']                                                        # 19.1 s, was 50000000 100
+hecbench_eigenvalue = ['256', '100']                                                   # 9.8 s, was 2048 10000
+hecbench_eikonal = ['-s', '64']                                                        # 25.1 s completion, was -s 512
+hecbench_entropy = ['512', '512', '2']                                                 # 20.7 s, was 8192 8192 100
+hecbench_expdist = ['1000', '2']                                                       # 15.1 s completion, was 10000 10
+hecbench_filter = ['1000000', '256', '10']                                             # 78.1 s, was 100000000 256 100
+hecbench_flip = ['3', '64', '2']                                                       # 60.4 s, was 3 1024 100
