@@ -485,10 +485,14 @@ void encodeGlobalPointers(RuntimeState &runtime, const AllocationRef &allocation
   }
 }
 
-int upload(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, size_t size) {
+hsa_status_t transferStatus(const gemstone::execution::Error &failure) {
+  return failure.kind == gemstone::execution::FailureKind::OutOfResources ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR;
+}
+
+hsa_status_t upload(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, size_t size) {
   std::scoped_lock const transfer(allocation->transferLock);
-  if (allocation->retired) return -1;
-  if (allocation->pool == CpuPool) return 0;
+  if (allocation->retired) return HSA_STATUS_ERROR;
+  if (allocation->pool == CpuPool) return HSA_STATUS_SUCCESS;
   const bool trace = traceMemory();
   if (trace) {
     std::fprintf(stderr,
@@ -502,30 +506,32 @@ int upload(RuntimeState &runtime, const AllocationRef &allocation, size_t offset
   const auto *mirror = static_cast<const uint8_t *>(allocation->base) + offset;
   std::vector<uint8_t> relocated(mirror, mirror + size);
   encodeGlobalPointers(runtime, allocation, offset, relocated.data(), size);
+  gemstone::execution::Error failure;
   if (!uploadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset, relocated.data(), size,
-                        TransferBatch)) {
+                        TransferBatch, &failure)) {
     if (trace)
       std::fprintf(stderr, "Gemstone HSA upload failed allocation=%llu offset=%zu size=%zu error=%s\n",
                    static_cast<unsigned long long>(allocation->id), offset, size, runtime.client->error().c_str());
-    return -1;
+    return transferStatus(failure);
   }
   if (trace)
     std::fprintf(stderr, "Gemstone HSA upload end allocation=%llu offset=%zu size=%zu\n", static_cast<unsigned long long>(allocation->id),
                  offset, size);
-  return 0;
+  return HSA_STATUS_SUCCESS;
 }
 
-int download(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, size_t size) {
-  if (allocation->pool == CpuPool) return 0;
+hsa_status_t download(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, size_t size) {
+  if (allocation->pool == CpuPool) return HSA_STATUS_SUCCESS;
   std::scoped_lock const transfer(allocation->transferLock);
-  if (allocation->retired) return -1;
+  if (allocation->retired) return HSA_STATUS_ERROR;
   const bool trace = traceMemory();
   if (trace)
     std::fprintf(stderr, "Gemstone HSA download begin allocation=%llu offset=%zu size=%zu\n",
                  static_cast<unsigned long long>(allocation->id), offset, size);
+  gemstone::execution::Error failure;
   if (!downloadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset,
-                          static_cast<uint8_t *>(allocation->base) + offset, size, TransferBatch))
-    return -1;
+                          static_cast<uint8_t *>(allocation->base) + offset, size, TransferBatch, &failure))
+    return transferStatus(failure);
   restoreGlobalPointers(runtime, allocation, offset, size);
   if (trace) {
     const auto *sample = static_cast<const uint8_t *>(allocation->base) + offset;
@@ -534,27 +540,28 @@ int download(RuntimeState &runtime, const AllocationRef &allocation, size_t offs
       std::fprintf(stderr, "%02x", sample[index]);
     std::fprintf(stderr, "\n");
   }
-  return 0;
+  return HSA_STATUS_SUCCESS;
 }
 
-int downloadRows(RuntimeState &runtime, const AllocationRef &allocation, const Rectangle &rectangle, uint8_t *host, size_t hostRowPitch,
-                 size_t hostSlicePitch) {
+hsa_status_t downloadRows(RuntimeState &runtime, const AllocationRef &allocation, const Rectangle &rectangle, uint8_t *host,
+                          size_t hostRowPitch, size_t hostSlicePitch) {
   std::scoped_lock const transfer(allocation->transferLock);
-  if (allocation->retired) return -1;
+  if (allocation->retired) return HSA_STATUS_ERROR;
+  gemstone::execution::Error failure;
   if (!downloadRectangle(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, rectangle, host, hostRowPitch, hostSlicePitch,
-                         TransferBatch))
-    return -1;
+                         TransferBatch, &failure))
+    return transferStatus(failure);
   for (size_t slice = 0; slice < rectangle.sliceCount; ++slice)
     for (size_t row = 0; row < rectangle.rowCount; ++row)
       restoreGlobalPointers(runtime, allocation, rectangle.offset + (slice * rectangle.slicePitch) + (row * rectangle.rowPitch),
                             rectangle.rowBytes);
-  return 0;
+  return HSA_STATUS_SUCCESS;
 }
 
-int uploadRows(RuntimeState &runtime, const AllocationRef &allocation, const Rectangle &rectangle, const uint8_t *host, size_t hostRowPitch,
-               size_t hostSlicePitch) {
+hsa_status_t uploadRows(RuntimeState &runtime, const AllocationRef &allocation, const Rectangle &rectangle, const uint8_t *host,
+                        size_t hostRowPitch, size_t hostSlicePitch) {
   std::scoped_lock const transfer(allocation->transferLock);
-  if (allocation->retired) return -1;
+  if (allocation->retired) return HSA_STATUS_ERROR;
   std::vector<uint8_t> packed(rectangle.sliceCount * rectangle.rowCount * rectangle.rowBytes);
   auto *target = packed.data();
   for (size_t slice = 0; slice < rectangle.sliceCount; ++slice)
@@ -563,10 +570,11 @@ int uploadRows(RuntimeState &runtime, const AllocationRef &allocation, const Rec
       encodeGlobalPointers(runtime, allocation, rectangle.offset + (slice * rectangle.slicePitch) + (row * rectangle.rowPitch), target,
                            rectangle.rowBytes);
     }
+  gemstone::execution::Error failure;
   if (!uploadRectangle(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, rectangle, packed.data(), rectangle.rowBytes,
-                       rectangle.rowBytes * rectangle.rowCount, TransferBatch))
-    return -1;
-  return 0;
+                       rectangle.rowBytes * rectangle.rowCount, TransferBatch, &failure))
+    return transferStatus(failure);
+  return HSA_STATUS_SUCCESS;
 }
 
 std::vector<gemstone::MemoryRange> liveTransferRanges(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, size_t size) {
@@ -1507,16 +1515,18 @@ hsa_status_t copyPitched(RuntimeState &runtime, Pitched<unsigned char> to, Pitch
   // source rows are current before destination rows are written; the bytes between rows never travel
   if (source) {
     const auto rectangle = rectangleOf(source, from.base, from.rowPitch, from.slicePitch);
-    if (downloadRows(runtime, source, rectangle, static_cast<uint8_t *>(source->base) + rectangle.offset, from.rowPitch, from.slicePitch)
-        != 0)
-      return HSA_STATUS_ERROR;
+    if (const auto status =
+            downloadRows(runtime, source, rectangle, static_cast<uint8_t *>(source->base) + rectangle.offset, from.rowPitch, from.slicePitch);
+        status != HSA_STATUS_SUCCESS)
+      return status;
   }
   for (size_t z = 0; z < slices; ++z)
     for (size_t y = 0; y < rows; ++y)
       std::memmove(to.base + (z * to.slicePitch) + (y * to.rowPitch), from.base + (z * from.slicePitch) + (y * from.rowPitch), row);
   if (destination) {
     const auto rectangle = rectangleOf(destination, to.base, to.rowPitch, to.slicePitch);
-    if (uploadRows(runtime, destination, rectangle, to.base, to.rowPitch, to.slicePitch) != 0) return HSA_STATUS_ERROR;
+    if (const auto status = uploadRows(runtime, destination, rectangle, to.base, to.rowPitch, to.slicePitch); status != HSA_STATUS_SUCCESS)
+      return status;
   }
   return HSA_STATUS_SUCCESS;
 }
@@ -2484,9 +2494,9 @@ hsa_status_t loadCodeObject(hsa_executable_t executableHandle, hsa_agent_t agent
     // Bind initialises from the server's relocated linked image. All aliases
     // share one allocation, so host and kernel writes cannot diverge.
     for (const auto &storage : globalStorage)
-      if (download(runtime, storage->allocation, 0, storage->size) != 0) {
+      if (const auto status = download(runtime, storage->allocation, 0, storage->size); status != HSA_STATUS_SUCCESS) {
         rollback();
-        return HSA_STATUS_ERROR;
+        return status;
       }
   } catch (...) {
     rollback();
@@ -2626,7 +2636,7 @@ extern "C" GEMSTONE_HSA_EXTENSION_API hsa_status_t gemstone_hsa_executable_write
   // source here would erase the caller's newly written bytes.
   std::memmove(static_cast<uint8_t *>(global->address) + offset, bytes, size);
   const auto relative = static_cast<uint8_t *>(global->address) - static_cast<uint8_t *>(global->storage->allocation->base) + offset;
-  return upload(runtime, global->storage->allocation, relative, size) == 0 ? HSA_STATUS_SUCCESS : HSA_STATUS_ERROR;
+  return upload(runtime, global->storage->allocation, relative, size);
 }
 
 extern "C" GEMSTONE_HSA_EXTENSION_API hsa_status_t gemstone_hsa_revoke_allocation_access(void *pointer, uint32_t devices) {
@@ -2848,7 +2858,7 @@ extern "C" hsa_status_t hsa_amd_memory_fill(void *ptr, uint32_t value, size_t co
     const auto base = reinterpret_cast<uintptr_t>(allocation->base);
     const auto begin = std::max(base, range.base);
     const auto end = std::min(base + allocation->size, range.end());
-    if (upload(runtime, allocation, begin - base, end - begin) != 0) return HSA_STATUS_ERROR;
+    if (const auto status = upload(runtime, allocation, begin - base, end - begin); status != HSA_STATUS_SUCCESS) return status;
   }
   return HSA_STATUS_SUCCESS;
 }

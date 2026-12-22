@@ -133,12 +133,12 @@ inline int32_t wireValue(size_t value) { return static_cast<int32_t>(value); }
 /** Writes host rows laid out at `hostRowPitch` and `hostSlicePitch` to an allocation rectangle in bounded requests, one per block of whole
  * rows or slices. */
 inline bool uploadRectangle(Client &client, AllocationId allocation, const Rectangle &rectangle, const void *host, size_t hostRowPitch,
-                            size_t hostSlicePitch, size_t chunkLimit) {
+                            size_t hostSlicePitch, size_t chunkLimit, Error *failure = nullptr) {
   const auto *source = static_cast<const uint8_t *>(host);
   if (rectangle.rowBytes > chunkLimit)
     return forEachRectangleRow(rectangle, [&](uint64_t offset, size_t slice, size_t row) {
       return uploadAllocation(client, allocation, offset, source + (slice * hostSlicePitch) + (row * hostRowPitch), rectangle.rowBytes,
-                              chunkLimit);
+                              chunkLimit, failure);
     });
   return detail::forEachRectangleBlock(rectangle, chunkLimit, [&](size_t slice, size_t row, size_t slices, size_t rows) {
     std::vector<uint8_t> packed(slices * rows * rectangle.rowBytes);
@@ -146,7 +146,7 @@ inline bool uploadRectangle(Client &client, AllocationId allocation, const Recta
     for (size_t z = 0; z < slices; ++z)
       for (size_t y = 0; y < rows; ++y, target += rectangle.rowBytes)
         std::memcpy(target, source + ((slice + z) * hostSlicePitch) + ((row + y) * hostRowPitch), rectangle.rowBytes);
-    return static_cast<bool>(client.call(WriteAllocationRectangle{
+    const auto result = client.call(WriteAllocationRectangle{
         .allocation = allocation,
         .offset = {static_cast<int64_t>(rectangle.offset + (slice * rectangle.slicePitch) + (row * rectangle.rowPitch))},
         .rowBytes = {detail::wireValue(rectangle.rowBytes)},
@@ -154,18 +154,20 @@ inline bool uploadRectangle(Client &client, AllocationId allocation, const Recta
         .sliceCount = {detail::wireValue(slices)},
         .rowPitch = {detail::wireValue(rows > 1 ? rectangle.rowPitch : rectangle.rowBytes)},
         .slicePitch = {detail::wireValue(slices > 1 ? rectangle.slicePitch : rectangle.rowBytes * rows)},
-        .bytes = std::move(packed)}));
+        .bytes = std::move(packed)});
+    if (!result && failure) *failure = result.error();
+    return static_cast<bool>(result);
   });
 }
 
 /** Reads an allocation rectangle into host rows laid out at `hostRowPitch` and `hostSlicePitch` in bounded requests. */
 inline bool downloadRectangle(Client &client, AllocationId allocation, const Rectangle &rectangle, void *host, size_t hostRowPitch,
-                              size_t hostSlicePitch, size_t chunkLimit) {
+                              size_t hostSlicePitch, size_t chunkLimit, Error *failure = nullptr) {
   auto *target = static_cast<uint8_t *>(host);
   if (rectangle.rowBytes > chunkLimit)
     return forEachRectangleRow(rectangle, [&](uint64_t offset, size_t slice, size_t row) {
       return downloadAllocation(client, allocation, offset, target + (slice * hostSlicePitch) + (row * hostRowPitch), rectangle.rowBytes,
-                                chunkLimit);
+                                chunkLimit, failure);
     });
   return detail::forEachRectangleBlock(rectangle, chunkLimit, [&](size_t slice, size_t row, size_t slices, size_t rows) {
     auto result = client.call(ReadAllocationRectangle{
@@ -176,7 +178,11 @@ inline bool downloadRectangle(Client &client, AllocationId allocation, const Rec
         .sliceCount = {detail::wireValue(slices)},
         .rowPitch = {detail::wireValue(rows > 1 ? rectangle.rowPitch : rectangle.rowBytes)},
         .slicePitch = {detail::wireValue(slices > 1 ? rectangle.slicePitch : rectangle.rowBytes * rows)}});
-    if (!result || result.value().size() != slices * rows * rectangle.rowBytes) return false;
+    if (!result) {
+      if (failure) *failure = result.error();
+      return false;
+    }
+    if (result.value().size() != slices * rows * rectangle.rowBytes) return false;
     const auto *source = result.value().data();
     for (size_t z = 0; z < slices; ++z)
       for (size_t y = 0; y < rows; ++y, source += rectangle.rowBytes)
