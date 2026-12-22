@@ -151,6 +151,10 @@ object VulkanRules {
     case InterfaceNoPointerStorage(storageClasses: Vector[String], pointerStorage: Vector[String])
     case ForwardPointerStorage(values: Vector[String])
     case PointerConversionWidth(width: Long)
+    case SubpassDataArrayInputAttachmentIndex
+    case GroupBroadcastIndexConstant(opcode: String)
+    case CopyMemorySizeMultiple
+    case ImageOffsetLimit(gather: Boolean, minimum: Boolean)
   }
 
   case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)
@@ -341,6 +345,68 @@ object VulkanRules {
       "VUID-StandaloneSpirv-OpEntryPoint-09659",
       Predicate.BuiltInInterfaceUnique("Output"),
       "For a given OpEntryPoint, any BuiltIn decoration must not be used more than once by the Output interface"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-ShaderEnqueueAMDX-09191",
+      Predicate.CapabilityStageOnly("ShaderEnqueueAMDX", Vector("GLCompute", "MeshEXT")),
+      "The ShaderEnqueueAMDX capability must only be used in shaders with the GLCompute or MeshEXT execution model"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-GraphARM-09922",
+      Predicate.CapabilityStageOnly("GraphARM", Vector.empty),
+      "The GraphARM capability must not be declared in modules used to create a shader stage"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpTypeImage-09644",
+      Predicate.SubpassDataArrayInputAttachmentIndex,
+      "Any variable declared as an OpTypeArray where the Element Type is an OpTypeImage with a \u201cDim\u201d " +
+        "operand of SubpassData must be decorated with InputAttachmentIndex"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06276",
+      Predicate.GroupBroadcastIndexConstant("OpGroupNonUniformQuadBroadcast"),
+      "If subgroupBroadcastDynamicId is VK_TRUE, and the shader module version is 1.5 or higher, the " +
+        "\u201cIndex\u201d for OpGroupNonUniformQuadBroadcast must be dynamically uniform within the derivative " +
+        "group. Otherwise, \u201cIndex\u201d must be a constant"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-subgroupBroadcastDynamicId-06277",
+      Predicate.GroupBroadcastIndexConstant("OpGroupNonUniformBroadcast"),
+      "If subgroupBroadcastDynamicId is VK_TRUE, and the shader module version is 1.5 or higher, the " +
+        "\u201cId\u201d for OpGroupNonUniformBroadcast must be dynamically uniform within the subgroup. " +
+        "Otherwise, \u201cId\u201d must be a constant"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-Size-11165",
+      Predicate.CopyMemorySizeMultiple,
+      "The Size operand of OpCopyMemorySized must be a multiple of 4 If 16-bit storage is enabled for the " +
+        "storage classes of both the Target and Source operands the Size operand may instead be a multiple of 2 " +
+        "If 8-bit storage is enabled for the storage classes of both the Target and Source operands the Size " +
+        "operand may instead be any value"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpImage-06376",
+      Predicate.ImageOffsetLimit(gather = true, minimum = true),
+      "If an OpImage*Gather operation has an image operand of Offset, ConstOffset, or ConstOffsets the offset " +
+        "value must be greater than or equal to minTexelGatherOffset"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpImage-06377",
+      Predicate.ImageOffsetLimit(gather = true, minimum = false),
+      "If an OpImage*Gather operation has an image operand of Offset, ConstOffset, or ConstOffsets the offset " +
+        "value must be less than or equal to maxTexelGatherOffset"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpImageSample-06435",
+      Predicate.ImageOffsetLimit(gather = false, minimum = true),
+      "If an OpImageSample* or OpImageFetch* operation has an image operand of Offset or ConstOffset then the " +
+        "offset value must be greater than or equal to minTexelOffset"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpImageSample-06436",
+      Predicate.ImageOffsetLimit(gather = false, minimum = false),
+      "If an OpImageSample* or OpImageFetch* operation has an image operand of Offset or ConstOffset then the " +
+        "offset value must be less than or equal to maxTexelOffset"
     )
   )
 }

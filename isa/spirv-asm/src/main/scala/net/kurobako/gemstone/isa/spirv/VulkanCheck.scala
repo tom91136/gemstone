@@ -170,8 +170,12 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case ViewportRelativeCompanion(companions: Vec[Long]) extends VulkanPredicate, FeaturePredicate
   case InterfaceNoPointerStorage(storageClasses: Vec[Long], pointerStorage: Vec[Long])
       extends VulkanPredicate, FeaturePredicate
-  case ForwardPointerStorage(values: Vec[Long]) extends VulkanPredicate, FeaturePredicate
-  case PointerConversionWidth(width: Long)      extends VulkanPredicate, FeaturePredicate
+  case ForwardPointerStorage(values: Vec[Long])            extends VulkanPredicate, FeaturePredicate
+  case PointerConversionWidth(width: Long)                 extends VulkanPredicate, FeaturePredicate
+  case SubpassDataArrayInputAttachmentIndex                extends VulkanPredicate, StructuralPredicate
+  case GroupBroadcastIndexConstant(opcode: String)         extends VulkanPredicate, FeaturePredicate
+  case CopyMemorySizeMultiple                              extends VulkanPredicate, FeaturePredicate
+  case ImageOffsetLimit(gather: Boolean, minimum: Boolean) extends VulkanPredicate, FeaturePredicate
 }
 
 private[spirv] object VulkanCheck {
@@ -226,7 +230,8 @@ private[spirv] object VulkanCheck {
           VulkanPredicate.ExecutionModeRequiresFeature(_, _) | VulkanPredicate.RotateClusterSize(_) |
           VulkanPredicate.InitializerRequiresFeature(_, _) | VulkanPredicate.ImageOffsetOperand(_) |
           VulkanPredicate.VectorComponentCount(_, _) | VulkanPredicate.UniformRuntimeArrayLastMember(_) |
-          VulkanPredicate.BitOperationBaseWidth(_) =>
+          VulkanPredicate.BitOperationBaseWidth(_) | VulkanPredicate.GroupBroadcastIndexConstant(_) |
+          VulkanPredicate.CopyMemorySizeMultiple | VulkanPredicate.ImageOffsetLimit(_, _) =>
         true
       case _ => false
     }
@@ -758,6 +763,20 @@ private[spirv] object VulkanCheck {
               if imageDim(facts, Operand.id(image)).contains(Dim.SubpassData.toLong) &&
                 !isZeroVectorConstant(facts, Operand.id(coordinate)) =>
             Finding(index, "the coordinates of a SubpassData write must be a constant vector (0,0)")
+        }
+      case VulkanPredicate.SubpassDataArrayInputAttachmentIndex =>
+        facts.variables.collect {
+          case variable
+              if (facts.typeOf(facts.dataType(variable)) match {
+                case SPIRVType.Array(_, _) => true
+                case _                     => false
+              }) &&
+                imageType(facts, facts.dataType(variable)).exists(_.dim == Dim.SubpassData.toLong) &&
+                !facts.hasDecoration(variable.id, Decoration.InputAttachmentIndex.toLong) =>
+            Finding(
+              variable.instruction,
+              "an arrayed SubpassData image variable needs the InputAttachmentIndex decoration"
+            )
         }
       case VulkanPredicate.ImageOffsetSampled =>
         facts.facts.instructions.zipWithIndex.flatMap {
@@ -1929,6 +1948,141 @@ private[spirv] object VulkanCheck {
               else Vec.empty[Finding]
             case _ => Vec.empty[Finding]
           }
+      case VulkanPredicate.GroupBroadcastIndexConstant(opcode) =>
+        val dynamicallyUniform = deviceFeature(facts, "subgroupBroadcastDynamicId") && facts.facts.version >= 261
+        if (dynamicallyUniform) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (Instruction.GroupNonUniformBroadcast(_, _, _, _, invocationId), index)
+                if opcode == "OpGroupNonUniformBroadcast" && !isConstantIntegral(facts, Operand.id(invocationId)) =>
+              Finding(index, "the Id of OpGroupNonUniformBroadcast must be a constant instruction")
+            case (Instruction.GroupNonUniformQuadBroadcast(_, _, _, _, component), index)
+                if opcode == "OpGroupNonUniformQuadBroadcast" && !isConstantIntegral(facts, Operand.id(component)) =>
+              Finding(index, "the Index of OpGroupNonUniformQuadBroadcast must be a constant instruction")
+          }
+      case VulkanPredicate.CopyMemorySizeMultiple =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (Instruction.CopyMemorySized(target, source, size, _, _), index) =>
+            facts.constant(Operand.id(size)) match {
+              case Some(value) if value >= 0 =>
+                val classes = Vector(
+                  pointerStorageClass(facts, Operand.id(target)),
+                  pointerStorageClass(facts, Operand.id(source))
+                )
+                val eight   = classes.forall(_.exists(storageClass => storageFeature(facts, storageClass, 8)))
+                val sixteen = classes.forall(_.exists(storageClass => storageFeature(facts, storageClass, 16)))
+                val divisor = if (eight) 1L else if (sixteen) 2L else 4L
+                if (value % divisor != 0)
+                  Vec(Finding(index, s"the Size operand of OpCopyMemorySized must be a multiple of $divisor"))
+                else Vec.empty[Finding]
+              case _ => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ImageOffsetLimit(gather, minimum) =>
+        val limitName =
+          if (gather) { if (minimum) "minTexelGatherOffset" else "maxTexelGatherOffset" }
+          else { if (minimum) "minTexelOffset" else "maxTexelOffset" }
+        deviceLimitValue(facts, limitName) match {
+          case None        => Vec.empty[Finding]
+          case Some(limit) =>
+            facts.facts.instructions.zipWithIndex.flatMap {
+              case (instruction, index) =>
+                val applies =
+                  if (gather) instruction.definition.opcode.raw.contains("Gather")
+                  else
+                    instruction.definition.opcode.raw.startsWith("OpImageSample") ||
+                    instruction.definition.opcode.raw.startsWith("OpImageFetch")
+                if (!applies) Vec.empty[Finding]
+                else
+                  constOffset(instruction) match {
+                    case Some(id) =>
+                      constantComponents(facts, id) match {
+                        case Some(values) if values.exists(value => if (minimum) value < limit else value > limit) =>
+                          Vec(Finding(index, s"an image offset is outside the $limitName limit $limit"))
+                        case _ => Vec.empty[Finding]
+                      }
+                    case None => Vec.empty[Finding]
+                  }
+            }
+        }
+    }
+
+    /** The id of the ConstOffset image operand, when every parameter before it has a known shape. */
+    private def constOffset(instruction: Instruction): Option[Int] =
+      instruction.operands.find(_.kind == OperandKind.ImageOperands).flatMap { operand =>
+        val words  = operand.words
+        val target = ImageOperands.ConstOffset.toLong
+        val mask   = if (words.isEmpty) 0L else words.head.toUnsigned.toLong
+        if ((mask & target) == 0L) None
+        else {
+          val position = Iterator
+            .iterate(1L)(_ << 1)
+            .takeWhile(_ <= target)
+            .filter(bit => (mask & bit) != 0L)
+            .takeWhile(_ != target)
+            .foldLeft(Option(1))((position, bit) =>
+              position.flatMap(value => imageOperandParameterCount(bit).map(value + _))
+            )
+          position.flatMap(value => words.lift(value).map(_.raw))
+        }
+      }
+
+    private def imageOperandParameterCount(bit: Long): Option[Int] =
+      if (
+        bit == ImageOperands.Bias.toLong || bit == ImageOperands.Lod.toLong ||
+        bit == ImageOperands.ConstOffset.toLong || bit == ImageOperands.ConstOffsets.toLong ||
+        bit == ImageOperands.Sample.toLong || bit == ImageOperands.MinLod.toLong ||
+        bit == ImageOperands.MakeTexelAvailable.toLong || bit == ImageOperands.MakeTexelVisible.toLong
+      ) Some(1)
+      else if (bit == ImageOperands.Grad.toLong) Some(2)
+      else if (
+        bit == ImageOperands.NonPrivateTexel.toLong || bit == ImageOperands.VolatileTexel.toLong ||
+        bit == ImageOperands.SignExtend.toLong || bit == ImageOperands.ZeroExtend.toLong ||
+        bit == ImageOperands.Nontemporal.toLong
+      ) Some(0)
+      else None
+
+    private def constantComponents(facts: VulkanFacts, id: Int): Option[Vector[Long]] =
+      facts.facts.definition(id) match {
+        case Instruction.ConstantComposite(_, _, constituents) =>
+          constituents.foldLeft(Option(Vector.empty[Long])) { (values, constituent) =>
+            values.flatMap(accumulated => signedConstant(facts, constituent).map(accumulated :+ _))
+          }
+        case _ =>
+          facts.constant(id).map { value =>
+            val signed = facts.typeOf(resultTypeOf(facts, id)) match {
+              case SPIRVType.Integer(width, signedness) if signedness != 0 && width > 0 && width < 64 =>
+                val shift = 64 - width
+                (value << shift) >> shift
+              case _ => value
+            }
+            Vector(signed)
+          }
+      }
+
+    /** A constant's value as its declared type reads it: the words of a signed integer are sign-extended. */
+    private def signedConstant(facts: VulkanFacts, operand: Operand): Option[Long] =
+      facts.constantValue(operand).map { value =>
+        operandType(facts, operand) match {
+          case SPIRVType.Integer(width, signedness) if signedness != 0 && width > 0 && width < 64 =>
+            val shift = 64 - width
+            (value << shift) >> shift
+          case _ => value
+        }
+      }
+
+    private def storageFeature(facts: VulkanFacts, storageClass: Long, width: Int): Boolean = {
+      val feature = storageClass.toInt match {
+        case StorageClass.StorageBuffer =>
+          if (width == 16) "storageBuffer16BitAccess" else "storageBuffer8BitAccess"
+        case StorageClass.Uniform =>
+          if (width == 16) "uniformAndStorageBuffer16BitAccess" else "uniformAndStorageBuffer8BitAccess"
+        case StorageClass.PushConstant => if (width == 16) "storagePushConstant16" else "storagePushConstant8"
+        case StorageClass.Input | StorageClass.Output => if (width == 16) "storageInputOutput16" else ""
+        case _                                        => ""
+      }
+      deviceFeature(facts, feature)
     }
 
     private def imageOperand(instruction: Instruction): Option[Operand] = instruction match {
@@ -2734,6 +2888,9 @@ private[spirv] object VulkanCheck {
 
     private def deviceLimit(facts: VulkanFacts, name: String): Option[Long] =
       facts.device.map(_.limit(name)).filter(_ > 0)
+
+    private def deviceLimitValue(facts: VulkanFacts, name: String): Option[Long] =
+      facts.device.flatMap(device => device.limits.find(_.name == name).map(_.value))
 
     private def workGroupSizes(facts: VulkanFacts): Vec[WorkGroupSize] =
       facts.entryPoints

@@ -1219,6 +1219,12 @@ object GenerateSPIRVISA {
         s"VulkanPredicate.ForwardPointerStorage(${longs(values, "StorageClass")})"
       case P.PointerConversionWidth(width) =>
         s"VulkanPredicate.PointerConversionWidth(${width}L)"
+      case P.SubpassDataArrayInputAttachmentIndex => "VulkanPredicate.SubpassDataArrayInputAttachmentIndex"
+      case P.GroupBroadcastIndexConstant(opcode)  =>
+        s"VulkanPredicate.GroupBroadcastIndexConstant(${Emission.literal(opcode)})"
+      case P.CopyMemorySizeMultiple            => "VulkanPredicate.CopyMemorySizeMultiple"
+      case P.ImageOffsetLimit(gather, minimum) =>
+        s"VulkanPredicate.ImageOffsetLimit(gather = $gather, minimum = $minimum)"
     }
   }
 
