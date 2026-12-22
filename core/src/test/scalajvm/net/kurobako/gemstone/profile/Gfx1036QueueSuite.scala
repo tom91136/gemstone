@@ -8,9 +8,9 @@ import scala.util.Using
 /** The gfx1036 shared pipe queue across waves: per-wave timings of three warps on one SIMD, and the pipeline
   * simulator's prediction for three warps on one scheduler partition.
   *
-  * One SIMD is one scheduler, so the model's `Placement(Vec(3, 0, 0, 0))` is the same three waves on one scheduler. The
-  * model applies its oldest-first issue order only while one partition is active; spread placements stay round robin,
-  * which the plan records as a limit of the cross-wave model.
+  * One SIMD is one scheduler, so the model's `Placement(Vec(3, 0, 0, 0))` is the same three waves on one scheduler. A
+  * spread placement models the same waves on every partition, and each partition serves its oldest ready wave, so
+  * `Placement(Vec(3, 3, 3, 3))` must give the same per-wave gaps as the one-partition placement.
   */
 class Gfx1036QueueSuite extends Suite {
   private case class Row(kind: String, delay: Int, window: Int, simd: Int, waveid: Int, ops: Long, end: Long)

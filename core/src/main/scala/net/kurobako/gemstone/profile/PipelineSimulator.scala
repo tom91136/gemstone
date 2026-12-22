@@ -188,12 +188,10 @@ object PipelineSimulator {
     val resident   = placement.getOrElse(Placement.even(occupancy.fold(1)(_.subgroups), partitions)).warpsPerPartition
     val active     = resident.count(_ > 0)
     val order      = architecture.issueOrder.map(_.value).getOrElse(Architecture.IssueOrder.RoundRobin)
-    // A spread placement models the same waves on every active partition; their mix comes from
-    // several workgroups, so the single-partition age order is only applied when one is active.
     Residency(
       resident.maxOption.getOrElse(1),
       active,
-      if (active == 1) order else Architecture.IssueOrder.RoundRobin,
+      order,
       resident.sum
     )
   }
