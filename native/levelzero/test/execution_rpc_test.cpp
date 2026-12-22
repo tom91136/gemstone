@@ -988,6 +988,24 @@ struct DeviceLost {
     expectLost();
   }
 
+  // A kernel fault keeps its result code on the queue and the fence, and the
+  // server's fault text reaches stderr rather than only the last error.
+  void faultText() {
+    ze_command_queue_desc_t asyncDesc = queueDesc;
+    asyncDesc.mode = ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS;
+    ze_command_queue_handle_t asyncQueue = nullptr;
+    REQUIRE((zeCommandQueueCreate(context, device, &asyncDesc, &asyncQueue) == ZE_RESULT_SUCCESS));
+    ze_fence_handle_t fence = nullptr;
+    REQUIRE((zeFenceCreate(asyncQueue, &fenceDesc, &fence) == ZE_RESULT_SUCCESS));
+    server.completionFailure.store(FailureKind::InvalidRequest);
+    server.failNextCompletion.store(true);
+    REQUIRE((zeCommandQueueExecuteCommandLists(asyncQueue, 1, &list, fence) == ZE_RESULT_SUCCESS));
+    CHECK((zeCommandQueueSynchronize(asyncQueue, 1'000'000'000ULL) == ZE_RESULT_ERROR_INVALID_ARGUMENT));
+    CHECK((zeFenceHostSynchronize(fence, 1'000'000'000ULL) == ZE_RESULT_ERROR_INVALID_ARGUMENT));
+    REQUIRE((zeFenceDestroy(fence) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeCommandQueueDestroy(asyncQueue) == ZE_RESULT_SUCCESS));
+  }
+
   void hostEventsGated(FailureKind kind, uint32_t deviceCount) {
     ze_event_pool_desc_t poolDesc{};
     poolDesc.stype = ZE_STRUCTURE_TYPE_EVENT_POOL_DESC;
@@ -1213,6 +1231,15 @@ TEST_CASE("Level Zero device lost is sticky", "[level-zero][rpc]") {
   }
 }
 
+TEST_CASE("Level Zero kernel fault prints the server's fault text", "[level-zero][rpc]") {
+  const auto outcome = gemstone_test::runChildTest("Level Zero fault child prints the fault text");
+  CAPTURE(outcome.output);
+  CHECK((outcome.signal == 0));
+  CHECK((outcome.exitCode == 0));
+  CHECK(outcome.output.contains("inactivated due to async error"));
+  CHECK(outcome.output.contains("completion failed"));
+}
+
 TEST_CASE("Level Zero context destroy releases the server allocations of its context", "[level-zero][rpc]") {
   MockServer const server;
   const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
@@ -1358,6 +1385,12 @@ TEST_CASE("Level Zero fault child host events zero devices", "[.]") {
   DeviceLost lost;
   lost.setUp();
   lost.hostEventsGated(FailureKind::IllegalAddress, 0);
+}
+
+TEST_CASE("Level Zero fault child prints the fault text", "[.]") {
+  DeviceLost lost;
+  lost.setUp();
+  lost.faultText();
 }
 
 TEST_CASE("Level Zero cross-workgroup API", "[level-zero][rpc]") { crossWorkgroupApi(); }
