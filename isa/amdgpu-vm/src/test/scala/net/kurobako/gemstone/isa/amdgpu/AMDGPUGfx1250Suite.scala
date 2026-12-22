@@ -93,7 +93,11 @@ class AMDGPUGfx1250Suite extends Suite {
     "v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]" ->
       Vec(0x05, 0x00, 0x3e, 0xcc, 0x02, 0x07, 0x12, 0x1c),
     "v_fma_mixhi_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]" ->
-      Vec(0x05, 0x00, 0x3f, 0xcc, 0x02, 0x07, 0x12, 0x1c)
+      Vec(0x05, 0x00, 0x3f, 0xcc, 0x02, 0x07, 0x12, 0x1c),
+    "v_cvt_sr_bf8_f16 v5, v2, v3"         -> Vec(0x05, 0x00, 0x75, 0xd7, 0x02, 0x07, 0x02, 0x02),
+    "v_cvt_sr_fp8_f16 v5, v2, v3"         -> Vec(0x05, 0x00, 0x74, 0xd7, 0x02, 0x07, 0x02, 0x02),
+    "v_cvt_sr_pk_bf16_f32 v5, v2, v3, v4" -> Vec(0x05, 0x00, 0x6e, 0xd7, 0x02, 0x07, 0x12, 0x04),
+    "v_cvt_sr_pk_f16_f32 v5, v2, v3, v4"  -> Vec(0x05, 0x00, 0x70, 0xd7, 0x02, 0x07, 0x12, 0x04)
   )
 
   private def code(text: String): Vec[Byte] = Vec.from(encodings(text).map(_.toByte))
@@ -373,5 +377,23 @@ class AMDGPUGfx1250Suite extends Suite {
     // 1 + 2^-8 is halfway between bf16 1 and 1 + 2^-7, so nearest-even keeps 1; one bit more rounds up
     assertEquals(run("v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", Vec(0x3f80L, 0x3f80L, 0x3b800000L)), 0x3f80L)
     assertEquals(run("v_fma_mixlo_bf16 v5, v2, v3, v4 op_sel_hi:[1,1,0]", Vec(0x3f80L, 0x3f80L, 0x3b800001L)), 0x3f81L)
+  }
+
+  test("the packed stochastic conversions round each element with the seed's high bits and advance it") {
+    val halfwayF16  = 0x3f800800L
+    val halfwayBF16 = 0x3f800080L
+    assertEquals(run("v_cvt_sr_pk_f16_f32 v5, v2, v3, v4", Vec(halfwayF16, halfwayF16, 0L)), 0x3c003c00L)
+    assertEquals(run("v_cvt_sr_pk_f16_f32 v5, v2, v3, v4", Vec(halfwayF16, halfwayF16, 0xffffffffL)), 0x3c013c01L)
+    assertEquals(run("v_cvt_sr_pk_bf16_f32 v5, v2, v3, v4", Vec(halfwayBF16, halfwayBF16, 0L)), 0x3f803f80L)
+    assertEquals(run("v_cvt_sr_pk_bf16_f32 v5, v2, v3, v4", Vec(halfwayBF16, halfwayBF16, 0xffffffffL)), 0x3f813f81L)
+  }
+
+  test("the 8-bit stochastic conversions narrow a binary16 source into the byte OP_SEL names") {
+    assertEquals(run("v_cvt_sr_fp8_f16 v5, v2, v3", Vec(0x3c00L, 0L)), 0x38L)
+    assertEquals(run("v_cvt_sr_fp8_f16 v5, v2, v3", Vec(0x4000L, 0L)), 0x40L)
+    assertEquals(run("v_cvt_sr_fp8_f16 v5, v2, v3", Vec(0x3c08L, 0L)), 0x38L)
+    assertEquals(run("v_cvt_sr_fp8_f16 v5, v2, v3", Vec(0x3c08L, 0xffffffffL)), 0x39L)
+    assertEquals(run("v_cvt_sr_bf8_f16 v5, v2, v3", Vec(0x3c00L, 0L)), 0x3cL)
+    assertEquals(run("v_cvt_sr_bf8_f16 v5, v2, v3", Vec(0x4000L, 0L)), 0x40L)
   }
 }
