@@ -499,15 +499,12 @@ AMDGPU	(gfx1250|gfx1251)	(v_cvt_scale_pk8_.*|v_cvt_scale_pk16_.*)	.*	Unverified	
 AMDGPU	(gfx1250|gfx1251)	(v_cvt_scalef32_pk8_.*|v_cvt_scalef32_pk16_.*)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 operand formats and descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_cvt_scalef32_sr_pk8_.*|v_cvt_scalef32_sr_pk16_.*)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 operand formats and descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_cvt_sr_bf8_f16|v_cvt_sr_fp8_f16|v_cvt_sr_pk_bf16_f32|v_cvt_sr_pk_f16_f32)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
-AMDGPU	.*	(v_cvt_sr_bf8_f16|v_cvt_sr_fp8_f16|v_cvt_sr_pk_bf16_f32|v_cvt_sr_pk_f16_f32|v_perm_pk16_b4_u4)	.*	NotImplemented	VOP3 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_div_fixup_f64|v_div_fmas_f64|v_div_scale_f64)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_fma_mix_f32_bf16|v_fma_mixhi_bf16|v_fma_mixlo_bf16)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions, LLVM 23.1 VOP3PInstructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_fmaak_f64|v_fmamk_f64)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions; no gfx1250 hardware
-AMDGPU	.*	(v_perm_pk16_b6_u4|v_perm_pk16_b8_u4|v_permlane_bcast_b32|v_permlane_down_b32|v_permlane_idx_gen_b32|v_permlane_up_b32|v_permlane_xor_b32)	.*	NotImplemented	VOP3 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_permlane_bcast_b32|v_permlane_down_b32|v_permlane_idx_gen_b32|v_permlane_up_b32|v_permlane_xor_b32)	.*	Unverified	AMD CDNA5 ISA Reference Guide 7.9 and 15 pseudocode, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_perm_pk16_b4_u4|v_perm_pk16_b6_u4|v_perm_pk16_b8_u4)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 pseudocode, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_pk_add_bf16|v_pk_fma_bf16|v_pk_max_num_bf16|v_pk_min_num_bf16|v_pk_mul_bf16)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 expressions, LLVM 23.1 VOP3PInstructions.td; no gfx1250 hardware
-AMDGPU	.*	(v_cvt_sr_bf8_f16|v_cvt_sr_fp8_f16|v_cvt_sr_pk_bf16_f32|v_cvt_sr_pk_f16_f32)	.*	NotImplemented	VOP3 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_div_fixup_f64|v_div_fmas_f64)	CDNA5\ VOP3_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	v_div_scale_f64	CDNA5\ VOP3_SDST_ENC_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_fma_mix_f32_bf16|v_fma_mixhi_bf16|v_fma_mixlo_bf16)	(CDNA5\ VOP3P_VOP_DPP16|CDNA5\ VOP3P_VOP_DPP8)	NotImplemented	DPP execution is not implemented
