@@ -1736,7 +1736,18 @@ private[isa] object VMInterpreter {
             case _                                                  => false
           }
           if (branches) {
-            val target = targets.flatMap(frame.routine.program.source).minOption.fold(ProfileStream.Unknown)(_.raw)
+            val program = frame.routine.program
+            def address(from: Pc): Long = {
+              var index = from
+              var found = Option.empty[Long]
+              while (found.isEmpty && index.toInt < program.instructions.size) {
+                found = program.source(index).map(_.raw)
+                index = Pc(index.unwrap + 1)
+              }
+              found.getOrElse(ProfileStream.Unknown)
+            }
+            val known  = targets.map(address).filter(_ != ProfileStream.Unknown)
+            val target = known.minOption.getOrElse(ProfileStream.Unknown)
             device.observer.observed(_.branch(taken, target))
           }
         }

@@ -96,12 +96,11 @@ class ProfileSuite extends Suite {
         |EXIT""".stripMargin
     )
     val memory = Memory()
-    val buffer = memory.allocate(Vec.fill(8)(0.toByte))
     val task   = KernelTask.validated(
       kernel.name,
       LaunchGeometry.Dimensions(32, 1, 1),
       LaunchGeometry.Dimensions(1, 1, 1),
-      Vec(KernelTask.Argument.Memory(buffer, 0L))
+      Vec[KernelTask.Argument]()
     ).value
     val recorder = ProfileRecorder()
     assertEquals(memory.run(kernel.compile().value, task, TaskControl(observer = Some(recorder))), Right(()))
