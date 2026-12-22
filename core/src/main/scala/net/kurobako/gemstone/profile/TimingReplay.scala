@@ -69,7 +69,8 @@ object TimingReplay {
       begins: Boolean,
       accesses: Vec[Access],
       async: Vec[AsyncStep],
-      park: Option[MachineUnit.Reason]
+      park: Option[MachineUnit.Reason],
+      branch: Option[ProfileStream.Branch]
   ) derives CanEqual
 
   /** One replayed issue: the cycle it began (`begin`), the cycle its result is held to (`end`), the cycles it waited
@@ -162,6 +163,7 @@ object TimingReplay {
     var demands: Option[Vec[Demand]]                  = None
     val ready: mutable.Map[String, Long]              = mutable.Map.empty[String, Long]
     val pending: Array[Long]                          = Array.fill(Stall.values.length)(0L)
+    val restarts: mutable.Map[Pipe, Long]             = mutable.Map.empty[Pipe, Long]
     val outstanding: Array[mutable.ArrayBuffer[Long]] =
       Array.fill(TimingReplay.CounterClasses)(mutable.ArrayBuffer.empty[Long])
 
@@ -257,6 +259,7 @@ object TimingReplay {
     private val ordinals                              = mutable.HashMap.empty[Int, Int]
     private var current: Option[(Coordinates, Int)]   = None
     private var park: Option[MachineUnit.Reason]      = None
+    private var branch: Option[ProfileStream.Branch]  = None
     private var instruction                           = 0
     private var lanes                                 = 0
     private var issued                                = 0L
@@ -282,11 +285,13 @@ object TimingReplay {
         begins,
         Vec.from(accesses),
         Vec.from(async),
-        park
+        park,
+        branch
       )
       requests.clear()
       async.clear()
       park = None
+      branch = None
     }
 
     override def issue(issue: ProfileStream.Issue): Unit = {
@@ -318,6 +323,8 @@ object TimingReplay {
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       async += AsyncStep(kind, target, bytes)
+
+    override def branch(taken: Boolean, target: Long): Unit = branch = Some(ProfileStream.Branch(taken, target))
 
     override def transition(event: MachineEvent): Unit = event.kind match {
       case MachineEvent.Kind.Blocked(reason) => park = Some(reason)
@@ -725,13 +732,41 @@ object TimingReplay {
         scheduleSource(schedule)
       )
       handle(warp, step, t)
-      val hold = instruction.schedule.filter(_ => step.begins) match {
+      val branch = step.branch
+      val backEdge = branch.exists(value =>
+        value.taken && instructions(step.instruction).address.exists(address => value.target <= address.raw)
+      )
+      instruction.pipe.foreach { pipe =>
+        if (architecture.pipeRestart.contains(pipe) && NvidiaLatency.operandRate(architecture, instruction.text).isEmpty)
+          warp.restarts(pipe) = math.max(warp.restarts.getOrElse(pipe, 0L), t + latency)
+      }
+      if (backEdge) {
+        val live = warps.filter(warp => !warp.done)
+        if (live.forall(warp => members(warp.partition).count(other => !other.done) <= 1)) {
+          val active = live.map(_.partition).distinct.size
+          warp.restarts.foreach { (pipe, gate) =>
+            architecture.pipeRestart.get(pipe).foreach { cycles =>
+              val drain = math.ceil(cycles.value / math.max(1, active).toDouble).toLong
+              val key   = resourceKey(warp, pipe.ordinal)
+              busy(key) = math.max(busy.getOrElse(key, 0L), gate) + drain
+              sources += cycles.source
+            }
+          }
+        }
+        warp.restarts.clear()
+      }
+      val scheduled = instruction.schedule.filter(_ => step.begins) match {
         case Some(Schedule.Encoded(stall, _, _, _)) => math.max(1, stall)
         case Some(Schedule.Estimated(cycles))       => math.max(1, cycles)
         case Some(Schedule.Assumed(cycles))         => math.max(1, cycles)
         case None                                   => 1
       }
-      warp.next = t + hold.toLong
+      val wave = architecture.waveIssueCycles.filter(_.value > 1.0)
+      wave.foreach(value => sources += value.source)
+      val hold = math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong))
+      val redirect = branch.filter(_.taken).flatMap(_ => architecture.branchRedirect)
+      redirect.foreach(value => sources += value.source)
+      warp.next = t + redirect.fold(hold)(_.value.toLong)
       issues(step.instruction) += 1L
       val stall = Stall.values.zip(warp.pending).maxByOption(_._2).filter(_._2 > 0L).map(_._1)
       entries += Entry(warp.index, step.instruction, step.issued, t, t + latency, warp.pending.sum, stall)

@@ -571,7 +571,7 @@ class TimingReplaySuite extends Suite {
   }
 
   test("the profile stream version covers the asynchronous kinds it encodes") {
-    assertEquals(ProfileStream.Version, 10)
+    assertEquals(ProfileStream.Version, 11)
   }
 
   test("the timing JSON schema version covers its field types") {

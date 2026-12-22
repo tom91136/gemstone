@@ -99,6 +99,13 @@ object ProfileRecorder {
       size += 3
     }
 
+    def branch(taken: Boolean, target: Long): Unit = {
+      reserve(2)
+      records(size) = BranchTag | (if (taken) TakenBit else 0L)
+      records(size + 1) = target
+      size += 2
+    }
+
     def transition(index: Int): Unit = {
       reserve(1)
       records(size) = TransitionTag | (index.toLong << 4)
@@ -228,6 +235,8 @@ class ProfileRecorder extends LaunchObserver {
 
   override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
     buffer.asynchronous(lane, kind, target, bytes)
+
+  override def branch(taken: Boolean, target: Long): Unit = buffer.branch(taken, target)
 
   override def transition(event: MachineEvent): Unit = {
     val at    = event.at.map(key(_))

@@ -138,6 +138,12 @@ trait LaunchObserver derives CanEqual {
     */
   def registers(@unused issued: Long, @unused use: => RegisterUse): Unit = ()
 
+  /** Called after an issue when it was a branch, between [[instruction]] for it and the next issue: `taken` says
+    * whether it left the next instruction, and `target` is the address it went to, or the address after it when it did
+    * not take. A divergent branch reports the lowest address of its arms.
+    */
+  def branch(@unused taken: Boolean, @unused target: Long): Unit = ()
+
   /** Called once before the launch issues anything, with what each of its workgroups holds on the device. */
   def launched(@unused resources: KernelResources): Unit = ()
 

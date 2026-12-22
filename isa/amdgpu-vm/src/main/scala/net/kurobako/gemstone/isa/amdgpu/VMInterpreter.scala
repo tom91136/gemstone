@@ -5158,6 +5158,23 @@ private object VMInterpreter {
       }
     }
 
+    /** Whether `instruction` is a branch that can fall through, so its issue reports whether it took. */
+    private def branching(instruction: Instruction): Boolean = instruction match {
+      case _: Instruction.Branch | _: Instruction.BranchRelative | _: Instruction.SubvectorLoopRelative |
+          _: Instruction.Fork | _: Instruction.ForkRelative | _: Instruction.ForkIndirect | _: Instruction.Join =>
+        true
+      case _ => false
+    }
+
+    /** Reports the branch this issue ran: whether it left the next instruction, and where it went. */
+    private def branched(taken: Boolean, target: Int): Unit =
+      observer.observed { watcher =>
+        val address =
+          if (target >= 0 && target < instructionOffsets.length) programCounter(target)
+          else ProfileStream.Unknown
+        watcher.branch(taken, address)
+      }
+
     /** The unit the wave runs as, which the timeline follows as it parks and finishes. */
     private def machineUnit(state: MachineUnit.State): MachineUnit =
       MachineUnit(group, waveIndex, lanes.widen[Int >= 0], state)
@@ -5222,7 +5239,8 @@ private object VMInterpreter {
             val stopped = if (observer == null) null else observe(issue)
             if (stopped != null) failure = stopped.at(location)
             else {
-              val issued = slice
+              val issued  = slice
+              val running = operations(instructionIndex)
               stepOrSkip(instructionIndex) match {
                 case Left(Fault.Memory(message)) =>
                   failure =
@@ -5234,6 +5252,7 @@ private object VMInterpreter {
                   val next: Int = value
                   next match {
                     case Step.Next =>
+                      if (branching(running)) branched(taken = false, instructionIndex + 1)
                       if ((memoryPoints ne null) && memoryPoints.nn(instructionIndex)) boundary = WaveBoundary.Switched
                       instructionIndex += 1
                     case Step.Exit =>
@@ -5252,6 +5271,7 @@ private object VMInterpreter {
                       instructionIndex += 1
                       boundary = WaveBoundary.Suspended
                     case target =>
+                      branched(taken = true, target)
                       if (issued eq slice) {
                         if (target <= instructionIndex)
                           if (resident) {

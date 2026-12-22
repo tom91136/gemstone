@@ -1147,12 +1147,18 @@ private object VMInterpreter {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {
       // The launch's issue ordinal is its timeline's time axis; only an observed launch needs one.
       val issue = timeline.issue()
+      val from  = execution.pc
       observer
         .instruction(
           timeline.location(execution.pc, execution.invocation.groupId, execution.ordinal),
           View(execution, issue, op.structural)
         )
-        .flatMap(_ => op.run(execution, memory))
+        .flatMap { _ =>
+          val outcome = op.run(execution, memory)
+          if (outcome.isRight)
+            op.branched(execution.pc, from).foreach(taken => observer.branch(taken, execution.pc.toLong))
+          outcome
+        }
     }
   }
 

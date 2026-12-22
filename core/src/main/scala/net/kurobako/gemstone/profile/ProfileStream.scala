@@ -49,9 +49,19 @@ object ProfileStream {
       structural: Boolean = false
   ) derives CanEqual
 
+  /** A branch an issue ran: `taken` whether it left the next instruction, and `target` the address it went to, or the
+    * address after it when it did not take.
+    */
+  case class Branch(taken: Boolean, target: Long) derives CanEqual
+
+  /** The target of a branch whose address the recorded program does not know. */
+  val Unknown: Long = Long.MinValue
+
   /** The facts of a launch in the order its units issued them, as a [[ProfileRecorder]] saw them. */
   trait Visitor {
     def issue(issue: Issue): Unit = ()
+
+    def branch(taken: Boolean, target: Long): Unit = ()
 
     def access(
         lane: Int >= 0,
@@ -67,7 +77,7 @@ object ProfileStream {
   }
 
   private val Magic            = 0x47454d50524f4631L
-  private[profile] val Version = 10
+  private[profile] val Version = 11
 
   private val spaces = Space.values
   private val kinds  = AccessKind.values
@@ -305,6 +315,7 @@ class ProfileStream private (
         (header >>> 32).toInt.unsafe,
         (header & 0xfL) == ScalarAccessTag
       )
+    case BranchTag => visitor.branch((header & TakenBit) != 0L, records(at + 1))
     case AsyncTag =>
       visitor.asynchronous(
         ((header >>> 9) & 0x7fffffL).toInt.unsafe,

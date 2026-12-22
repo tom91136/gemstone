@@ -1729,9 +1729,21 @@ private[isa] object VMInterpreter {
           }
         case failure => failure
       }
+      def report(taken: Boolean, targets: Vec[Pc]): Unit =
+        if (observing) {
+          val branches = instruction.instruction match {
+            case _: Instruction.Branch | _: Instruction.BranchTable => true
+            case _                                                  => false
+          }
+          if (branches) {
+            val target = targets.flatMap(frame.routine.program.source).minOption.fold(ProfileStream.Unknown)(_.raw)
+            device.observer.observed(_.branch(taken, target))
+          }
+        }
       result match {
         case Left(fault)         => fail(inFunction(fault, frame.routine.name).at(location(frame, cohort.pc, active)))
         case Right(Step.Advance) =>
+          report(taken = false, Vec(Pc(cohort.pc.unwrap + 1)))
           if (drained.isEmpty) advance(cohort, cohort.lanes)
           else {
             advance(cohort.copy(partition = drained), drained)
@@ -1743,10 +1755,12 @@ private[isa] object VMInterpreter {
             case _ => ()
           }
         case Right(Step.Jump(target)) =>
+          report(taken = true, Vec(target))
           // The lanes that jump and the lanes that fall through are separate units from here on.
           enqueue(cohort.copy(id = mintUnit(), pc = target, lanes = active))
           advance(cohort, skipped)
         case Right(Step.Branches(arms, fallThrough)) =>
+          report(taken = true, arms.map(_.target))
           var arm = 0
           while (arm < arms.size) {
             enqueue(cohort.copy(id = mintUnit(), pc = arms(arm).target, lanes = arms(arm).lanes))
