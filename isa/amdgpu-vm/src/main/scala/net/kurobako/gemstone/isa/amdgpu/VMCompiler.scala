@@ -3648,11 +3648,11 @@ private object VMCompiler {
           case VMovB32   => Right(Instruction.VMove(destination, srcA))
           case VExpLegacyF32 | VLogLegacyF32 if legacyExpLogZero(target) =>
             Right(Instruction.VMove(destination, InstructionSource.Constant(0L)))
-          case VMovB64                                         => Right(Instruction.VMove64(destination, srcA))
-          case VScreenPartition4seB32                          => Left(ScreenPartition)
-          case VSubF16 | VSubrevF16 | VLdexpF16                => halvedBinary
+          case VMovB64                          => Right(Instruction.VMove64(destination, srcA))
+          case VScreenPartition4seB32           => Left(ScreenPartition)
+          case VSubF16 | VSubrevF16 | VLdexpF16 => halvedBinary
           case other if convertForm(other).nonEmpty || transcendentalForm(other).nonEmpty => halvedUnary
-          case other if vectorBitFindOperation(other).nonEmpty =>
+          case other if vectorBitFindOperation(other).nonEmpty                            =>
             vectorBitFindOperation(other).map(Instruction.VBitFind(_, destination, srcA))
               .toRight[NonEmpty[String]](s"$other VOP3 execution is not implemented")
           case other if vectorBinaryOperation(other).exists(integerBinary(_)) =>
