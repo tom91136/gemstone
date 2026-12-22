@@ -309,4 +309,34 @@ class AMDGPUGfx1250Suite extends Suite {
     assertEquals(run64("v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)", inputs), doubleBits(7.0))
     assertEquals(run64("v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]", inputs), doubleBits(5.0))
   }
+
+  // LLVM assembles no DPP form of these 64-bit instructions, so their bytes come from the generated
+  // assembler metadata instead of llvm-mc
+  private def assembled(text: String): Vec[Byte] =
+    Vec.from(asm.Assembler.encode(asm.Parser.parse(text).value, mode).value.map(_.toByte))
+
+  test("v_div_scale_f64, v_div_fmas_f64 and v_div_fixup_f64 route their first source under DPP") {
+    val inputs = Vec(
+      Vec(doubleBits(2.0), 0L, doubleBits(4.0), 0L, 0L, 0L, 0L, 0L),
+      Vec(doubleBits(3.0), 0L, doubleBits(4.0), 0L, 0L, 0L, 0L, 0L)
+    )
+    def routed(text: String): Vec[Long] = {
+      val operations = program(gfx1250, assembled(text))
+      laneResults(gfx1250, inputs, operations, 6).zip(laneResults(gfx1250, inputs, operations, 7)).map(
+        (low, high) => low | (high << 32)
+      )
+    }
+    assertEquals(
+      routed("v_div_scale_f64_e64_dpp v[6:7], s0, v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
+      Vec(doubleBits(3.0), doubleBits(2.0))
+    )
+    assertEquals(
+      routed("v_div_fmas_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
+      Vec(doubleBits(12.0), doubleBits(8.0))
+    )
+    assertEquals(
+      routed("v_div_fixup_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
+      Vec(doubleBits(3.0), doubleBits(2.0))
+    )
+  }
 }
