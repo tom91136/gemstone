@@ -148,9 +148,9 @@ inline constexpr DevicePreset devicePresets[] = {
     {"GeForce RTX 2080", "sm_75", 46, 1710, 8589934592, 14000, 256, 4194304, {}, {{0x10de, "NVIDIA Corporation", 0x1e82, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
     {"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432, GraphicsClusters3, {{0x10de, "NVIDIA Corporation", 0x2805, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
     {"GeForce RTX 5080", "sm_120", 84, 2617, 17179869184, 30000, 256, 67108864, {}, {{0x10de, "NVIDIA Corporation", 0x2c02, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
-    {"Quadro GV100", "sm_70", 80, 1627, 34359738368, 1696, 4096, 6291456, {}, {{0x10de, "NVIDIA Corporation", 0x1dba, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"Quadro GV100", "sm_70", 80, 1627, 34359738368, 1699, 4096, 6291456, {}, {{0x10de, "NVIDIA Corporation", 0x1dba, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
     {"Radeon RX 6800", "gfx1030", 60, 2105, 17179869184, 16000, 256, 4194304, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x73bf, std::nullopt, std::nullopt, 0x00c3}}, {{"GDDR6", std::nullopt}}, {{4, 16}}, std::nullopt},
-    {"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20100, 256, 8388608, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x7550, std::nullopt, std::nullopt, 0x00c0}}, {{"GDDR6", std::nullopt}}, {{5, 16}}, std::nullopt},
+    {"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20000, 256, 8388608, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x7550, std::nullopt, std::nullopt, 0x00c0}}, {{"GDDR6", std::nullopt}}, {{5, 16}}, std::nullopt},
 };
 
 inline std::optional<DevicePreset> devicePreset(std::string_view name) noexcept {
