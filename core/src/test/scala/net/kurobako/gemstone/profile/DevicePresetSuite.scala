@@ -49,7 +49,32 @@ class DevicePresetSuite extends Suite {
     assertEquals(mismatches, Vec.empty[String])
   }
 
-  test("every documented card value cites a vendor or published source") {
+  test("the RTX 4060 Ti row matches the card readings") {
+    val card = DocumentedCards.byName("GeForce RTX 4060 Ti")
+    assertEquals(card.multiprocessors.value, Rtx4060Ti.multiprocessors)
+    assertEquals(card.busWidthBits.value, Rtx4060Ti.busWidthBits)
+    assertEquals(card.l2KiB.value, Rtx4060Ti.l2Bytes / 1024)
+    assertEquals(card.l2KiB.source.kind, "probed")
+    // GDDR6 transfers twice per memory clock: 9001 MHz is 18002 MT/s, the 18000 rating within the driver's
+    // 1 MHz readout.
+    assertEqualsDouble(card.memoryMTps.value.toDouble, Rtx4060Ti.dataRateMTps.toDouble, 2.0)
+    assertEquals(card.memoryMTps.source.kind, "probed")
+    assertEqualsDouble(
+      card.bandwidthGBs.value,
+      Rtx4060Ti.dataRateMTps.toDouble * Rtx4060Ti.busWidthBits / 8000.0,
+      0.05
+    )
+    assertEquals(card.bandwidthGBs.source.kind, "probed")
+    // The boost clock has no single reading, so the row keeps the published 2535 MHz.
+    assertEquals(card.boostMhz.source.kind, "published")
+    assert(
+      Vec(Rtx4060Ti.cudaClockRateMhz, Rtx4060Ti.maxSmClockMhz, Rtx4060Ti.loadedSmClockMhz)
+        .forall(_ != card.boostMhz.value)
+    )
+    assert(Rtx4060Ti.currentSmClockMhz < Rtx4060Ti.loadedSmClockMhz)
+  }
+
+  test("every documented card value cites a vendor, published or probed source") {
     DocumentedCards.all.foreach { card =>
       val sources = Vec(
         card.multiprocessors.source,
@@ -62,7 +87,10 @@ class DevicePresetSuite extends Suite {
       )
       sources.foreach { source =>
         assert(source.detail.nonEmpty, card.name)
-        assert(source.kind == "documented" || source.kind == "published", s"${card.name}: ${source.detail}")
+        assert(
+          source.kind == "documented" || source.kind == "published" || source.kind == "probed",
+          s"${card.name}: ${source.detail}"
+        )
       }
       assertEqualsDouble(
         card.bandwidthGBs.value,
@@ -127,5 +155,22 @@ class DevicePresetSuite extends Suite {
       assertEquals(preset.pcie.map(_.width.value), Some(16), preset.name)
       assertEquals(preset.vram.flatMap(_.kind).map(_.value), Some(kind), preset.name)
     }
+  }
+
+  /** Raw readings of the RTX 4060 Ti in this workstation, 2026-12-22: `cudaGetDeviceProperties` and
+    * `cudaDeviceGetAttribute` through the CUDA 13.3 runtime (driver 620.85.02, CUDA UMD 13.5), and `nvidia-smi -q -d
+    * CLOCK`. `currentSmClockMhz` is idle, `loadedSmClockMhz` the clock held under a spin kernel. GDDR6 transfers twice
+    * per memory clock.
+    */
+  private object Rtx4060Ti {
+    val multiprocessors: Int   = 34
+    val busWidthBits: Int      = 128
+    val l2Bytes: Long          = 33554432L
+    val memoryClockMhz: Int    = 9001
+    val dataRateMTps: Int      = memoryClockMhz * 2
+    val cudaClockRateMhz: Int  = 2610
+    val currentSmClockMhz: Int = 360
+    val maxSmClockMhz: Int     = 3105
+    val loadedSmClockMhz: Int  = 2775
   }
 }

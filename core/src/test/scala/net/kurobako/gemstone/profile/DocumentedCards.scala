@@ -5,7 +5,8 @@ import net.kurobako.gemstone.profile.Architecture.Source
 import net.kurobako.gemstone.profile.Architecture.Sourced
 
 /** The vendor documentation behind one card a device preset can report, column by column. A `Published` source is a
-  * third-party measurement for a value the vendor does not document.
+  * third-party measurement and a `Probed` source a measurement on the card itself, for a value the vendor does not
+  * document.
   */
 case class DocumentedCard(
     name: String,
@@ -26,6 +27,13 @@ object DocumentedCards {
 
   private def published[A](value: A, citation: String, measured: String): Sourced[A] =
     Sourced(value, Source.Published(citation, measured))
+
+  /** Measured on the RTX 4060 Ti in this workstation on 2026-12-22, under driver 620.85.02. */
+  private def probed[A](value: A, reading: String): Sourced[A] =
+    Sourced(
+      value,
+      Source.Probed(reading, "RTX 4060 Ti, sm_89, 34 SMs", "NVIDIA 620.85.02", "CUDA 13.3 runtime, CUDA UMD 13.5")
+    )
 
   private val maxwell     = "NVIDIA GeForce GTX 980 whitepaper v1.1, GM204 specification table"
   private val pascal      = "NVIDIA GeForce GTX 1080 whitepaper, GP104 specification table"
@@ -94,10 +102,14 @@ object DocumentedCards {
       multiprocessors = documented(34, s"$ada, 4352 CUDA cores of 128 per SM"),
       boostMhz = published(2535, techPowerUp, "GeForce RTX 4060 Ti"),
       memoryBytes = documented(16L << 30, s"$ada, 16 GB GDDR6"),
-      memoryMTps = published(18000, techPowerUp, "GeForce RTX 4060 Ti"),
+      memoryMTps = probed(
+        18000,
+        "cudaDevAttrMemoryClockRate 9001 MHz, two transfers per clock, 18002 MT/s, the 18000 rating within" +
+          " the 1 MHz readout"
+      ),
       busWidthBits = documented(128, ada),
-      l2KiB = published(32768L, techPowerUp, "GeForce RTX 4060 Ti"),
-      bandwidthGBs = published(288.0, techPowerUp, "GeForce RTX 4060 Ti")
+      l2KiB = probed(32768L, "cudaDevAttrL2CacheSize 33554432 bytes"),
+      bandwidthGBs = probed(288.0, "the 18000 MT/s rating over the 128-bit bus the card reports")
     ),
     DocumentedCard(
       "GeForce RTX 5080",
