@@ -202,6 +202,10 @@ class RuleCoverageSuite extends Suite {
        |%imgStorage = OpTypeImage %float 2D 0 0 0 2 Unknown
        |%imgMS = OpTypeImage %float 2D 0 0 1 1 Unknown
        |%si = OpTypeSampledImage %img
+       |%imgDepth = OpTypeImage %float 2D 1 0 0 1 Unknown
+       |%imgDepthVal = OpUndef %imgDepth
+       |%siDepth = OpTypeSampledImage %imgDepth
+       |%siMS = OpTypeSampledImage %imgMS
        |%sampler = OpTypeSampler
        |%imagePtr = OpTypePointer UniformConstant %img
        |%texelPtr = OpTypePointer Image %float
@@ -256,6 +260,17 @@ class RuleCoverageSuite extends Suite {
 
   private val imageBufferHead =
     s"; Version: 1.5\n$imageBase%siBuffer = OpTypeSampledImage %imgBuffer\n%siBufferVal = OpUndef %siBuffer\n"
+
+  private val openCLSampledImageBase =
+    """%void = OpTypeVoid
+      |%sampler = OpTypeSampler
+      |%samplerVal = OpUndef %sampler
+      |%voidImg = OpTypeImage %void 2D 0 0 0 0 Unknown
+      |%voidImgDepth = OpTypeImage %void 2D 1 0 0 0 Unknown
+      |%voidImgVal = OpUndef %voidImg
+      |%siOCL = OpTypeSampledImage %voidImg
+      |%siOCLDepth = OpTypeSampledImage %voidImgDepth
+      |""".stripMargin
 
   private val extendedHead =
     s"""%glsl = OpExtInstImport "GLSL.std.450"
@@ -1131,6 +1146,12 @@ class RuleCoverageSuite extends Suite {
     ),
     "OpTypeSampledImage"  -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
     "OpSampledImage"      -> Witness(imageBase, "OpSampledImage", Vector("%si", "%r", "%imgVal", "%sampVal"), ""),
+    "OpSampledImage.OpenCL" -> Witness(
+      openCLSampledImageBase,
+      "OpSampledImage",
+      Vector("%siOCL", "%r", "%voidImgVal", "%samplerVal"),
+      ""
+    ),
     "OpImage"             -> Witness(imageBufferHead, "OpImage", Vector("%img", "%r", "%siVal"), ""),
     "OpImageTexelPointer" -> Witness(
       imageBase,
@@ -3034,8 +3055,26 @@ class RuleCoverageSuite extends Suite {
     Case("OpTypeSampledImage.ImageType", "OpTypeSampledImage", 1, "%float"),
     Case("OpSampledImage.IdResultType", "OpSampledImage", 0, "%img"),
     Case("OpSampledImage.Image", "OpSampledImage", 2, "%sampVal"),
-    Case("OpSampledImage.Image.NotBuffer", "OpSampledImage", 2, "%imgBufferVal"),
+    Case(
+      "OpSampledImage",
+      Vector(2 -> "%imgBufferVal"),
+      Vector("OpSampledImage.Image.NotBuffer", "OpSampledImage.ImageType.Vulkan")
+    ),
     Case("OpSampledImage.Sampler", "OpSampledImage", 3, "%imgVal"),
+    Case("OpSampledImage.ImageType.Vulkan", "OpSampledImage", 0, "%siMS"),
+    Case(
+      "OpSampledImage",
+      Vector(0 -> "%siDepth"),
+      Vector.empty[String],
+      Validation.Environment.VulkanCompute
+    ),
+    Case(
+      "OpSampledImage",
+      Vector(0 -> "%siOCLDepth"),
+      Vector("OpSampledImage.ImageType.OpenCL"),
+      Validation.Environment.OpenCLCompute,
+      "OpSampledImage.OpenCL"
+    ),
     Case("OpImage.IdResultType", "OpImage", 0, "%si"),
     Case("OpImage.SampledImage.Class", "OpImage", 2, "%imgVal"),
     Case("OpImage.SampledImage.ImageType", "OpImage", 2, "%siBufferVal"),
