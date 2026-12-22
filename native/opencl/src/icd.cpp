@@ -4505,7 +4505,7 @@ CL_API_ENTRY void CL_API_CALL clSVMFree(cl_context, void *pointer) {
     allocation = found->second;
     const auto start = reinterpret_cast<uintptr_t>(allocation->data());
     for (auto mapping = svmMappings.begin(); mapping != svmMappings.end();) {
-      if (mapping->first >= start && mapping->first <= start + allocation->size) mapping = svmMappings.erase(mapping);
+      if (mapping->first >= start && mapping->first < start + allocation->size) mapping = svmMappings.erase(mapping);
       else ++mapping;
     }
     allocations.erase(found);
