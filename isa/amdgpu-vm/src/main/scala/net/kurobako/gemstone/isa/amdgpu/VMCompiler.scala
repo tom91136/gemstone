@@ -3708,7 +3708,11 @@ private object VMCompiler {
     VDot2F16F16,
     VDot2Bf16Bf16,
     VCvtSrF16F32,
-    VCvtSrBf16F32
+    VCvtSrBf16F32,
+    VCvtSrFp8F16,
+    VCvtSrBf8F16,
+    VCvtSrPkBf16F32,
+    VCvtSrPkF16F32
   )
 
   /** VOP3 forms of dot products, packed and legacy multiply-adds, accumulator moves, 8-bit float conversions, and the
