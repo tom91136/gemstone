@@ -877,14 +877,14 @@ private object VMCompiler {
     def packedWidening(tokens: Vec[String]): Option[ScaledConversion] = tokens match {
       case Vec("pk8", to, from)  => widening(from, to)(Layout.WidenPack(_, 8))
       case Vec("pk16", to, from) => widening(from, to)(Layout.WidenPack(_, 16))
-      case _                    => None
+      case _                     => None
     }
     def packedNarrowing(tokens: Vec[String]): Option[ScaledConversion] = tokens match {
-      case Vec("pk8", to, from)       => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = false))
-      case Vec("pk16", to, from)      => narrowing(from, to)(Layout.NarrowPack(_, 16, stochastic = false))
-      case Vec("sr", "pk8", to, from) => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = true))
+      case Vec("pk8", to, from)        => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = false))
+      case Vec("pk16", to, from)       => narrowing(from, to)(Layout.NarrowPack(_, 16, stochastic = false))
+      case Vec("sr", "pk8", to, from)  => narrowing(from, to)(Layout.NarrowPack(_, 8, stochastic = true))
       case Vec("sr", "pk16", to, from) => narrowing(from, to)(Layout.NarrowPack(_, 16, stochastic = true))
-      case _                         => None
+      case _                           => None
     }
     if (mnemonic.startsWith("v_cvt_scale_"))
       packedWidening(mnemonic.stripPrefix("v_cvt_scale_").split('_').toVec)

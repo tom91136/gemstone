@@ -121,8 +121,8 @@ class AMDGPUScaledConversionSuite extends Suite {
 
   // llvm-mc 23.1.6 -triple=amdgcn -mcpu=gfx1250 -show-encoding
   test("V_CVT_SCALE_PK8_* widens eight packed elements in order") {
-    val widen    = Vec(0x08, 0x00, 0xaa, 0xd6, 0x02, 0x09, 0x02, 0x02)
-    val elements = Vec(0x38L, 0x40L, 0xb8L, 0x3cL, 0x00L, 0x7eL, 0x01L, 0x7fL)
+    val widen     = Vec(0x08, 0x00, 0xaa, 0xd6, 0x02, 0x09, 0x02, 0x02)
+    val elements  = Vec(0x38L, 0x40L, 0xb8L, 0x3cL, 0x00L, 0x7eL, 0x01L, 0x7fL)
     val registers = Map(
       2 -> (elements(0) | (elements(1) << 8) | (elements(2) << 16) | (elements(3) << 24)),
       3 -> (elements(4) | (elements(5) << 8) | (elements(6) << 16) | (elements(7) << 24)),
@@ -135,8 +135,8 @@ class AMDGPUScaledConversionSuite extends Suite {
   }
 
   test("V_CVT_SCALEF32_PK16_* narrows sixteen packed elements across word boundaries") {
-    val narrow = Vec(0x06, 0x00, 0xce, 0xd6, 0x08, 0x31, 0x02, 0x02)
-    val values = Vec.tabulate(16)(index => 0x3f800000L + index.toLong)
+    val narrow    = Vec(0x06, 0x00, 0xce, 0xd6, 0x08, 0x31, 0x02, 0x02)
+    val values    = Vec.tabulate(16)(index => 0x3f800000L + index.toLong)
     val registers = values.zipWithIndex.map { case (value, index) => (8 + index) -> value }.toMap + (24 -> 0x40000000L)
     def pack(codes: Vec[Long], width: Int): Vec[Long] = {
       val words = (codes.size * width + 31) / 32
