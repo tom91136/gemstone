@@ -3282,6 +3282,9 @@ class ExecutionOperandSuite extends Suite {
     assertEquals(atomic(gfx1100, Vec(0x00, 0x00, 0xb4, 0xd8, 0x03, 0x05, 0x00, 0x02), 7L, Vec(5 -> 9L), 1), 9)
   }
 
+  // 32-bit UINT data format, so the descriptor is bound and the atomic reaches memory
+  private val UintFormat = (4L << 15) | (4L << 12)
+
   /** A global or buffer atomic on the pair at an allocation's start that holds `old`, with v[4:5] holding `operand`,
     * v[0:1] the address and s[8:11] a buffer descriptor of it: memory's pair after it and v[6:7].
     */
@@ -3302,7 +3305,7 @@ class ExecutionOperandSuite extends Suite {
       Instruction.VMove(7, Constant(0xdeadL)),
       Instruction.SMove64(8, Constant(address)),
       Instruction.SMove(10, Constant(32L)),
-      Instruction.SMove(11, Constant(0L)),
+      Instruction.SMove(11, Constant(UintFormat)),
       decoded(target, operation.map(_.toByte)),
       Instruction.Store(6, MemoryAddress.Global(0, None, 16), 8, false),
       Instruction.Store(4, MemoryAddress.Global(0, None, 24), 8, false),

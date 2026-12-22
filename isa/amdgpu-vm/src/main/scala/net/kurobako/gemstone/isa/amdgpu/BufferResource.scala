@@ -49,8 +49,8 @@ private[isa] object BufferResource {
   inline def numRecords(word2: Long): Long = word2 & 0xffffffffL
 
   def unbound(generation: ResourceGeneration, word3: Long): Boolean = generation match {
-    case GFX8 | GFX9 => false
-    case _           => !format(generation, word3).valid && !addThread(word3) && outOfBoundsSelect(word3) != 3
+    case GFX8 => false
+    case _    => !format(generation, word3).valid && !addThread(word3) && outOfBoundsSelect(word3) != 3
   }
 
   /** The bytes a swizzled element spans, or zero where swizzling is off. */
