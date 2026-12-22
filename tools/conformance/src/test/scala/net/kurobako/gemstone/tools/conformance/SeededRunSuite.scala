@@ -381,7 +381,7 @@ class SeededRunSuite extends munit.FunSuite {
 
   test("a vendor function named on an access is recorded like a vendor kernel") {
     val function = "_ZN6thrust6system6detail7generic11somethingEv"
-    val line =
+    val line     =
       "data race on shared memory offset 0x4 in kernel 'k', workgroup (0, 0, 0): thread 0 wrote at " +
         s"function '$function' instruction 0x8 and thread 1 read at instruction 0xc with no barrier between them\n"
     assert(SeededRun.isRaceLine(line))

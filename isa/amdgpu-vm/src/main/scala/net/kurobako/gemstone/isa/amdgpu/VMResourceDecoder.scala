@@ -125,8 +125,8 @@ private object VMResourceDecoder {
         if (machine.contains(EncodingField.NFMT)) machine(EncodingField.NFMT).toInt else 0
       ))
       atomicOrder = MemoryOrder.strong(scope)
-      coherent = machine.contains(EncodingField.GLC) && machine.isSet(EncodingField.GLC)
-      scopeNamed = machine.contains(EncodingField.SCOPE) ||
+      coherent    = machine.contains(EncodingField.GLC) && machine.isSet(EncodingField.GLC)
+      scopeNamed  = machine.contains(EncodingField.SCOPE) ||
         ((target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4) &&
           (machine.isSet(EncodingField.SC0) || machine.isSet(EncodingField.SC1)))
       loadOrder =

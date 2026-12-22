@@ -65,7 +65,8 @@ object SeededRun {
   /** Whether the conformance program `program` is a vendor test, whose code no suite source builds. */
   def isVendorProgram(program: String): Boolean = program.startsWith("vendor_")
 
-  /** Whether `module` is the image the program itself was built as, by file name; a library the program loads is not. */
+  /** Whether `module` is the image the program itself was built as, by file name; a library the program loads is not.
+    */
   def isProgramImage(module: String, program: String): Boolean = {
     val name = module.split('/').lastOption.getOrElse(module)
     name == program || name.startsWith(s"$program.")
@@ -78,17 +79,15 @@ object SeededRun {
 
   /** The outermost namespace of an Itanium-mangled C++ symbol, if it has one. */
   def symbolNamespace(symbol: String): Option[String] =
-    if (!symbol.startsWith("_ZN")) None
-    else {
-      var index = 3
-      while (index < symbol.length && "KVrRO".contains(symbol.charAt(index))) index += 1
-      val start = index
-      while (index < symbol.length && symbol.charAt(index).isDigit) index += 1
-      if (index == start || index >= symbol.length) None
-      else
-        symbol.substring(start, index).toIntOption.flatMap { length =>
-          Option.when(index + length <= symbol.length)(symbol.substring(index, index + length))
-        }
+    Option.when(symbol.startsWith("_ZN"))(symbol.drop(3).dropWhile(character => "KVrRO".contains(character))).flatMap {
+      rest =>
+        val digits = rest.takeWhile(_.isDigit)
+        for {
+          length <- digits.toIntOption
+          name   <- Option.when(length > 0 && rest.length >= digits.length + length)(
+            rest.substring(digits.length, digits.length + length)
+          )
+        } yield name
     }
 
   /** Whether `symbol` is defined in a vendor library's namespace, whatever module it was linked into. */
