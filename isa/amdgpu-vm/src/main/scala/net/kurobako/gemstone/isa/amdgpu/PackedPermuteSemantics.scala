@@ -17,7 +17,7 @@ private object PackedPermuteSemantics {
     * dword followed by zeros.
     */
   private inline def spanned(source: InstructionSource, count: Int): Vec[(InstructionSource, Int)] = source match {
-    case InstructionSource.VectorRegister(_) => Vec((source, count))
+    case InstructionSource.VectorRegister(_)          => Vec((source, count))
     case InstructionSource.Scalar(index) if count > 1 =>
       Vec.tabulate(count)(offset => (InstructionSource.Scalar((index + offset).unsafe[ScalarRegisterIndex]), 1))
     case other => Vec((other, 1)) ++ Vec.fill(count - 1)((InstructionSource.Constant(0L), 1))
@@ -99,21 +99,21 @@ private object PackedPermuteSemantics {
     sinks.block(instruction.dest, permute.dwords, sources) { (inputs, _) =>
       val high    = if (permute.highDwords == 2) joined(algebra, inputs(0), inputs(1)) else inputs(0)
       val lowBase = permute.highDwords
-      val low =
+      val low     =
         if (permute.lowDwords == 2) joined(algebra, inputs(lowBase), inputs(lowBase + 1)) else inputs(lowBase)
       // the 64-bit table entries of the 4-bit form split at bit 32, so its high operand fills the low half's top
-      val tableLow  = if (permute.width == 4) joined(algebra, low, high) else low
-      val tableHigh = if (permute.width == 4) algebra.literal(0L) else high
-      val indexBase = lowBase + permute.lowDwords
-      val indices   = joined(algebra, inputs(indexBase), inputs(indexBase + 1))
-      val (resultLow, resultHigh) =
-        (0 until 16).foldLeft((algebra.literal(0L), algebra.literal(0L))) { (result, element) =>
-          val index   = algebra.field(indices, offset = element * 4, width = 4, signed = false)
-          val start   = algebra.multiply(index, algebra.literal(permute.width.toLong))
-          val at      = algebra.literal((element * permute.width).toLong)
-          val value   = tableBits(algebra, tableLow, tableHigh, start, permute.width)
+      val tableLow                = if (permute.width == 4) joined(algebra, low, high) else low
+      val tableHigh               = if (permute.width == 4) algebra.literal(0L) else high
+      val indexBase               = lowBase + permute.lowDwords
+      val indices                 = joined(algebra, inputs(indexBase), inputs(indexBase + 1))
+      val (resultLow, resultHigh) = (0 until 16).foldLeft((algebra.literal(0L), algebra.literal(0L))) {
+        (result, element) =>
+          val index = algebra.field(indices, offset = element * 4, width = 4, signed = false)
+          val start = algebra.multiply(index, algebra.literal(permute.width.toLong))
+          val at    = algebra.literal((element * permute.width).toLong)
+          val value = tableBits(algebra, tableLow, tableHigh, start, permute.width)
           placed(algebra, result._1, result._2, value, at, permute.width)
-        }
+      }
       IndexedSeq.tabulate(permute.dwords)(offset =>
         algebra.field(
           if (offset < 2) resultLow else resultHigh,

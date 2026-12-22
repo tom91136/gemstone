@@ -318,7 +318,7 @@ private object RegisterUses {
       case i: Instruction.VPermuteLanes =>
         use(sources(i.src, i.low, i.high) ++ (if (i.boundControl) Unused else vector(i.dest)), vector(i.dest))
       case i: Instruction.VPermlaneIndexGen => use(sources(i.src, i.width), vector(i.dest))
-      case i: Instruction.VPermutePack =>
+      case i: Instruction.VPermutePack      =>
         use(
           source(i.high, i.permute.highDwords) ++ source(i.low, i.permute.lowDwords) ++ source(i.indices, 2),
           vector(i.dest, i.permute.dwords)

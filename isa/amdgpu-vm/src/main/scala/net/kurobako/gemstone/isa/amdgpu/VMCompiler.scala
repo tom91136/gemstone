@@ -1952,7 +1952,7 @@ private object VMCompiler {
         case SMovrelsd2B32 =>
           Right(Instruction.SMoveRelative(destination, src, 1, relativeSource = true, relativeDest = true))
         case SRfeB64 | SRfeI64 => Right(Instruction.SSetPc(src))
-        case SCbranchJoin => Right(Instruction.Join(src))
+        case SCbranchJoin      => Right(Instruction.Join(src))
         // the VM holds every VGPR, so a dynamic allocation always succeeds
         case SAllocVgpr =>
           Right(Instruction.SCmp(
@@ -2324,7 +2324,7 @@ private object VMCompiler {
       // tensor operations complete when issued, every wave has all 256 VGPRs, and MWAIT is never set so the
       // monitor sleep is skipped
       case SWaitTensorcnt | SSetVgprMsb | SMonitorSleep => Right(Instruction.Wait)
-      case SDenormMode                                           =>
+      case SDenormMode                                  =>
         Right(Instruction.SSetMode(ModeRegister.DenormalShift, 4, InstructionSource.Constant(immediate & 0xf)))
       case SRoundMode =>
         Right(Instruction.SSetMode(
@@ -4186,33 +4186,33 @@ private object VMCompiler {
           Either.cond[NonEmpty[String], Instruction](
             !(clamp && opcode == VPkFmaBf16),
             Instruction.VPackedTernary(
-            dest = destination,
-            srcA = srcA,
-            srcB = srcB,
-            srcC = srcC,
-            lowSelection = opSelection,
-            highSelection = opSelectionHigh,
-            negateLow = negateLow,
-            negateHigh = negateHigh,
-            clamp = clamp,
-            operation = opcode match {
-              case VPkMadU16      => PackedTernaryOperation.MultiplyAddU16
-              case VPkMadI16      => PackedTernaryOperation.MultiplyAddI16
-              case VPkMinimum3F16 => PackedTernaryOperation.Minimum3PropagateF16
-              case VPkMaximum3F16 => PackedTernaryOperation.Maximum3PropagateF16
-              case VPkMin3NumF16  => PackedTernaryOperation.Minimum3F16
-              case VPkMax3NumF16  => PackedTernaryOperation.Maximum3F16
-              case VPkMin3I16     => PackedTernaryOperation.Minimum3I16
-              case VPkMin3U16     => PackedTernaryOperation.Minimum3U16
-              case VPkMax3I16     => PackedTernaryOperation.Maximum3I16
-              case VPkMax3U16     => PackedTernaryOperation.Maximum3U16
-              case VPkFmaBf16     => PackedTernaryOperation.FusedMultiplyAddBF16
-              case VPkAddMinI16   => PackedTernaryOperation.AddMinimumI16
-              case VPkAddMinU16   => PackedTernaryOperation.AddMinimumU16
-              case VPkAddMaxI16   => PackedTernaryOperation.AddMaximumI16
-              case VPkAddMaxU16   => PackedTernaryOperation.AddMaximumU16
-              case _              => PackedTernaryOperation.FusedMultiplyAddF16
-            }
+              dest = destination,
+              srcA = srcA,
+              srcB = srcB,
+              srcC = srcC,
+              lowSelection = opSelection,
+              highSelection = opSelectionHigh,
+              negateLow = negateLow,
+              negateHigh = negateHigh,
+              clamp = clamp,
+              operation = opcode match {
+                case VPkMadU16      => PackedTernaryOperation.MultiplyAddU16
+                case VPkMadI16      => PackedTernaryOperation.MultiplyAddI16
+                case VPkMinimum3F16 => PackedTernaryOperation.Minimum3PropagateF16
+                case VPkMaximum3F16 => PackedTernaryOperation.Maximum3PropagateF16
+                case VPkMin3NumF16  => PackedTernaryOperation.Minimum3F16
+                case VPkMax3NumF16  => PackedTernaryOperation.Maximum3F16
+                case VPkMin3I16     => PackedTernaryOperation.Minimum3I16
+                case VPkMin3U16     => PackedTernaryOperation.Minimum3U16
+                case VPkMax3I16     => PackedTernaryOperation.Maximum3I16
+                case VPkMax3U16     => PackedTernaryOperation.Maximum3U16
+                case VPkFmaBf16     => PackedTernaryOperation.FusedMultiplyAddBF16
+                case VPkAddMinI16   => PackedTernaryOperation.AddMinimumI16
+                case VPkAddMinU16   => PackedTernaryOperation.AddMinimumU16
+                case VPkAddMaxI16   => PackedTernaryOperation.AddMaximumI16
+                case VPkAddMaxU16   => PackedTernaryOperation.AddMaximumU16
+                case _              => PackedTernaryOperation.FusedMultiplyAddF16
+              }
             ),
             s"$opcode clamp modifier is not implemented"
           )
