@@ -13,7 +13,9 @@
 
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
+#include "gemstone_target_limits.hpp"
 #include "gemstone_vulkan_device_facts.hpp"
+#include <gemstone/device_identity.hpp>
 #include <gemstone/environment.hpp>
 
 #include "environment_keys.hpp"
@@ -21,6 +23,39 @@
 
 namespace gemstone::vulkan {
 bool environmentAccepted() { return gemstone::environment::accepted(gemstone::environment::invalid()); }
+
+namespace {
+struct ProfileIdentity {
+  const char *name;
+  uint32_t vendorId;
+};
+
+ProfileIdentity profileIdentity() {
+  if (const auto raw = gemstone::environment::value(gemstone::environment::ProfileName)) {
+    // a rusticl profile names the Mesa driver, whose Vulkan side reports the same vendor
+    std::string_view profile(*raw);
+    if (profile.starts_with("rusticl-")) profile.remove_prefix(std::string_view("rusticl-").size());
+    if (profile == "amd") return {.name = "AMD Gemstone Vulkan GPU", .vendorId = AmdVendorId};
+    if (profile == "nvidia") return {.name = "NVIDIA Gemstone Vulkan GPU", .vendorId = NvidiaVendorId};
+    if (profile == "intel") return {.name = "Intel Gemstone Vulkan GPU", .vendorId = IntelVendorId};
+    if (profile == "llvmpipe") return {.name = "llvmpipe (Gemstone Vulkan)", .vendorId = MesaVendorId};
+  }
+  return {.name = "Gemstone Vulkan Compute Device", .vendorId = 0};
+}
+
+uint32_t multiprocessors() { return static_cast<uint32_t>(gemstone::device_identity::spec().multiprocessors); }
+
+VkDeviceSize deviceMemoryBytes() {
+  const auto preset = gemstone::environment::selectedDevicePreset();
+  return preset ? static_cast<VkDeviceSize>(preset->memoryBytes) : (VkDeviceSize{64} << 30);
+}
+} // namespace
+
+uint32_t deviceVendorId() {
+  const auto preset = gemstone::environment::selectedDevicePreset();
+  if (preset && preset->pci) return preset->pci->vendorId;
+  return profileIdentity().vendorId;
+}
 
 std::optional<uint32_t> configuredApiVersion() {
   const auto value = gemstone::environment::value(gemstone::environment::VulkanApiVersion);
@@ -39,28 +74,10 @@ void fillProperties(VkPhysicalDeviceProperties *properties, uint32_t physicalOrd
   *properties = {};
   properties->apiVersion = configuredApiVersion().value_or(VK_API_VERSION_1_0);
   properties->driverVersion = VK_MAKE_VERSION(1, 0, 0);
-  properties->vendorID = 0;
+  properties->vendorID = deviceVendorId();
   properties->deviceID = 1 + physicalOrdinal;
   properties->deviceType = VK_PHYSICAL_DEVICE_TYPE_CPU;
-  const char *name = "Gemstone Vulkan Compute Device";
-  if (const auto raw = gemstone::environment::value(gemstone::environment::ProfileName)) {
-    // a rusticl profile names the Mesa driver, whose Vulkan side reports the same vendor
-    std::string_view profile(*raw);
-    if (profile.starts_with("rusticl-")) profile.remove_prefix(std::string_view("rusticl-").size());
-    if (profile == "amd") {
-      name = "AMD Gemstone Vulkan GPU";
-      properties->vendorID = 0x1002;
-    } else if (profile == "nvidia") {
-      name = "NVIDIA Gemstone Vulkan GPU";
-      properties->vendorID = 0x10de;
-    } else if (profile == "intel") {
-      name = "Intel Gemstone Vulkan GPU";
-      properties->vendorID = 0x8086;
-    } else if (profile == "llvmpipe") {
-      name = "llvmpipe (Gemstone Vulkan)";
-      properties->vendorID = 0x10005;
-    }
-  }
+  const char *name = profileIdentity().name;
   if (const auto preset = gemstone::environment::selectedDevicePreset()) name = preset->name.data();
   std::snprintf(properties->deviceName, sizeof(properties->deviceName), "%s", name);
   fillDeviceUUID(properties->pipelineCacheUUID, physicalOrdinal);
@@ -171,9 +188,8 @@ void fillMemoryProperties(VkPhysicalDeviceMemoryProperties *properties) {
   properties->memoryTypes[0].propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
                                              | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
   properties->memoryTypes[0].heapIndex = 0;
-  const auto preset = gemstone::environment::selectedDevicePreset();
   properties->memoryHeapCount = 1;
-  properties->memoryHeaps[0].size = preset ? static_cast<VkDeviceSize>(preset->memoryBytes) : (VkDeviceSize{64} << 30);
+  properties->memoryHeaps[0].size = deviceMemoryBytes();
   properties->memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
 }
 
@@ -185,6 +201,14 @@ template <typename T> static void resetQueryPayload(VkBaseOutStructure *base) {
   *reinterpret_cast<T *>(base) = {};
   base->sType = type;
   base->pNext = next;
+}
+
+void fillMemoryPropertyChain(void *next) {
+  for (auto *base = static_cast<VkBaseOutStructure *>(next); base; base = base->pNext) {
+    if (base->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT) continue;
+    resetQueryPayload<VkPhysicalDeviceMemoryBudgetPropertiesEXT>(base);
+    reinterpret_cast<VkPhysicalDeviceMemoryBudgetPropertiesEXT *>(base)->heapBudget[0] = deviceMemoryBytes();
+  }
 }
 
 void fillPropertyChain(void *next, uint32_t physicalOrdinal) {
@@ -323,6 +347,30 @@ void fillPropertyChain(void *next, uint32_t physicalOrdinal) {
         value->maxExecutionGraphWorkgroupCount[1] = 65535;
         value->maxExecutionGraphWorkgroupCount[2] = 65535;
         value->maxExecutionGraphWorkgroups = 1 << 20;
+        break;
+      }
+      case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_AMD: {
+        if (deviceVendorId() != AmdVendorId) break;
+        resetQueryPayload<VkPhysicalDeviceShaderCorePropertiesAMD>(base);
+        auto *value = reinterpret_cast<VkPhysicalDeviceShaderCorePropertiesAMD *>(base);
+        value->shaderEngineCount = 1;
+        value->shaderArraysPerEngineCount = 1;
+        value->computeUnitsPerShaderArray = multiprocessors();
+        break;
+      }
+      case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_2_AMD: {
+        if (deviceVendorId() != AmdVendorId) break;
+        resetQueryPayload<VkPhysicalDeviceShaderCoreProperties2AMD>(base);
+        reinterpret_cast<VkPhysicalDeviceShaderCoreProperties2AMD *>(base)->activeComputeUnitCount = multiprocessors();
+        break;
+      }
+      case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SM_BUILTINS_PROPERTIES_NV: {
+        if (deviceVendorId() != NvidiaVendorId) break;
+        resetQueryPayload<VkPhysicalDeviceShaderSMBuiltinsPropertiesNV>(base);
+        auto *value = reinterpret_cast<VkPhysicalDeviceShaderSMBuiltinsPropertiesNV *>(base);
+        value->shaderSMCount = multiprocessors();
+        if (const auto limits = gemstone::targetLimits(gemstone::environment::targetArch().value_or("")))
+          value->shaderWarpsPerSM = static_cast<uint32_t>(limits->maxWarpsPerMultiprocessor);
         break;
       }
       default: break;

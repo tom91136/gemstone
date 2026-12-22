@@ -6,7 +6,6 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -39,15 +38,31 @@ template <typename T> static VkResult enumerateOne(uint32_t *count, T *values, c
   return VK_SUCCESS;
 }
 
-constexpr std::array<VkExtensionProperties, 5> SupportedDeviceExtensions{{
-    {.extensionName = VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, .specVersion = VK_EXT_HOST_QUERY_RESET_SPEC_VERSION},
-    {.extensionName = VK_KHR_16BIT_STORAGE_EXTENSION_NAME, .specVersion = VK_KHR_16BIT_STORAGE_SPEC_VERSION},
-    {.extensionName = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_EXTENSION_NAME, .specVersion = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_SPEC_VERSION},
-    {.extensionName = VK_EXT_PCI_BUS_INFO_EXTENSION_NAME, .specVersion = VK_EXT_PCI_BUS_INFO_SPEC_VERSION},
-    {.extensionName = VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME, .specVersion = VK_AMDX_SHADER_ENQUEUE_SPEC_VERSION},
-}};
-
-std::span<const VkExtensionProperties> supportedDeviceExtensions() { return SupportedDeviceExtensions; }
+std::vector<VkExtensionProperties> supportedDeviceExtensions() {
+  std::vector<VkExtensionProperties> extensions{
+      {.extensionName = VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, .specVersion = VK_EXT_HOST_QUERY_RESET_SPEC_VERSION},
+      {.extensionName = VK_KHR_16BIT_STORAGE_EXTENSION_NAME, .specVersion = VK_KHR_16BIT_STORAGE_SPEC_VERSION},
+      {.extensionName = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_EXTENSION_NAME,
+       .specVersion = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_SPEC_VERSION},
+      {.extensionName = VK_EXT_PCI_BUS_INFO_EXTENSION_NAME, .specVersion = VK_EXT_PCI_BUS_INFO_SPEC_VERSION},
+      {.extensionName = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, .specVersion = VK_EXT_MEMORY_BUDGET_SPEC_VERSION},
+      {.extensionName = VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME, .specVersion = VK_AMDX_SHADER_ENQUEUE_SPEC_VERSION}};
+  const auto add = [&extensions](const char *name, uint32_t version) {
+    VkExtensionProperties property{};
+    std::snprintf(property.extensionName, sizeof(property.extensionName), "%s", name);
+    property.specVersion = version;
+    extensions.push_back(property);
+  };
+  switch (deviceVendorId()) {
+    case AmdVendorId:
+      add(VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME, VK_AMD_SHADER_CORE_PROPERTIES_SPEC_VERSION);
+      add(VK_AMD_SHADER_CORE_PROPERTIES_2_EXTENSION_NAME, VK_AMD_SHADER_CORE_PROPERTIES_2_SPEC_VERSION);
+      break;
+    case NvidiaVendorId: add(VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME, VK_NV_SHADER_SM_BUILTINS_SPEC_VERSION); break;
+    default: break;
+  }
+  return extensions;
+}
 
 VkResult implVkEnumerateInstanceVersion(uint32_t *version) {
   if (!version || !environmentAccepted()) return VK_ERROR_INITIALIZATION_FAILED;
@@ -150,7 +165,9 @@ void implVkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice, VkPhysicalDeviceM
 }
 
 void implVkGetPhysicalDeviceMemoryProperties2(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties2 *properties) {
-  if (properties) fillMemoryProperties(&properties->memoryProperties);
+  if (!properties) return;
+  fillMemoryProperties(&properties->memoryProperties);
+  fillMemoryPropertyChain(properties->pNext);
 }
 
 void implVkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *count, VkQueueFamilyProperties *properties) {
@@ -171,13 +188,14 @@ void implVkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *co
 
 VkResult implVkEnumerateDeviceExtensionProperties(VkPhysicalDevice, const char *, uint32_t *count, VkExtensionProperties *properties) {
   if (!count) return VK_ERROR_INITIALIZATION_FAILED;
-  const auto available = static_cast<uint32_t>(SupportedDeviceExtensions.size());
+  const auto extensions = supportedDeviceExtensions();
+  const auto available = static_cast<uint32_t>(extensions.size());
   if (!properties) {
     *count = available;
     return VK_SUCCESS;
   }
   const auto copied = std::min(*count, available);
-  std::copy_n(SupportedDeviceExtensions.begin(), copied, properties);
+  std::copy_n(extensions.begin(), copied, properties);
   *count = copied;
   return copied == available ? VK_SUCCESS : VK_INCOMPLETE;
 }
@@ -194,9 +212,10 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
     return VK_ERROR_INITIALIZATION_FAILED;
   bool hostQueryResetExtension = false;
   bool shaderEnqueueExtension = false;
+  const auto supportedExtensions = supportedDeviceExtensions();
   for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
     const auto *name = info->ppEnabledExtensionNames[i];
-    if (SupportedDeviceExtensions ^ none_match([=](const auto &extension) { return std::strcmp(name, extension.extensionName) == 0; }))
+    if (supportedExtensions ^ none_match([=](const auto &extension) { return std::strcmp(name, extension.extensionName) == 0; }))
       return VK_ERROR_EXTENSION_NOT_PRESENT;
     hostQueryResetExtension |= std::strcmp(name, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) == 0;
     shaderEnqueueExtension |= std::strcmp(name, VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME) == 0;

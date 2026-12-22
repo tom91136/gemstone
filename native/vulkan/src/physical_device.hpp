@@ -2,7 +2,7 @@
 
 #include <limits>
 #include <optional>
-#include <span>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 
@@ -18,13 +18,19 @@ constexpr VkDeviceSize MaxImageResourceSize = VkDeviceSize{1} << 31;
 
 bool environmentAccepted();
 std::optional<uint32_t> configuredApiVersion();
+constexpr uint32_t AmdVendorId = 0x1002;
+constexpr uint32_t NvidiaVendorId = 0x10de;
+constexpr uint32_t IntelVendorId = 0x8086;
+constexpr uint32_t MesaVendorId = 0x10005;
+uint32_t deviceVendorId();
 void fillProperties(VkPhysicalDeviceProperties *properties, uint32_t physicalOrdinal);
 void fillFeatures(VkPhysicalDeviceFeatures *features);
 void fillMemoryProperties(VkPhysicalDeviceMemoryProperties *properties);
+void fillMemoryPropertyChain(void *next);
 void fillPropertyChain(void *next, uint32_t physicalOrdinal);
 void fillFeatureChain(void *next);
 bool featureChainSupported(const void *next);
-std::span<const VkExtensionProperties> supportedDeviceExtensions();
+std::vector<VkExtensionProperties> supportedDeviceExtensions();
 
 execution::VulkanDevice deviceFacts();
 } // namespace gemstone::vulkan
