@@ -344,8 +344,8 @@ private object VMIR {
     case FirstBitLow32, FirstBitHighI32, FirstBitHighU32
   }
 
-  /** gfx1250's bfloat16 transcendentals, evaluated on the binary32 unit and rounded back, and the hyperbolic tangent
-    * of binary16 and binary32.
+  /** gfx1250's bfloat16 transcendentals, evaluated on the binary32 unit and rounded back, and the hyperbolic tangent of
+    * binary16 and binary32.
     */
   enum VectorTranscendentalOperation derives CanEqual {
     case ExponentBase2BF16, LogarithmBase2BF16, ReciprocalBF16, ReciprocalSquareRootBF16, SquareRootBF16

@@ -309,11 +309,17 @@ private object ScaledConversionSemantics {
   inline def stochasticPacked[V, R](inline algebra: Algebra[V], instruction: Instruction.VConvertStochasticPacked)(
       inline sinks: AMDGPUSinks[V, R]
   ): R =
-    sinks.vectorTernary(instruction.dest, instruction.srcA, instruction.srcB, instruction.srcC, instruction.modifiers, 32)(
-      (first, second, seed) =>
-        algebra.primitive(first, second, seed)((a: Float32, b: Float32, bits: UInt[32]) =>
-          Minifloats.stochasticPacked(a, b, bits, instruction.side)
-        )
+    sinks.vectorTernary(
+      instruction.dest,
+      instruction.srcA,
+      instruction.srcB,
+      instruction.srcC,
+      instruction.modifiers,
+      32
+    )((first, second, seed) =>
+      algebra.primitive(first, second, seed)((a: Float32, b: Float32, bits: UInt[32]) =>
+        Minifloats.stochasticPacked(a, b, bits, instruction.side)
+      )
     )
 
   private inline def field[V](inline algebra: Algebra[V], value: V, offset: Int, width: Int): V =

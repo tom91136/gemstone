@@ -427,7 +427,7 @@ private object VMCompiler {
     case VectorConvertOperation.SaturatePackU8FromI16 | VectorConvertOperation.SaturatePackI4FromI8 |
         VectorConvertOperation.SaturatePackU4FromU8 => Some(ConvertForm(0, None))
     case VectorConvertOperation.PseudoRandom => Some(ConvertForm(0, None))
-    case _                                        => None
+    case _                                   => None
   }
 
   /** How the VOP3 form of a transcendental takes modifiers, as [[ConvertForm]] does for conversions. */
@@ -840,21 +840,21 @@ private object VMCompiler {
     case VMacF16 | VCvtPknormI16F32_2 | VCvtPkNormI16F32_1 | VCvtPknormU16F32_2 | VCvtPkNormU16F32_1 |
         VCvtPkF16F32 | VCvtPkBf16F32 |
         VCvtPknormI16F16_2 | VCvtPkNormI16F16_1 | VCvtPknormU16F16_2 | VCvtPkNormU16F16_1 => 3
-    case VCvtPkU8F32 | VCvtPkaccumU8F32            => 1
-    case VCvtPkFp8F32 | VCvtPkBf8F32               => 3
-    case VCvtPkI16F32 | VCvtPkU16F32               => 3
-    case VMadLegacyF32 | VFmaLegacyF32             => 7
-    case VMullitF32                                => 7
-    case VFmacLegacyF32                            => 3
-    case VFmaDx9ZeroF32                            => 7
-    case VFmacDx9ZeroF32                           => 3
-    case VCvtSrFp8F32 | VCvtSrBf8F32               => 1
-    case VCvtPkRtzF16F32_1 | VCvtPkrtzF16F32_2     => 3
-    case VSubF16 | VSubrevF16                      => 3
-    case VLdexpF16                                 => 1
-    case VCvtSrF16F32 | VCvtSrBf16F32              => 1
+    case VCvtPkU8F32 | VCvtPkaccumU8F32                                 => 1
+    case VCvtPkFp8F32 | VCvtPkBf8F32                                    => 3
+    case VCvtPkI16F32 | VCvtPkU16F32                                    => 3
+    case VMadLegacyF32 | VFmaLegacyF32                                  => 7
+    case VMullitF32                                                     => 7
+    case VFmacLegacyF32                                                 => 3
+    case VFmaDx9ZeroF32                                                 => 7
+    case VFmacDx9ZeroF32                                                => 3
+    case VCvtSrFp8F32 | VCvtSrBf8F32                                    => 1
+    case VCvtPkRtzF16F32_1 | VCvtPkrtzF16F32_2                          => 3
+    case VSubF16 | VSubrevF16                                           => 3
+    case VLdexpF16                                                      => 1
+    case VCvtSrF16F32 | VCvtSrBf16F32                                   => 1
     case VCvtSrFp8F16 | VCvtSrBf8F16 | VCvtSrPkBf16F32 | VCvtSrPkF16F32 => 1
-    case other if scaledConversion(other).nonEmpty =>
+    case other if scaledConversion(other).nonEmpty                      =>
       scaledConversion(other).fold(0) {
         case ScaledConversion(side, ScaledConversion.Layout.NarrowPair(_)) =>
           if (side == Minifloats.Wide.Single) 7 else 3
@@ -4090,7 +4090,7 @@ private object VMCompiler {
     def mixSource(source: InstructionSource, index: Int): InstructionSource = source match {
       case InstructionSource.Floating(value) if (opSelectionHigh & (1 << index)) != 0 =>
         InstructionSource.Constant(
-          if (bfloat) (IEEE754.floatToBinary32(value.toFloat).raw >>> 16)
+          if (bfloat) IEEE754.floatToBinary32(value.toFloat).raw >>> 16
           else Bits.low16(IEEE754.floatToBinary16(value.toFloat).toLong).toLong
         )
       case other => other
@@ -4869,7 +4869,7 @@ private object VMCompiler {
         // a 64-bit literal is the operand's full bit pattern, not a binary32 value to promote
         case Src.Literal64 => literal.map(InstructionSource.Constant(_))
         case Src.SrcLdsDirect | Src.SrcFlatScratchBaseLo | Src.SrcFlatScratchBaseHi => None
-        case _ => scalarRegister(encoding)
+        case _                                                                      => scalarRegister(encoding)
       }).toRight(unsupportedSource(encoding))
     )
 

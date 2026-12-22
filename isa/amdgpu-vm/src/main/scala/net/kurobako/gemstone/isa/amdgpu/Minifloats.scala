@@ -139,7 +139,8 @@ private[isa] object Minifloats {
         (bits(stochasticWide(second, prng(seed), side)) << 16)
     )
 
-  /** The binary32, binary16 or bfloat16 side of a gfx950 scaled conversion, and the significand bits it carries. */  enum Wide(val fractionBits: Int in (7, 10, 23)) derives CanEqual {
+  /** The binary32, binary16 or bfloat16 side of a gfx950 scaled conversion, and the significand bits it carries. */
+  enum Wide(val fractionBits: Int in (7, 10, 23)) derives CanEqual {
     case Single extends Wide(23)
     case Half   extends Wide(10)
     case BFloat extends Wide(7)

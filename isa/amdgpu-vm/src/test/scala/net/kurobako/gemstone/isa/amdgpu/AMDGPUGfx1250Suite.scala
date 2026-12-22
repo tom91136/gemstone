@@ -109,7 +109,7 @@ class AMDGPUGfx1250Suite extends Suite {
     "v_cos_bf16 v5.l, v2.l"               -> Vec(0x02, 0xff, 0x0a, 0x7e),
     "v_tanh_bf16 v5.l, v2.l"              -> Vec(0x02, 0x95, 0x0a, 0x7e),
     "v_tanh_f16 v5.l, v2.l"               -> Vec(0x02, 0x3f, 0x0a, 0x7e),
-    "v_tanh_f32 v5, v2"                  -> Vec(0x02, 0x3d, 0x0a, 0x7e),
+    "v_tanh_f32 v5, v2"                   -> Vec(0x02, 0x3d, 0x0a, 0x7e),
     "v_sqrt_bf16_e64 v5.l, v2.l"          -> Vec(0x05, 0x00, 0xfa, 0xd5, 0x02, 0x01, 0x01, 0x02),
     "v_sqrt_bf16_dpp v5.l, v2.l quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf" ->
       Vec(0xfa, 0xf4, 0x0a, 0x7e, 0x02, 0xb1, 0x00, 0xff)
@@ -365,12 +365,12 @@ class AMDGPUGfx1250Suite extends Suite {
     )
     def routed(text: String): Vec[Long] = {
       val operations = program(gfx1250, assembled(text))
-      laneResults(gfx1250, inputs, operations, 6).zip(laneResults(gfx1250, inputs, operations, 7)).map(
-        (low, high) => low | (high << 32)
+      laneResults(gfx1250, inputs, operations, 6).zip(laneResults(gfx1250, inputs, operations, 7)).map((low, high) =>
+        low | (high << 32)
       )
     }
     def pair(first: Double, second: Double): Vec[Long] = Vec(first, second).map(doubleBits)
-    val permutation = "quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"
+    val permutation                                    = "quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"
     assertEquals(
       Vec(
         routed("v_div_fmas_f64 v[6:7], v[2:3], v[4:5], v[8:9]"),

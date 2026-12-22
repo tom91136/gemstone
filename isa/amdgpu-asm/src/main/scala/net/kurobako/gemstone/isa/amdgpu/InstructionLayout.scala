@@ -103,7 +103,8 @@ private case class InstructionLayout(
   val wordMask: InstructionWord            = InstructionWord.from(fixedMask)
   val wordPrefix: InstructionWord          = InstructionWord.from(fixedPrefix)
   val embedded: Boolean = byName.contains(EncodingField.LITERAL) || byName.contains(EncodingField.LITERAL64)
-  val literalField: Option[InstructionLayout.Field] = byName.get(EncodingField.LITERAL).orElse(byName.get(EncodingField.LITERAL64))
+  val literalField: Option[InstructionLayout.Field] =
+    byName.get(EncodingField.LITERAL).orElse(byName.get(EncodingField.LITERAL64))
 
   private lazy val markerFields: Vec[InstructionLayout.Field] =
     fields.toVec.filter(field => InstructionLayout.SourceFields(field.name))

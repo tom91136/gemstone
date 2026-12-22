@@ -375,15 +375,15 @@ private object RegisterUses {
           source(i.srcA, dwords.a) ++ source(i.srcB, dwords.b) ++ source(i.srcC, dwords.c) ++ existing,
           vector(i.dest, dwords.dest)
         )
-      case i: Instruction.VConvertStochasticHalf => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
-      case i: Instruction.VConvertStochasticByte => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
+      case i: Instruction.VConvertStochasticHalf   => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
+      case i: Instruction.VConvertStochasticByte   => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
       case i: Instruction.VConvertStochasticPacked =>
         use(sources(i.srcA, i.srcB, i.srcC), vector(i.dest))
       case i: Instruction.VTranscendental => use(source(i.src), vector(i.dest))
-      case i: Instruction.VOutputModified        => merged(of(i.ignored), use(vector(i.dest), vector(i.dest)))
-      case i: Instruction.VHalfResult            => merged(of(i.operation), use(vector(i.dest), vector(i.dest)))
-      case i: Instruction.VClampResult           => merged(of(i.operation), use(Unused, vector(i.dest)))
-      case i: Instruction.VSubDwordResult        =>
+      case i: Instruction.VOutputModified => merged(of(i.ignored), use(vector(i.dest), vector(i.dest)))
+      case i: Instruction.VHalfResult     => merged(of(i.operation), use(vector(i.dest), vector(i.dest)))
+      case i: Instruction.VClampResult    => merged(of(i.operation), use(Unused, vector(i.dest)))
+      case i: Instruction.VSubDwordResult =>
         val existing = if (i.unused.readsPrevious(i.selection)) vector(i.dest) else Unused
         merged(of(i.operation), use(existing, vector(i.dest)))
       case i: Instruction.VDPP =>

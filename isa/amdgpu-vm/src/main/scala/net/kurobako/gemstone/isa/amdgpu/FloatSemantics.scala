@@ -623,8 +623,8 @@ private object FloatSemantics {
       src: InstructionSource,
       modifiers: SourceModifiers
   )(operation: VectorTranscendentalOperation): R =
-    sinks.modifiedUnary(dest, src, modifiers, 16)(a => {
-      val widened = algebra.shiftLeft(algebra.truncate(a, 16), algebra.literal(16L))
+    sinks.modifiedUnary(dest, src, modifiers, 16) { a =>
+      val widened   = algebra.shiftLeft(algebra.truncate(a, 16), algebra.literal(16L))
       val evaluated = operation match {
         case VectorTranscendentalOperation.ExponentBase2BF16 =>
           algebra.primitive(widened)(Floats.exp2(_: Float32))
@@ -643,7 +643,7 @@ private object FloatSemantics {
         case _ => algebra.primitive(widened)(Floats.tanh(_: Float32))
       }
       algebra.primitive(algebra.saturated(clamp, evaluated, 32))(Floats.toBFloat16)
-    })
+    }
 
   /** gfx1250's transcendentals: the bfloat16 operations on the binary32 unit, rounded back, and tanh at its width. */
   inline def transcendental[V, R](inline algebra: Algebra[V], clamp: Boolean)(
