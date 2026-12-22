@@ -486,7 +486,6 @@ AMDGPU	.*	(global_load_async_to_lds_b64|global_load_async_to_lds_b8|global_load_
 AMDGPU	.*	(global_load_block|global_store_block|scratch_load_block|scratch_store_block)	.*	NotImplemented	it moves 32 consecutive VGPRs as a block and reads M0
 AMDGPU	.*	(global_load_tr4_b64|global_load_tr6_b96|global_load_tr8_b64|global_prefetch_b8|global_store_async_from_lds_b128|global_store_async_from_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	.*	(global_store_async_from_lds_b64|global_store_async_from_lds_b8|tensor_save|tensor_stop)	.*	NotImplemented	VMEM execution is not implemented
-AMDGPU	.*	s_add_pc_i64	.*	NotImplemented	SOP1 execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	s_get_barrier_state	.*	NotImplemented	it is not implemented: no public document lays out the barrier state it returns
 AMDGPU	.*	s_waitcnt	RDNA4 SOPP	NotModelled	RDNA4 keeps the legacy RDNA3.5 encoding, which ROCm-built kernels still execute, but documents no operand split for it, so no instance can be written; the VM runs it as a plain wait
 AMDGPU	.*	(s_scratch_load_dword|s_scratch_load_dwordx2|s_scratch_load_dwordx4|s_scratch_store_dword|s_scratch_store_dwordx2|s_scratch_store_dwordx4)	.*	NotImplemented	it reaches the wave's scratch through the scalar scratch aperture, which LLVM defines but never selects
