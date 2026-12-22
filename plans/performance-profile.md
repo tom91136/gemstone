@@ -154,7 +154,7 @@ Validated by timing rather than Nsight Compute: ncu 2022.1.1 on this host does n
 A try-wait's timeout operand is carried from the PTX form through VMIR, the machine algebra and the observation, so the replay bounds the wait and counts the timeout (`ProfileSuite`'s "a try_wait timeout bounds the replay's wait"). Scalar memory accesses are recorded as scalar in the observation and the stream, so the replay counts them against the wait counter the target uses: LGKM through RDNA 3 and KM from GFX12 (`ProfileSuite`'s "a scalar load then s_waitcnt lgkmcnt(0) blocks the replay" and "a scalar load on GFX12 blocks the replay on kmcnt").
 
 Open in this phase:
-- `Architecture.issueOrder` is read by the replay. `branchRedirect`, `pipeRestart` and `waveIssueCycles` stay unused there: the stream has the dynamic issue order per subgroup and the control-flow graph with each instruction's address, but no per-issue branch outcome, so a taken back-edge is only inferable by comparing consecutive addresses (and instructions need not record one); it has no loop-trip boundary for a pipe restart's first-result gate; and `waveIssueCycles` has no consumer or documented unit to apply.
+- `Architecture.fetchLine` and `lineRedirect` stay unused by the replay: without a loop extent per issue it cannot tell whether a taken back-edge's loop sits within one fetch line, so every taken branch pays `branchRedirect`. `branchRedirect`, `waveIssueCycles` and `pipeRestart` now apply there, from the branch outcome and target each issue records.
 
 ### F5: more architectures and polish
 
@@ -319,7 +319,7 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 - A finding's cycles come from the architecture's throughput bound rather than from the replay, so they are an upper-bound estimate of the cycles the resource spends.
 - The replay's scheduler is round robin over ready units per partition rather than the hardware's exact policy, so only rankings and relative magnitudes are claimed.
 - The asynchronous copy engine is modelled with the L1 latency floor and the compute block issues one instruction per cycle, so absolute replay cycles are low; the gap is recorded rather than fitted.
-- `Architecture.issueOrder` is the only front-end control the replay uses, while `branchRedirect` and `pipeRestart` apply only in the static block analysis, because the recorded stream marks no back-edges, loop extents or waves; `waveIssueCycles` is read by nothing.
+- The replay applies `Architecture.branchRedirect` after every taken branch, `waveIssueCycles` as the least interval between two instructions of one wave, and `pipeRestart` at a taken back-edge, which it detects by the branch's recorded target being at or below its own address rather than from a loop extent, so the restart applies at every such back edge; `fetchLine` and `lineRedirect` stay unused there.
 - Wait counters come from one `LaunchObserver` enum and are assigned from each access's space, kind and scalar flag rather than from the backend's own counter bookkeeping.
 - A try-wait's timeout hint is a suspend time in nanoseconds in PTX, while the replay treats it as cycles, so only the presence and relative size of a bounded wait are modelled.
 - Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.

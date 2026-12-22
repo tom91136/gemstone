@@ -193,6 +193,28 @@ LOOP:
   ret;
 }"""
 
+  private val restartSource: String =
+    """.version 8.6
+.target sm_80
+.address_size 64
+
+.visible .entry restart(.param .u64 p_src, .param .u64 p_dst, .param .u32 p_rounds)
+{
+  .reg .b32 %r<4>;
+  .reg .f64 %fd<4>;
+  .reg .pred %p<2>;
+
+  ld.param.u32 %r1, [p_rounds];
+  mov.f64 %fd1, 0d3FF0000000000000;
+  mov.u32 %r2, 0;
+LOOP:
+  fma.rn.f64 %fd2, %fd1, %fd1, %fd1;
+  add.u32 %r2, %r2, 1;
+  setp.lt.u32 %p0, %r2, %r1;
+  @%p0 bra LOOP;
+  ret;
+}"""
+
   private def recorded(source: String): ProfileStream = {
     val compiled = compileKernel(source)
     val memory   = DeviceMemory(8192)
@@ -241,6 +263,26 @@ LOOP:
     assert(
       math.abs(modelled - measured) / measured <= 0.25,
       f"modelled ratio $modelled%.3f against measured $measured%.3f"
+    )
+  }
+
+  test("a dfma loop trip restarts the fp64 pipe after its first result") {
+    val stream      = recorded(restartSource)
+    val base        = Architecture.sm89
+    val without     = TimingReplay.replay(stream, base.copy(pipeRestart = Map.empty))
+    val withRestart = TimingReplay.replay(stream, base)
+    def dfma(result: TimingReplay.Result): Vector[TimingReplay.Entry] =
+      result.entries.toVector.filter(entry => stream.instructions(entry.instruction).text.startsWith("fma.rn.f64"))
+    val plain     = dfma(without)
+    val restarted = dfma(withRestart)
+    assert(plain.size > 2, s"${plain.size} fp64 issues")
+    assert(
+      plain(1).begin < plain.head.end + base.pipeRestart(Pipe.Fp64).value,
+      s"began at ${plain(1).begin} after ${plain.head.end}"
+    )
+    assert(
+      restarted(1).begin >= restarted.head.end + base.pipeRestart(Pipe.Fp64).value,
+      s"began at ${restarted(1).begin} after ${restarted.head.end}"
     )
   }
 
