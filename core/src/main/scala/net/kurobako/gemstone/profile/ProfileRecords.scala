@@ -16,9 +16,9 @@ private object ProfileRecords {
 
   /** How many longs the record that `header` starts takes. */
   def recordLength(header: Long): Int = (header & 0xfL) match {
-    case IssueTag                    => 5 + ((header >>> 4) & 0xffL).toInt
+    case IssueTag                                => 5 + ((header >>> 4) & 0xffL).toInt
     case AccessTag | ScalarAccessTag | BranchTag => 2
     case AsyncTag                                => 3
-    case _                           => 1
+    case _                                       => 1
   }
 }

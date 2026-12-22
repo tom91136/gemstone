@@ -1736,7 +1736,7 @@ private[isa] object VMInterpreter {
             case _                                                  => false
           }
           if (branches) {
-            val program = frame.routine.program
+            val program                 = frame.routine.program
             def address(from: Pc): Long = {
               var index = from
               var found = Option.empty[Long]

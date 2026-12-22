@@ -732,12 +732,14 @@ object TimingReplay {
         scheduleSource(schedule)
       )
       handle(warp, step, t)
-      val branch = step.branch
+      val branch   = step.branch
       val backEdge = branch.exists(value =>
         value.taken && instructions(step.instruction).address.exists(address => value.target <= address.raw)
       )
       instruction.pipe.foreach { pipe =>
-        if (architecture.pipeRestart.contains(pipe) && NvidiaLatency.operandRate(architecture, instruction.text).isEmpty)
+        if (
+          architecture.pipeRestart.contains(pipe) && NvidiaLatency.operandRate(architecture, instruction.text).isEmpty
+        )
           warp.restarts(pipe) = math.max(warp.restarts.getOrElse(pipe, 0L), t + latency)
       }
       if (backEdge) {
@@ -763,7 +765,7 @@ object TimingReplay {
       }
       val wave = architecture.waveIssueCycles.filter(_.value > 1.0)
       wave.foreach(value => sources += value.source)
-      val hold = math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong))
+      val hold     = math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong))
       val redirect = branch.filter(_.taken).flatMap(_ => architecture.branchRedirect)
       redirect.foreach(value => sources += value.source)
       warp.next = t + redirect.fold(hold)(_.value.toLong)

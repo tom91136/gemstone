@@ -50,7 +50,7 @@ class ProfileStreamSuite extends Suite {
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       seen += ((lane, kind, target, bytes))
     override def branch(taken: Boolean, target: Long): Unit = seen += ((taken, target))
-    override def transition(event: MachineEvent): Unit = seen += event
+    override def transition(event: MachineEvent): Unit      = seen += event
   }
 
   private def replay(stream: ProfileStream): Vec[Any] = {

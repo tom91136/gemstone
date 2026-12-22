@@ -26,16 +26,12 @@ class ProfileSuite extends Suite {
   private case class Step(lane: Int, kind: AsyncKind, target: Long, bytes: Long) derives CanEqual
 
   private class Result(val stream: ProfileStream) extends ProfileStream.Visitor {
-    val issues: mutable.ArrayBuffer[ProfileStream.Issue] = mutable.ArrayBuffer.empty
-    val accesses: mutable.ArrayBuffer[Seen]              = mutable.ArrayBuffer.empty
-    val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
+    val issues: mutable.ArrayBuffer[ProfileStream.Issue]              = mutable.ArrayBuffer.empty
+    val accesses: mutable.ArrayBuffer[Seen]                           = mutable.ArrayBuffer.empty
+    val steps: mutable.ArrayBuffer[Step]                              = mutable.ArrayBuffer.empty
     val branches: mutable.ArrayBuffer[(String, ProfileStream.Branch)] = mutable.ArrayBuffer.empty
-    private var last: Option[ProfileStream.Issue]                     = None
 
-    override def issue(issue: ProfileStream.Issue): Unit = {
-      issues += issue
-      last = Some(issue)
-    }
+    override def issue(issue: ProfileStream.Issue): Unit = issues += issue
     override def access(
         lane: Int >= 0,
         space: Space,
@@ -48,7 +44,7 @@ class ProfileSuite extends Suite {
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       steps += Step(lane, kind, target, bytes)
     override def branch(taken: Boolean, target: Long): Unit =
-      branches += ((last.map(text).getOrElse(""), ProfileStream.Branch(taken, target)))
+      branches += ((issues.lastOption.map(text).getOrElse(""), ProfileStream.Branch(taken, target)))
     stream.foreach(this)
 
     def data: Vector[Seen] = accesses.toVector.filter(_.space ne Space.Constant)

@@ -7,6 +7,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
+import scala.collection.mutable
 
 /** The timing replay against the RTX 4060 Ti, replaying the exact PTX that was timed there. Each kernel copies 512
   * bytes into shared memory and runs 32 FFMAs on the copied value, 1000 rounds in the VM; the hardware rows are cycles
@@ -291,22 +292,21 @@ LOOP:
     val without      = TimingReplay.replay(stream, Architecture.sm89.copy(branchRedirect = None))
     val withRedirect = TimingReplay.replay(stream, Architecture.sm89)
     val redirect     = Architecture.sm89.branchRedirect.get.value.toLong
-    var expected     = 0L
-    var taken        = 0
+    val branches     = mutable.ArrayBuffer.empty[(Boolean, ProfileStream.Issue)]
     stream.foreach(new ProfileStream.Visitor {
-      private var last: Option[ProfileStream.Issue] = None
-      override def issue(issue: ProfileStream.Issue): Unit = last = Some(issue)
-      override def branch(isTaken: Boolean, target: Long): Unit =
-        if (isTaken) {
-          taken += 1
-          val hold = last
-            .filter(_.begins)
-            .flatMap(issue => stream.instructions(issue.instruction).schedule)
-            .fold(1L)(schedule => math.max(1L, schedule.plannedCycles.toLong))
-          expected += redirect - hold
-        }
+      private val seen                                        = mutable.ArrayBuffer.empty[ProfileStream.Issue]
+      override def issue(issue: ProfileStream.Issue): Unit    = seen += issue
+      override def branch(taken: Boolean, target: Long): Unit = branches += ((taken, seen.last))
     })
-    assert(taken > 0)
-    assertEquals(withRedirect.counters.cycles - without.counters.cycles, expected)
+    val expected = branches.collect {
+      case (true, issue) =>
+        val hold = Option
+          .when(issue.begins)(stream.instructions(issue.instruction).schedule)
+          .flatten
+          .fold(1L)(schedule => math.max(1L, schedule.plannedCycles.toLong))
+        redirect - hold
+    }
+    assert(expected.nonEmpty)
+    assertEquals(withRedirect.counters.cycles - without.counters.cycles, expected.sum)
   }
 }

@@ -18,9 +18,9 @@ class ProfileSuite extends Suite {
   private case class Step(lane: Int, kind: AsyncKind, target: Long, bytes: Long) derives CanEqual
 
   private class Collector extends ProfileStream.Visitor {
-    val accesses: mutable.ArrayBuffer[Seen]              = mutable.ArrayBuffer.empty
-    val issues: mutable.ArrayBuffer[ProfileStream.Issue] = mutable.ArrayBuffer.empty
-    val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
+    val accesses: mutable.ArrayBuffer[Seen]                 = mutable.ArrayBuffer.empty
+    val issues: mutable.ArrayBuffer[ProfileStream.Issue]    = mutable.ArrayBuffer.empty
+    val steps: mutable.ArrayBuffer[Step]                    = mutable.ArrayBuffer.empty
     val branches: mutable.ArrayBuffer[ProfileStream.Branch] = mutable.ArrayBuffer.empty
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue

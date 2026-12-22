@@ -316,7 +316,7 @@ class ProfileStream private (
         (header & 0xfL) == ScalarAccessTag
       )
     case BranchTag => visitor.branch((header & TakenBit) != 0L, records(at + 1))
-    case AsyncTag =>
+    case AsyncTag  =>
       visitor.asynchronous(
         ((header >>> 9) & 0x7fffffL).toInt.unsafe,
         asyncs(((header >>> 4) & 0x1fL).toInt),

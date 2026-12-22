@@ -18,13 +18,13 @@ class ProfileSuite extends Suite {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class Facts extends ProfileStream.Visitor {
-    var instructions: Vec[ProfileStream.Instruction]                            = Vec.empty
-    val issues: mutable.ArrayBuffer[(text: String, issue: ProfileStream.Issue)] = mutable.ArrayBuffer.empty
-    val accesses: mutable.ArrayBuffer[(text: String, access: Access)]           = mutable.ArrayBuffer.empty
-    val asyncs: mutable.ArrayBuffer[(text: String, step: Async)]                = mutable.ArrayBuffer.empty
+    var instructions: Vec[ProfileStream.Instruction]                                = Vec.empty
+    val issues: mutable.ArrayBuffer[(text: String, issue: ProfileStream.Issue)]     = mutable.ArrayBuffer.empty
+    val accesses: mutable.ArrayBuffer[(text: String, access: Access)]               = mutable.ArrayBuffer.empty
+    val asyncs: mutable.ArrayBuffer[(text: String, step: Async)]                    = mutable.ArrayBuffer.empty
     val branches: mutable.ArrayBuffer[(text: String, branch: ProfileStream.Branch)] =
       mutable.ArrayBuffer.empty
-    private var current                                                         = ""
+    private var current = ""
 
     override def issue(issue: ProfileStream.Issue): Unit = {
       current = instructions(issue.instruction.raw).text
@@ -303,10 +303,10 @@ class ProfileSuite extends Suite {
         |OpBranch %merge
         |%merge = OpLabel""".stripMargin
     )
-    val memory = RegionMemory()
-    val in     = memory.allocate(4L)
-    val out    = memory.allocate(4L)
-    val facts  = record(module, "branching", memory, Vec(buffer(in), buffer(out)), Group)
+    val memory      = RegionMemory()
+    val in          = memory.allocate(4L)
+    val out         = memory.allocate(4L)
+    val facts       = record(module, "branching", memory, Vec(buffer(in), buffer(out)), Group)
     val conditional = facts.branches.toVector.collect {
       case (text, branch) if text.contains("OpBranchConditional") => branch
     }
