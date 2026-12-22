@@ -483,7 +483,7 @@ object RewriteSearch {
             if (iteration == 0) config.proposal.ranked(pool :+ deleted)(feature(current.sequence))
             else if (pool.isEmpty) Vec.empty[Moves.Candidate[I]]
             else Vec(config.proposal.draw(pool, random)(feature(current.sequence)))
-          val offered    = current.copy(proposed = current.proposed + pool.size)
+          val offered = current.copy(proposed = current.proposed + pool.size)
           walk(iteration + 1, considered.foldLeft(offered)(visit(current.sequence)))
         }
 

@@ -4,9 +4,9 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import scala.util.Random
 
-/** A proposal distribution over one-move candidates, fitted on the trials of earlier searches: each move and the
-  * opcode it acts on is weighed by how often such candidates were proved with a gain, smoothed towards the rate of the
-  * move and that towards the rate of all moves, so a feature never seen keeps the weight of its move.
+/** A proposal distribution over one-move candidates, fitted on the trials of earlier searches: each move and the opcode
+  * it acts on is weighed by how often such candidates were proved with a gain, smoothed towards the rate of the move
+  * and that towards the rate of all moves, so a feature never seen keeps the weight of its move.
   */
 final case class RewriteProposal(counts: Map[(String, String), RewriteProposal.Count]) {
   import RewriteProposal.*

@@ -97,7 +97,7 @@ object RewriteSearchRunner {
       limit = defaults.limit,
       proposal = proposal
     )
-    val trace = options.get("--trace").map(out => Files.newBufferedWriter(Path.of(out)))
+    val trace   = options.get("--trace").map(out => Files.newBufferedWriter(Path.of(out)))
     val file    = Path.of(path)
     val image   = Vec.unsafeWrapArray(Files.readAllBytes(file))
     val label   = file.getFileName.toString.takeWhile(_ != '.')
