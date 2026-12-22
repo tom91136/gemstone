@@ -91,6 +91,7 @@ private object VectorFloatStaged {
             clamp = mix.clamp,
             high = mix.high,
             fused = mix.fused,
+            bfloat = mix.bfloat,
             a = a,
             b = b,
             c = c,
@@ -108,6 +109,7 @@ private object VectorFloatStaged {
             absolute = mix.absolute,
             clamp = mix.clamp,
             fused = mix.fused,
+            bfloat = mix.bfloat,
             a = a,
             b = b,
             c = c

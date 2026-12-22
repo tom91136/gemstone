@@ -4025,12 +4025,16 @@ private object VMCompiler {
     val negateLow       = machine(EncodingField.NEG).toInt
     val negateHigh      = machine(EncodingField.NEG_HI).toInt
     val clamp           = machine.isSet(EncodingField.CLAMP)
+    val bfloat          = opcode == VFmaMixF32Bf16 || opcode == VFmaMixhiBf16 || opcode == VFmaMixloBf16
     def operand(field: EncodingField) = operandSource(machine, field, machine.literal, target)
       .leftMap[NonEmpty[String]](error => s"$error in $opcode")
     // A mixed-precision source that OP_SEL_HI converts from f16 reads an inline float constant as binary16.
     def mixSource(source: InstructionSource, index: Int): InstructionSource = source match {
       case InstructionSource.Floating(value) if (opSelectionHigh & (1 << index)) != 0 =>
-        InstructionSource.Constant(Bits.low16(IEEE754.floatToBinary16(value.toFloat).toLong).toLong)
+        InstructionSource.Constant(
+          if (bfloat) (IEEE754.floatToBinary32(value.toFloat).raw >>> 16)
+          else Bits.low16(IEEE754.floatToBinary16(value.toFloat).toLong).toLong
+        )
       case other => other
     }
     val routes = DppRoutedOpcodes(opcode)
@@ -4139,6 +4143,35 @@ private object VMCompiler {
             absolute = negateHigh,
             clamp = clamp,
             fused = opcode == VFmaMixF32
+          ))
+        case VFmaMixloBf16 | VFmaMixhiBf16 =>
+          Right(Instruction.VFmaMixF16(
+            dest = destination,
+            srcA = mixSource(srcA, 0),
+            srcB = mixSource(srcB, 1),
+            srcC = mixSource(srcC, 2),
+            opSelection = opSelection,
+            opSelectionHi = opSelectionHigh,
+            negate = negateLow,
+            absolute = negateHigh,
+            clamp = clamp,
+            high = opcode == VFmaMixhiBf16,
+            fused = true,
+            bfloat = true
+          ))
+        case VFmaMixF32Bf16 =>
+          Right(Instruction.VFmaMixF32(
+            dest = destination,
+            srcA = mixSource(srcA, 0),
+            srcB = mixSource(srcB, 1),
+            srcC = mixSource(srcC, 2),
+            opSelection = opSelection,
+            opSelectionHi = opSelectionHigh,
+            negate = negateLow,
+            absolute = negateHigh,
+            clamp = clamp,
+            fused = true,
+            bfloat = true
           ))
         case VDot4U32U8 if !clamp =>
           Right(Instruction.VDot4U32U8(

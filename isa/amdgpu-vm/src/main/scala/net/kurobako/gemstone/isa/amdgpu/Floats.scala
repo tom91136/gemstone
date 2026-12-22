@@ -617,6 +617,35 @@ private[isa] object Floats {
     )
   )
 
+  /** A binary32 NaN as the bfloat16 NaN it narrows to. */
+  private def bfloatNaN(bits: Long): Long = (bits >>> 16) | 0x40L
+
+  /** V_FMA_MIX into bfloat16: the binary32 operands' fused multiply-add, rounded once. */
+  def fmaMixBFloat16(a: Float32, b: Float32, c: Float32): UInt[16] = fromRaw[UInt[16]](
+    if (IEEE754.isNaN(a.bits.raw, 32)) bfloatNaN(quieted(a.bits.raw, 32))
+    else if (IEEE754.isNaN(b.bits.raw, 32)) bfloatNaN(quieted(b.bits.raw, 32))
+    else if (invalidProduct(a.bits.raw, b.bits.raw, 32)) bfloatNaN(defaultNaN(32))
+    else if (IEEE754.isNaN(c.bits.raw, 32)) bfloatNaN(quieted(c.bits.raw, 32))
+    else
+      Minifloat.BFloat16.fromDouble(
+        IEEE754.oddSum(a.toDouble * b.toDouble, c.toDouble),
+        IEEE754.Rounding.NearestEven,
+        saturate = false
+      )
+  )
+
+  /** V_MAD_MIX into bfloat16: a rounded binary32 product plus the addend, rounded once. */
+  def madMixBFloat16(product: Float32, addend: Float32): UInt[16] = fromRaw[UInt[16]](
+    if (IEEE754.isNaN(product.bits.raw, 32)) bfloatNaN(quieted(product.bits.raw, 32))
+    else if (IEEE754.isNaN(addend.bits.raw, 32)) bfloatNaN(quieted(addend.bits.raw, 32))
+    else
+      Minifloat.BFloat16.fromDouble(
+        IEEE754.oddSum(product.toDouble, addend.toDouble),
+        IEEE754.Rounding.NearestEven,
+        saturate = false
+      )
+  )
+
   /** VOP3 OMOD scaling by `factor` with denormals flushed. */
   @targetName("omodF16")
   def omod(value: Float16, factor: Double in (0.5, 2.0, 4.0)): Float16 =

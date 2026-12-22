@@ -1232,34 +1232,31 @@ private object FloatSemantics {
         clamp: Boolean,
         high: Boolean,
         fused: Boolean,
+        bfloat: Boolean,
         a: V,
         b: V,
         c: V,
         d: V
-    ): V =
-      algebra.mergeHalf(
-        d,
-        algebra.saturated(
-          clamp,
-          if (fused)
-            algebra.primitive(
-              algebra.mixed(a, 0, selection, selectionHigh, negate, absolute),
-              algebra.mixed(b, 1, selection, selectionHigh, negate, absolute),
-              algebra.mixed(c, 2, selection, selectionHigh, negate, absolute)
-            )(Floats.fmaMixF16)
-          else
-            algebra.primitive(
-              algebra.multiplySingle(
-                algebra.mixed(a, 0, selection, selectionHigh, negate, absolute),
-                algebra.mixed(b, 1, selection, selectionHigh, negate, absolute),
-                algebra.literal(0L)
-              ),
-              algebra.mixed(c, 2, selection, selectionHigh, negate, absolute)
-            )(Floats.madMixF16),
-          16
-        ),
-        high
-      )
+    ): V = {
+      val x      = algebra.mixed(a, 0, selection, selectionHigh, negate, absolute, bfloat)
+      val y      = algebra.mixed(b, 1, selection, selectionHigh, negate, absolute, bfloat)
+      val z      = algebra.mixed(c, 2, selection, selectionHigh, negate, absolute, bfloat)
+      val result =
+        if (fused)
+          if (bfloat) algebra.primitive(x, y, z)(Floats.fmaMixBFloat16)
+          else algebra.primitive(x, y, z)(Floats.fmaMixF16)
+        else if (bfloat)
+          algebra.primitive(
+            algebra.multiplySingle(x, y, algebra.literal(0L)),
+            z
+          )(Floats.madMixBFloat16)
+        else
+          algebra.primitive(
+            algebra.multiplySingle(x, y, algebra.literal(0L)),
+            z
+          )(Floats.madMixF16)
+      algebra.mergeHalf(d, algebra.saturated(clamp, result, 16), high)
+    }
 
     /** V_FMA_MIX_F32 and V_MAD_MIX_F32, with operands as [[mixedHalf]] reads them. */
     inline def mixedSingle(
@@ -1269,6 +1266,7 @@ private object FloatSemantics {
         absolute: Int,
         clamp: Boolean,
         fused: Boolean,
+        bfloat: Boolean,
         a: V,
         b: V,
         c: V
@@ -1277,20 +1275,20 @@ private object FloatSemantics {
         clamp,
         if (fused)
           algebra.fusedMultiplyAdd(
-            algebra.mixed(a, 0, selection, selectionHigh, negate, absolute),
-            algebra.mixed(b, 1, selection, selectionHigh, negate, absolute),
-            algebra.mixed(c, 2, selection, selectionHigh, negate, absolute),
+            algebra.mixed(a, 0, selection, selectionHigh, negate, absolute, bfloat),
+            algebra.mixed(b, 1, selection, selectionHigh, negate, absolute, bfloat),
+            algebra.mixed(c, 2, selection, selectionHigh, negate, absolute, bfloat),
             32,
             algebra.literal(0L)
           )
         else
           algebra.addSingle(
             algebra.multiplySingle(
-              algebra.mixed(a, 0, selection, selectionHigh, negate, absolute),
-              algebra.mixed(b, 1, selection, selectionHigh, negate, absolute),
+              algebra.mixed(a, 0, selection, selectionHigh, negate, absolute, bfloat),
+              algebra.mixed(b, 1, selection, selectionHigh, negate, absolute, bfloat),
               algebra.literal(0L)
             ),
-            algebra.mixed(c, 2, selection, selectionHigh, negate, absolute),
+            algebra.mixed(c, 2, selection, selectionHigh, negate, absolute, bfloat),
             algebra.literal(0L)
           ),
         32
@@ -1303,11 +1301,13 @@ private object FloatSemantics {
         selection: Int,
         selectionHigh: Int,
         negate: Int,
-        absolute: Int
+        absolute: Int,
+        bfloat: Boolean
     ): V = {
       val converted =
         if ((selectionHigh & (1 << index)) != 0)
-          algebra.halfToSingle(if ((selection & (1 << index)) != 0) algebra.high16(value) else value)
+          if (bfloat) algebra.bfloat16(if ((selection & (1 << index)) != 0) algebra.high16(value) else value)
+          else algebra.halfToSingle(if ((selection & (1 << index)) != 0) algebra.high16(value) else value)
         else algebra.truncate(value, 32)
       val magnitude =
         if ((absolute & (1 << index)) != 0) algebra.and(converted, algebra.literal(0x7fffffffL)) else converted

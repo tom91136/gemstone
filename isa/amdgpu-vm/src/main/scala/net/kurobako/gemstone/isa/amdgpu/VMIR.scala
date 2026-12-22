@@ -1204,7 +1204,7 @@ private object VMIR {
       *
       * `opSelectionHi` selects which inputs are converted from f16; for those inputs `opSelection` selects the low or
       * high half of the source VGPR. The source modifier bit convention is the FP16 input convention, where bit 0 is
-      * negate and bit 1 is absolute (rather than packed neg_hi).
+      * negate and bit 1 is absolute (rather than packed neg_hi). `bfloat` makes the converted halves bfloat16.
       */
     case VFmaMixF16(
         dest: VectorRegisterIndex,
@@ -1217,7 +1217,8 @@ private object VMIR {
         absolute: Int,
         clamp: Boolean,
         high: Boolean,
-        fused: Boolean = true
+        fused: Boolean = true,
+        bfloat: Boolean = false
     )
 
     /** FMA with mixed f32/f16 inputs and an f32 result; the unfused V_MAD_MIX rounds the product first. */
@@ -1231,7 +1232,8 @@ private object VMIR {
         negate: Int,
         absolute: Int,
         clamp: Boolean,
-        fused: Boolean = true
+        fused: Boolean = true,
+        bfloat: Boolean = false
     )
     case VAddCarry(
         dest: VectorRegisterIndex,
