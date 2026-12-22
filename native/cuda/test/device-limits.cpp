@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -1644,8 +1645,102 @@ TEST_CASE("CUDA tools register ops report Ampere floorsweep masks matching topol
   CHECK(regOps(&contextRequest) == CUDA_ERROR_NOT_SUPPORTED);
 }
 
-TEST_CASE("CUDA tools register ops refuse non-Ampere targets", "[cuda][limits]") {
-  const auto *const arch = GENERATE("sm_75", "sm_89", "sm_90");
+TEST_CASE("CUDA tools register ops report Turing scalability and floorsweep registers matching topology and memory partitions",
+          "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 2080");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  struct ToolsRegisterOp {
+    uint8_t operation = 0;
+    uint8_t space = 0;
+    uint8_t status = 0x55;
+    uint8_t flags = 0;
+    uint32_t groupMask = 0;
+    uint32_t subGroupMask = 0;
+    uint32_t offset = 0;
+    uint32_t valueHi = 0x55555555;
+    uint32_t valueLo = 0x55555555;
+    uint32_t andNMaskHi = 0;
+    uint32_t andNMaskLo = 0;
+  };
+  static_assert(sizeof(ToolsRegisterOp) == 32);
+  struct ToolsRegisterOpsRequest {
+    uint64_t size = 0x20;
+    uint64_t object = 0;
+    ToolsRegisterOp *ops = nullptr;
+    uint64_t count = 0;
+  };
+  const auto regOps = toolsSlot<CUresult (*)(void *)>(interface, 6);
+  const uint64_t handle = toolsHandle(interface);
+
+  const auto read = [&](uint32_t offset) {
+    ToolsRegisterOp op{.offset = offset};
+    ToolsRegisterOpsRequest request{.object = handle, .ops = &op, .count = 1};
+    REQUIRE(regOps(&request) == CUDA_SUCCESS);
+    CHECK(op.status == 0);
+    CHECK(op.valueHi == 0);
+    return op.valueLo;
+  };
+
+  const uint32_t gpcCount = toolsTopology(interface, 1).unit;
+  REQUIRE(gpcCount == 4);
+  uint32_t tpcWidth = 0;
+  uint32_t pesWidth = 0;
+  for (uint32_t gpc = 0; gpc < gpcCount; ++gpc) {
+    tpcWidth = std::max(tpcWidth, static_cast<uint32_t>(std::bit_width(toolsTopology(interface, 3, gpc).value)));
+    pesWidth = std::max(pesWidth, static_cast<uint32_t>(std::bit_width(toolsTopology(interface, 4, gpc).value)));
+  }
+  const uint32_t fbpMask = toolsTopology(interface, 1, 0, 58).unit;
+  const uint32_t fbpCount = static_cast<uint32_t>(std::popcount(fbpMask));
+  REQUIRE(fbpCount == 4);
+
+  CHECK(read(0x22430) == gpcCount);
+  CHECK(read(0x22434) == tpcWidth);
+  CHECK(read(0x22438) == fbpCount);
+  CHECK(read(0x2243c) == fbpCount);
+  CHECK(read(0x22460) == pesWidth);
+
+  CHECK(read(0x21c1c) == ~((uint32_t{1} << gpcCount) - 1));
+  for (uint32_t gpc = 0; gpc < gpcCount; ++gpc) {
+    CAPTURE(gpc);
+    CHECK(read(0x21c38 + (4 * gpc)) == ~toolsTopology(interface, 3, gpc).value);
+    CHECK(read(0x21dbc + (4 * gpc)) == ~toolsTopology(interface, 4, gpc).value);
+  }
+  CHECK(read(0x21c38 + (4 * gpcCount)) == ~uint32_t{0});
+  CHECK(read(0x21dbc + (4 * gpcCount)) == ~uint32_t{0});
+
+  CHECK(read(0x21c14) == ~fbpMask);
+  CHECK(read(0x21d38) == ~fbpMask);
+  for (uint32_t fbp = 0; fbp < fbpCount; ++fbp) {
+    CAPTURE(fbp);
+    CHECK(read(0x21d70 + (4 * fbp)) == ~toolsTopology(interface, 2, fbp, 58).value);
+  }
+  CHECK(read(0x21d70 + (4 * fbpCount)) == ~uint32_t{0});
+
+  ToolsRegisterOpsRequest empty{.object = handle};
+  CHECK(regOps(&empty) == CUDA_SUCCESS);
+  CHECK(regOps(nullptr) == CUDA_ERROR_INVALID_VALUE);
+  ToolsRegisterOp validOp{.offset = 0x22430};
+  ToolsRegisterOpsRequest small{.size = 16, .object = handle, .ops = &validOp, .count = 1};
+  CHECK(regOps(&small) == 5);
+  uint64_t forged = 0;
+  ToolsRegisterOpsRequest badHandle{.object = reinterpret_cast<uintptr_t>(&forged), .ops = &validOp, .count = 1};
+  CHECK(regOps(&badHandle) == 7);
+
+  for (const uint32_t unknownOffset : {0x22450U, 0x21db8U, 0x14002cU, 0x21c3aU, 0x820c1cU}) {
+    CAPTURE(unknownOffset);
+    ToolsRegisterOp op{.offset = unknownOffset};
+    ToolsRegisterOpsRequest request{.object = handle, .ops = &op, .count = 1};
+    CHECK(regOps(&request) == CUDA_ERROR_NOT_SUPPORTED);
+  }
+  ToolsRegisterOp writeOp{.operation = 1, .offset = 0x22430};
+  ToolsRegisterOpsRequest writeRequest{.object = handle, .ops = &writeOp, .count = 1};
+  CHECK(regOps(&writeRequest) == CUDA_ERROR_NOT_SUPPORTED);
+}
+
+TEST_CASE("CUDA tools register ops refuse targets without a register layout", "[cuda][limits]") {
+  const auto *const arch = GENERATE("sm_89", "sm_90");
   CAPTURE(arch);
   const gemstone_test::Environment target(gemstone::environment::TargetArch, arch);
   createContext();
