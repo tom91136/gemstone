@@ -2013,6 +2013,7 @@ private object VMCompiler {
           Right(Instruction.SCSelect(destination, src, InstructionSource.Scalar(destination), 64))
         case SGetpcB64 | SGetPcI64               => Right(Instruction.SGetPc(destination, offset))
         case SGetShaderCyclesU64                 => Right(Instruction.SReadClock(destination, Clock.Shader))
+        case SAddPcI64                           => Right(Instruction.AddPc(src, machine.size))
         case SSetGprIdxIdx                       => Right(Instruction.SGprIndex(Some(src), None, enable = false))
         case SAndn2WrexecB32 | SAndNot1WrexecB32 => Right(Instruction.SWriteExec(notExec = true, destination, src, 32))
         case SAndn2WrexecB64 | SAndNot1WrexecB64 => Right(Instruction.SWriteExec(notExec = true, destination, src, 64))

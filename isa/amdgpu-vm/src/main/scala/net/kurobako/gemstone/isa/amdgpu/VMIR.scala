@@ -869,6 +869,9 @@ private object VMIR {
     /** S_GET_WAVEID_IN_WORKGROUP: the wave's index among its workgroup's waves, in the order they were created. */
     case SReadWaveId(dest: ScalarRegisterIndex)
     case SSetPc(src: InstructionSource)
+
+    /** S_ADD_PC_I64: the PC after this `size`-byte instruction plus the signed offset of `src`. */
+    case AddPc(src: InstructionSource, size: Int)
     case SSwapPc(dest: ScalarRegisterIndex, src: InstructionSource)
 
     /** Save the current EXEC mask and update EXEC with a 32- or 64-bit mask. */

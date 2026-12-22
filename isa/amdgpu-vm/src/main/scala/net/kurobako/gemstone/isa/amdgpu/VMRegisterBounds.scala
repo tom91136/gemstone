@@ -42,6 +42,7 @@ private object VMRegisterBounds {
       case i: Instruction.SReadClock =>
         scalarSpan(i.dest, if (i.clock.writesPair) 2 else 1)
       case i: Instruction.SSetPc     => source(i.src)
+      case i: Instruction.AddPc      => source(i.src)
       case i: Instruction.SSwapPc    => scalarSpan(i.dest, 2) && source(i.src)
       case i: Instruction.SSaveExec  => scalarSpan(i.dest, i.width / 32) && source(i.src)
       case i: Instruction.SWriteExec => scalarSpan(i.dest, i.width / 32) && source(i.src)

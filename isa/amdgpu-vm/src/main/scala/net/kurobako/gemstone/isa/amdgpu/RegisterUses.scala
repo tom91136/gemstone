@@ -229,7 +229,7 @@ private object RegisterUses {
         Instruction.BarrierLeave.type | Instruction.Wait.type | Instruction.Sleep.type | Instruction.End.type |
         Instruction.Trap | Instruction.BarrierSignal | Instruction.BarrierInit | Instruction.BarrierJoin |
         Instruction.WaitCounts | Instruction.ForkIndirect | Instruction.ForkRelative | Instruction.Fork |
-        Instruction.Join | Instruction.SetVectorSkip
+        Instruction.Join | Instruction.SetVectorSkip | Instruction.AddPc
 
     def of(instruction: Instruction): Use = instruction match {
       case i: Scalar     => scalar(i)
@@ -571,6 +571,7 @@ private object RegisterUses {
     }
 
     private def control(instruction: Control): Use = instruction match {
+      case i: Instruction.AddPc => use(source(i.src, 2), Unused)
       case Instruction.BranchRelative(_, _) | Instruction.Branch(_, _) => NoUse
       case i: Instruction.SubvectorLoopRelative                        => use(scalar(i.state), scalar(i.state))
       case i: Instruction.SubvectorLoop                                => use(scalar(i.state), scalar(i.state))

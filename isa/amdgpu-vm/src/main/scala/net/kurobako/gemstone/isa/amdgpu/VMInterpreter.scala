@@ -2659,6 +2659,7 @@ private object VMInterpreter {
           _: Instruction.CacheInvalidate) =>
         stepState(state)
       case Instruction.SSetPc(src)                     => ScalarControl.setPc(this)(src)
+      case Instruction.AddPc(src, size)                => ScalarControl.addPc(Execute, this)(src, size)
       case Instruction.SSwapPc(dest, src)              => ScalarControl.swapPc(Execute, this)(dest, src)
       case load: Instruction.Load                      => stepMemory(load)
       case store: Instruction.Store                    => stepMemory(store)

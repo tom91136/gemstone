@@ -39,6 +39,14 @@ private object ScalarControl {
   inline def setPc[V, L, D, F[_]](inline machine: AmdGpuMachine[V, L, D, F])(target: InstructionSource): F[Int] =
     machine.jumpTo(machine.uniformPair(target))
 
+  inline def addPc[V, L, D, F[_]](inline algebra: Algebra[V], inline machine: AmdGpuMachine[V, L, D, F])(
+      src: InstructionSource,
+      size: Int
+  ): F[Int] =
+    machine.jumpTo(
+      algebra.add(algebra.add(machine.pc, algebra.literal(size.toLong)), machine.uniformPair(src))
+    )
+
   inline def swapPc[V, L, D, F[_]](inline algebra: Algebra[V], inline machine: AmdGpuMachine[V, L, D, F])(
       link: ScalarRegisterIndex,
       target: InstructionSource

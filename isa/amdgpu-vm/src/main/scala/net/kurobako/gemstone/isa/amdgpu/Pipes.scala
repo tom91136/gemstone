@@ -70,6 +70,7 @@ private object Pipes {
           Instruction.StoreLocal | Instruction.Image | Instruction.DSPermute | Instruction.DSBPermute |
           Instruction.DSSwizzle | Instruction.BranchRelative | Instruction.SubvectorLoopRelative |
           Instruction.SubvectorLoop | Instruction.CallRelative | Instruction.Call | Instruction.Halt |
+          Instruction.AddPc |
           Instruction.Branch | Instruction.BarrierSignal | Instruction.BarrierWait | Instruction.BarrierInit |
           Instruction.BarrierJoin | Instruction.WaitCounts | Instruction.Trap | Instruction.ForkIndirect |
           Instruction.ForkRelative | Instruction.Fork | Instruction.Join | Instruction.SetVectorSkip) => None
