@@ -438,6 +438,9 @@ class IntegerSemanticsSuite extends Suite {
       Bits.low16(IEEE754.floatToBinary16(if (clamp) references.clampF32(value) else value).toLong).toLong
     def float(bits: Long): Float = IEEE754.binary16ToFloat(Bits.low16(bits))
     def unit(bits: Long): Long   = references.clampF16(bits, clamp)
+    def bfloat16Value(value: Long): Double =
+      java.lang.Float.intBitsToFloat((Bits.low16(value).toInt) << 16).toDouble
+    def bfloat16(value: Double): Long = IEEE754.doubleToBfloat16(value).toLong
     operation match {
       case VectorPackedBinaryOperation.AddU16              => unsigned(a + b)
       case VectorPackedBinaryOperation.AddI16              => signed(signed16(a) + signed16(b))
@@ -459,6 +462,12 @@ class IntegerSemanticsSuite extends Suite {
       case VectorPackedBinaryOperation.ShiftLeft16            => Bits.low16(b << (a.toInt & 15)).toLong
       case VectorPackedBinaryOperation.ShiftRight16           => Bits.low16(b >>> (a.toInt & 15)).toLong
       case VectorPackedBinaryOperation.ShiftRightArithmetic16 => Bits.low16(signed16(b) >> (a.toInt & 15)).toLong
+      case VectorPackedBinaryOperation.AddBF16      => bfloat16(bfloat16Value(a) + bfloat16Value(b))
+      case VectorPackedBinaryOperation.MultiplyBF16 => bfloat16(bfloat16Value(a) * bfloat16Value(b))
+      case VectorPackedBinaryOperation.MaximumBF16  =>
+        IEEE754.maxNum(Bits.low16(a).toLong << 16, Bits.low16(b).toLong << 16, 32) >>> 16
+      case VectorPackedBinaryOperation.MinimumBF16 =>
+        IEEE754.minNum(Bits.low16(a).toLong << 16, Bits.low16(b).toLong << 16, 32) >>> 16
     }
   }
 
@@ -473,7 +482,8 @@ class IntegerSemanticsSuite extends Suite {
       val sinks     = Values(a, b)
       val staged    = IntegerSemantics.vectorPacked(Execute, Values.packed(operation, clamp))(sinks)._1
       val reference = packedReference(operation, a, b, clamp)
-      if (!(IEEE754.isNaN(staged, 16) && IEEE754.isNaN(reference, 16) && operation.toString.endsWith("F16")))
+      if (!(IEEE754.isNaN(staged, 16) && IEEE754.isNaN(reference, 16) &&
+        (operation.toString.endsWith("F16") || operation.toString.endsWith("BF16"))))
         assertEquals(staged, reference, s"$operation clamp=$clamp a=$a b=$b")
     }
   }

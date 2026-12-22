@@ -480,10 +480,16 @@ private object VMIR {
     case AddU16, AddI16, AddF16, MultiplyLowU16, MultiplyF16, MaximumF16, MinimumF16
     case MaximumI16, MaximumU16, MinimumI16, MinimumU16, SubtractI16, SubtractU16
     case ShiftLeft16, ShiftRight16, ShiftRightArithmetic16, MaximumPropagateF16, MinimumPropagateF16
+    case AddBF16, MultiplyBF16, MaximumBF16, MinimumBF16
+
+    def isBf16: Boolean = this match {
+      case AddBF16 | MultiplyBF16 | MaximumBF16 | MinimumBF16 => true
+      case _                                                 => false
+    }
   }
 
   enum PackedTernaryOperation derives CanEqual {
-    case FusedMultiplyAddF16, MultiplyAddU16, MultiplyAddI16, Maximum3PropagateF16, Minimum3PropagateF16
+    case FusedMultiplyAddF16, FusedMultiplyAddBF16, MultiplyAddU16, MultiplyAddI16, Maximum3PropagateF16, Minimum3PropagateF16
     case Maximum3F16, Minimum3F16, Maximum3I16, Maximum3U16, Minimum3I16, Minimum3U16
     case AddMaximumI16, AddMaximumU16, AddMinimumI16, AddMinimumU16
   }

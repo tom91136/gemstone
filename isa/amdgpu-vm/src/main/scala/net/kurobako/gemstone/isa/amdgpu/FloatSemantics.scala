@@ -1209,6 +1209,12 @@ private object FloatSemantics {
         sinks.packedHalf(instruction)((a, b, c) =>
           algebra.packedHalfFusedMultiplyAdd(sinks.modeRegister, clamp, a, b, c)
         )
+      case PackedTernaryOperation.FusedMultiplyAddBF16 =>
+        sinks.packedHalf(instruction)((a, b, c) =>
+          algebra.primitive(a, b, c)(
+            Minifloats.bfloat16FusedMultiplyAdd(_: UInt[16], _: UInt[16], _: UInt[16])
+          )
+        )
       case PackedTernaryOperation.MultiplyAddU16 =>
         sinks.packedHalf(instruction)((a, b, c) =>
           algebra.packedInteger(algebra.add(algebra.multiply(a, b), c), clamp, signed = false)

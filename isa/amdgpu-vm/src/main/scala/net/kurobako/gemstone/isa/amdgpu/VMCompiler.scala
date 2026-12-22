@@ -590,6 +590,10 @@ private object VMCompiler {
       case VPkMinU16                => Some(VectorPackedBinaryOperation.MinimumU16)
       case VPkLshlrevB16            => Some(VectorPackedBinaryOperation.ShiftLeft16)
       case VPkAshrrevI16            => Some(VectorPackedBinaryOperation.ShiftRightArithmetic16)
+      case VPkAddBf16               => Some(VectorPackedBinaryOperation.AddBF16)
+      case VPkMulBf16               => Some(VectorPackedBinaryOperation.MultiplyBF16)
+      case VPkMaxNumBf16            => Some(VectorPackedBinaryOperation.MaximumBF16)
+      case VPkMinNumBf16            => Some(VectorPackedBinaryOperation.MinimumBF16)
       case _                        => None
     }
 
@@ -2129,7 +2133,8 @@ private object VMCompiler {
   /** The MODE bits a HWREG selector names, clipped to MODE's 32 bits, or None when it names another register. */
   // NEG_LO and NEG_HI negate binary16 halves; what they do to integer halves is unverified
   private def floatPacked(opcode: Opcode): Boolean = opcode match {
-    case VPkAddF16 | VPkMulF16 | VPkMaxF16 | VPkMinF16 | VPkMaxNumF16 | VPkMinNumF16 | VPkMinimumF16 | VPkMaximumF16 =>
+    case VPkAddF16 | VPkMulF16 | VPkMaxF16 | VPkMinF16 | VPkMaxNumF16 | VPkMinNumF16 | VPkMinimumF16 | VPkMaximumF16 |
+        VPkAddBf16 | VPkMulBf16 | VPkMaxNumBf16 | VPkMinNumBf16 =>
       true
     case _ => false
   }
@@ -4170,10 +4175,12 @@ private object VMCompiler {
             Instruction.VPackedMove32(destination, srcA, srcB, (opSelection & 1) != 0, (opSelection & 2) != 0),
             s"$opcode packed modifiers are not implemented"
           )
-        case VPkFmaF16 | VPkMadU16 | VPkMadI16 | VPkMinimum3F16 | VPkMaximum3F16 | VPkMin3NumF16 | VPkMax3NumF16 |
-            VPkMin3I16 | VPkMin3U16 | VPkMax3I16 | VPkMax3U16 | VPkAddMinI16 | VPkAddMinU16 | VPkAddMaxI16 |
-            VPkAddMaxU16 =>
-          Right(Instruction.VPackedTernary(
+        case VPkFmaF16 | VPkFmaBf16 | VPkMadU16 | VPkMadI16 | VPkMinimum3F16 | VPkMaximum3F16 | VPkMin3NumF16 |
+            VPkMax3NumF16 | VPkMin3I16 | VPkMin3U16 | VPkMax3I16 | VPkMax3U16 | VPkAddMinI16 | VPkAddMinU16 |
+            VPkAddMaxI16 | VPkAddMaxU16 =>
+          Either.cond[NonEmpty[String], Instruction](
+            !(clamp && opcode == VPkFmaBf16),
+            Instruction.VPackedTernary(
             dest = destination,
             srcA = srcA,
             srcB = srcB,
@@ -4194,13 +4201,16 @@ private object VMCompiler {
               case VPkMin3U16     => PackedTernaryOperation.Minimum3U16
               case VPkMax3I16     => PackedTernaryOperation.Maximum3I16
               case VPkMax3U16     => PackedTernaryOperation.Maximum3U16
+              case VPkFmaBf16     => PackedTernaryOperation.FusedMultiplyAddBF16
               case VPkAddMinI16   => PackedTernaryOperation.AddMinimumI16
               case VPkAddMinU16   => PackedTernaryOperation.AddMinimumU16
               case VPkAddMaxI16   => PackedTernaryOperation.AddMaximumI16
               case VPkAddMaxU16   => PackedTernaryOperation.AddMaximumU16
               case _              => PackedTernaryOperation.FusedMultiplyAddF16
             }
-          ))
+            ),
+            s"$opcode clamp modifier is not implemented"
+          )
         case VFmaMixloF16 | VFmaMixhiF16 | VMadMixloF16 | VMadMixhiF16 =>
           Right(Instruction.VFmaMixF16(
             dest = destination,
@@ -4316,7 +4326,8 @@ private object VMCompiler {
           )
         case packed @ (
               VPkAddU16 | VPkAddI16 | VPkAddF16 | VPkMulLoU16 | VPkMulF16 | VPkMaxF16 | VPkMinF16 | VPkMaxNumF16 |
-              VPkMinNumF16 | VPkMaxI16 | VPkMinimumF16 | VPkMaximumF16 |
+              VPkMinNumF16 | VPkMaxI16 | VPkMinimumF16 | VPkMaximumF16 | VPkAddBf16 | VPkMulBf16 | VPkMaxNumBf16 |
+              VPkMinNumBf16 |
               VPkMaxU16 | VPkMinI16 | VPkMinU16 | VPkSubI16 | VPkSubU16 | VPkLshlrevB16 | VPkLshrrevB16 | VPkAshrrevI16
             ) =>
           for {
@@ -4328,6 +4339,12 @@ private object VMCompiler {
               )
             packedOperation <- vectorPackedBinaryOperation(packed)
               .toRight[NonEmpty[String]](s"$packed VOP3P execution is not implemented")
+            _ <-
+              Either.cond[NonEmpty[String], Unit](
+                !(clamp && packedOperation.isBf16),
+                (),
+                s"$packed clamp modifier is not implemented"
+              )
           } yield Instruction.VPackedBinary(
             operation = packedOperation,
             dest = destination,

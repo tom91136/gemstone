@@ -896,6 +896,22 @@ private object IntegerSemantics {
         sinks.packedBinary(instruction)((a, b) => algebra.flushedHalf(sinks.modeRegister, clamp, a, b)(Floats.add))
       case VectorPackedBinaryOperation.MultiplyF16 =>
         sinks.packedBinary(instruction)((a, b) => algebra.flushedHalf(sinks.modeRegister, clamp, a, b)(Floats.mul))
+      case VectorPackedBinaryOperation.AddBF16 =>
+        sinks.packedBinary(instruction)((a, b) =>
+          algebra.primitive(a, b)(Minifloats.bfloat16Add(_: UInt[16], _: UInt[16]))
+        )
+      case VectorPackedBinaryOperation.MultiplyBF16 =>
+        sinks.packedBinary(instruction)((a, b) =>
+          algebra.primitive(a, b)(Minifloats.bfloat16Multiply(_: UInt[16], _: UInt[16]))
+        )
+      case VectorPackedBinaryOperation.MaximumBF16 =>
+        sinks.packedBinary(instruction)((a, b) =>
+          algebra.primitive(a, b)(Minifloats.bfloat16MaximumNumber(_: UInt[16], _: UInt[16]))
+        )
+      case VectorPackedBinaryOperation.MinimumBF16 =>
+        sinks.packedBinary(instruction)((a, b) =>
+          algebra.primitive(a, b)(Minifloats.bfloat16MinimumNumber(_: UInt[16], _: UInt[16]))
+        )
     }
   }
 

@@ -73,6 +73,33 @@ private[isa] object Minifloats {
     format.fromDouble(magnitude, if (beyond) IEEE754.Rounding.NearestEven else rounding, saturate)
   }
 
+  /** A bfloat16 code as the exact binary64 value of the bfloat16 it names. */
+  private def bfloat16Value(value: UInt[16]): Double = Minifloat.BFloat16.toDouble(bits(value))
+
+  // bfloat16 arithmetic rounds once to bfloat16 from a binary64 intermediate: a product of two 8-bit significands is
+  // exact there, and a sum is exact or far enough from a bfloat16 tie that binary64's rounding cannot change the
+  // bfloat16 result.
+
+  /** V_PK_ADD_BF16 on one half: the sum rounded to nearest even. */
+  def bfloat16Add(left: UInt[16], right: UInt[16]): UInt[16] =
+    fromRaw[UInt[16]](Minifloat.BFloat16.fromDouble(bfloat16Value(left) + bfloat16Value(right)))
+
+  /** V_PK_MUL_BF16 on one half. */
+  def bfloat16Multiply(left: UInt[16], right: UInt[16]): UInt[16] =
+    fromRaw[UInt[16]](Minifloat.BFloat16.fromDouble(bfloat16Value(left) * bfloat16Value(right)))
+
+  /** V_PK_FMA_BF16 on one half: the product and addend summed before the single rounding. */
+  def bfloat16FusedMultiplyAdd(a: UInt[16], b: UInt[16], c: UInt[16]): UInt[16] =
+    fromRaw[UInt[16]](Minifloat.BFloat16.fromDouble(bfloat16Value(a) * bfloat16Value(b) + bfloat16Value(c)))
+
+  /** V_PK_MIN_NUM_BF16 on one half: IEEE minimumNumber of the two bfloat16 values, a NaN yielding the other. */
+  def bfloat16MinimumNumber(left: UInt[16], right: UInt[16]): UInt[16] =
+    fromRaw[UInt[16]](IEEE754.minNum(bits(left) << 16, bits(right) << 16, 32) >>> 16)
+
+  /** V_PK_MAX_NUM_BF16 on one half. */
+  def bfloat16MaximumNumber(left: UInt[16], right: UInt[16]): UInt[16] =
+    fromRaw[UInt[16]](IEEE754.maxNum(bits(left) << 16, bits(right) << 16, 32) >>> 16)
+
   /** V_CVT_PK_*8_F32: `a` and `b` rounded to nearest even into the low and high bytes of `old`'s low or high word. */
   def pack(a: Float32, b: Float32, old: UInt[32], mode: UInt[32], format: Minifloat, high: Boolean): UInt[32] = {
     val word = narrowed(bits(a), format, IEEE754.Rounding.NearestEven, mode) |
