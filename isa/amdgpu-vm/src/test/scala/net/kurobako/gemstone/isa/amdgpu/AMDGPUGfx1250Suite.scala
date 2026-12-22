@@ -420,7 +420,7 @@ class AMDGPUGfx1250Suite extends Suite {
     assertEquals(low("v_sin_bf16 v5.l, v2.l", 0L), 0L)
     assertEquals(low("v_cos_bf16 v5.l, v2.l", 0L), 0x3f80L)
     assertEquals(low("v_tanh_bf16 v5.l, v2.l", 0x3f80L), 0x3f43L)
-    assertEquals(low("v_tanh_f16 v5.l, v2.l", 0x3c00L), 0x3e18L)
+    assertEquals(low("v_tanh_f16 v5.l, v2.l", 0x3c00L), 0x3a18L)
     assertEquals(
       run("v_tanh_f32 v5, v2", Vec(0x3f800000L)),
       java.lang.Float.floatToRawIntBits(Math.tanh(1.0).toFloat).toLong
