@@ -2422,7 +2422,8 @@ private object VMCompiler {
     case Instruction.VClampResult(operation = inner)  => pairRouted(inner)
     case Instruction.VOutputModified(ignored = inner) => pairRouted(inner)
     case Instruction.VMove64(dest = _) | Instruction.VBinary64(dest = _) | Instruction.VMadF64(dest = _) |
-        Instruction.VShiftLeftAdd64(dest = _) => true
+        Instruction.VShiftLeftAdd64(dest = _) | Instruction.VDivScaleF64(dest = _) |
+        Instruction.VDivFmasF64(dest = _) | Instruction.VDivFixupF64(dest = _) => true
     case _ => false
   }
 
