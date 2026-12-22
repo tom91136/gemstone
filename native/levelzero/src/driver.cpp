@@ -221,11 +221,15 @@ AllocationRef retainAllocation(const void *pointer, size_t size) {
   if (!pointer) return {};
   const auto address = reinterpret_cast<uintptr_t>(pointer);
   std::scoped_lock const lock(allocationsMutex);
+  AllocationRef endpoint;
   for (const auto &[base, allocation] : allocations) {
     const auto start = reinterpret_cast<uintptr_t>(base);
-    if (address >= start && address - start <= allocation->size && size <= allocation->size - (address - start)) return allocation;
+    if (address < start || address - start > allocation->size) continue;
+    if (size > allocation->size - (address - start)) continue;
+    if (address - start < allocation->size) return allocation;
+    endpoint = allocation;
   }
-  return {};
+  return endpoint;
 }
 
 std::vector<AllocationRef> retainKernelAllocations(const Kernel &kernel) {
