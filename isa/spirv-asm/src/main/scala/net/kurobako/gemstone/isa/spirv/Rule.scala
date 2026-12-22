@@ -169,6 +169,7 @@ enum Predicate derives CanEqual {
   case ResultMember(index: Int, checks: Vec[TypeCheck])
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
   case ImageOfResult(imageIndex: Int)
+  case ImageTypeMatches(imageIndex: Int, depthMayDiffer: Boolean)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
   case IsConstant
   case Concrete
@@ -291,6 +292,9 @@ enum Predicate derives CanEqual {
       s"member $index of Result Type to be ${checks.map(_.describe).mkString(" and ")}"
     case ImageOfResult(imageIndex) =>
       s"an OpTypeSampledImage whose Image Type is the Result Type of operand $imageIndex"
+    case ImageTypeMatches(imageIndex, depthMayDiffer) =>
+      val depth = if (depthMayDiffer) " except Depth" else ""
+      s"an Image Type matching operand $imageIndex$depth"
     case Pointer(storageClasses, pointeeClasses) =>
       val storage =
         if (storageClasses.isEmpty) "pointer" else s"pointer of storage class ${storageClasses.mkString(" or ")}"

@@ -253,7 +253,7 @@ object RuleCheck {
       case image: Predicate.Image => imageHolds(image, denotedType(facts, instruction.operands(position)), facts)
       case predicate @ (Predicate.ImageCoordinate(_, _, _) | Predicate.ImageFormat(_) |
           Predicate.ResultComponentsOfImage(_) | Predicate.ComponentOfImage(_, _) |
-          Predicate.ImageOfResult(_)) =>
+          Predicate.ImageOfResult(_) | Predicate.ImageTypeMatches(_, _)) =>
         holdsImageOperand(predicate, instruction, position, facts)
       case Predicate.Pointer(storageClasses, pointeeClasses) =>
         pointerHolds(storageClasses, pointeeClasses, instruction, position, facts)
@@ -882,6 +882,18 @@ object RuleCheck {
             case SPIRVType.SampledImage(image) => truth(image == result)
             case _                             => Truth.Unknown
           }
+      case Predicate.ImageTypeMatches(imageIndex, depthMayDiffer) =>
+        val result = Operand.resultType(instruction)
+        val image  = Option(operandImage(facts, instruction, imageIndex))
+        facts.typeOf(result) match {
+          case SPIRVType.SampledImage(expected) =>
+            (facts.typeOf(expected), image) match {
+              case (sampled: SPIRVType.Image, Some(actual)) =>
+                truth(imageOperandsMatch(facts, sampled, actual, compareDepth = !depthMayDiffer))
+              case _ => Truth.Unknown
+            }
+          case _ => Truth.Unknown
+        }
       case _ => Truth.Unknown
     }
 
@@ -902,6 +914,20 @@ object RuleCheck {
 
   private def sameType(facts: ModuleFacts, left: Int, right: Int): Boolean =
     left < 0 || right < 0 || left == right || facts.typeOf(left) == facts.typeOf(right)
+
+  private def imageOperandsMatch(
+      facts: ModuleFacts,
+      expected: SPIRVType.Image,
+      actual: SPIRVType.Image,
+      compareDepth: Boolean
+  ): Boolean =
+    sameType(facts, expected.sampledType, actual.sampledType) &&
+      expected.dim == actual.dim &&
+      expected.arrayed == actual.arrayed &&
+      expected.ms == actual.ms &&
+      expected.sampled == actual.sampled &&
+      expected.format == actual.format &&
+      (!compareDepth || expected.depth == actual.depth)
 
   private def relationHolds(
       relation: TypeRelation,

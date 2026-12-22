@@ -141,6 +141,7 @@ object SPIRVRules {
     case ResultMember(index: Int, checks: Vector[TypeCheck])
     case ComponentOfImage(valueIndex: Int, imageIndex: Int)
     case ImageOfResult(imageIndex: Int)
+    case ImageTypeMatches(imageIndex: Int, depthMayDiffer: Boolean)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
     case IsConstant
     case Concrete

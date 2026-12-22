@@ -16,8 +16,10 @@ object SPIRVRulesL2GroupsImages {
       operand: String,
       predicate: Predicate,
       citation: Citation,
-      detail: String = ""
-  ): Rule = Rule(opcode, operand, predicate, citation, detail)
+      detail: String = "",
+      environments: Vector[String] = Vector.empty,
+      name: String = ""
+  ): Rule = Rule(opcode, operand, predicate, citation, detail, environments, name)
 
   private val boolValue      = Predicate.ValueOf(Vector(TypeClass.Bool))
   private val sameAsResult   = Predicate.SameAsResult
@@ -219,6 +221,28 @@ object SPIRVRulesL2GroupsImages {
       "Sampler",
       samplerValue,
       spec("OpSampledImage", "Sampler must be an object whose type is OpTypeSampler.")
+    ),
+    rule(
+      "OpSampledImage",
+      "Image",
+      Predicate.ImageTypeMatches(2, depthMayDiffer = true),
+      spec(
+        "OpSampledImage",
+        "If the client API does not ignore Depth, the Image Type operand of the Result Type must be the same as the type of Image. Otherwise, the type of Image and the Image Type operand of the Result Type must be two OpTypeImage with all operands matching each other except for Depth which can be different."
+      ),
+      environments = Vector("VulkanCompute", "VulkanGraphics"),
+      name = "OpSampledImage.ImageType.Vulkan"
+    ),
+    rule(
+      "OpSampledImage",
+      "Image",
+      Predicate.ImageTypeMatches(2, depthMayDiffer = false),
+      spec(
+        "OpSampledImage",
+        "If the client API does not ignore Depth, the Image Type operand of the Result Type must be the same as the type of Image. Otherwise, the type of Image and the Image Type operand of the Result Type must be two OpTypeImage with all operands matching each other except for Depth which can be different."
+      ),
+      environments = Vector("OpenCLCompute", "OpenCLLibrary"),
+      name = "OpSampledImage.ImageType.OpenCL"
     ),
     rule(
       "OpImage",

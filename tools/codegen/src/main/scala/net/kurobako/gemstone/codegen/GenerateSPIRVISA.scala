@@ -1492,6 +1492,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
       case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"
+      case SPIRVRules.Predicate.ImageTypeMatches(imageIndex, depthMayDiffer) =>
+        s"Predicate.ImageTypeMatches(imageIndex = $imageIndex, depthMayDiffer = $depthMayDiffer)"
       case SPIRVRules.Predicate.Pointer(storageClasses, pointeeClasses) =>
         val storage = storageClasses.map(name =>
           enumerants.getOrElse(name, throw IllegalArgumentException(s"StorageClass has no enumerant $name"))

@@ -2201,6 +2201,20 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, OpSampledImage: \"Sampler must be an object whose type is OpTypeSampler.\""
     ),
     Rule(
+      "OpSampledImage.ImageType.Vulkan",
+      Rule.Target.Operand("OpSampledImage", 2, "Image", OperandQuantifier.One),
+      Predicate.ImageTypeMatches(imageIndex = 2, depthMayDiffer = true),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "SPIR-V 1.6 rev 8, OpSampledImage: \"If the client API does not ignore Depth, the Image Type operand of the Result Type must be the same as the type of Image. Otherwise, the type of Image and the Image Type operand of the Result Type must be two OpTypeImage with all operands matching each other except for Depth which can be different.\""
+    ),
+    Rule(
+      "OpSampledImage.ImageType.OpenCL",
+      Rule.Target.Operand("OpSampledImage", 2, "Image", OperandQuantifier.One),
+      Predicate.ImageTypeMatches(imageIndex = 2, depthMayDiffer = false),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "SPIR-V 1.6 rev 8, OpSampledImage: \"If the client API does not ignore Depth, the Image Type operand of the Result Type must be the same as the type of Image. Otherwise, the type of Image and the Image Type operand of the Result Type must be two OpTypeImage with all operands matching each other except for Depth which can be different.\""
+    ),
+    Rule(
       "OpImage.IdResultType",
       Rule.Target.Operand("OpImage", 0, "IdResultType", OperandQuantifier.One),
       Predicate.TypeOf(Vec(TypeClass.Image)),
@@ -2269,7 +2283,10 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.SampledImage)),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
-    ),
+    )
+  )
+
+  private def images_1: Vec[Rule] = Vec(
     Rule(
       "OpImageSampleImplicitLod.SampledImage.Constraints",
       Rule.Target.Operand("OpImageSampleImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
@@ -2289,10 +2306,7 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
-    )
-  )
-
-  private def images_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpImageSampleImplicitLod.IdResultType.SampledType",
       Rule.Target.Operand("OpImageSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
@@ -2390,7 +2404,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"Result Type must be an integer type scalar or vector.\""
-    ),
+    )
+  )
+
+  private def images_2: Vec[Rule] = Vec(
     Rule(
       "OpImageQuerySizeLod.Image",
       Rule.Target.Operand("OpImageQuerySizeLod", 2, "Image", OperandQuantifier.One),
@@ -2404,10 +2421,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar.\""
-    )
-  )
-
-  private def images_2: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpImageQuerySizeLod.IdResultType.Components",
       Rule.Target.Operand("OpImageQuerySizeLod", 0, "IdResultType", OperandQuantifier.One),
