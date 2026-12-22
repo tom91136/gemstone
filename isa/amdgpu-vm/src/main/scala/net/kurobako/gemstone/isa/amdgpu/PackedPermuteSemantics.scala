@@ -40,7 +40,6 @@ private object PackedPermuteSemantics {
     )
     val crossing = algebra.or(
       algebra.shiftRightLogical(low, offset),
-      // offset is above 56 when the field crosses, so the shift stays below 64
       algebra.shiftLeft(high, algebra.subtract(algebra.literal(64L), offset))
     )
     algebra.select(
@@ -100,7 +99,6 @@ private object PackedPermuteSemantics {
       val lowBase = permute.highDwords
       val low     =
         if (permute.lowDwords == 2) joined(algebra, inputs(lowBase), inputs(lowBase + 1)) else inputs(lowBase)
-      // the 64-bit table entries of the 4-bit form split at bit 32, so its high operand fills the low half's top
       val tableLow                = if (permute.width == 4) joined(algebra, low, high) else low
       val tableHigh               = if (permute.width == 4) algebra.literal(0L) else high
       val indexBase               = lowBase + permute.lowDwords

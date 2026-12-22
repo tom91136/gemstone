@@ -76,10 +76,6 @@ private[isa] object Minifloats {
   /** A bfloat16 code as the exact binary64 value of the bfloat16 it names. */
   private def bfloat16Value(value: UInt[16]): Double = Minifloat.BFloat16.toDouble(bits(value))
 
-  // bfloat16 arithmetic rounds once to bfloat16 from a binary64 intermediate: a product of two 8-bit significands is
-  // exact there, and a sum is exact or far enough from a bfloat16 tie that binary64's rounding cannot change the
-  // bfloat16 result.
-
   /** V_PK_ADD_BF16 on one half: the sum rounded to nearest even. */
   def bfloat16Add(left: UInt[16], right: UInt[16]): UInt[16] =
     fromRaw[UInt[16]](Minifloat.BFloat16.fromDouble(bfloat16Value(left) + bfloat16Value(right)))

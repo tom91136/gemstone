@@ -2391,10 +2391,8 @@ private object VMCompiler {
       case SWaitXcnt          => Right(packedWait(immediate, (WaitCounter.X, 0, 6)))
       case SWaitAsynccnt      => Right(packedWait(immediate, (WaitCounter.Async, 0, 6)))
       case SWaitcntVscnt | SWaitcntDepctr | SDelayAlu | SWaitAlu => Right(Instruction.Wait)
-      // tensor operations complete when issued, every wave has all 256 VGPRs, and MWAIT is never set so the
-      // monitor sleep is skipped
-      case SWaitTensorcnt | SSetVgprMsb | SMonitorSleep => Right(Instruction.Wait)
-      case SDenormMode                                  =>
+      case SWaitTensorcnt | SSetVgprMsb | SMonitorSleep          => Right(Instruction.Wait)
+      case SDenormMode                                           =>
         Right(Instruction.SSetMode(ModeRegister.DenormalShift, 4, InstructionSource.Constant(immediate & 0xf)))
       case SRoundMode =>
         Right(Instruction.SSetMode(
