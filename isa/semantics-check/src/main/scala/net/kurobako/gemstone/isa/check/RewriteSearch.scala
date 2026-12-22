@@ -60,9 +60,9 @@ object RewriteSearch {
         s"${candidate.mkString("; ")} for ${original.mkString("; ")} ($reason)"
   }
 
-  /** A distinct candidate as the search first evaluated it: `bits` is absent where the differential filter refused it,
-    * `cost` where it was not costed, and `proved` holds the gain of a proved rewrite. `nanos` is the time of filtering
-    * and costing it.
+  /** A distinct candidate as the search first met it: `bits` is absent where the differential filter refused it, `cost`
+    * where it was not costed, and `proved` holds the gain of a proved rewrite. `nanos` is the time of filtering and
+    * costing it. A `skipped` candidate was ruled out by its cost floor before either ran.
     */
   case class Trial(
       move: String,
@@ -71,7 +71,8 @@ object RewriteSearch {
       bits: Option[Long],
       cost: Option[Either[String, Measure]],
       nanos: Long,
-      proved: Option[Double]
+      proved: Option[Double],
+      skipped: Boolean = false
   )
 
   case class Report(
@@ -87,7 +88,8 @@ object RewriteSearch {
       trials: Vec[Trial] = Vec.empty,
       proposed: Int = 0,
       accepted: Int = 0,
-      proving: Long = 0L
+      proving: Long = 0L,
+      flooring: Long = 0L
   )
 
   private enum Distance derives CanEqual {
@@ -256,14 +258,16 @@ object RewriteSearch {
       val costed = trials.filter(_.cost.exists(_.isRight))
       val spend  =
         s"[spend] $head proposed=${report.proposed} evaluated=${report.evaluated} distinct=${trials.size} " +
-          s"filtered=${trials.count(_.bits.isEmpty)} wrong=${trials.count(_.bits.exists(_ > 0L))} " +
+          s"filtered=${trials.count(trial => !trial.skipped && trial.bits.isEmpty)} " +
+          s"skipped=${trials.count(_.skipped)} wrong=${trials.count(_.bits.exists(_ > 0L))} " +
           s"costed=${costed.size} exact=${costed.count(_.bits.contains(0L))} proved=${report.rewrites.size} " +
           s"accepted=${report.accepted} " + f"search-ms=${trials.map(_.nanos).sum / 1e6}%.1f " +
-          f"proof-ms=${report.proving / 1e6}%.1f source=${report.before.source.kind}"
+          f"floor-ms=${report.flooring / 1e6}%.1f proof-ms=${report.proving / 1e6}%.1f source=${report.before.source.kind}"
       def or[A](value: Option[A])(text: A => String): String = value.fold("-")(text)
       spend +: trials.zipWithIndex.map { (trial, index) =>
         val measure = trial.cost.flatMap(_.toOption)
-        s"[trial] $head index=$index move=${trial.move} opcode=${trial.opcode} bits=${or(trial.bits)(_.toString)} " +
+        s"[trial] $head index=$index move=${trial.move} opcode=${trial.opcode} skipped=${trial.skipped} " +
+          s"bits=${or(trial.bits)(_.toString)} " +
           s"cycles=${or(measure)(m => f"${m.cycles}%.4f")} source=${or(measure)(_.source.kind)} " +
           s"proved=${or(trial.proved)(gain => f"$gain%.4f")} " + f"ms=${trial.nanos / 1e6}%.3f " +
           s"candidate=${trial.candidate.mkString("; ")}"
@@ -403,10 +407,11 @@ object RewriteSearch {
         distance: Long,
         evaluated: Int,
         accepted: Int,
-        proposed: Int
+        proposed: Int,
+        flooring: Long
     )
 
-    def run(priced: Costing[I]): Either[String, Report] = walked(floored(isa.text, original)(priced))
+    def run(priced: Costing[I]): Either[String, Report] = walked(priced)
 
     private def walked(cost: Costing[I]): Either[String, Report] = for {
       originalSteps <- isa.steps(original)
@@ -418,60 +423,103 @@ object RewriteSearch {
       val before  = Measure(whole.cycles, whole.source, whole.noise)
       val random  = Random(config.seed)
       val costs   = mutable.LinkedHashMap.empty[String, Either[String, AMDGPUBlockCost.Cost]]
+      val floors  = mutable.LinkedHashMap.empty[String, Either[String, AMDGPUBlockCost.Cost]]
       val seen    = mutable.LinkedHashMap.empty[String, (Vec[I], Long, AMDGPUBlockCost.Cost)]
       val trials  = mutable.LinkedHashMap.empty[String, Trial]
       val deleted = Moves.Candidate(Moves.Kind.Delete, Vec.empty[I], Vec.empty[RegisterUse])
+      val source  = isa.text(original)
 
       def feature(current: Vec[I])(candidate: Moves.Candidate[I]): (String, String) = {
         val move = candidate.kind.toString
         move -> RewriteProposal.opcode(move, isa.text(current), isa.text(candidate.instructions))
       }
 
+      def costOf(key: String, candidate: Vec[I]): Either[String, AMDGPUBlockCost.Cost] =
+        costs.getOrElseUpdate(key, cost(window, candidate))
+
+      /** The cost of the longest run of instructions `candidate` shares with the original window. Adding instructions
+        * cannot make a region cheaper, so this is a lower bound of the candidate's cost.
+        */
+      def floorOf(candidate: Vec[I]): Either[String, AMDGPUBlockCost.Cost] = {
+        val kept = BlockRegion.common(source, isa.text(candidate)).map((_, at) => candidate(at))
+        val key  = isa.text(kept).mkString("; ")
+        if (kept.size == candidate.size) costOf(key, candidate)
+        else floors.getOrElseUpdate(key, cost(window, kept))
+      }
+
+      def held(candidate: Vec[I], found: AMDGPUBlockCost.Cost): AMDGPUBlockCost.Cost =
+        floorOf(candidate).fold(
+          _ => found,
+          floor => if (floor.cycles > found.cycles) floor.copy(shift = found.shift) else found
+        )
+
+      /** Whether a candidate costed at least `floor` can still beat the original. A gain must beat the larger of the
+        * two noises, so beating the original's noise is necessary, and the floor bounds the candidate's cost.
+        */
+      def reachable(floor: AMDGPUBlockCost.Cost): Boolean =
+        before.cycles - floor.cycles > before.noise
+
       def visit(proposed: Vec[I])(walk: Walk, candidate: Moves.Candidate[I]): Walk = {
-        val key     = isa.text(candidate.instructions).mkString("; ")
-        val started = System.nanoTime()
-        val bits    = isa.steps(candidate.instructions).flatMap(right =>
-          distance(originalSteps, right, out) match {
-            case Distance.Bits(bits)   => Right(bits)
-            case Distance.Refused(why) => Left(why)
+        val key      = isa.text(candidate.instructions).mkString("; ")
+        val began    = System.nanoTime()
+        val floor    = floorOf(candidate.instructions)
+        val spent    = System.nanoTime() - began
+        val advanced =
+          if (floor.exists(lower => !reachable(lower))) {
+            if (!trials.contains(key)) {
+              val (move, opcode) = feature(proposed)(candidate)
+              trials.update(
+                key,
+                Trial(move, opcode, isa.text(candidate.instructions), None, None, 0L, None, skipped = true)
+              )
+            }
+            walk
+          } else {
+            val started = System.nanoTime()
+            val bits    = isa.steps(candidate.instructions).flatMap(right =>
+              distance(originalSteps, right, out) match {
+                case Distance.Bits(bits)   => Right(bits)
+                case Distance.Refused(why) => Left(why)
+              }
+            ).toOption
+            val priced = bits.map(_ => costOf(key, candidate.instructions).map(held(candidate.instructions, _)))
+            if (!trials.contains(key)) {
+              val (move, opcode) = feature(proposed)(candidate)
+              trials.update(
+                key,
+                Trial(
+                  move,
+                  opcode,
+                  isa.text(candidate.instructions),
+                  bits,
+                  priced.map(_.map(after => Measure(after.cycles, after.source, after.noise))),
+                  System.nanoTime() - started,
+                  None
+                )
+              )
+            }
+            val found = for {
+              bits  <- bits
+              after <- priced.flatMap(_.toOption)
+            } yield (bits, after)
+            found.fold(walk.copy(evaluated = walk.evaluated + 1)) { (bits, after) =>
+              if (!seen.contains(key)) seen.update(key, (candidate.instructions, bits, after))
+              val value    = bits.toDouble + after.cycles
+              val current  = walk.distance.toDouble + walk.cycles
+              val accepted = value <= current || random.nextDouble() < math.exp((current - value) / config.temperature)
+              if (accepted)
+                walk.copy(
+                  moves = walk.moves.from(candidate.instructions).getOrElse(walk.moves),
+                  sequence = candidate.instructions,
+                  cycles = after.cycles,
+                  distance = bits,
+                  evaluated = walk.evaluated + 1,
+                  accepted = walk.accepted + 1
+                )
+              else walk.copy(evaluated = walk.evaluated + 1)
+            }
           }
-        ).toOption
-        val priced = bits.map(_ => costs.getOrElseUpdate(key, cost(window, candidate.instructions)))
-        if (!trials.contains(key)) {
-          val (move, opcode) = feature(proposed)(candidate)
-          trials.update(
-            key,
-            Trial(
-              move,
-              opcode,
-              isa.text(candidate.instructions),
-              bits,
-              priced.map(_.map(after => Measure(after.cycles, after.source, after.noise))),
-              System.nanoTime() - started,
-              None
-            )
-          )
-        }
-        val found = for {
-          bits  <- bits
-          after <- priced.flatMap(_.toOption)
-        } yield (bits, after)
-        found.fold(walk.copy(evaluated = walk.evaluated + 1)) { (bits, after) =>
-          if (!seen.contains(key)) seen.update(key, (candidate.instructions, bits, after))
-          val value    = bits.toDouble + after.cycles
-          val current  = walk.distance.toDouble + walk.cycles
-          val accepted = value <= current || random.nextDouble() < math.exp((current - value) / config.temperature)
-          if (accepted)
-            walk.copy(
-              moves = walk.moves.from(candidate.instructions).getOrElse(walk.moves),
-              sequence = candidate.instructions,
-              cycles = after.cycles,
-              distance = bits,
-              evaluated = walk.evaluated + 1,
-              accepted = walk.accepted + 1
-            )
-          else walk.copy(evaluated = walk.evaluated + 1)
-        }
+        advanced.copy(flooring = walk.flooring + spent)
       }
 
       @tailrec
@@ -487,7 +535,7 @@ object RewriteSearch {
           walk(iteration + 1, considered.foldLeft(offered)(visit(current.sequence)))
         }
 
-      val start   = Walk(moves, original, before.cycles, 0L, 0, 0, 0)
+      val start   = Walk(moves, original, before.cycles, 0L, 0, 0, 0, 0L)
       val walked  = if (idle) visit(original)(start, deleted) else walk(0, start)
       val proving = System.nanoTime()
       val cheaper = seen.values.filter((_, bits, after) =>
@@ -535,11 +583,17 @@ object RewriteSearch {
         seen.values.count(_._2 > 0L),
         before,
         rewrites,
-        costs.collect { case (candidate, Left(reason)) => (candidate = candidate, reason = reason) }.toVec,
+        trials.toVec.flatMap { (key, trial) =>
+          trial.cost match {
+            case Some(Left(reason)) => Vec((candidate = key, reason = reason))
+            case _                  => Vec.empty
+          }
+        },
         trials.map((key, trial) => trial.copy(proved = proved.get(key))).toVec,
         walked.proposed,
         walked.accepted,
-        System.nanoTime() - proving
+        System.nanoTime() - proving,
+        walked.flooring
       )
     }
   }
