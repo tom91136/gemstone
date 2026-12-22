@@ -136,6 +136,9 @@ private object VMRegisterBounds {
       case Instruction.VDual(left, right) => pairs(left) && pairs(right)
       case i: Instruction.VQuadSad        =>
         span(i.dest, if (i.wide) 4 else 2) && source(i.srcA) && source(i.srcC, if (i.wide) 4 else 2)
+      case i: Instruction.VPermutePack =>
+        span(i.dest, i.permute.dwords) &&
+        source(i.high, i.permute.highDwords) && source(i.low, i.permute.lowDwords) && source(i.indices, 2)
       case i: Instruction.VOutputModified =>
         validate(i.ignored, waveSize).isRight && validate(i.applied, waveSize).isRight
       case i: Instruction.SStore =>

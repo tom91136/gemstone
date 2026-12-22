@@ -3338,6 +3338,18 @@ private object VMCompiler {
               boundControl = false
             ))
           case VPermlaneIdxGenB32 => Right(Instruction.VPermlaneIndexGen(destination, srcA, srcB))
+          case VPermPk16B4U4 | VPermPk16B6U4 | VPermPk16B8U4 =>
+            Right(Instruction.VPermutePack(
+              destination,
+              srcA,
+              srcB,
+              srcC,
+              opcode match {
+                case VPermPk16B4U4 => PackedPermute.B4U4
+                case VPermPk16B6U4 => PackedPermute.B6U4
+                case _             => PackedPermute.B8U4
+              }
+            ))
           case VFrexpMantF32 =>
             Right(Instruction.VConvert(VectorConvertOperation.FrexpMantissaF32, destination, srcA, modifiers, clamp))
           case VCvtF64F32 =>

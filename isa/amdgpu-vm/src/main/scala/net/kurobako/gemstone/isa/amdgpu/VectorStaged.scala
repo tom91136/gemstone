@@ -61,6 +61,8 @@ private object VectorStaged {
       )
     case Instruction.VMedia(operation, dest, srcA, srcB, srcC, modifiers) =>
       sinks.section(media(algebra, operation)(sinks, dest, srcA, srcB, srcC, modifiers))
+    case permute: Instruction.VPermutePack =>
+      sinks.section(PackedPermuteSemantics.permute(algebra, permute)(sinks))
     case Instruction.VQuadSad(dest, srcA, srcB, srcC, masked, false) =>
       sinks.section(
         sinks.pairShiftAdd(dest, srcA, srcB, srcC)((a, b, c) => algebra.quadSum(a, b, c, masked))

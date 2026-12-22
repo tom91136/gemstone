@@ -42,7 +42,7 @@ private object Pipes {
           Instruction.VDivFixupF64) => Some(Pipe.Fp64)
     case _: (Instruction.VBitOp3 | Instruction.VNot | Instruction.VBitReverse | Instruction.VBitFind |
           Instruction.VCndMask | Instruction.VMaskBitCount | Instruction.VBitCount | Instruction.VDot4U32U8 |
-          Instruction.VQuadSad |
+          Instruction.VQuadSad | Instruction.VPermutePack |
           Instruction.VAddCarry | Instruction.VSubCarry | Instruction.VSubReverseCarry | Instruction.VShiftLeft64 |
           Instruction.VShiftLeftAdd64 | Instruction.VShiftRight64 | Instruction.VShiftRightArithmetic64) =>
       Some(Pipe.Alu)

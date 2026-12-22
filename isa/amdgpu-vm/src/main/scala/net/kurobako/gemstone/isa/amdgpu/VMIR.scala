@@ -523,6 +523,22 @@ private object VMIR {
     case PackI16F32, PackU16F32
   }
 
+  /** The entry width of V_PERM_PK16_*_U4, whose 16-entry table spans two source operands and whose 16 nibble indices
+    * each select one entry into the destination.
+    */
+  enum PackedPermute(val width: Int in (4, 6, 8)) derives CanEqual {
+    case B4U4 extends PackedPermute(4)
+    case B6U4 extends PackedPermute(6)
+    case B8U4 extends PackedPermute(8)
+
+    /** The dwords the 16 entries fill: 16 times the width, in whole dwords. */
+    def dwords: Int = width / 2
+
+    /** The dwords of the table each source operand spans; the first holds the table's most significant bits. */
+    def highDwords: Int = if (width == 8) 2 else 1
+    def lowDwords: Int  = if (width == 4) 1 else 2
+  }
+
   /** Read-modify-writes from the old value and two data operands, A and B: B minus the old value, the old value with
     * A's bits cleared and B's set, the old value wrapped down by A at or above it or up by B below it, B where the old
     * value equals A as a float, the old value less A clamped at zero or kept below A, and each dword of A without bit
@@ -927,6 +943,17 @@ private object VMIR {
         srcC: InstructionSource,
         masked: Boolean,
         wide: Boolean
+    )
+
+    /** V_PERM_PK16_*_U4: the 16 entries of `permute` bits that `high` and `low` hold, most significant bits in `high`,
+      * looked up by the 16 nibbles of `indices` into the destination's dwords.
+      */
+    case VPermutePack(
+        dest: VectorRegisterIndex,
+        high: InstructionSource,
+        low: InstructionSource,
+        indices: InstructionSource,
+        permute: PackedPermute
     )
 
     /** V_PERMLANE16 and V_PERMLANEX16: each lane reads `src` from the lane its row's selector nibble in `low` or `high`
