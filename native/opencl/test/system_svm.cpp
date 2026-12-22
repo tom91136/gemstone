@@ -144,3 +144,14 @@ TEST_CASE("OpenCL treats a pointer one past an SVM allocation as ordinary host m
   CHECK(clFinish(session.queue) == CL_SUCCESS);
   clSVMFree(session.context, allocation);
 }
+
+TEST_CASE("OpenCL keeps a host mapping at an SVM allocation's end when the allocation is freed", "[opencl][svm]") {
+  Session const session;
+  constexpr size_t size = 64;
+  void *allocation = clSVMAlloc(session.context, CL_MEM_READ_WRITE, size, 0);
+  REQUIRE(allocation);
+  auto *edge = static_cast<uint8_t *>(allocation) + size;
+  REQUIRE((clEnqueueSVMMap(session.queue, CL_TRUE, CL_MAP_READ | CL_MAP_WRITE, edge, 16, 0, nullptr, nullptr) == CL_SUCCESS));
+  clSVMFree(session.context, allocation);
+  CHECK(clEnqueueSVMUnmap(session.queue, edge, 0, nullptr, nullptr) == CL_SUCCESS);
+}
