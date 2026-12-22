@@ -4864,8 +4864,7 @@ private object VMCompiler {
         case Src.SrcPrivateLimit      => Some(InstructionSource.Constant(VMAddressSpace.PrivateLimit))
         case Src.SrcPopsExitingWaveId => Some(InstructionSource.Constant(0L))
         case Src.Literal              => literal.map(InstructionSource.Literal(_))
-        // a 64-bit literal is the operand's full bit pattern, not a binary32 value to promote
-        case Src.Literal64 => literal.map(InstructionSource.Constant(_))
+        case Src.Literal64            => literal.map(InstructionSource.Constant(_))
         case Src.SrcLdsDirect | Src.SrcFlatScratchBaseLo | Src.SrcFlatScratchBaseHi => None
         case _                                                                      => scalarRegister(encoding)
       }).toRight(unsupportedSource(encoding))
