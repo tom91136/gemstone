@@ -1043,6 +1043,30 @@ private object VMIR {
         modifiers: SourceModifiers
     )
 
+    /** V_CVT_SR_FP8_F16 and V_CVT_SR_BF8_F16: SRC0's binary16 rounded stochastically by SRC1's seed into byte `position`
+      * of `dest`, converted to the 8-bit `format`; the other bytes keep their values.
+      */
+    case VConvertStochasticByte(
+        dest: VectorRegisterIndex,
+        srcA: InstructionSource,
+        srcB: InstructionSource,
+        format: Minifloat,
+        position: Int in 0 ~ 3,
+        modifiers: SourceModifiers
+    )
+
+    /** V_CVT_SR_PK_F16_F32 and V_CVT_SR_PK_BF16_F32: SRC0 and SRC1 rounded stochastically by SRC2's seed, one PRNG step
+      * between them, into the two halves of `dest` as `side`.
+      */
+    case VConvertStochasticPacked(
+        dest: VectorRegisterIndex,
+        srcA: InstructionSource,
+        srcB: InstructionSource,
+        srcC: InstructionSource,
+        side: Minifloats.Wide,
+        modifiers: SourceModifiers
+    )
+
     /** Executes `ignored` while MODE makes the hardware ignore OMOD; otherwise executes `applied`, which omits the
       * clamp, then scales its `width`-bit result in `dest` and clamps.
       */

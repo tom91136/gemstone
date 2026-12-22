@@ -81,6 +81,10 @@ private object VMRegisterBounds {
         span(i.dest, 2) && source(i.srcA) &&
         source(i.srcB, if (i.operation == VectorBinary64Operation.LoadExponent) 1 else 2)
       case i: Instruction.VMadF64      => span(i.dest, 2) && source(i.srcA) && source(i.srcB) && source(i.srcC)
+      case i: Instruction.VConvertStochasticByte =>
+        span(i.dest, 1) && source(i.srcA, 1) && source(i.srcB, 1)
+      case i: Instruction.VConvertStochasticPacked =>
+        span(i.dest, 1) && source(i.srcA) && source(i.srcB) && source(i.srcC)
       case i: Instruction.VDivScaleF64 =>
         span(i.dest, 2) && maskDestination(i.conditionDest) && source(i.srcA) && source(i.srcB) && source(i.srcC)
       case i: Instruction.VDivFmasF64  => span(i.dest, 2) && source(i.srcA) && source(i.srcB) && source(i.srcC)

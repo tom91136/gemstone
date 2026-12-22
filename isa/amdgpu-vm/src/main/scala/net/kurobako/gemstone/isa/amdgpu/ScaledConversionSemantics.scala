@@ -294,6 +294,28 @@ private object ScaledConversionSemantics {
     )
   }
 
+  /** V_CVT_SR_FP8_F16 and V_CVT_SR_BF8_F16 into byte `position`; the other bytes keep their values. */
+  inline def stochasticByte[V, R](inline algebra: Algebra[V], instruction: Instruction.VConvertStochasticByte)(
+      inline sinks: AMDGPUSinks[V, R]
+  ): R =
+    sinks.vectorFloat(instruction.dest, instruction.srcA, instruction.srcB, instruction.modifiers, 16)((x, seed, old) =>
+      algebra.primitive(x, seed, old, sinks.modeRegister)(
+        (value: Float16, bits: UInt[32], kept: UInt[32], mode: UInt[32]) =>
+          Minifloats.stochasticHalf(value, bits, kept, mode, instruction.format, instruction.position)
+      )
+    )
+
+  /** V_CVT_SR_PK_F16_F32 and V_CVT_SR_PK_BF16_F32 on modified binary32 sources and the seed. */
+  inline def stochasticPacked[V, R](inline algebra: Algebra[V], instruction: Instruction.VConvertStochasticPacked)(
+      inline sinks: AMDGPUSinks[V, R]
+  ): R =
+    sinks.vectorTernary(instruction.dest, instruction.srcA, instruction.srcB, instruction.srcC, instruction.modifiers, 32)(
+      (first, second, seed) =>
+        algebra.primitive(first, second, seed)((a: Float32, b: Float32, bits: UInt[32]) =>
+          Minifloats.stochasticPacked(a, b, bits, instruction.side)
+        )
+    )
+
   private inline def field[V](inline algebra: Algebra[V], value: V, offset: Int, width: Int): V =
     algebra.field(value, offset, width.unsafe[Int in 1 ~ 64], signed = false)
 

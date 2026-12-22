@@ -55,10 +55,15 @@ private[isa] object Minifloats {
     case _                                       => sign | 0x7fL
   }
 
-  private def narrowedHalf(value: Long, format: Minifloat, mode: UInt[32]): Long = {
+  private def narrowedHalf(
+      value: Long,
+      format: Minifloat,
+      mode: UInt[32],
+      rounding: IEEE754.Rounding = IEEE754.Rounding.NearestEven
+  ): Long = {
     val real = IEEE754.toDouble(value, 16)
     if (real.isNaN) narrowedNaN((value >>> 8) & 0x80L, format)
-    else rounded(real, format, IEEE754.Rounding.NearestEven, mode)
+    else rounded(real, format, rounding, mode)
   }
 
   private def rounded(real: Double, format: Minifloat, rounding: IEEE754.Rounding, mode: UInt[32]): Long = {
@@ -104,8 +109,37 @@ private[isa] object Minifloats {
     fromRaw[UInt[32]]((bits(old) & ~(0xffL << shift) & 0xffffffffL) | (code << shift))
   }
 
-  /** The binary32, binary16 or bfloat16 side of a gfx950 scaled conversion, and the significand bits it carries. */
-  enum Wide(val fractionBits: Int in (7, 10, 23)) derives CanEqual {
+  /** V_CVT_SR_FP8_F16 and V_CVT_SR_BF8_F16: the binary16 `value` rounded stochastically by `seed` into byte `position`
+    * of `old` as `format`.
+    */
+  def stochasticHalf(
+      value: Float16,
+      seed: UInt[32],
+      old: UInt[32],
+      mode: UInt[32],
+      format: Minifloat,
+      position: Int
+  ): UInt[32] = {
+    val raw      = bits(value) & 0xffffL
+    val dropped  = 10 - format.fractionBits
+    val special  = (raw & 0x7c00L) == 0x7c00L
+    val mantissa = ((raw & 0x3ffL) + (bits(seed) >>> (32 - dropped))) & 0x3ffL
+    val sum      = if (special) raw else (raw & 0xfc00L) | mantissa
+    val code     = narrowedHalf(sum, format, mode, IEEE754.Rounding.TowardZero)
+    val shift    = 8 * position
+    fromRaw[UInt[32]]((bits(old) & ~(0xffL << shift) & 0xffffffffL) | (code << shift))
+  }
+
+  /** V_CVT_SR_PK_F16_F32 and V_CVT_SR_PK_BF16_F32: `first` and `second` rounded stochastically by `seed` into the low
+    * and high halves as `side`, the second by one PRNG step of the seed.
+    */
+  def stochasticPacked(first: Float32, second: Float32, seed: UInt[32], side: Wide): UInt[32] =
+    fromRaw[UInt[32]](
+      (bits(stochasticWide(first, seed, side)) & 0xffffL) |
+        (bits(stochasticWide(second, prng(seed), side)) << 16)
+    )
+
+  /** The binary32, binary16 or bfloat16 side of a gfx950 scaled conversion, and the significand bits it carries. */  enum Wide(val fractionBits: Int in (7, 10, 23)) derives CanEqual {
     case Single extends Wide(23)
     case Half   extends Wide(10)
     case BFloat extends Wide(7)

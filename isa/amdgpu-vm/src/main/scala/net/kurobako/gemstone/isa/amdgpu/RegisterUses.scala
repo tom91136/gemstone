@@ -193,7 +193,8 @@ private object RegisterUses {
         Instruction.VMoveRelativeDestination | Instruction.VSwapRelative | Instruction.VNot | Instruction.VSwap |
         Instruction.VSwapHalves | Instruction.VBitReverse | Instruction.VBitFind | Instruction.VConvert |
         Instruction.VConvertNarrow | Instruction.VConvertPackedHalf | Instruction.VScaledConvert |
-        Instruction.VConvertStochasticHalf | Instruction.VOutputModified | Instruction.VHalfResult |
+        Instruction.VConvertStochasticHalf | Instruction.VConvertStochasticByte |
+        Instruction.VConvertStochasticPacked | Instruction.VOutputModified | Instruction.VHalfResult |
         Instruction.VClampResult | Instruction.VSubDwordResult | Instruction.VDPP
 
     private type Arithmetic =
@@ -374,6 +375,9 @@ private object RegisterUses {
           vector(i.dest, dwords.dest)
         )
       case i: Instruction.VConvertStochasticHalf => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
+      case i: Instruction.VConvertStochasticByte => use(sources(i.srcA, i.srcB) ++ vector(i.dest), vector(i.dest))
+      case i: Instruction.VConvertStochasticPacked =>
+        use(sources(i.srcA, i.srcB, i.srcC), vector(i.dest))
       case i: Instruction.VOutputModified        => merged(of(i.ignored), use(vector(i.dest), vector(i.dest)))
       case i: Instruction.VHalfResult            => merged(of(i.operation), use(vector(i.dest), vector(i.dest)))
       case i: Instruction.VClampResult           => merged(of(i.operation), use(Unused, vector(i.dest)))

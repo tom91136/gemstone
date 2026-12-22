@@ -832,6 +832,7 @@ private object VMCompiler {
     case VSubF16 | VSubrevF16                      => 3
     case VLdexpF16                                 => 1
     case VCvtSrF16F32 | VCvtSrBf16F32              => 1
+    case VCvtSrFp8F16 | VCvtSrBf8F16 | VCvtSrPkBf16F32 | VCvtSrPkF16F32 => 1
     case other if scaledConversion(other).nonEmpty =>
       scaledConversion(other).fold(0) {
         case ScaledConversion(side, ScaledConversion.Layout.NarrowPair(_)) =>
@@ -2404,7 +2405,8 @@ private object VMCompiler {
           Instruction.VDot2F32F16 | Instruction.VPackedTernary | Instruction.VFmaMixF32 |
           Instruction.VFmaMixF16 | Instruction.VAccumulatorWrite | Instruction.VPackB32F16 | Instruction.VMadU64U32 |
           Instruction.VMadI64I32 | Instruction.VBitOp3 | Instruction.VConvertPackedHalf | Instruction.VShiftLeft64 |
-          Instruction.VShiftRight64 | Instruction.VShiftRightArithmetic64) => true
+          Instruction.VShiftRight64 | Instruction.VShiftRightArithmetic64 | Instruction.VConvertStochasticByte |
+          Instruction.VConvertStochasticPacked) => true
     case _ => false
   }
 
@@ -3840,6 +3842,24 @@ private object VMCompiler {
           srcB,
           if (opcode == VCvtSrF16F32) Minifloats.Wide.Half else Minifloats.Wide.BFloat,
           (opSelection & 8) != 0,
+          modifiers
+        ))
+      case VCvtSrFp8F16 | VCvtSrBf8F16 =>
+        Right(Instruction.VConvertStochasticByte(
+          destination,
+          srcA,
+          srcB,
+          eightBit(opcode == VCvtSrBf8F16, target),
+          ((opSelection >> 2) & 3).unsafe[Int in 0 ~ 3],
+          modifiers
+        ))
+      case VCvtSrPkBf16F32 | VCvtSrPkF16F32 =>
+        Right(Instruction.VConvertStochasticPacked(
+          destination,
+          srcA,
+          srcB,
+          srcC,
+          if (opcode == VCvtSrPkF16F32) Minifloats.Wide.Half else Minifloats.Wide.BFloat,
           modifiers
         ))
       case other =>
