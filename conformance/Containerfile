@@ -431,7 +431,8 @@ RUN curl -fsSL "${ROCM_LIBRARIES_URL}" -o /tmp/rocm-libraries.tar.gz \
        '*/cmake/*' '*/shared/tensile/*' \
        '*/projects/rocprim/*' '*/projects/hipcub/*' '*/projects/rocthrust/*' '*/projects/rocrand/*' \
        '*/projects/hiprand/*' '*/projects/rocfft/*' '*/projects/rocblas/*' '*/projects/rocsparse/*' \
-       '*/projects/rocsolver/*' \
+       '*/projects/rocsolver/*' '*/projects/hipblas/*' '*/projects/hipblas-common/*' \
+       '*/projects/hipsparse/*' '*/projects/hipfft/*' '*/projects/hipsolver/*' '*/projects/rocwmma/*' \
     && rm /tmp/rocm-libraries.tar.gz \
     && patch --batch --fuzz=0 -d /rocm-libraries/projects/rocblas -p1 < /tmp/rocblas-gfx1013-processor.patch \
     && patch --batch --fuzz=0 -d /rocm-libraries -p1 < /tmp/tensile-init-code-opt-wgm.patch
@@ -503,12 +504,48 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
          && ninja -C /tmp/build-${library} -j "$(nproc)" install \
          && rm -rf /tmp/build-${library} || exit 1; \
        done
+# The wrapper libraries HeCBench's HIP model links (hipBLAS, hipSPARSE, hipFFT, hipSOLVER, rocWMMA) come from the
+# same commit and are built over the libraries above; the packages would pull their own rocBLAS, rocSPARSE, rocFFT and
+# rocSOLVER over these.
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries,rw \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && for library in hipblas-common hipblas hipsparse hipfft hipsolver rocwmma; do \
+         cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/${library} -B /tmp/build-${library} \
+           -DGPU_TARGETS="${architectures}" -DAMDGPU_TARGETS="${architectures}" \
+           -DBUILD_FORTRAN_BINDINGS=OFF -DROCWMMA_BUILD_TESTS=OFF -DROCWMMA_BUILD_SAMPLES=OFF \
+         && ninja -C /tmp/build-${library} -j "$(nproc)" install \
+         && rm -rf /tmp/build-${library} || exit 1; \
+       done
 RUN cmake -DROCM_ROOT=/opt/rocm -DARCHITECTURE="${ROCM_LIBRARIES_ARCHITECTURES}" \
       -DOUTPUT=/opt/rocm/share/gemstone/libraries.json -DSCRATCH=/tmp/library-manifest \
       -P /opt/conformance-cmake/WriteLibraryManifest.cmake \
     && rm -rf /tmp/library-manifest
 
-FROM hip-libs AS toolchain-hip
+FROM hip-libs AS hip-extra
+# HeCBench's HIP model builds programs that include Boost, Eigen, GDAL, MPI and zlib. The toolchain's sysroot is
+# what the compiled programs see, so the header-only Boost tree goes into it as the SYCL image does.
+RUN apt-install libboost-dev libboost-thread-dev libboost-system-dev libboost-regex-dev libboost-filesystem-dev \
+    libeigen3-dev libgdal-dev libmpich-dev zlib1g-dev libbz2-dev
+# The nested HeCBench build includes Boost and BZip2 through /usr/include, which under --sysroot would shadow the
+# sysroot's glibc headers, so their headers live in the sysroot and the search paths point there. The Boost config
+# package hardcodes /usr/include, so it is removed and FindBoost uses BOOST_ROOT instead.
+ENV BOOST_ROOT="/opt/sysroot/usr" BOOST_LIBRARYDIR="/opt/sysroot/usr/lib64" \
+    CMAKE_INCLUDE_PATH="/opt/sysroot/usr/include" \
+    CMAKE_LIBRARY_PATH="/opt/sysroot/usr/lib64"
+RUN cp -a /usr/include/boost /usr/include/bzlib.h /usr/include/gdal /opt/sysroot/usr/include/ \
+ && cp -a /usr/lib/x86_64-linux-gnu/libboost_*.so* /opt/sysroot/usr/lib64/ \
+ && rm -rf /usr/lib/x86_64-linux-gnu/cmake/Boost-* /usr/lib/x86_64-linux-gnu/cmake/boost_* \
+           /usr/lib/x86_64-linux-gnu/cmake/boost-*
+# stb_image.h and stb_image_write.h are single headers with no package; seam-carving includes both.
+ARG STB_COMMIT=21866938dc8288aec83f31bb02e655a0d3847cd7
+RUN for header in stb_image.h stb_image_write.h; do \
+      curl -fsSL "https://raw.githubusercontent.com/nothings/stb/${STB_COMMIT}/${header}" -o "/usr/include/${header}"; \
+    done \
+    && echo "dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020  /usr/include/stb_image.h" | sha256sum --check --strict \
+    && echo "5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b  /usr/include/stb_image_write.h" | sha256sum --check --strict \
+    && cp /usr/include/stb_image.h /usr/include/stb_image_write.h /opt/sysroot/usr/include/
+
+FROM hip-extra AS toolchain-hip
 
 # The lint parses the unified sources against the library headers and links nothing, so it takes the header-only
 # libraries and the rocBLAS headers, and skips the device code of the libraries that carry any.
