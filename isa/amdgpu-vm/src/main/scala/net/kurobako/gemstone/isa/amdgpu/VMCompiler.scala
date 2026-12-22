@@ -6,6 +6,7 @@ import DecodedRegisters.*
 import DualVectorInstructionDefs.*
 import EncodingConstants.*
 import FlatInstructionDefs.*
+import MatrixInstructionDefs.*
 import PackedVectorInstructionDefs.*
 import SOP1InstructionDefs.*
 import SOP2InstructionDefs.*
@@ -1934,6 +1935,7 @@ private object VMCompiler {
         case SCmovB64 =>
           Right(Instruction.SCSelect(destination, src, InstructionSource.Scalar(destination), 64))
         case SGetpcB64 | SGetPcI64               => Right(Instruction.SGetPc(destination, offset))
+        case SGetShaderCyclesU64                 => Right(Instruction.SReadClock(destination, Clock.Shader))
         case SSetGprIdxIdx                       => Right(Instruction.SGprIndex(Some(src), None, enable = false))
         case SAndn2WrexecB32 | SAndNot1WrexecB32 => Right(Instruction.SWriteExec(notExec = true, destination, src, 32))
         case SAndn2WrexecB64 | SAndNot1WrexecB64 => Right(Instruction.SWriteExec(notExec = true, destination, src, 64))
@@ -1949,7 +1951,7 @@ private object VMCompiler {
           Right(Instruction.SMoveRelative(destination, src, 2, relativeSource = false, relativeDest = true))
         case SMovrelsd2B32 =>
           Right(Instruction.SMoveRelative(destination, src, 1, relativeSource = true, relativeDest = true))
-        case SRfeB64      => Right(Instruction.SSetPc(src))
+        case SRfeB64 | SRfeI64 => Right(Instruction.SSetPc(src))
         case SCbranchJoin => Right(Instruction.Join(src))
         // the VM holds every VGPR, so a dynamic allocation always succeeds
         case SAllocVgpr =>
@@ -2319,6 +2321,9 @@ private object VMCompiler {
       case SWaitXcnt          => Right(packedWait(immediate, (WaitCounter.X, 0, 6)))
       case SWaitAsynccnt      => Right(packedWait(immediate, (WaitCounter.Async, 0, 6)))
       case SWaitcntVscnt | SWaitcntDepctr | SDelayAlu | SWaitAlu => Right(Instruction.Wait)
+      // tensor operations complete when issued, every wave has all 256 VGPRs, and MWAIT is never set so the
+      // monitor sleep is skipped
+      case SWaitTensorcnt | SSetVgprMsb | SMonitorSleep => Right(Instruction.Wait)
       case SDenormMode                                           =>
         Right(Instruction.SSetMode(ModeRegister.DenormalShift, 4, InstructionSource.Constant(immediate & 0xf)))
       case SRoundMode =>
