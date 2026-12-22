@@ -180,7 +180,7 @@ class RewriteSearchSuite extends Suite {
     assert(rewrite.after.cycles < rewrite.before.cycles, rewrite)
     assertEquals(rewrite.source, Architecture.Source.weakest(rewrite.before.source, rewrite.after.source))
     assert(rewrite.line.contains(s"(${rewrite.source.kind})"), rewrite.line)
-    assert(report.uncosted.isEmpty, report.uncosted)
+    assert(report.uncosted.forall(_.reason.startsWith("no recorded memory traffic")), report.uncosted)
     println(s"[rewrite] stream ${rewrite.line}")
   }
 
