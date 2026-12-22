@@ -342,6 +342,28 @@ class RewriteSearchSuite extends Suite {
     assertEquals(report.trials.count(_.proved.isDefined), report.rewrites.size)
   }
 
+  test("an insert the floor rules out is skipped before filtering and costing, keeping the proved rewrites") {
+    installed()
+    val text    = assembly(dead)
+    val report  = searchOf(dead, deadWindow)
+    val inserts = report.trials.filter(_.move == "Insert")
+    assert(inserts.nonEmpty, report.trials.map(_.move))
+    inserts.foreach { trial =>
+      assert(trial.bits.isEmpty, trial)
+      assert(trial.cost.isEmpty, trial)
+      assertEquals(trial.nanos, 0L, trial)
+    }
+    val traced  = RewriteSearch.trace("dead", deadWindow, Right(report))
+    val skipped = traced.filter(line => line.startsWith("[trial]") && line.contains("move=Insert"))
+    assertEquals(skipped.size, inserts.size)
+    skipped.foreach(line => assert(line.contains("skipped=true"), line))
+    val spend = traced.find(_.startsWith("[spend]")).getOrElse(fail("no spend line"))
+    val count = """skipped=(\d+)""".r.findFirstMatchIn(spend).map(_.group(1).toInt)
+      .getOrElse(fail(s"no skipped count: $spend"))
+    assert(count >= inserts.size, spend)
+    assert(report.rewrites.exists(_.candidate == Vec(text(0), text(2))), report.rewrites)
+  }
+
   test("a trial's opcode is read from the sequence its move was proposed on, whatever the walk accepts meanwhile") {
     installed()
     val original = assembly(dead).slice(deadWindow.first, deadWindow.last + 1)
