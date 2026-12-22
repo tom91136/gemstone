@@ -1679,6 +1679,76 @@ private object VMCompiler {
     case _ => Left(s"$opcode requires a vector-register source")
   }
 
+  /** V_PERM_PK16_*_U4: the table permute of the width the opcode names. */
+  private def packedPermute(
+      opcode: Opcode,
+      destination: VectorRegisterIndex,
+      srcA: InstructionSource,
+      srcB: InstructionSource,
+      srcC: InstructionSource
+  ): Either[NonEmpty[String], Instruction] =
+    Right(Instruction.VPermutePack(
+      destination,
+      srcA,
+      srcB,
+      srcC,
+      opcode match {
+        case VPermPk16B4U4 => PackedPermute.B4U4
+        case VPermPk16B6U4 => PackedPermute.B6U4
+        case _             => PackedPermute.B8U4
+      }
+    ))
+
+  /** V_PERMLANE16 and V_PERMLANEX16, their variable forms, CDNA5's shuffles within a lane group and V_PERMLANE_IDX_GEN;
+    * VOP3's OP_SEL bits 0 and 1 are the forms' FI and BOUND_CTRL, and the group shuffles always fetch inactive lanes.
+    */
+  private def permlane(
+      opcode: Opcode,
+      destination: VectorRegisterIndex,
+      srcA: InstructionSource,
+      srcB: InstructionSource,
+      srcC: InstructionSource,
+      opSelection: Int
+  ): Either[NonEmpty[String], Instruction] = opcode match {
+    case VPermlane16SwapB32 | VPermlane32SwapB32 => permlaneSwap(opcode, destination, srcA, opSelection)
+    case VPermlane16VarB32 | VPermlanex16VarB32  =>
+      Right(Instruction.VPermuteLanes(
+        destination,
+        srcA,
+        srcB,
+        InstructionSource.Constant(0L),
+        if (opcode == VPermlanex16VarB32) LanePermutation.CrossRowVariable else LanePermutation.RowVariable,
+        fetchInactive = (opSelection & 1) != 0,
+        boundControl = (opSelection & 2) != 0
+      ))
+    case VPermlane16B32 | VPermlanex16B32 =>
+      Right(Instruction.VPermuteLanes(
+        destination,
+        srcA,
+        srcB,
+        srcC,
+        if (opcode == VPermlanex16B32) LanePermutation.CrossRow else LanePermutation.Row,
+        fetchInactive = (opSelection & 1) != 0,
+        boundControl = (opSelection & 2) != 0
+      ))
+    case VPermlaneBcastB32 | VPermlaneUpB32 | VPermlaneDownB32 | VPermlaneXorB32 =>
+      Right(Instruction.VPermuteLanes(
+        destination,
+        srcA,
+        srcB,
+        srcC,
+        opcode match {
+          case VPermlaneBcastB32 => LanePermutation.Broadcast
+          case VPermlaneUpB32    => LanePermutation.Up
+          case VPermlaneDownB32  => LanePermutation.Down
+          case _                 => LanePermutation.Xor
+        },
+        fetchInactive = true,
+        boundControl = false
+      ))
+    case _ => Right(Instruction.VPermlaneIndexGen(destination, srcA, srcB))
+  }
+
   private def decodeVOPD(dual: InstructionDecoder.Dual, target: Target): Either[NonEmpty[String], Instruction] = {
     val three = dual.layout.format == EncodingFormat.VOPD3XY
     def register(what: String, value: Long): Either[NonEmpty[String], VectorRegisterIndex] =
@@ -3311,55 +3381,12 @@ private object VMCompiler {
                 Right(Instruction.VQuadSad(destination, srcA, srcB, srcC, masked = true, wide = true))
               case _ => Left[NonEmpty[String], Instruction](s"$opcode accumulator is not a vector register quad")
             }
-          case VPermlane16SwapB32 | VPermlane32SwapB32 => permlaneSwap(opcode, destination, srcA, opSelection)
-          case VPermlane16VarB32 | VPermlanex16VarB32  =>
-            Right(Instruction.VPermuteLanes(
-              destination,
-              srcA,
-              srcB,
-              InstructionSource.Constant(0L),
-              if (opcode == VPermlanex16VarB32) LanePermutation.CrossRowVariable else LanePermutation.RowVariable,
-              fetchInactive = (opSelection & 1) != 0,
-              boundControl = (opSelection & 2) != 0
-            ))
-          case VPermlane16B32 | VPermlanex16B32 =>
-            Right(Instruction.VPermuteLanes(
-              destination,
-              srcA,
-              srcB,
-              srcC,
-              if (opcode == VPermlanex16B32) LanePermutation.CrossRow else LanePermutation.Row,
-              fetchInactive = (opSelection & 1) != 0,
-              boundControl = (opSelection & 2) != 0
-            ))
-          case VPermlaneBcastB32 | VPermlaneUpB32 | VPermlaneDownB32 | VPermlaneXorB32 =>
-            Right(Instruction.VPermuteLanes(
-              destination,
-              srcA,
-              srcB,
-              srcC,
-              opcode match {
-                case VPermlaneBcastB32 => LanePermutation.Broadcast
-                case VPermlaneUpB32    => LanePermutation.Up
-                case VPermlaneDownB32  => LanePermutation.Down
-                case _                 => LanePermutation.Xor
-              },
-              fetchInactive = true,
-              boundControl = false
-            ))
-          case VPermlaneIdxGenB32 => Right(Instruction.VPermlaneIndexGen(destination, srcA, srcB))
+          case VPermlane16SwapB32 | VPermlane32SwapB32 | VPermlane16VarB32 | VPermlanex16VarB32 | VPermlane16B32 |
+              VPermlanex16B32 | VPermlaneBcastB32 | VPermlaneUpB32 | VPermlaneDownB32 | VPermlaneXorB32 |
+              VPermlaneIdxGenB32 =>
+            permlane(opcode, destination, srcA, srcB, srcC, opSelection)
           case VPermPk16B4U4 | VPermPk16B6U4 | VPermPk16B8U4 =>
-            Right(Instruction.VPermutePack(
-              destination,
-              srcA,
-              srcB,
-              srcC,
-              opcode match {
-                case VPermPk16B4U4 => PackedPermute.B4U4
-                case VPermPk16B6U4 => PackedPermute.B6U4
-                case _             => PackedPermute.B8U4
-              }
-            ))
+            packedPermute(opcode, destination, srcA, srcB, srcC)
           case VFrexpMantF32 =>
             Right(Instruction.VConvert(VectorConvertOperation.FrexpMantissaF32, destination, srcA, modifiers, clamp))
           case VCvtF64F32 =>
