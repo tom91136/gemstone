@@ -243,7 +243,7 @@ TEST_CASE("HSA sizes GPU pools and free memory from the selected device preset",
   REQUIRE(hsa_agent_get_info(gpus[0], HSA_AGENT_INFO_CACHE_SIZE, cacheSize.data()) == HSA_STATUS_SUCCESS);
   CHECK(computeUnits == 64);
   CHECK(clockMHz == 2970);
-  CHECK(memoryClockMHz == 10050);
+  CHECK(memoryClockMHz == 10000);
   CHECK(busWidth == 256);
   CHECK(cacheSize[1] == 8 * 1024 * 1024);
 

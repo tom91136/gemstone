@@ -401,7 +401,7 @@ object Architecture {
       207,
       published(s"$meiChu, Figure 14, pattern P4 with L1 off", "GTX 980, GM204")(383)
     )
-  ).on(Card("GeForce GTX 980", 256, 2048L, Some(224.4), Some(16), Some(1216)))
+  ).on(Card("GeForce GTX 980", 256, 2048L, Some(224.0), Some(16), Some(1216)))
 
   val sm50: Architecture = sm52
     .derived("sm_50", "GM107 and GM204 are the same Maxwell SMM; only the shared memory size differs")
@@ -463,7 +463,7 @@ object Architecture {
       tensor = Sourced(0.0, noTensor)
     ),
     jia("Tesla P4, GP104", 23, 82, 216, Sourced(383.0, nearestDramEstimate))
-  ).on(Card("GeForce GTX 1080", 256, 2048L, Some(320.3), Some(20), Some(1733)))
+  ).on(Card("GeForce GTX 1080", 256, 2048L, Some(320.0), Some(20), Some(1733)))
 
   val sm62: Architecture = sm61
     .derived("sm_62", "Parker's GP10B is a GP10x SM with smaller shared memory")

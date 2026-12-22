@@ -48,7 +48,9 @@ case class VbiosIdentity(
     buildDate: Option[Sourced[String]] = None
 )
 
-/** A card a run can report as. A card without `clusters` derives them from its multiprocessors. */
+/** A card a run can report as. Its capacity columns come from the card of its target in `Architecture`, and a card
+  * without `clusters` derives them from its multiprocessors.
+  */
 case class DevicePreset(
     name: String,
     target: String,
@@ -138,83 +140,39 @@ object DevicePreset {
     )
   )
 
+  private def preset(name: String, target: String, memoryBytes: Long): DevicePreset = {
+    val card = Architecture.named(target).flatMap(_.card).getOrElse {
+      throw IllegalArgumentException(s"$target has no card")
+    }
+    def stated[A](value: Option[A], field: String): A = value.getOrElse {
+      throw IllegalArgumentException(s"$target has no $field")
+    }
+    DevicePreset(
+      name,
+      target,
+      multiprocessors = stated(card.multiprocessors, "multiprocessor count"),
+      boostMhz = stated(card.boostMhz, "boost clock"),
+      memoryBytes = memoryBytes,
+      memoryMTps = math.round(stated(card.bandwidthGBs, "bandwidth") * 8000.0 / card.busWidthBits).toInt,
+      busWidthBits = card.busWidthBits,
+      l2Bytes = (card.l2KiB * 1024L).toInt
+    )
+  }
+
   val all: Vec[DevicePreset] = Vec(
-    DevicePreset(
-      "GeForce GTX 980",
-      "sm_52",
-      multiprocessors = 16,
-      boostMhz = 1216,
-      memoryBytes = 4L << 30,
-      memoryMTps = 7000,
-      busWidthBits = 256,
-      l2Bytes = 2 << 20,
-      pci = nvidiaPci(0x13c0, "device 13c0")
-    ),
-    DevicePreset(
-      "GeForce GTX 1080",
-      "sm_61",
-      multiprocessors = 20,
-      boostMhz = 1733,
-      memoryBytes = 8L << 30,
-      memoryMTps = 10000,
-      busWidthBits = 256,
-      l2Bytes = 2 << 20,
-      pci = nvidiaPci(0x1b80, "device 1b80")
-    ),
-    DevicePreset(
-      "Quadro GV100",
-      "sm_70",
-      multiprocessors = 80,
-      boostMhz = 1627,
-      memoryBytes = 32L << 30,
-      memoryMTps = 1696,
-      busWidthBits = 4096,
-      l2Bytes = 6 << 20,
-      pci = nvidiaPci(0x1dba, "device 1dba")
-    ),
-    DevicePreset(
-      "GeForce RTX 2080",
-      "sm_75",
-      multiprocessors = 46,
-      boostMhz = 1710,
-      memoryBytes = 8L << 30,
-      memoryMTps = 14000,
-      busWidthBits = 256,
-      l2Bytes = 4 << 20,
-      pci = nvidiaPci(0x1e82, "device 1e82")
-    ),
-    DevicePreset(
-      "GeForce RTX 4060 Ti",
-      "sm_89",
-      multiprocessors = 34,
-      boostMhz = 2535,
-      memoryBytes = 16L << 30,
-      memoryMTps = 18000,
-      busWidthBits = 128,
-      l2Bytes = 32 << 20,
-      pci = nvidiaPci(0x2805, "device 2805"),
-      clusters = Some(ad106Clusters)
-    ),
-    DevicePreset(
-      "GeForce RTX 5080",
-      "sm_120",
-      multiprocessors = 84,
-      boostMhz = 2617,
-      memoryBytes = 16L << 30,
-      memoryMTps = 30000,
-      busWidthBits = 256,
-      l2Bytes = 64 << 20,
-      pci = nvidiaPci(0x2c02, "device 2c02")
-    ),
-    DevicePreset(
-      "Radeon RX 6800",
-      "gfx1030",
-      multiprocessors = 60,
-      boostMhz = 2105,
-      memoryBytes = 16L << 30,
-      memoryMTps = 16000,
-      busWidthBits = 256,
-      l2Bytes = 4 << 20,
+    preset("GeForce GTX 980", "sm_52", 4L << 30)
+      .copy(pci = nvidiaPci(0x13c0, "device 13c0")),
+    preset("GeForce GTX 1080", "sm_61", 8L << 30)
+      .copy(pci = nvidiaPci(0x1b80, "device 1b80")),
+    preset("Quadro GV100", "sm_70", 32L << 30)
+      .copy(pci = nvidiaPci(0x1dba, "device 1dba")),
+    preset("GeForce RTX 2080", "sm_75", 8L << 30)
+      .copy(pci = nvidiaPci(0x1e82, "device 1e82")),
+    preset("GeForce RTX 4060 Ti", "sm_89", 16L << 30)
+      .copy(pci = nvidiaPci(0x2805, "device 2805"), clusters = Some(ad106Clusters)),
+    preset("GeForce RTX 5080", "sm_120", 16L << 30)
+      .copy(pci = nvidiaPci(0x2c02, "device 2c02")),
+    preset("Radeon RX 6800", "gfx1030", 16L << 30).copy(
       pci = Some(
         PciIdentity(
           vendorId = Sourced(0x1002, pciIds("vendor 1002")),
@@ -231,15 +189,7 @@ object DevicePreset {
         )
       )
     ),
-    DevicePreset(
-      "Radeon RX 9070 XT",
-      "gfx1201",
-      multiprocessors = 64,
-      boostMhz = 2970,
-      memoryBytes = 16L << 30,
-      memoryMTps = 20100,
-      busWidthBits = 256,
-      l2Bytes = 8 << 20,
+    preset("Radeon RX 9070 XT", "gfx1201", 16L << 30).copy(
       pci = Some(
         PciIdentity(
           vendorId = Sourced(0x1002, pciIds("vendor 1002")),

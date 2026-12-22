@@ -1810,7 +1810,7 @@ TEST_CASE("HIP reports the multiprocessors, clock and memory of the selected dev
   CHECK((std::string(properties.name) == "Radeon RX 9070 XT"));
   CHECK((properties.multiProcessorCount == 64));
   CHECK((properties.clockRate == 2970000));
-  CHECK((properties.memoryClockRate == 10050000));
+  CHECK((properties.memoryClockRate == 10000000));
   CHECK((properties.totalGlobalMem == size_t{16} << 30));
   CHECK((properties.memoryBusWidth == 256));
   CHECK((properties.l2CacheSize == 8 * 1024 * 1024));
@@ -1820,7 +1820,7 @@ TEST_CASE("HIP reports the multiprocessors, clock and memory of the selected dev
   REQUIRE((hipDeviceGetAttribute(&count, hipDeviceAttributeClockRate, 0) == hipSuccess));
   CHECK((count == 2970000));
   REQUIRE((hipDeviceGetAttribute(&count, hipDeviceAttributeMemoryClockRate, 0) == hipSuccess));
-  CHECK((count == 10050000));
+  CHECK((count == 10000000));
   REQUIRE((hipDeviceGetAttribute(&count, hipDeviceAttributeMemoryBusWidth, 0) == hipSuccess));
   CHECK((count == 256));
   REQUIRE((hipDeviceGetAttribute(&count, hipDeviceAttributeL2CacheSize, 0) == hipSuccess));

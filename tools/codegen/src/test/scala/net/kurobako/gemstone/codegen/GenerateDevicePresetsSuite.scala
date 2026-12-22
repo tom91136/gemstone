@@ -82,7 +82,7 @@ class GenerateDevicePresetsSuite extends Suite {
     )
     assert(
       rendered.contains(
-        """{"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20100, 256, 8388608, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x7550, std::nullopt, std::nullopt, 0x00c0}}, {{"GDDR6", std::nullopt}}, {{5, 16}}, std::nullopt},"""
+        """{"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20000, 256, 8388608, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x7550, std::nullopt, std::nullopt, 0x00c0}}, {{"GDDR6", std::nullopt}}, {{5, 16}}, std::nullopt},"""
       )
     )
   }
