@@ -172,6 +172,27 @@ std::string connectionError() {
   return error.empty() ? "Gemstone execution service is not connected" : error;
 }
 
+// The queue or immediate list executing the current command, named by the fault message.
+thread_local void *activeQueueHandle = nullptr;
+
+struct QueueScope {
+  explicit QueueScope(void *value) : previous(std::exchange(activeQueueHandle, value)) {}
+  QueueScope(const QueueScope &) = delete;
+  QueueScope &operator=(const QueueScope &) = delete;
+  ~QueueScope() { activeQueueHandle = previous; }
+  void *previous;
+};
+
+// The HSA runtime prints a faulted queue's message to stderr, and its tests and conformance logs match that text.
+// HSA_ENABLE_QUEUE_FAULT_MESSAGE=0 silences it there and here.
+void reportQueueFault(const std::string &detail) {
+  const char *enabled = std::getenv("HSA_ENABLE_QUEUE_FAULT_MESSAGE");
+  if (enabled && std::strcmp(enabled, "0") == 0) return;
+  std::fprintf(stderr, "Queue at %p inactivated due to async error:\n\t%s\n", activeQueueHandle,
+               detail.empty() ? "kernel launch failed" : detail.c_str());
+  std::fflush(stderr);
+}
+
 constexpr size_t PageSize = 4096U;
 constexpr size_t DeviceAllocationGranularity = size_t{64} * 1024U;
 constexpr size_t MirrorChunkSize = size_t{1} * 1024 * 1024;
@@ -445,9 +466,15 @@ ze_result_t append(CommandList *list, CommandAction command, std::function<void(
   if (list->immediate) {
     std::scoped_lock const order(list->appendMutex);
     const auto submission = recorded.prepare();
-    if (!list->async.stream) return recorded.execute(submission);
+    if (!list->async.stream) {
+      const QueueScope queueScope(list);
+      return recorded.execute(submission);
+    }
     list->async.submit(
-        [recorded = std::move(recorded), submission](ze_result_t failure) mutable { return recorded.execute(submission, failure); },
+        [recorded = std::move(recorded), submission, list](ze_result_t failure) mutable {
+          const QueueScope queueScope(list);
+          return recorded.execute(submission, failure);
+        },
         submission.waits, kernel);
     return ZE_RESULT_SUCCESS;
   }
@@ -996,7 +1023,9 @@ ze_result_t ZE_APICALL queueExecute(ze_command_queue_handle_t queueHandle, uint3
       submissions.push_back(command.prepare());
   const auto leading = submissions.empty() ? std::vector<EventWait>{} : submissions.front().waits;
   auto submission =
-      std::make_optional([lists = std::move(lists), submissions = std::move(submissions), fence = std::move(fence), device] mutable {
+      std::make_optional([lists = std::move(lists), submissions = std::move(submissions), fence = std::move(fence), device,
+                          queueHandle] mutable {
+        const QueueScope queueScope(queueHandle);
         ze_result_t result = ZE_RESULT_SUCCESS;
         size_t next = 0;
         for (const auto &retained : lists)
@@ -1617,6 +1646,7 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
   if (!rpcLock.owns_lock()) rpcLock.lock();
   if (!collected) {
     recordRemoteError(completionError);
+    reportQueueFault(completionError);
     return reportStatus(kernel.device, launchStatus(result.failure));
   }
   if (!copyBackDirtyRanges(*remote.client(), result.dirtyRanges, &transferFailure)) {
