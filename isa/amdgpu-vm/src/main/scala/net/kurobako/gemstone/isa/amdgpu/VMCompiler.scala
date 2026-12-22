@@ -3189,14 +3189,13 @@ private object VMCompiler {
               clamp
             )
           ).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
-        def halvedConvert: Either[NonEmpty[String], Instruction] =
-          vectorConvertOperation(opcode, target).map(operation =>
-            Instruction.VConvert(operation, destination, half(srcA, 0), modifiers, clamp)
-          ).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
-        def halvedTranscendental: Either[NonEmpty[String], Instruction] =
-          transcendentalOperation(opcode).map(operation =>
-            Instruction.VTranscendental(operation, destination, half(srcA, 0), modifiers, clamp)
-          ).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
+        def halvedUnary: Either[NonEmpty[String], Instruction] =
+          vectorConvertOperation(opcode, target)
+            .map(operation => Instruction.VConvert(operation, destination, half(srcA, 0), modifiers, clamp))
+            .orElse(transcendentalOperation(opcode).map(operation =>
+              Instruction.VTranscendental(operation, destination, half(srcA, 0), modifiers, clamp)
+            ))
+            .toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
         opcode match {
           case VAddF16 | VMulF16 | VMinF16 | VMaxF16 | VMaxNumF16 | VMinNumF16 | VMinimumF16 | VMaximumF16 =>
             halvedBinary
@@ -3210,7 +3209,7 @@ private object VMCompiler {
               half(InstructionSource.VectorRegister(destination), 3),
               sourceModifiersAB
             ))
-          case VCvtF32F16 | VCvtF16F32 | VCvtI16F16 => halvedConvert
+          case VCvtF32F16 | VCvtF16F32 | VCvtI16F16 => halvedUnary
           case VLshlAddU64                          =>
             Right(Instruction.VShiftLeftAdd64(destination, srcA, srcB, srcC))
           case VLshlrevB64 =>
@@ -3652,8 +3651,7 @@ private object VMCompiler {
           case VMovB64                                         => Right(Instruction.VMove64(destination, srcA))
           case VScreenPartition4seB32                          => Left(ScreenPartition)
           case VSubF16 | VSubrevF16 | VLdexpF16                => halvedBinary
-          case other if convertForm(other).nonEmpty            => halvedConvert
-          case other if transcendentalForm(other).nonEmpty     => halvedTranscendental
+          case other if convertForm(other).nonEmpty || transcendentalForm(other).nonEmpty => halvedUnary
           case other if vectorBitFindOperation(other).nonEmpty =>
             vectorBitFindOperation(other).map(Instruction.VBitFind(_, destination, srcA))
               .toRight[NonEmpty[String]](s"$other VOP3 execution is not implemented")
