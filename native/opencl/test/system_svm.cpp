@@ -131,3 +131,16 @@ TEST_CASE("OpenCL SVM commands and execution info accept ordinary host pointers"
   CHECK(clEnqueueSVMMigrateMem(session.queue, 1, migrated, nullptr, 0, 0, nullptr, nullptr) == CL_SUCCESS);
   CHECK(clFinish(session.queue) == CL_SUCCESS);
 }
+
+TEST_CASE("OpenCL treats a pointer one past an SVM allocation as ordinary host memory", "[opencl][svm]") {
+  Session const session;
+  constexpr size_t size = 64;
+  void *allocation = clSVMAlloc(session.context, CL_MEM_READ_WRITE, size, 0);
+  REQUIRE(allocation);
+  const void *last[] = {static_cast<uint8_t *>(allocation) + size - 1};
+  CHECK(clEnqueueSVMMigrateMem(session.queue, 1, last, nullptr, 0, 0, nullptr, nullptr) == CL_SUCCESS);
+  const void *past[] = {static_cast<uint8_t *>(allocation) + size};
+  CHECK(clEnqueueSVMMigrateMem(session.queue, 1, past, nullptr, 0, 0, nullptr, nullptr) == CL_SUCCESS);
+  CHECK(clFinish(session.queue) == CL_SUCCESS);
+  clSVMFree(session.context, allocation);
+}
