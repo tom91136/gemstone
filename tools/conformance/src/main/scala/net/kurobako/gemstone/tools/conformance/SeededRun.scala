@@ -12,9 +12,9 @@ import scala.util.Using
 /** Reads the runs of one seeded workload, compares them with the fixed schedule, and writes the triage report.
   *
   * A case that changes result with the schedule and reports no race points at the emulator. A case that reports a race
-  * points at the module that launched the kernel: a module under the artifact's support directory is a vendor module,
-  * and any other module is compiled by the suite. A race line without a module, or with the stable `program-<id>` id,
-  * falls back to the program name.
+  * points at the code that raced: a vendor program, a library the program loaded, or a vendor namespace linked into the
+  * suite binary is a vendor module, and any other code is compiled by the suite. A race line without a module, or with
+  * the stable `program-<id>` id, is attributed by its kernel and function names.
   */
 object SeededRun {
   enum Status(val label: String) derives CanEqual {
@@ -48,11 +48,13 @@ object SeededRun {
   }
 
   final case class Race(caseName: String, program: String, schedule: String, line: String) {
-    def vendor: Boolean = SeededRun.raceModule(line) match {
-      case Some(module) if !SeededRun.isStableProgramId(module) =>
-        SeededRun.isVendorModule(module) || SeededRun.isProgramImage(module, program)
-      case _ => program.startsWith("vendor_")
-    }
+    def vendor: Boolean =
+      SeededRun.isVendorProgram(program) ||
+        SeededRun.raceModule(line).exists(module =>
+          !SeededRun.isStableProgramId(module) && !SeededRun.isProgramImage(module, program)
+        ) ||
+        SeededRun.raceKernel(line).exists(SeededRun.isVendorSymbol) ||
+        SeededRun.raceFunctions(line).exists(SeededRun.isVendorSymbol)
   }
 
   private val StableProgramId = """program-\d+""".r
@@ -60,25 +62,47 @@ object SeededRun {
   /** Whether `module` is the stable id `ExecutionSession` uses when a load carried no source path. */
   def isStableProgramId(module: String): Boolean = StableProgramId.matches(module)
 
-  def isVendorModule(module: String): Boolean =
-    module
-      .split('/')
-      .exists(part =>
-        part == "support" || part.startsWith("support-") || part == "vendor" || part.startsWith("vendor-")
-      )
+  /** Whether the conformance program `program` is a vendor test, whose code no suite source builds. */
+  def isVendorProgram(program: String): Boolean = program.startsWith("vendor_")
 
+  /** Whether `module` is the image the program itself was built as, by file name; a library the program loads is not. */
   def isProgramImage(module: String, program: String): Boolean = {
     val name = module.split('/').lastOption.getOrElse(module)
-    program.startsWith("vendor_") && (name == program || name.startsWith(s"$program."))
+    name == program || name.startsWith(s"$program.")
   }
 
+  /** The C++ namespaces of the header libraries a suite binary can link in, whose code is the vendor's even when the
+    * suite compiles it. A vendor library loaded as its own module is attributed by [[isProgramImage]] instead.
+    */
+  private val VendorNamespaces = Set("rocprim", "hipcub", "thrust", "cub", "ck", "rocwmma", "composable_kernel")
+
+  /** The outermost namespace of an Itanium-mangled C++ symbol, if it has one. */
+  def symbolNamespace(symbol: String): Option[String] =
+    if (!symbol.startsWith("_ZN")) None
+    else {
+      var index = 3
+      while (index < symbol.length && "KVrRO".contains(symbol.charAt(index))) index += 1
+      val start = index
+      while (index < symbol.length && symbol.charAt(index).isDigit) index += 1
+      if (index == start || index >= symbol.length) None
+      else
+        symbol.substring(start, index).toIntOption.flatMap { length =>
+          Option.when(index + length <= symbol.length)(symbol.substring(index, index + length))
+        }
+    }
+
+  /** Whether `symbol` is defined in a vendor library's namespace, whatever module it was linked into. */
+  def isVendorSymbol(symbol: String): Boolean = symbolNamespace(symbol).exists(VendorNamespaces.contains)
+
   private val SharedRaceLine =
-    """^data race on shared memory offset 0x[0-9a-f]+ in kernel '[^']*'(?: \(module '([^']*)'\))?, workgroup \(\d+, \d+, \d+\): thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no barrier between them$""".r
+    """^data race on shared memory offset 0x[0-9a-f]+ in kernel '([^']*)'(?: \(module '([^']*)'\))?, workgroup \(\d+, \d+, \d+\): thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no barrier between them$""".r
 
   private val GlobalRaceLine =
-    """^data race on global memory allocation \d+ offset 0x[0-9a-f]+ in kernel '[^']*'(?: \(module '([^']*)'\))?: workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no ordering between them$""".r
+    """^data race on global memory allocation \d+ offset 0x[0-9a-f]+ in kernel '([^']*)'(?: \(module '([^']*)'\))?: workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no ordering between them$""".r
 
   private val RaceLinePatterns = Vector(SharedRaceLine, GlobalRaceLine)
+
+  private val FunctionName = """function '([^']*)'""".r
 
   /** Whether `line` is exactly one race line from the monitor, not program text that quotes one. */
   def isRaceLine(line: String): Boolean = RaceLinePatterns.exists(_.matches(line.trim))
@@ -87,8 +111,19 @@ object SeededRun {
   def raceModule(line: String): Option[String] =
     RaceLinePatterns.iterator
       .map(_.findFirstMatchIn(line.trim))
+      .collectFirst { case Some(matched) => Option(matched.group(2)) }
+      .flatten
+
+  /** The kernel named on a race line. */
+  def raceKernel(line: String): Option[String] =
+    RaceLinePatterns.iterator
+      .map(_.findFirstMatchIn(line.trim))
       .collectFirst { case Some(matched) => Option(matched.group(1)) }
       .flatten
+
+  /** The functions named on a race line's two accesses. */
+  def raceFunctions(line: String): Vector[String] =
+    FunctionName.findAllMatchIn(line).map(_.group(1)).toVector
 
   /** The checks a seeded run asks the server for; `off` and `none` leave `GEMSTONE_CHECKS` unset. */
   def checksSetting(checks: String): Either[String, Option[String]] =

@@ -338,7 +338,7 @@ class SeededRunSuite extends munit.FunSuite {
     assertEquals(SeededRun.compare(vendorRuns).cases.map(_.verdict), Vector(Verdict.RaceInVendor))
   }
 
-  test("a race names the loaded module and the module decides the vendor split") {
+  test("a race names the loaded module and a loaded library is a vendor module") {
     val line = race(Some("/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13"), offset = 0L)
     assert(SeededRun.isRaceLine(line))
     assertEquals(SeededRun.raceModule(line), Some("/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13"))
@@ -352,15 +352,67 @@ class SeededRunSuite extends munit.FunSuite {
     assert(!comparison.failed)
   }
 
-  test("a race in a suite module fails even when the program name starts with vendor") {
+  test("a vendor kernel linked into the suite image is recorded, whatever the module path") {
+    val kernel = "_ZN7rocprim17ROCPRIM_400100_NS6detail17trampoline_kernelINS1_24wrapped_partition_configE"
+    val line   = race(Some("/artifacts/hip/gfx906/unified"), offset = 0L, kernel = kernel)
+    assertEquals(SeededRun.raceKernel(line), Some(kernel))
+    assert(SeededRun.isVendorSymbol(kernel))
+    val root = Files.createTempDirectory("seeded-linked-vendor-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", line))), schedule)
+    }
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+    assert(!comparison.failed)
+  }
+
+  test("a suite kernel linked into the same image fails") {
+    val kernel = "_ZN12_GLOBAL__N_17overlapEPj"
+    val line   = race(Some("/artifacts/hip/gfx906/unified"), offset = 0L, kernel = kernel)
+    assert(!SeededRun.isVendorSymbol(kernel))
+    val root = Files.createTempDirectory("seeded-linked-suite-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", line))), schedule)
+    }
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInProgram))
+    assert(comparison.failed)
+  }
+
+  test("a vendor function named on an access is recorded like a vendor kernel") {
+    val function = "_ZN6thrust6system6detail7generic11somethingEv"
+    val line =
+      "data race on shared memory offset 0x4 in kernel 'k', workgroup (0, 0, 0): thread 0 wrote at " +
+        s"function '$function' instruction 0x8 and thread 1 read at instruction 0xc with no barrier between them\n"
+    assert(SeededRun.isRaceLine(line))
+    assertEquals(SeededRun.raceFunctions(line), Vector(function))
+    assert(SeededRun.isVendorSymbol(function))
+    val root = Files.createTempDirectory("seeded-vendor-function-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", line))), schedule)
+    }
+    assertEquals(SeededRun.compare(runs).cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+  }
+
+  test("a symbol's outermost namespace decides whether it is vendor code") {
+    assertEquals(SeededRun.symbolNamespace("_ZN7rocprim6detail3fooEv"), Some("rocprim"))
+    assertEquals(SeededRun.symbolNamespace("_ZNK6thrust6system3barEv"), Some("thrust"))
+    assertEquals(SeededRun.symbolNamespace("_ZN12_GLOBAL__N_17overlapEPj"), Some("_GLOBAL__N_1"))
+    assertEquals(SeededRun.symbolNamespace("plainKernel"), None)
+    assertEquals(SeededRun.symbolNamespace("_Z7ordinaryv"), None)
+    assert(SeededRun.isVendorSymbol("_ZN7rocprim6detail3fooEv"))
+    assert(!SeededRun.isVendorSymbol("_ZN12_GLOBAL__N_17overlapEPj"))
+  }
+
+  test("a vendor program's race is recorded even when the module is a suite image") {
     val line = race(Some("/artifacts/cuda/sm_89/unified"), offset = 0L)
     val root = Files.createTempDirectory("seeded-suite-module-")
     val runs = Vector("fixed", "random-1").map { schedule =>
       SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/vendor_cuda_cusparse/alpha", "pass", line))), schedule)
     }
     val comparison = SeededRun.compare(runs)
-    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInProgram))
-    assert(comparison.failed)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+    assert(!comparison.failed)
   }
 
   test("a race in a vendor program's own executable is recorded") {
