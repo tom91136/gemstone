@@ -304,10 +304,28 @@ class AMDGPUGfx1250Suite extends Suite {
 
   private def doubleBits(value: Double): Long = java.lang.Double.doubleToRawLongBits(value)
 
+  private def doubleWords(value: Double): Vec[Long] = {
+    val bits = doubleBits(value)
+    Vec(bits & 0xffffffffL, bits >>> 32)
+  }
+
   test("v_fmaak_f64 and v_fmamk_f64 read the trailing 64-bit literal as a double-precision operand") {
-    val inputs = Vec(doubleBits(2.0), 0L, doubleBits(3.0), 0L)
-    assertEquals(run64("v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)", inputs), doubleBits(7.0))
-    assertEquals(run64("v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]", inputs), doubleBits(5.0))
+    val inputs = doubleWords(2.0) ++ doubleWords(3.0)
+    val fmaak  = "v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)"
+    val fmamk  = "v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]"
+    val two    = InstructionSource.VectorRegister(2.unsafe[VectorRegisterIndex])
+    val four   = InstructionSource.VectorRegister(4.unsafe[VectorRegisterIndex])
+    val one    = InstructionSource.Constant(doubleBits(1.0))
+    assertEquals(
+      decoded(gfx1250, code(fmaak)),
+      Instruction.VMadF64(6.unsafe[VectorRegisterIndex], two, four, one, SourceModifiers.Unmodified): Instruction
+    )
+    assertEquals(
+      decoded(gfx1250, code(fmamk)),
+      Instruction.VMadF64(6.unsafe[VectorRegisterIndex], two, one, four, SourceModifiers.Unmodified): Instruction
+    )
+    assertEquals(run64(fmaak, inputs), doubleBits(7.0))
+    assertEquals(run64(fmamk, inputs), doubleBits(5.0))
   }
 
   // LLVM assembles no DPP form of these 64-bit instructions, so their bytes come from the generated
@@ -317,8 +335,8 @@ class AMDGPUGfx1250Suite extends Suite {
 
   test("v_div_scale_f64, v_div_fmas_f64 and v_div_fixup_f64 route their first source under DPP") {
     val inputs = Vec(
-      Vec(doubleBits(2.0), 0L, doubleBits(4.0), 0L, 0L, 0L, 0L, 0L),
-      Vec(doubleBits(3.0), 0L, doubleBits(4.0), 0L, 0L, 0L, 0L, 0L)
+      doubleWords(2.0) ++ doubleWords(4.0) ++ Vec(0L, 0L, 0L, 0L),
+      doubleWords(3.0) ++ doubleWords(4.0) ++ Vec(0L, 0L, 0L, 0L)
     )
     def routed(text: String): Vec[Long] = {
       val operations = program(gfx1250, assembled(text))
