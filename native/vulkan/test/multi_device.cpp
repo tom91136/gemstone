@@ -1,13 +1,19 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <gemstone/test_support.hpp>
 #include <gemstone_device_presets.hpp>
+#include <gemstone_target_limits.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
@@ -63,6 +69,28 @@ Identity identity(VkPhysicalDevice physical) {
   vkGetPhysicalDeviceProperties2(physical, &properties);
   result.deviceID = properties.properties.deviceID;
   return result;
+}
+
+gemstone::DevicePreset preset(std::string_view name) {
+  const auto found = gemstone::devicePreset(name);
+  if (!found) throw std::runtime_error("unknown preset");
+  return *found;
+}
+
+std::vector<std::string> deviceExtensions(VkPhysicalDevice physical) {
+  uint32_t count = 0;
+  REQUIRE(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, nullptr) == VK_SUCCESS);
+  std::vector<VkExtensionProperties> properties(count);
+  REQUIRE(vkEnumerateDeviceExtensionProperties(physical, nullptr, &count, properties.data()) == VK_SUCCESS);
+  std::vector<std::string> names;
+  names.reserve(properties.size());
+  for (const auto &property : properties)
+    names.emplace_back(property.extensionName);
+  return names;
+}
+
+bool listed(const std::vector<std::string> &extensions, const char *name) {
+  return std::find(extensions.begin(), extensions.end(), name) != extensions.end();
 }
 
 } // namespace
@@ -173,4 +201,82 @@ TEST_CASE("Vulkan reports the name and memory of the selected device preset", "[
   vkGetPhysicalDeviceMemoryProperties(physical[0], &memory);
   REQUIRE(memory.memoryHeapCount >= 1);
   CHECK(memory.memoryHeaps[0].size == (VkDeviceSize{16} << 30));
+}
+
+TEST_CASE("Vulkan shader core properties report the preset's compute units", "[vulkan][multi-device]") {
+  const auto radeon = preset("Radeon RX 9070 XT");
+  const gemstone_test::Environment device(gemstone::environment::Device, "Radeon RX 9070 XT");
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+
+  VkPhysicalDeviceShaderCoreProperties2AMD core2{};
+  core2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_2_AMD;
+  VkPhysicalDeviceShaderCorePropertiesAMD core{};
+  core.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_CORE_PROPERTIES_AMD;
+  core.pNext = &core2;
+  VkPhysicalDeviceProperties2 properties{};
+  properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  properties.pNext = &core;
+  vkGetPhysicalDeviceProperties2(physical[0], &properties);
+  if (radeon.pci) CHECK(properties.properties.vendorID == radeon.pci->vendorId);
+  CHECK(core.shaderEngineCount * core.shaderArraysPerEngineCount * core.computeUnitsPerShaderArray
+        == static_cast<uint32_t>(radeon.multiprocessors));
+  CHECK(std::cmp_equal(core2.activeComputeUnitCount, radeon.multiprocessors));
+}
+
+TEST_CASE("Vulkan SM builtins report the preset's multiprocessors", "[vulkan][multi-device]") {
+  const auto geforce = preset("GeForce RTX 5080");
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 5080");
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+
+  VkPhysicalDeviceShaderSMBuiltinsPropertiesNV builtins{};
+  builtins.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_SM_BUILTINS_PROPERTIES_NV;
+  VkPhysicalDeviceProperties2 properties{};
+  properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  properties.pNext = &builtins;
+  vkGetPhysicalDeviceProperties2(physical[0], &properties);
+  CHECK(std::cmp_equal(builtins.shaderSMCount, geforce.multiprocessors));
+  const auto limits = gemstone::targetLimits(geforce.target);
+  if (limits) CHECK(std::cmp_equal(builtins.shaderWarpsPerSM, limits->maxWarpsPerMultiprocessor));
+}
+
+TEST_CASE("Vulkan memory budget reports the selected preset", "[vulkan][multi-device]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "Radeon RX 6800");
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+
+  VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+  budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+  VkPhysicalDeviceMemoryProperties2 memory{};
+  memory.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+  memory.pNext = &budget;
+  vkGetPhysicalDeviceMemoryProperties2(physical[0], &memory);
+  REQUIRE(memory.memoryProperties.memoryHeapCount == 1);
+  CHECK(budget.heapBudget[0] == memory.memoryProperties.memoryHeaps[0].size);
+  CHECK(budget.heapBudget[0] == (VkDeviceSize{16} << 30));
+  CHECK(budget.heapUsage[0] == 0);
+}
+
+TEST_CASE("Vulkan lists vendor device properties only for the preset's vendor", "[vulkan][multi-device]") {
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+  {
+    const gemstone_test::Environment device(gemstone::environment::Device, "Radeon RX 9070 XT");
+    const auto extensions = deviceExtensions(physical[0]);
+    CHECK(listed(extensions, VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME));
+    CHECK(listed(extensions, VK_AMD_SHADER_CORE_PROPERTIES_2_EXTENSION_NAME));
+    CHECK_FALSE(listed(extensions, VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME));
+  }
+  {
+    const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 5080");
+    const auto extensions = deviceExtensions(physical[0]);
+    CHECK(listed(extensions, VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME));
+    CHECK_FALSE(listed(extensions, VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME));
+  }
+  {
+    const auto extensions = deviceExtensions(physical[0]);
+    CHECK_FALSE(listed(extensions, VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME));
+    CHECK_FALSE(listed(extensions, VK_NV_SHADER_SM_BUILTINS_EXTENSION_NAME));
+  }
 }
