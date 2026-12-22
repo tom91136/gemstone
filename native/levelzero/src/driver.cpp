@@ -1022,9 +1022,8 @@ ze_result_t ZE_APICALL queueExecute(ze_command_queue_handle_t queueHandle, uint3
     for (const auto &command : retained->commands)
       submissions.push_back(command.prepare());
   const auto leading = submissions.empty() ? std::vector<EventWait>{} : submissions.front().waits;
-  auto submission =
-      std::make_optional([lists = std::move(lists), submissions = std::move(submissions), fence = std::move(fence), device,
-                          queueHandle] mutable {
+  auto submission = std::make_optional(
+      [lists = std::move(lists), submissions = std::move(submissions), fence = std::move(fence), device, queueHandle] mutable {
         const QueueScope queueScope(queueHandle);
         ze_result_t result = ZE_RESULT_SUCCESS;
         size_t next = 0;

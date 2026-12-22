@@ -988,8 +988,6 @@ struct DeviceLost {
     expectLost();
   }
 
-  // A kernel fault keeps its result code on the queue and the fence, and the
-  // server's fault text reaches stderr rather than only the last error.
   void faultText() {
     ze_command_queue_desc_t asyncDesc = queueDesc;
     asyncDesc.mode = ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS;
