@@ -55,8 +55,6 @@ class DevicePresetSuite extends Suite {
     assertEquals(card.busWidthBits.value, Rtx4060Ti.busWidthBits)
     assertEquals(card.l2KiB.value, Rtx4060Ti.l2Bytes / 1024)
     assertEquals(card.l2KiB.source.kind, "probed")
-    // GDDR6 transfers twice per memory clock: 9001 MHz is 18002 MT/s, the 18000 rating within the driver's
-    // 1 MHz readout.
     assertEqualsDouble(card.memoryMTps.value.toDouble, Rtx4060Ti.dataRateMTps.toDouble, 2.0)
     assertEquals(card.memoryMTps.source.kind, "probed")
     assertEqualsDouble(
@@ -65,7 +63,6 @@ class DevicePresetSuite extends Suite {
       0.05
     )
     assertEquals(card.bandwidthGBs.source.kind, "probed")
-    // The boost clock has no single reading, so the row keeps the published 2535 MHz.
     assertEquals(card.boostMhz.source.kind, "published")
     assert(
       Vec(Rtx4060Ti.cudaClockRateMhz, Rtx4060Ti.maxSmClockMhz, Rtx4060Ti.loadedSmClockMhz)
