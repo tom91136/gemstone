@@ -32,10 +32,16 @@ class GLSLStd450Suite extends Suite {
     elementwise(packing, result, operation, inputs, expected)
 
   test("geometric functions combine whole vectors") {
-    val types                             = "%float = OpTypeFloat 32\n%v4float = OpTypeVector %float 4\n"
+    val types = "%float = OpTypeFloat 32\n%v3float = OpTypeVector %float 3\n%v4float = OpTypeVector %float 4\n"
     def floats(values: Float*): Vec[Byte] = encode(32, values.map(f(_))*)
     def vectors(values: Seq[Float]*)      = values.map(lanes => "%v4float" -> floats(lanes*))
-    elementwise(types, "%v4float", "Cross", vectors(Seq(1f, 2f, 3f, 7f), Seq(4f, 5f, 6f, 8f)), floats(-3f, 6f, -3f, 0f))
+    elementwise(
+      types,
+      "%v3float",
+      "Cross",
+      Seq("%v3float" -> floats(1f, 2f, 3f), "%v3float" -> floats(4f, 5f, 6f)),
+      floats(-3f, 6f, -3f, 0f)
+    )
     elementwise(
       types,
       "%v4float",
