@@ -365,6 +365,20 @@ private object VMCompiler {
     case _                                 => None
   }
 
+  private def transcendentalOperation(opcode: Opcode): Option[VectorTranscendentalOperation] = opcode match {
+    case VExpBf16  => Some(VectorTranscendentalOperation.ExponentBase2BF16)
+    case VLogBf16  => Some(VectorTranscendentalOperation.LogarithmBase2BF16)
+    case VRcpBf16  => Some(VectorTranscendentalOperation.ReciprocalBF16)
+    case VRsqBf16  => Some(VectorTranscendentalOperation.ReciprocalSquareRootBF16)
+    case VSqrtBf16 => Some(VectorTranscendentalOperation.SquareRootBF16)
+    case VSinBf16  => Some(VectorTranscendentalOperation.SineBF16)
+    case VCosBf16  => Some(VectorTranscendentalOperation.CosineBF16)
+    case VTanhBf16 => Some(VectorTranscendentalOperation.TanhBF16)
+    case VTanhF16  => Some(VectorTranscendentalOperation.TanhF16)
+    case VTanhF32  => Some(VectorTranscendentalOperation.TanhF32)
+    case _         => None
+  }
+
   /** How the VOP3 form of a conversion the VM runs generically takes modifiers: the sources whose ABS and NEG bits
     * apply, and the width of the floating-point result OMOD and the clamp scale.
     */
@@ -413,8 +427,14 @@ private object VMCompiler {
     case VectorConvertOperation.SaturatePackU8FromI16 | VectorConvertOperation.SaturatePackI4FromI8 |
         VectorConvertOperation.SaturatePackU4FromU8 => Some(ConvertForm(0, None))
     case VectorConvertOperation.PseudoRandom => Some(ConvertForm(0, None))
-    case _                                   => None
+    case _                                        => None
   }
+
+  /** How the VOP3 form of a transcendental takes modifiers, as [[ConvertForm]] does for conversions. */
+  private def transcendentalForm(opcode: Opcode): Option[ConvertForm] =
+    transcendentalOperation(opcode).map(operation =>
+      ConvertForm(1, Some(if (operation == VectorTranscendentalOperation.TanhF32) 32 else 16))
+    )
 
   def vectorBinaryOperation(opcode: Opcode): Option[VectorBinaryOperation] = opcode match {
     case VAddU32 | VAddNcU32                   => Some(VectorBinaryOperation.AddU32)
@@ -801,7 +821,8 @@ private object VMCompiler {
   /** The sources, bit `i` for source `i`, whose ABS and NEG bits the VOP3 IR applies; any other set bit is rejected. */
   private def vop3SourceModifierMask(opcode: Opcode): Int = opcode match {
     case VRcpF32 | VSRcpF32 | VFrexpMantF32 | VFrexpMantF64 | VCvtF64F32 | VLdexpF32 | VLdexpF64 | VTrigPreopF64 |
-        VCvtF32F16 | VCvtF16F32 | VCvtI16F16 => 1
+        VCvtF32F16 | VCvtF16F32 | VCvtI16F16 | VExpBf16 | VLogBf16 | VRcpBf16 | VRsqBf16 | VSqrtBf16 | VSinBf16 |
+        VCosBf16 | VTanhBf16 | VTanhF16 | VTanhF32 => 1
     case VCndmaskB32 | VAddF32 | VSubF32 | VSubrevF32 | VMulF32 | VMulLegacyF32 | VAddF64 | VMulF64 | VMaxF32 |
         VMinF32 | VMaxNumF32 | VMinNumF32 | VMaxF64 | VMinF64 | VMaxNumF64 | VMinNumF64 | VMacF32 | VFmacF32 |
         VMulDx9ZeroF32 |
@@ -936,7 +957,8 @@ private object VMCompiler {
     case VMadLegacyF32 | VFmaLegacyF32 | VFmacLegacyF32             => Some(32)
     case VMacLegacyF32 | VMullitF32 | VMinLegacyF32 | VMaxLegacyF32 => Some(32)
     case VFmaDx9ZeroF32 | VFmacDx9ZeroF32                           => Some(32)
-    case other                                                      => convertForm(other).flatMap(_.output)
+    case other                                                      =>
+      convertForm(other).flatMap(_.output).orElse(transcendentalForm(other).flatMap(_.output))
   }
 
   /** The half bits an encoding defines: one for each 16-bit source and bit 3 for a 16-bit destination. */
@@ -2406,7 +2428,7 @@ private object VMCompiler {
           Instruction.VFmaMixF16 | Instruction.VAccumulatorWrite | Instruction.VPackB32F16 | Instruction.VMadU64U32 |
           Instruction.VMadI64I32 | Instruction.VBitOp3 | Instruction.VConvertPackedHalf | Instruction.VShiftLeft64 |
           Instruction.VShiftRight64 | Instruction.VShiftRightArithmetic64 | Instruction.VConvertStochasticByte |
-          Instruction.VConvertStochasticPacked) => true
+          Instruction.VConvertStochasticPacked | Instruction.VTranscendental) => true
     case _ => false
   }
 
@@ -3033,6 +3055,10 @@ private object VMCompiler {
               vectorConvertOperation(other, target)
                 .map(operation => Instruction.VConvert(operation, destination, src))
             )
+            .orElse(
+              transcendentalOperation(other)
+                .map(operation => Instruction.VTranscendental(operation, destination, src))
+            )
             .toRight[NonEmpty[String]](s"$other VOP1 execution is not implemented")
       }
     } yield operation).flatMap(vectorResult(machine, target))
@@ -3123,7 +3149,7 @@ private object VMCompiler {
     val halfMask    = encodingHalves(machine.encoding)
     val halfOpSel   = halfMask != 0 &&
       (vectorBinaryOperation(opcode).nonEmpty || vectorTernaryOperation(opcode).nonEmpty ||
-        convertForm(opcode).nonEmpty)
+        convertForm(opcode).nonEmpty || transcendentalForm(opcode).nonEmpty)
     def half(source: InstructionSource, bit: Int): InstructionSource =
       halfSource(source, bit, opcode, target, opSelection, halfMask)
     for {
@@ -3166,6 +3192,10 @@ private object VMCompiler {
         def halvedConvert: Either[NonEmpty[String], Instruction] =
           vectorConvertOperation(opcode, target).map(operation =>
             Instruction.VConvert(operation, destination, half(srcA, 0), modifiers, clamp)
+          ).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
+        def halvedTranscendental: Either[NonEmpty[String], Instruction] =
+          transcendentalOperation(opcode).map(operation =>
+            Instruction.VTranscendental(operation, destination, half(srcA, 0), modifiers, clamp)
           ).toRight[NonEmpty[String]](s"$opcode VOP3 execution is not implemented")
         opcode match {
           case VAddF16 | VMulF16 | VMinF16 | VMaxF16 | VMaxNumF16 | VMinNumF16 | VMinimumF16 | VMaximumF16 =>
@@ -3623,6 +3653,7 @@ private object VMCompiler {
           case VScreenPartition4seB32                          => Left(ScreenPartition)
           case VSubF16 | VSubrevF16 | VLdexpF16                => halvedBinary
           case other if convertForm(other).nonEmpty            => halvedConvert
+          case other if transcendentalForm(other).nonEmpty     => halvedTranscendental
           case other if vectorBitFindOperation(other).nonEmpty =>
             vectorBitFindOperation(other).map(Instruction.VBitFind(_, destination, srcA))
               .toRight[NonEmpty[String]](s"$other VOP3 execution is not implemented")
@@ -3638,7 +3669,7 @@ private object VMCompiler {
       clamped = (clamp: Boolean) =>
         if (
           !clamp || ClampingVOP3Opcodes.contains(opcode) || vectorComparison(opcode).nonEmpty ||
-          convertForm(opcode).nonEmpty
+          convertForm(opcode).nonEmpty || transcendentalForm(opcode).nonEmpty
         ) lower(clamp)
         else clampResultWidth(opcode).toRight[NonEmpty[String]](s"$opcode clamp is not implemented")
           .flatMap(width => lower(false).map(Instruction.VClampResult(_, destination, width)))

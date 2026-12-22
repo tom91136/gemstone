@@ -344,6 +344,14 @@ private object VMIR {
     case FirstBitLow32, FirstBitHighI32, FirstBitHighU32
   }
 
+  /** gfx1250's bfloat16 transcendentals, evaluated on the binary32 unit and rounded back, and the hyperbolic tangent
+    * of binary16 and binary32.
+    */
+  enum VectorTranscendentalOperation derives CanEqual {
+    case ExponentBase2BF16, LogarithmBase2BF16, ReciprocalBF16, ReciprocalSquareRootBF16, SquareRootBF16
+    case SineBF16, CosineBF16, TanhBF16, TanhF16, TanhF32
+  }
+
   enum VectorConvertOperation derives CanEqual {
     case FrexpExponentF64, FrexpExponentF32, FrexpMantissaF32, FrexpMantissaF64
     case ReciprocalF32, ReciprocalF64, TruncateF32, FloorF32, FractionF32, RoundNearestEvenF32
@@ -1001,6 +1009,17 @@ private object VMIR {
         clamp: Boolean = false
     )
 
+    /** gfx1250's transcendentals on a modified source: the bfloat16 ones evaluated on the binary32 unit and rounded
+      * back, and the hyperbolic tangent of binary16 and binary32; `clamp` saturates to [0, 1].
+      */
+    case VTranscendental(
+        operation: VectorTranscendentalOperation,
+        dest: VectorRegisterIndex,
+        src: InstructionSource,
+        modifiers: SourceModifiers = SourceModifiers.Unmodified,
+        clamp: Boolean = false
+    )
+
     /** V_CVT_PK_*8_F32, SRC0 and SRC1 into word `position` of `dest`, and V_CVT_SR_*8_F32, `stochastic`, SRC0 rounded
       * by SRC1's seed into byte `position`, converted to the 8-bit `format`; the other bytes keep their values.
       */
@@ -1043,8 +1062,8 @@ private object VMIR {
         modifiers: SourceModifiers
     )
 
-    /** V_CVT_SR_FP8_F16 and V_CVT_SR_BF8_F16: SRC0's binary16 rounded stochastically by SRC1's seed into byte `position`
-      * of `dest`, converted to the 8-bit `format`; the other bytes keep their values.
+    /** V_CVT_SR_FP8_F16 and V_CVT_SR_BF8_F16: SRC0's binary16 rounded stochastically by SRC1's seed into byte
+      * `position` of `dest`, converted to the 8-bit `format`; the other bytes keep their values.
       */
     case VConvertStochasticByte(
         dest: VectorRegisterIndex,

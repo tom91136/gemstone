@@ -35,7 +35,8 @@ private object Pipes {
           Instruction.VFmaMixF16 | Instruction.VFmaMixF32 | Instruction.VMadU64U32 | Instruction.VMadI64I32 |
           Instruction.VDivScaleF32 | Instruction.VDivFixupF32 | Instruction.VConvertNarrow |
           Instruction.VConvertPackedHalf | Instruction.VScaledConvert | Instruction.VConvertStochasticHalf |
-          Instruction.VConvertStochasticByte | Instruction.VConvertStochasticPacked) =>
+          Instruction.VConvertStochasticByte | Instruction.VConvertStochasticPacked |
+          Instruction.VTranscendental) =>
       Some(Pipe.Fma)
     case _: (Instruction.VTrigPreopF64 | Instruction.VMadF64 | Instruction.VDivScaleF64 | Instruction.VDivFmasF64 |
           Instruction.VDivFixupF64) => Some(Pipe.Fp64)

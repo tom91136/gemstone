@@ -415,6 +415,25 @@ private[isa] object Floats {
   @targetName("cosBoundedF16")
   def cosBounded(value: Float16): Float16 = narrowed(value)(cosBounded(_: Float32))
 
+  /** The bfloat16 code of binary32 `value`, NaN keeping its sign and leading payload bits. */
+  def toBFloat16(value: Float32): UInt[16] = {
+    val raw = bits(value)
+    fromRaw[UInt[16]](
+      if (IEEE754.isNaN(raw, 32)) (raw >>> 16) | 0x40L
+      else
+        Minifloat.BFloat16.fromDouble(
+          java.lang.Float.intBitsToFloat(raw.toInt).toDouble,
+          IEEE754.Rounding.NearestEven,
+          saturate = false
+        )
+    )
+  }
+
+  /** The hyperbolic tangent, computed in binary64: the hardware units' rounding of it is unverified. */
+  def tanh(value: Float32): Float32 = Float32(Math.tanh(value.toDouble))
+  @targetName("tanhF16")
+  def tanh(value: Float16): Float16 = Float16(Math.tanh(value.toDouble))
+
   /** FREXP on binary16: the significand of a finite non-zero value in [0.5, 1), other values passing, and its exponent,
     * zero for zero, infinity and NaN.
     */

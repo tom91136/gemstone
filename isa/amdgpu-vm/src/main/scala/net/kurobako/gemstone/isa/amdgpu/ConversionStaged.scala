@@ -23,6 +23,8 @@ private object ConversionStaged {
       sinks.section(ScaledConversionSemantics.stochasticPacked(algebra, stochastic)(sinks))
     case Instruction.VConvert(operation, dest, src, modifiers, clamp) =>
       sinks.section(convert(algebra, operation, clamp)(sinks, dest, src, modifiers))
+    case Instruction.VTranscendental(operation, dest, src, modifiers, clamp) =>
+      FloatSemantics.transcendental(algebra, clamp)(operation)(sinks, dest, src, modifiers)
     case modified: Instruction.VOutputModified =>
       sinks.section(
         sinks.outputModified(modified)(value =>

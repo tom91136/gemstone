@@ -616,6 +616,51 @@ private object FloatSemantics {
       algebra.saturated(clamp, algebra.flushedUnary(sinks.modeRegister, 32, a)(algebra.primitive(_)(operation)), 32)
     )
 
+  /** [[half]] on a bfloat16 in the low 16 bits, which the binary32 unit evaluates before rounding back. */
+  inline def bfloat[V, R](inline algebra: Algebra[V], clamp: Boolean)(
+      inline sinks: AMDGPUSinks[V, R],
+      dest: VectorRegisterIndex,
+      src: InstructionSource,
+      modifiers: SourceModifiers
+  )(operation: VectorTranscendentalOperation): R =
+    sinks.modifiedUnary(dest, src, modifiers, 16)(a => {
+      val widened = algebra.shiftLeft(algebra.truncate(a, 16), algebra.literal(16L))
+      val evaluated = operation match {
+        case VectorTranscendentalOperation.ExponentBase2BF16 =>
+          algebra.primitive(widened)(Floats.exp2(_: Float32))
+        case VectorTranscendentalOperation.LogarithmBase2BF16 =>
+          algebra.primitive(widened)(Floats.log2(_: Float32))
+        case VectorTranscendentalOperation.ReciprocalBF16 =>
+          algebra.primitive(widened)(Floats.rcp(_: Float32))
+        case VectorTranscendentalOperation.ReciprocalSquareRootBF16 =>
+          algebra.primitive(widened)(Floats.rsq(_: Float32))
+        case VectorTranscendentalOperation.SquareRootBF16 =>
+          algebra.primitive(widened)(Floats.sqrt(_: Float32))
+        case VectorTranscendentalOperation.SineBF16 =>
+          algebra.primitive(widened)(Floats.sin(_: Float32))
+        case VectorTranscendentalOperation.CosineBF16 =>
+          algebra.primitive(widened)(Floats.cos(_: Float32))
+        case _ => algebra.primitive(widened)(Floats.tanh(_: Float32))
+      }
+      algebra.primitive(algebra.saturated(clamp, evaluated, 32))(Floats.toBFloat16)
+    })
+
+  /** gfx1250's transcendentals: the bfloat16 operations on the binary32 unit, rounded back, and tanh at its width. */
+  inline def transcendental[V, R](inline algebra: Algebra[V], clamp: Boolean)(
+      operation: VectorTranscendentalOperation
+  )(
+      inline sinks: AMDGPUSinks[V, R],
+      dest: VectorRegisterIndex,
+      src: InstructionSource,
+      modifiers: SourceModifiers
+  ): R = operation match {
+    case VectorTranscendentalOperation.TanhF16 =>
+      half(algebra, clamp)(sinks, dest, src, modifiers)(Floats.tanh(_: Float16))
+    case VectorTranscendentalOperation.TanhF32 =>
+      single(algebra, clamp)(sinks, dest, src, modifiers)(Floats.tanh(_: Float32))
+    case other => bfloat(algebra, clamp)(sinks, dest, src, modifiers)(other)
+  }
+
   /** [[half]] on a binary64 register pair. */
   inline def double[V, R](inline algebra: Algebra[V], clamp: Boolean)(
       inline sinks: AMDGPUSinks[V, R],
