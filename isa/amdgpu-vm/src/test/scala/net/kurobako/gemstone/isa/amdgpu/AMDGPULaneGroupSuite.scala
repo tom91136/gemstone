@@ -74,7 +74,7 @@ class AMDGPULaneGroupSuite extends Suite {
   }
 
   test("V_PERMLANE_UP_B32 takes its shift and group width from scalar registers") {
-    import InstructionSource.{Constant as Inline, Scalar}
+    import InstructionSource.Constant as Inline
     val code  = Vec(0x05, 0x00, 0x71, 0xd6, 0x02, 0x01, 0x04, 0x00)
     val setup = Vec(
       Instruction.SMove(0.unsafe[ScalarRegisterIndex], Inline(3L)),
@@ -95,7 +95,7 @@ class AMDGPULaneGroupSuite extends Suite {
       run(immediate),
       Vec.tabulate(32)(lane => ((((100 + lane) & 7) | (lane & ~7)) << 2).toLong)
     )
-    import InstructionSource.{Constant as Inline, Scalar}
+    import InstructionSource.Constant as Inline
     val scalar = Vec(0x05, 0x00, 0x14, 0xd7, 0x02, 0x03, 0x00, 0x02)
     assertEquals(
       run(scalar, setup = Vec(Instruction.SMove(1.unsafe[ScalarRegisterIndex], Inline(16L)))),

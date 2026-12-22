@@ -1,6 +1,5 @@
 package net.kurobako.gemstone.isa.amdgpu
 
-import IntegerSemantics.*
 import VMIR.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
