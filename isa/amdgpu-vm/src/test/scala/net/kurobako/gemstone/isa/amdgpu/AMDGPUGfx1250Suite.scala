@@ -350,17 +350,18 @@ class AMDGPUGfx1250Suite extends Suite {
         (low, high) => low | (high << 32)
       )
     }
+    def pair(first: Double, second: Double): Vec[Long] = Vec(first, second).map(doubleBits)
+    val permutation = "quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"
     assertEquals(
-      routed("v_div_scale_f64_e64_dpp v[6:7], s0, v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
-      Vec(doubleBits(3.0), doubleBits(2.0))
-    )
-    assertEquals(
-      routed("v_div_fmas_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
-      Vec(doubleBits(16.0), doubleBits(12.0))
-    )
-    assertEquals(
-      routed("v_div_fixup_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"),
-      Vec(doubleBits(3.0), doubleBits(2.0))
+      Vec(
+        routed("v_div_fmas_f64 v[6:7], v[2:3], v[4:5], v[8:9]"),
+        routed(s"v_div_fmas_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] $permutation"),
+        routed("v_div_fixup_f64 v[6:7], v[2:3], v[4:5], v[8:9]"),
+        routed(s"v_div_fixup_f64_e64_dpp v[6:7], v[2:3], v[4:5], v[8:9] $permutation"),
+        routed("v_div_scale_f64 v[6:7], s0, v[2:3], v[4:5], v[8:9]"),
+        routed(s"v_div_scale_f64_e64_dpp v[6:7], s0, v[2:3], v[4:5], v[8:9] $permutation")
+      ),
+      Vec(pair(12.0, 16.0), pair(16.0, 12.0), pair(2.0, 3.0), pair(3.0, 2.0), pair(2.0, 3.0), pair(3.0, 2.0))
     )
   }
 
