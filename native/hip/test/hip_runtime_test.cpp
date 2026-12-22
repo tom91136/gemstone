@@ -319,6 +319,19 @@ TEST_CASE("HIP pitched copies outside an allocation are invalid values", "[hip]"
   REQUIRE((hipFree(device) == hipSuccess));
 }
 
+TEST_CASE("HIP device writes report out of memory when the server is out of resources", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 64) == hipSuccess));
+  std::vector<uint8_t> host(64, 0xaa);
+  fixture.rejectNext(gemstone::execution::operation::WriteAllocationRectangle,
+                     gemstone::execution::FailureKind::OutOfResources);
+  CHECK((hipMemcpy(device, host.data(), host.size(), hipMemcpyHostToDevice) == hipErrorOutOfMemory));
+  CHECK((hipGetLastError() == hipErrorOutOfMemory));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
 TEST_CASE("HIP driver-style asynchronous copies use the stream", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
