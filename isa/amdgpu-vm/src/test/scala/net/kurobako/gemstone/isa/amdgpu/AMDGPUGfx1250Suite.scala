@@ -341,8 +341,8 @@ class AMDGPUGfx1250Suite extends Suite {
 
   test("v_div_scale_f64, v_div_fmas_f64 and v_div_fixup_f64 route their first source under DPP") {
     val inputs = Vec(
-      doubleWords(2.0) ++ doubleWords(4.0) ++ doubleWords(4.0),
-      doubleWords(3.0) ++ doubleWords(4.0) ++ doubleWords(4.0)
+      doubleWords(2.0) ++ doubleWords(4.0) ++ doubleWords(0.0) ++ doubleWords(4.0),
+      doubleWords(3.0) ++ doubleWords(4.0) ++ doubleWords(0.0) ++ doubleWords(4.0)
     )
     def routed(text: String): Vec[Long] = {
       val operations = program(gfx1250, assembled(text))
