@@ -2300,6 +2300,41 @@ TEST_CASE("Level Zero falls back when a virtual reservation hint is taken", "[le
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+TEST_CASE("Level Zero attributes an address shared by two reservations to the later one", "[level-zero][memory][virtual]") {
+  const auto handles = createContext();
+  ze_context_desc_t contextDesc{};
+  contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  ze_context_handle_t secondContext = nullptr;
+  REQUIRE((zeContextCreate(handles.driver, &contextDesc, &secondContext) == ZE_RESULT_SUCCESS));
+  constexpr size_t size = size_t{64} * 1024;
+  void *pair = nullptr;
+  REQUIRE((zeVirtualMemReserve(handles.context, nullptr, 2 * size, &pair) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeVirtualMemFree(handles.context, pair, 2 * size) == ZE_RESULT_SUCCESS));
+  auto *const first = static_cast<uint8_t *>(pair);
+  auto *const second = first + size;
+  void *reservation = nullptr;
+  REQUIRE((zeVirtualMemReserve(handles.context, first, size, &reservation) == ZE_RESULT_SUCCESS));
+  REQUIRE((reservation == first));
+  REQUIRE((zeVirtualMemReserve(secondContext, second, size, &reservation) == ZE_RESULT_SUCCESS));
+  REQUIRE((reservation == second));
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *destination = nullptr;
+  REQUIRE((zeMemAllocHost(handles.context, &hostDesc, 64, 1, &destination) == ZE_RESULT_SUCCESS));
+  ze_command_queue_desc_t queueDesc{};
+  queueDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC;
+  queueDesc.mode = ZE_COMMAND_QUEUE_MODE_SYNCHRONOUS;
+  ze_command_list_handle_t list = nullptr;
+  REQUIRE((zeCommandListCreateImmediate(handles.context, handles.device, &queueDesc, &list) == ZE_RESULT_SUCCESS));
+  CHECK((zeCommandListAppendMemoryCopyFromContext(list, destination, secondContext, second, 0, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeCommandListDestroy(list) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeMemFree(handles.context, destination) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeVirtualMemFree(secondContext, second, size) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeVirtualMemFree(handles.context, first, size) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeContextDestroy(secondContext) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS));
+}
+
 TEST_CASE("Level Zero freeing a virtual range unmaps its mappings", "[level-zero][memory][virtual]") {
   const auto handles = createContext();
   constexpr size_t size = size_t{64} * 1024;
