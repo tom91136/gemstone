@@ -38,6 +38,7 @@ class ProfileSuite extends Suite {
     val issues: mutable.ArrayBuffer[ProfileStream.Issue]         = mutable.ArrayBuffer.empty
     val accesses: mutable.ArrayBuffer[Access]                    = mutable.ArrayBuffer.empty
     val async: mutable.ArrayBuffer[(Int, AsyncKind, Long, Long)] = mutable.ArrayBuffer.empty
+    val branches: mutable.ArrayBuffer[ProfileStream.Branch]      = mutable.ArrayBuffer.empty
     stream.foreach(this)
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue
@@ -54,6 +55,8 @@ class ProfileSuite extends Suite {
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       async += ((lane, kind, target, bytes))
+
+    override def branch(taken: Boolean, target: Long): Unit = branches += ProfileStream.Branch(taken, target)
 
     def laneIndices(issue: ProfileStream.Issue): Vector[Int] = issue.lanes.toSeq.map(_.raw).toVector
 
@@ -328,6 +331,29 @@ class ProfileSuite extends Suite {
       Vector.tabulate(64)(lane => Access(lane, Space.Global, AccessKind.Read, base + lane * 4L, 4)) ++
         Vector.tabulate(64)(lane => Access(lane, Space.Shared, AccessKind.Write, 32L + lane * 4L, 4))
     )
+  }
+
+  test("a taken and a not-taken branch are recorded as such") {
+    val result = run(
+      """s_mov_b32 s4, 1
+        |s_cmp_eq_u32 s4, 1
+        |s_cbranch_scc1 1
+        |s_mov_b32 s5, 7
+        |s_mov_b32 s6, 8
+        |s_cmp_eq_u32 s4, 0
+        |s_cbranch_scc1 1
+        |s_mov_b32 s7, 9
+        |s_mov_b32 s8, 10""".stripMargin
+    )
+    def address(prefix: String): Long =
+      result.stream.instructions
+        .collectFirst { case instruction if instruction.text.startsWith(prefix) => instruction.address }
+        .flatten
+        .getOrElse(fail(s"no instruction $prefix"))
+    val branches = result.branches.toVector
+    assertEquals(branches.map(_.taken), Vector(true, false))
+    assertEquals(branches(0).target, address("s_mov_b32 s6"))
+    assertEquals(branches(1).target, address("s_mov_b32 s7"))
   }
 
   test("a divergent branch reports only the lanes EXEC enables") {

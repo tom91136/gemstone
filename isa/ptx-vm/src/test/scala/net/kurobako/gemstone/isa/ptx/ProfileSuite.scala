@@ -29,8 +29,13 @@ class ProfileSuite extends Suite {
     val issues: mutable.ArrayBuffer[ProfileStream.Issue] = mutable.ArrayBuffer.empty
     val accesses: mutable.ArrayBuffer[Seen]              = mutable.ArrayBuffer.empty
     val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
+    val branches: mutable.ArrayBuffer[(String, ProfileStream.Branch)] = mutable.ArrayBuffer.empty
+    private var last: Option[ProfileStream.Issue]                     = None
 
-    override def issue(issue: ProfileStream.Issue): Unit = issues += issue
+    override def issue(issue: ProfileStream.Issue): Unit = {
+      issues += issue
+      last = Some(issue)
+    }
     override def access(
         lane: Int >= 0,
         space: Space,
@@ -42,6 +47,8 @@ class ProfileSuite extends Suite {
       accesses += Seen(lane, space, kind, address, bytes, scalar)
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       steps += Step(lane, kind, target, bytes)
+    override def branch(taken: Boolean, target: Long): Unit =
+      branches += ((last.map(text).getOrElse(""), ProfileStream.Branch(taken, target)))
     stream.foreach(this)
 
     def data: Vector[Seen] = accesses.toVector.filter(_.space ne Space.Constant)
@@ -271,6 +278,27 @@ class ProfileSuite extends Suite {
   test("a compare and swap reports an atomic") {
     val result = run("atom.global.cas.b32 %r1, [%rd0], 0, 1;")
     assertEquals(result.data, every(32)(lane => Seen(lane, Space.Global, AccessKind.Atomic, base, 4)))
+  }
+
+  test("a taken and a not-taken branch are recorded as such") {
+    val result = run("""mov.u32 %r1, 0;
+                       |setp.eq.u32 %p0, %r1, 0;
+                       |@%p0 bra TAKEN;
+                       |mov.u32 %r2, 1;
+                       |TAKEN:
+                       |setp.ne.u32 %p1, %r1, 0;
+                       |@%p1 bra DONE;
+                       |mov.u32 %r3, 2;
+                       |DONE:""".stripMargin)
+    def address(prefix: String): Long =
+      result.stream.instructions
+        .collectFirst { case instruction if instruction.text.startsWith(prefix) => instruction.address }
+        .flatten
+        .getOrElse(fail(s"no instruction $prefix"))
+    val branches = result.branches.toVector
+    assertEquals(branches.map(_._2.taken), Vector(true, false))
+    assertEquals(branches(0)._2.target, address("setp.ne.u32"))
+    assertEquals(branches(1)._2.target, address("mov.u32 %r3"))
   }
 
   test("the arms of a divergent branch issue for their own lanes") {

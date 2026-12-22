@@ -21,6 +21,7 @@ class ProfileSuite extends Suite {
     val accesses: mutable.ArrayBuffer[Seen]              = mutable.ArrayBuffer.empty
     val issues: mutable.ArrayBuffer[ProfileStream.Issue] = mutable.ArrayBuffer.empty
     val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
+    val branches: mutable.ArrayBuffer[ProfileStream.Branch] = mutable.ArrayBuffer.empty
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue
     override def access(
@@ -34,6 +35,7 @@ class ProfileSuite extends Suite {
       accesses += Seen(lane, space, kind, address, bytes)
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       steps += Step(lane, kind, target, bytes)
+    override def branch(taken: Boolean, target: Long): Unit = branches += ProfileStream.Branch(taken, target)
   }
 
   test("a coalesced SASS global load and a shared store report each lane's address") {
@@ -77,6 +79,42 @@ class ProfileSuite extends Suite {
         "EXIT;"
       )
     )
+  }
+
+  test("a taken and a not-taken branch are recorded as such") {
+    val kernel = program(
+      89,
+      """MOV R0, 0;
+        |ISETP.EQ.U32.AND P0, PT, R0, 0, PT;
+        |@P0 BRA `(taken);
+        |MOV R1, 1;
+        |taken:
+        |ISETP.NE.U32.AND P1, PT, R0, 0, PT;
+        |@P1 BRA `(done);
+        |MOV R2, 2;
+        |done:
+        |EXIT""".stripMargin
+    )
+    val memory = Memory()
+    val buffer = memory.allocate(Vec.fill(8)(0.toByte))
+    val task   = KernelTask.validated(
+      kernel.name,
+      LaunchGeometry.Dimensions(32, 1, 1),
+      LaunchGeometry.Dimensions(1, 1, 1),
+      Vec(KernelTask.Argument.Memory(buffer, 0L))
+    ).value
+    val recorder = ProfileRecorder()
+    assertEquals(memory.run(kernel.compile().value, task, TaskControl(observer = Some(recorder))), Right(()))
+    val collected = Collector()
+    recorder.stream.foreach(collected)
+    def address(prefix: String): Long =
+      recorder.stream.instructions
+        .collectFirst { case instruction if instruction.text.startsWith(prefix) => instruction.address }
+        .flatten
+        .getOrElse(fail(s"no instruction $prefix"))
+    assertEquals(collected.branches.toVector.map(_.taken), Vector(true, false))
+    assertEquals(collected.branches(0).target, address("ISETP.NE.U32"))
+    assertEquals(collected.branches(1).target, address("MOV R2, 2"))
   }
 
   test("a SASS launch reports its registers and static plus dynamic shared bytes") {

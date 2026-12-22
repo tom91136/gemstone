@@ -193,7 +193,7 @@ LOOP:
   ret;
 }"""
 
-  private def replayed(source: String): TimingReplay.Result = {
+  private def recorded(source: String): ProfileStream = {
     val compiled = compileKernel(source)
     val memory   = DeviceMemory(8192)
     val recorder = ProfileRecorder()
@@ -210,8 +210,11 @@ LOOP:
       control = TaskControl(observer = Some(recorder))
     )
     assertSucceeded(result)
-    TimingReplay.replay(recorder.stream, Architecture.sm89)
+    recorder.stream
   }
+
+  private def replayed(source: String): TimingReplay.Result =
+    TimingReplay.replay(recorded(source), Architecture.sm89)
 
   private def perRound(result: TimingReplay.Result): Double = result.counters.cycles.toDouble / rounds.toDouble
 
@@ -239,5 +242,29 @@ LOOP:
       math.abs(modelled - measured) / measured <= 0.25,
       f"modelled ratio $modelled%.3f against measured $measured%.3f"
     )
+  }
+
+  test("each taken back-edge costs the redirect, so the loop's cycles rise by the holds it replaces") {
+    val stream       = recorded(serialSource)
+    val without      = TimingReplay.replay(stream, Architecture.sm89.copy(branchRedirect = None))
+    val withRedirect = TimingReplay.replay(stream, Architecture.sm89)
+    val redirect     = Architecture.sm89.branchRedirect.get.value.toLong
+    var expected     = 0L
+    var taken        = 0
+    stream.foreach(new ProfileStream.Visitor {
+      private var last: Option[ProfileStream.Issue] = None
+      override def issue(issue: ProfileStream.Issue): Unit = last = Some(issue)
+      override def branch(isTaken: Boolean, target: Long): Unit =
+        if (isTaken) {
+          taken += 1
+          val hold = last
+            .filter(_.begins)
+            .flatMap(issue => stream.instructions(issue.instruction).schedule)
+            .fold(1L)(schedule => math.max(1L, schedule.plannedCycles.toLong))
+          expected += redirect - hold
+        }
+    })
+    assert(taken > 0)
+    assertEquals(withRedirect.counters.cycles - without.counters.cycles, expected)
   }
 }

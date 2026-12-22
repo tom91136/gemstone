@@ -108,19 +108,19 @@ private object ControlOps {
   private class Branch(target: Block) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
       ControlSemantics.branch(InvocationMachine(execution))(target)
-    override def branched(next: Int, from: Int): Option[Boolean] = Some(true)
+    override def branched(next: Int): Option[Boolean] = Some(true)
   }
 
   private class Conditional(condition: Int, whenTrue: Block, whenFalse: Block) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
       ControlSemantics.branchConditional(InvocationMachine(execution))(condition, whenTrue, whenFalse)
-    override def branched(next: Int, from: Int): Option[Boolean] = Some(next != from + 1)
+    override def branched(next: Int): Option[Boolean] = Some(next == whenTrue.pc)
   }
 
   private class Switch(selector: Int, cases: Cases) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
       ControlSemantics.switch(InvocationMachine(execution))(selector, cases)
-    override def branched(next: Int, from: Int): Option[Boolean] = Some(next != from + 1)
+    override def branched(next: Int): Option[Boolean] = Some(true)
   }
 
   private def switch(site: Site, selector: Operand, default: Operand, targets: Vec[Operand]): Op = {

@@ -570,6 +570,53 @@ class TimingReplaySuite extends Suite {
     assertEquals(result.entries.size, 12)
   }
 
+  test("a taken branch pays the redirect before the unit's next issue") {
+    def timed(taken: Boolean, cycles: Option[Int]): TimingReplay.Result = {
+      val recorder = ProfileRecorder()
+      issue(recorder, 0x10L, 0L, "IADD3 R1, R1, R1, R1")
+      issue(recorder, 0x18L, 1L, "BRA 0x10")
+      recorder.branch(taken, 0x10L)
+      issue(recorder, 0x10L, 2L, "IADD3 R1, R1, R1, R1")
+      val base = Architecture.sm89
+      replay(
+        recorder,
+        architecture = base.copy(branchRedirect =
+          cycles.map(value => Architecture.Sourced(value, Architecture.Source.Estimate("a redirect in the test")))
+        )
+      )
+    }
+    val plain      = timed(taken = true, None)
+    val redirected = timed(taken = true, Some(10))
+    assertEquals(plain.entries.map(_.begin), Vec(0L, 1L, 2L))
+    assertEquals(redirected.entries.map(_.begin), Vec(0L, 1L, 11L))
+    assertEquals(timed(taken = false, Some(10)).entries.map(_.begin), Vec(0L, 1L, 2L))
+  }
+
+  test("a loop trip restarts the fp64 pipe after its first result") {
+    def timed(restart: Boolean): TimingReplay.Result = {
+      val recorder = ProfileRecorder()
+      issue(recorder, 0x10L, 0L, "DFMA R1, R1, R1, R1", pipe = Some(Pipe.Fp64))
+      issue(recorder, 0x18L, 1L, "BRA 0x10")
+      recorder.branch(taken = true, 0x10L)
+      issue(recorder, 0x10L, 2L, "DFMA R1, R1, R1, R1", pipe = Some(Pipe.Fp64))
+      val base = Architecture.sm89.copy(branchRedirect = None)
+      replay(recorder, architecture = if (restart) base else base.copy(pipeRestart = Map.empty), limit = 1000L)
+    }
+    val plain     = timed(restart = false)
+    val restarted = timed(restart = true)
+    val first     = restarted.entries.head
+    assert(plain.entries.last.begin < first.end + 21L, s"began at ${plain.entries.last.begin}")
+    assert(restarted.entries.last.begin >= first.end + 21L, s"began at ${restarted.entries.last.begin}")
+  }
+
+  test("a wave issues its next instruction no sooner than the architecture's wave issue interval") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "s_nop 0")
+    issue(recorder, 0x18L, 1L, "s_nop 0")
+    val result = replay(recorder, architecture = Architecture.gfx906)
+    assertEquals(result.entries.map(_.begin), Vec(0L, 4L))
+  }
+
   test("the profile stream version covers the asynchronous kinds it encodes") {
     assertEquals(ProfileStream.Version, 11)
   }

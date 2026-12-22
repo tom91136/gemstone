@@ -22,12 +22,17 @@ class ProfileSuite extends Suite {
     val issues: mutable.ArrayBuffer[(text: String, issue: ProfileStream.Issue)] = mutable.ArrayBuffer.empty
     val accesses: mutable.ArrayBuffer[(text: String, access: Access)]           = mutable.ArrayBuffer.empty
     val asyncs: mutable.ArrayBuffer[(text: String, step: Async)]                = mutable.ArrayBuffer.empty
+    val branches: mutable.ArrayBuffer[(text: String, branch: ProfileStream.Branch)] =
+      mutable.ArrayBuffer.empty
     private var current                                                         = ""
 
     override def issue(issue: ProfileStream.Issue): Unit = {
       current = instructions(issue.instruction.raw).text
       issues += ((current, issue))
     }
+
+    override def branch(taken: Boolean, target: Long): Unit =
+      branches += ((current, ProfileStream.Branch(taken, target)))
 
     override def access(
         lane: Int >= 0,
@@ -284,6 +289,34 @@ class ProfileSuite extends Suite {
       odd.map(lane => (lane, 4L * lane))
     )
     assertEquals(facts.issues.toVector.count(_.text.contains("OpBranchConditional")), Lanes)
+  }
+
+  test("a taken and a not-taken branch are recorded as such") {
+    val module = kernel(
+      "branching",
+      "",
+      """%odd = OpBitwiseAnd %uint %lane %one
+        |%taken = OpINotEqual %bool %odd %zero
+        |OpSelectionMerge %merge None
+        |OpBranchConditional %taken %then %merge
+        |%then = OpLabel
+        |OpBranch %merge
+        |%merge = OpLabel""".stripMargin
+    )
+    val memory = RegionMemory()
+    val in     = memory.allocate(4L)
+    val out    = memory.allocate(4L)
+    val facts  = record(module, "branching", memory, Vec(buffer(in), buffer(out)), Group)
+    val conditional = facts.branches.toVector.collect {
+      case (text, branch) if text.contains("OpBranchConditional") => branch
+    }
+    assertEquals(conditional.count(_.taken), Lanes / 2)
+    assertEquals(conditional.count(branch => !branch.taken), Lanes / 2)
+    val direct = facts.branches.toVector.collect {
+      case (text, branch) if text.contains("OpBranch") && !text.contains("OpBranchConditional") => branch
+    }
+    assertEquals(direct.size, Lanes / 2)
+    assert(direct.forall(_.taken))
   }
 
   test("a group async copy reports a transfer and commit from the copying lane and a wait from every lane") {

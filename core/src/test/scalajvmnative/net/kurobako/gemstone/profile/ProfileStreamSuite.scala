@@ -49,6 +49,7 @@ class ProfileStreamSuite extends Suite {
       seen += ((lane, space, kind, address, bytes, scalar))
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       seen += ((lane, kind, target, bytes))
+    override def branch(taken: Boolean, target: Long): Unit = seen += ((taken, target))
     override def transition(event: MachineEvent): Unit = seen += event
   }
 
@@ -98,6 +99,26 @@ class ProfileStreamSuite extends Suite {
     assertEquals(read.map(replay(_)), Right(expected))
     assertEquals(read.map(_.instructions), Right(stream.instructions))
     assertEquals(read.map(_.instructions(0).use), Right(use.copy(writes = Vec("%p1", "%r1"))))
+  }
+
+  test("a branch record follows its issue through a round trip") {
+    val recorder = ProfileRecorder()
+    val lanes    = Vec[Int >= 0](0)
+    assertEquals(recorder.instruction(at(0x10L, 0), State(0L, 0, lanes, "bra")), Right(()))
+    recorder.branch(true, 0x10L)
+    assertEquals(recorder.instruction(at(0x18L, 0), State(1L, 0, lanes, "bra")), Right(()))
+    recorder.branch(false, 0x20L)
+    val expected = Vec[Any](
+      ProfileStream.Issue(0L, Coordinates(1, 2, 3), 0, 0, 32, lanes, true),
+      (true, 0x10L),
+      ProfileStream.Issue(1L, Coordinates(1, 2, 3), 0, 1, 32, lanes, true),
+      (false, 0x20L)
+    )
+    assertEquals(replay(recorder.stream), expected)
+    val bytes = ByteArrayOutputStream()
+    recorder.stream.write(DataOutputStream(bytes))
+    val read = ProfileStream.read(DataInputStream(ByteArrayInputStream(bytes.toByteArray)))
+    assertEquals(read.map(replay(_)), Right(expected))
   }
 
   test("a kernel reported lost keeps no control flow graph, even when reported again") {

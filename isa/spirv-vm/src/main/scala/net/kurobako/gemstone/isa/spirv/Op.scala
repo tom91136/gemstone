@@ -175,6 +175,6 @@ private abstract class Op {
   /** The fault lowering found, where the op only raises it. */
   def failure: Option[Fault] = None
 
-  /** For a branch from `from` that continued at `next`, whether it left the next instruction; none for any other op. */
-  def branched(next: Int, from: Int): Option[Boolean] = None
+  /** For a branch that continued at `next`, whether it left the next instruction; none for any other op. */
+  def branched(next: Int): Option[Boolean] = None
 }
