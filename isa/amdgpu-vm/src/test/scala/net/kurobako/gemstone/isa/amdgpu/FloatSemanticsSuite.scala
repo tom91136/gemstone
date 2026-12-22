@@ -593,6 +593,7 @@ class FloatSemanticsSuite extends Suite {
           clamp = clamp,
           high = high,
           fused = fused,
+          bfloat = false,
           a = a,
           b = b,
           c = c,
@@ -623,6 +624,7 @@ class FloatSemanticsSuite extends Suite {
           absolute = absolute,
           clamp = clamp,
           fused = fused,
+          bfloat = false,
           a = a,
           b = b,
           c = c
