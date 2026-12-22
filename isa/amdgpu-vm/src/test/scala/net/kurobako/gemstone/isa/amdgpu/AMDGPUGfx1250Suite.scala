@@ -83,7 +83,11 @@ class AMDGPUGfx1250Suite extends Suite {
     "s_wait_xcnt 0x0"                                                     -> Vec(0x00, 0x00, 0xc5, 0xbf),
     "s_setprio_inc_wg 1"                                                  -> Vec(0x01, 0x00, 0xbe, 0xbf),
     "v_bitop3_b32_e64_dpp v5, v2, v3, v4 bitop3:0x96 quad_perm:[1,0,3,2]" ->
-      Vec(0x05, 0x02, 0x34, 0xd6, 0xfa, 0x06, 0x12, 0xd4, 0x02, 0xb1, 0x00, 0xff)
+      Vec(0x05, 0x02, 0x34, 0xd6, 0xfa, 0x06, 0x12, 0xd4, 0x02, 0xb1, 0x00, 0xff),
+    "v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)" ->
+      Vec(0x02, 0x09, 0x0c, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f),
+    "v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]" ->
+      Vec(0x02, 0x09, 0x0c, 0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3f)
   )
 
   private def code(text: String): Vec[Byte] = Vec.from(encodings(text).map(_.toByte))
@@ -296,5 +300,13 @@ class AMDGPUGfx1250Suite extends Suite {
       decoded(gfx1250, 0x00, 0x00, 0xc5, 0xbf),
       Instruction.WaitCounts(Vec(WaitCount(WaitCounter.X, 0, None)))
     )
+  }
+
+  private def doubleBits(value: Double): Long = java.lang.Double.doubleToRawLongBits(value)
+
+  test("v_fmaak_f64 and v_fmamk_f64 read the trailing 64-bit literal as a double-precision operand") {
+    val inputs = Vec(doubleBits(2.0), 0L, doubleBits(3.0), 0L)
+    assertEquals(run64("v_fmaak_f64_e32 v[6:7], v[2:3], v[4:5], lit64(0x3ff0000000000000)", inputs), doubleBits(7.0))
+    assertEquals(run64("v_fmamk_f64_e32 v[6:7], v[2:3], lit64(0x3ff0000000000000), v[4:5]", inputs), doubleBits(5.0))
   }
 }
