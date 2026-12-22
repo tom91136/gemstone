@@ -2869,7 +2869,14 @@ class ExecutionOperandSuite extends Suite {
     val load  = decoded(target, 0x04, 0x02, 0x50, 0xe0, 0x00, 0x05, 0x80, 0x80)
     assertEquals(
       store,
-      Instruction.Store(3, MemoryAddress.Buffer(None, 0, None, 516), 4, high = false, RegisterBank.Accumulator)
+      Instruction.Store(
+        3,
+        MemoryAddress.Buffer(None, 0, None, 516),
+        4,
+        high = false,
+        RegisterBank.Accumulator,
+        order = MemoryOrder.relaxed(MemoryScope.Device)
+      )
     )
     assertEquals(
       load,

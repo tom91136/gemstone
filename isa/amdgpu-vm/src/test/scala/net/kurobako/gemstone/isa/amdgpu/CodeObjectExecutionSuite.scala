@@ -347,7 +347,15 @@ class CodeObjectExecutionSuite extends Suite {
     val code = words(0xe0681000, 0x80010001)
     assertEquals(
       VMCompiler.decodeInstruction(code, Target("gfx1030")),
-      Right(Instruction.Store(0, MemoryAddress.Buffer(Some(1), 4, None, 0), 2, false))
+      Right(
+        Instruction.Store(
+          0,
+          MemoryAddress.Buffer(Some(1), 4, None, 0),
+          2,
+          false,
+          order = MemoryOrder.relaxed(MemoryScope.Device)
+        )
+      )
     )
     // Point the buffer descriptor at allocation 1 and store v0's low half at byte offset 1. s_brev_b32 s7, 12 selects
     // raw bounds checking (OOB_SELECT 3), as runtime descriptors do; RDNA checks a zero stride and drops the store

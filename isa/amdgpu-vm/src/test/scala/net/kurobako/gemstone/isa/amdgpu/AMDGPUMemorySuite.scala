@@ -142,7 +142,32 @@ class AMDGPUMemorySuite extends Suite {
         "MUBUF byte store",
         Target("gfx1030"),
         Vec(0x07, 0x00, 0x60, 0xe0, 0x00, 0x02, 0x00, 0x80),
-        Instruction.Store(2, MemoryAddress.Buffer(None, 0, None, 7), 1, false)
+        Instruction.Store(
+          2,
+          MemoryAddress.Buffer(None, 0, None, 7),
+          1,
+          false,
+          order = MemoryOrder.relaxed(MemoryScope.Device)
+        )
+      ),
+      (
+        "MUBUF coherent load",
+        Target("gfx1100"),
+        Vec(0x0c, 0x70, 0x50, 0xe0, 1, 7, 0x45, 3),
+        Instruction.Load(
+          7,
+          MemoryAddress.Buffer(Some(1), 20, Some(3), 12),
+          4,
+          false,
+          LoadPlacement.Full,
+          order = MemoryOrder.strong(MemoryScope.Device)
+        )
+      ),
+      (
+        "MUBUF plain load",
+        Target("gfx1100"),
+        Vec(0x0c, 0x00, 0x50, 0xe0, 1, 7, 0x45, 3),
+        Instruction.Load(7, MemoryAddress.Buffer(Some(1), 20, Some(3), 12), 4, false, LoadPlacement.Full)
       ),
       (
         "MUBUF unsigned byte load",
@@ -700,7 +725,16 @@ class AMDGPUMemorySuite extends Suite {
       val bytes = Vec(0x0c, cacheBits, 0x50, 0xe0, 1, 7, 0x45, 3).map(_.toByte)
       assertEquals(
         VMCompiler.decodeInstruction(bytes, Target("gfx1100")),
-        Right(Instruction.Load(7, MemoryAddress.Buffer(Some(1), 20, Some(3), 12), 4, false, LoadPlacement.Full))
+        Right(
+          Instruction.Load(
+            7,
+            MemoryAddress.Buffer(Some(1), 20, Some(3), 12),
+            4,
+            false,
+            LoadPlacement.Full,
+            order = if (cacheBits == 0) MemoryOrder.None else MemoryOrder.strong(MemoryScope.Device)
+          )
+        )
       )
     }
     // buffer_load_b32 v7, v1, s[20:23], s3 idxen indexes by v1

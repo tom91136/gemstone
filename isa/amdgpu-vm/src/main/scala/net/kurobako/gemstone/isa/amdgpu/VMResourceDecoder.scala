@@ -125,6 +125,19 @@ private object VMResourceDecoder {
         if (machine.contains(EncodingField.NFMT)) machine(EncodingField.NFMT).toInt else 0
       ))
       atomicOrder = MemoryOrder.strong(scope)
+      coherent = machine.contains(EncodingField.GLC) && machine.isSet(EncodingField.GLC)
+      scopeNamed = machine.contains(EncodingField.SCOPE) ||
+        ((target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4) &&
+          (machine.isSet(EncodingField.SC0) || machine.isSet(EncodingField.SC1)))
+      loadOrder =
+        if (coherent || (scopeNamed && scope.reach > MemoryScope.Workgroup.reach)) MemoryOrder.strong(scope)
+        else MemoryOrder.None
+      storeOrder =
+        if (target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4)
+          if (machine.isSet(EncodingField.SC0) || machine.isSet(EncodingField.SC1)) MemoryOrder.strong(scope)
+          else MemoryOrder.None
+        else if (scopeNamed && machine(EncodingField.SCOPE) != 0) MemoryOrder.strong(scope)
+        else MemoryOrder.relaxed(MemoryScope.Device)
       access <- name match {
         case _ if wide && (typed || name.contains("format") || machine.isSet(EncodingField.LDS)) =>
           Left[NonEmpty[String], Instruction](s"$opcode ADDR64 typed or LDS access is not implemented")
@@ -144,9 +157,9 @@ private object VMResourceDecoder {
         case _ =>
           bufferAtomic(opcode) match {
             case Some(VectorMemoryAccess.Load(bytes, signed, placement)) =>
-              Right(Instruction.Load(data, address, bytes, signed, placement, bank))
+              Right(Instruction.Load(data, address, bytes, signed, placement, bank, loadOrder))
             case Some(VectorMemoryAccess.Store(bytes, high)) =>
-              Right(Instruction.Store(data, address, bytes, high, bank))
+              Right(Instruction.Store(data, address, bytes, high, bank, storeOrder))
             case Some(VectorMemoryAccess.Atomic(operation, bytes)) =>
               Right(Instruction.Atomic(
                 operation,
