@@ -325,6 +325,11 @@ private trait AMDGPUSinks[V, R] {
       inline kernel: V => V
   ): R
 
+  /** V_PERMLANE_IDX_GEN: the DS_BPERMUTE address `kernel` builds from the lane, its index and the group width. */
+  inline def permlaneIndexGen(dest: VectorRegisterIndex, src: InstructionSource, width: InstructionSource)(
+      inline kernel: (V, V, V) => V
+  ): R
+
   /** V_PERMLANE*_SWAP: each active lane reads the other register of the lane across its `rows` boundary. */
   inline def swapLanes(instruction: Instruction.VPermlaneSwap)(inline kernel: V => V): R
 

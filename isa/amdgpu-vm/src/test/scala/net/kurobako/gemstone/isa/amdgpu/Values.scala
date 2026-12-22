@@ -474,6 +474,10 @@ private class Values(a: Long, b: Long = 0L, c: Long = 0L, d: Long = 0L) extends 
       inline kernel: Long => Long
   ): Out = (kernel(a), origin(b, c, d))
 
+  inline def permlaneIndexGen(dest: VectorRegisterIndex, src: InstructionSource, width: InstructionSource)(
+      inline kernel: (Long, Long, Long) => Long
+  ): Out = (kernel(0L, a, b), 0L)
+
   inline def dpp16(instruction: Instruction.VDPP, rowMask: Int, bankMask: Int, boundControl: Boolean)(
       inline origin: Long => Long
   )(inline kernel: Long => Long): Out = (kernel(a), origin(b))

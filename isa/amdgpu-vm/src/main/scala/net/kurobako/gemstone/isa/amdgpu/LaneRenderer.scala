@@ -909,6 +909,11 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
     case _ => None
   }
 
+  inline def permlaneIndexGen(dest: VectorRegisterIndex, src: InstructionSource, width: InstructionSource)(
+      inline kernel: (Term, Term, Term) => Term
+  ): Option[Term.Steps] =
+    Some(Term.Steps(lane(naming.vector(dest), kernel(Lane, source(src), source(width)))))
+
   inline def swapLanes(instruction: Instruction.VPermlaneSwap)(inline kernel: Term => Term): Option[Term.Steps] = {
     val (target, source) = (naming.vector(instruction.dest), naming.vector(instruction.src))
     val lower            = Render.equal(Render.and(Lane, Literal(instruction.rows.toLong)), Literal(0L))

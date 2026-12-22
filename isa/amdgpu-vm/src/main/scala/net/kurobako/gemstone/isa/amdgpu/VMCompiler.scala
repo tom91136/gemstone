@@ -3322,6 +3322,22 @@ private object VMCompiler {
               fetchInactive = (opSelection & 1) != 0,
               boundControl = (opSelection & 2) != 0
             ))
+          case VPermlaneBcastB32 | VPermlaneUpB32 | VPermlaneDownB32 | VPermlaneXorB32 =>
+            Right(Instruction.VPermuteLanes(
+              destination,
+              srcA,
+              srcB,
+              srcC,
+              opcode match {
+                case VPermlaneBcastB32 => LanePermutation.Broadcast
+                case VPermlaneUpB32    => LanePermutation.Up
+                case VPermlaneDownB32  => LanePermutation.Down
+                case _                 => LanePermutation.Xor
+              },
+              fetchInactive = true,
+              boundControl = false
+            ))
+          case VPermlaneIdxGenB32 => Right(Instruction.VPermlaneIndexGen(destination, srcA, srcB))
           case VFrexpMantF32 =>
             Right(Instruction.VConvert(VectorConvertOperation.FrexpMantissaF32, destination, srcA, modifiers, clamp))
           case VCvtF64F32 =>

@@ -58,7 +58,7 @@ private object Pipes {
           Instruction.SCSelect | Instruction.SAddImmediate | Instruction.SFloatCompare | Instruction.SCmp |
           Instruction.SStore | Instruction.SAtomic | Instruction.SCompareSwap | Instruction.SBufferLoad |
           Instruction.VMove | Instruction.VMove64 | Instruction.VPermuteLanes |
-          Instruction.VPermlaneSwap | Instruction.VAccumulatorRead | Instruction.VAccumulatorWrite |
+          Instruction.VPermlaneIndexGen | Instruction.VPermlaneSwap | Instruction.VAccumulatorRead | Instruction.VAccumulatorWrite |
           Instruction.VAccumulatorMove | Instruction.VPackedMove32 | Instruction.VMoveRelative |
           Instruction.VMoveRelativeDestination | Instruction.VSwapRelative | Instruction.VSwap |
           Instruction.VSwapHalves | Instruction.VReadFirstLane | Instruction.VReadLane | Instruction.VWriteLane |

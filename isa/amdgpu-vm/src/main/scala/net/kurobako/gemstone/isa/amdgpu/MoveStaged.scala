@@ -52,6 +52,71 @@ private object MoveStaged {
       sinks.section(
         sinks.permuteLanes(permute)((lane, _, _) => algebra.xor(lane, algebra.literal(32L)))(a => algebra.moved(a))
       )
+    case permute @ Instruction.VPermuteLanes(mode = LanePermutation.Broadcast) =>
+      sinks.section(
+        sinks.permuteLanes(permute)((lane, selector, width) =>
+          algebra.or(
+            algebra.laneGroupBase(lane, width),
+            algebra.and(selector, algebra.subtract(width, algebra.literal(1L)))
+          )
+        )(a => algebra.moved(a))
+      )
+    case permute @ Instruction.VPermuteLanes(mode = LanePermutation.Up) =>
+      sinks.section(
+        sinks.permuteLanes(permute)((lane, delta, width) =>
+          algebra.let("group", algebra.laneGroupBase(lane, width))(base =>
+            algebra.select(
+              algebra.lessThan(algebra.subtract(lane, base), delta, signed = false),
+              lane,
+              algebra.subtract(lane, delta)
+            )
+          )
+        )(a => algebra.moved(a))
+      )
+    case permute @ Instruction.VPermuteLanes(mode = LanePermutation.Down) =>
+      sinks.section(
+        sinks.permuteLanes(permute)((lane, delta, width) =>
+          algebra.let("group", algebra.laneGroupBase(lane, width))(base =>
+            algebra.select(
+              algebra.lessThan(algebra.add(algebra.subtract(lane, base), delta), width, signed = false),
+              algebra.add(lane, delta),
+              lane
+            )
+          )
+        )(a => algebra.moved(a))
+      )
+    case permute @ Instruction.VPermuteLanes(mode = LanePermutation.Xor) =>
+      sinks.section(
+        sinks.permuteLanes(permute)((lane, mask, width) =>
+          algebra.select(
+            algebra.lessOrEqual(algebra.literal(32L), mask, signed = false),
+            lane,
+            algebra.let("swapped", algebra.xor(lane, algebra.and(mask, algebra.literal(63L))))(swapped =>
+              algebra.select(
+                algebra.lessOrEqual(
+                  algebra.add(algebra.laneGroupBase(lane, width), width),
+                  swapped,
+                  signed = false
+                ),
+                lane,
+                swapped
+              )
+            )
+          )
+        )(a => algebra.moved(a))
+      )
+    case Instruction.VPermlaneIndexGen(dest, src, width) =>
+      sinks.section(
+        sinks.permlaneIndexGen(dest, src, width)((lane, index, group) =>
+          algebra.shiftLeft(
+            algebra.or(
+              algebra.and(index, algebra.subtract(group, algebra.literal(1L))),
+              algebra.and(lane, algebra.not(algebra.subtract(group, algebra.literal(1L))))
+            ),
+            algebra.literal(2L)
+          )
+        )
+      )
     case Instruction.VMove64(dest, src) =>
       sinks.section(
         sinks.pairUnary(dest, src, PairRead.Integer, SourceModifiers.Unmodified)(a => algebra.moved64(a))

@@ -533,11 +533,14 @@ private object VMIR {
   }
 
   /** The row variable forms select each lane's source by the low nibble of its own VGPR rather than by its nibble of an
-    * SGPR pair.
+    * SGPR pair. The grouped forms work within a lane group of `high` lanes: broadcast reads the lane `low` selects in
+    * each group, up and down shift each lane's source by `low` lanes within its group, and xor reads the lane `low`
+    * masks, staying in the group.
     */
   enum LanePermutation derives CanEqual {
     case Row, CrossRow, HalfWave
     case RowVariable, CrossRowVariable
+    case Broadcast, Up, Down, Xor
   }
 
   /** What a GWS operation does to its resource: set its count, wait until the data plus one waves reach the barrier,
@@ -938,6 +941,9 @@ private object VMIR {
         fetchInactive: Boolean,
         boundControl: Boolean
     )
+
+    /** V_PERMLANE_IDX_GEN: the DS_BPERMUTE address of the lane `src` selects in its group of `width` lanes. */
+    case VPermlaneIndexGen(dest: VectorRegisterIndex, src: InstructionSource, width: InstructionSource)
 
     /** gfx950's V_PERMLANE16_SWAP and V_PERMLANE32_SWAP: the lanes below each `rows`-lane boundary take `src` from the
       * `dest` of the lane `rows` above, which takes theirs; a lane it cannot read gives zero under bound control and

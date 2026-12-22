@@ -1873,6 +1873,10 @@ private object IntegerSemantics {
 
     inline def rowLane(lane: V): V = algebra.and(lane, algebra.literal(15L))
 
+    /** The first lane of `lane`'s group of `width` lanes, for the power-of-two width a permlane operand gives. */
+    inline def laneGroupBase(lane: V, width: V): V =
+      algebra.and(lane, algebra.not(algebra.subtract(width, algebra.literal(1L))))
+
     /** The lane DPP8 reads for `lane`: the three-bit selector its position in a group of eight names. */
     inline def dpp8Source(selectors: V, lane: V): V =
       algebra.or(

@@ -187,7 +187,8 @@ private object RegisterUses {
 
     private type Moves =
       Instruction.VMove | Instruction.VDual | Instruction.VMove64 | Instruction.VPackedF32 | Instruction.VMedia |
-        Instruction.VQuadSad | Instruction.VPermuteLanes | Instruction.VPermlaneSwap | Instruction.VBitOp3 |
+        Instruction.VQuadSad | Instruction.VPermuteLanes | Instruction.VPermlaneIndexGen | Instruction.VPermlaneSwap |
+        Instruction.VBitOp3 |
         Instruction.VAccumulatorRead | Instruction.VAccumulatorWrite | Instruction.VAccumulatorMove |
         Instruction.VMatrix | Instruction.VPackedMove32 | Instruction.VMoveRelative |
         Instruction.VMoveRelativeDestination | Instruction.VSwapRelative | Instruction.VNot | Instruction.VSwap |
@@ -316,6 +317,7 @@ private object RegisterUses {
         use(source(i.srcA, 2) ++ source(i.srcB) ++ source(i.srcC, count), vector(i.dest, count))
       case i: Instruction.VPermuteLanes =>
         use(sources(i.src, i.low, i.high) ++ (if (i.boundControl) Unused else vector(i.dest)), vector(i.dest))
+      case i: Instruction.VPermlaneIndexGen => use(sources(i.src, i.width), vector(i.dest))
       case i: Instruction.VPermlaneSwap =>
         use(vector(i.dest) ++ vector(i.src), vector(i.dest) ++ vector(i.src))
       case i: Instruction.VBitOp3           => use(sources(i.srcA, i.srcB, i.srcC), vector(i.dest))

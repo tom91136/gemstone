@@ -3962,6 +3962,18 @@ private object VMInterpreter {
       lanes(instruction)
     }
 
+    inline def permlaneIndexGen(dest: VectorRegisterIndex, src: InstructionSource, width: InstructionSource)(
+        inline kernel: (Long, Long, Long) => Long
+    ): Either[Fault, Int] = {
+      first.bind(src)
+      second.bind(width)
+      val target = vector(dest)
+      foreachActive { lane =>
+        target(lane) = Bits.low32(kernel(lane.toLong, first(lane), second(lane))).toLong
+      }
+      NextStep
+    }
+
     inline def swapLanes(instruction: Instruction.VPermlaneSwap)(inline kernel: Long => Long): Either[Fault, Int] = {
       def lanes(instruction: Instruction.VPermlaneSwap): Either[Fault, Int] = {
         val count   = WaveRun.this.lanes.raw
