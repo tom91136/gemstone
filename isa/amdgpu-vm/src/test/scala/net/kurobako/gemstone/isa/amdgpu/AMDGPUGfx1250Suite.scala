@@ -97,7 +97,20 @@ class AMDGPUGfx1250Suite extends Suite {
     "v_cvt_sr_bf8_f16 v5, v2, v3"         -> Vec(0x05, 0x00, 0x75, 0xd7, 0x02, 0x07, 0x02, 0x02),
     "v_cvt_sr_fp8_f16 v5, v2, v3"         -> Vec(0x05, 0x00, 0x74, 0xd7, 0x02, 0x07, 0x02, 0x02),
     "v_cvt_sr_pk_bf16_f32 v5, v2, v3, v4" -> Vec(0x05, 0x00, 0x6e, 0xd7, 0x02, 0x07, 0x12, 0x04),
-    "v_cvt_sr_pk_f16_f32 v5, v2, v3, v4"  -> Vec(0x05, 0x00, 0x70, 0xd7, 0x02, 0x07, 0x12, 0x04)
+    "v_cvt_sr_pk_f16_f32 v5, v2, v3, v4"  -> Vec(0x05, 0x00, 0x70, 0xd7, 0x02, 0x07, 0x12, 0x04),
+    "v_sqrt_bf16 v5.l, v2.l"              -> Vec(0x02, 0xf5, 0x0a, 0x7e),
+    "v_rcp_bf16 v5.l, v2.l"               -> Vec(0x02, 0xf3, 0x0a, 0x7e),
+    "v_rsq_bf16 v5.l, v2.l"               -> Vec(0x02, 0xf7, 0x0a, 0x7e),
+    "v_exp_bf16 v5.l, v2.l"               -> Vec(0x02, 0xfb, 0x0a, 0x7e),
+    "v_log_bf16 v5.l, v2.l"               -> Vec(0x02, 0xf9, 0x0a, 0x7e),
+    "v_sin_bf16 v5.l, v2.l"               -> Vec(0x02, 0xfd, 0x0a, 0x7e),
+    "v_cos_bf16 v5.l, v2.l"               -> Vec(0x02, 0xff, 0x0a, 0x7e),
+    "v_tanh_bf16 v5.l, v2.l"              -> Vec(0x02, 0x95, 0x0a, 0x7e),
+    "v_tanh_f16 v5.l, v2.l"               -> Vec(0x02, 0x3f, 0x0a, 0x7e),
+    "v_tanh_f32 v5, v2"                  -> Vec(0x02, 0x3d, 0x0a, 0x7e),
+    "v_sqrt_bf16_e64 v5.l, v2.l"          -> Vec(0x05, 0x00, 0xfa, 0xd5, 0x02, 0x01, 0x01, 0x02),
+    "v_sqrt_bf16_dpp v5.l, v2.l quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf" ->
+      Vec(0xfa, 0xf4, 0x0a, 0x7e, 0x02, 0xb1, 0x00, 0xff)
   )
 
   private def code(text: String): Vec[Byte] = Vec.from(encodings(text).map(_.toByte))
@@ -395,5 +408,25 @@ class AMDGPUGfx1250Suite extends Suite {
     assertEquals(run("v_cvt_sr_fp8_f16 v5, v2, v3", Vec(0x3c08L, 0xffffffffL)), 0x39L)
     assertEquals(run("v_cvt_sr_bf8_f16 v5, v2, v3", Vec(0x3c00L, 0L)), 0x3cL)
     assertEquals(run("v_cvt_sr_bf8_f16 v5, v2, v3", Vec(0x4000L, 0L)), 0x40L)
+  }
+
+  test("bf16 transcendentals evaluate the binary32 unit and round back, and tanh runs at its own width") {
+    assertEquals(low("v_sqrt_bf16 v5.l, v2.l", 0x4080L), 0x4000L)
+    assertEquals(low("v_sqrt_bf16_e64 v5.l, v2.l", 0x4000L), 0x3fb5L)
+    assertEquals(low("v_rcp_bf16 v5.l, v2.l", 0x4000L), 0x3f00L)
+    assertEquals(low("v_rsq_bf16 v5.l, v2.l", 0x4080L), 0x3f00L)
+    assertEquals(low("v_exp_bf16 v5.l, v2.l", 0x3f80L), 0x4000L)
+    assertEquals(low("v_log_bf16 v5.l, v2.l", 0x4080L), 0x4000L)
+    assertEquals(low("v_sin_bf16 v5.l, v2.l", 0L), 0L)
+    assertEquals(low("v_cos_bf16 v5.l, v2.l", 0L), 0x3f80L)
+    assertEquals(low("v_tanh_bf16 v5.l, v2.l", 0x3f80L), 0x3f43L)
+    assertEquals(low("v_tanh_f16 v5.l, v2.l", 0x3c00L), 0x3e18L)
+    assertEquals(
+      run("v_tanh_f32 v5, v2", Vec(0x3f800000L)),
+      java.lang.Float.floatToRawIntBits(Math.tanh(1.0).toFloat).toLong
+    )
+    val inputs = Vec(Vec(0x4080L), Vec(0x4000L))
+    val text   = "v_sqrt_bf16_dpp v5.l, v2.l quad_perm:[1,0,3,2] row_mask:0xf bank_mask:0xf"
+    assertEquals(laneResults(gfx1250, inputs, program(gfx1250, code(text)), 5).map(_ & 0xffffL), Vec(0x3fb5L, 0x4000L))
   }
 }
