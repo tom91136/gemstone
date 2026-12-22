@@ -2815,6 +2815,16 @@ private object VMCompiler {
             )
           )
             .toRight[NonEmpty[String]](s"$opcode is missing its literal operand")
+        case VFmaakF64 | VFmamkF64 =>
+          literal.map(value =>
+            Instruction.VMadF64(
+              dest,
+              srcA,
+              if (opcode == VFmamkF64) InstructionSource.Constant(value) else srcB,
+              if (opcode == VFmaakF64) InstructionSource.Constant(value) else srcB,
+              SourceModifiers.Unmodified
+            )
+          ).toRight[NonEmpty[String]](s"$opcode is missing its literal operand")
         case VDot2F32F16 =>
           Right(Instruction.VDot2F32F16(dest = dest, srcA = srcA, srcB = srcB, accumulate = false))
         case VDot2cF32F16 =>
@@ -4764,7 +4774,9 @@ private object VMCompiler {
         case Src.SrcPrivateLimit      => Some(InstructionSource.Constant(VMAddressSpace.PrivateLimit))
         case Src.SrcPopsExitingWaveId => Some(InstructionSource.Constant(0L))
         case Src.Literal              => literal.map(InstructionSource.Literal(_))
-        case Src.Literal64 | Src.SrcLdsDirect | Src.SrcFlatScratchBaseLo | Src.SrcFlatScratchBaseHi => None
+        // a 64-bit literal is the operand's full bit pattern, not a binary32 value to promote
+        case Src.Literal64 => literal.map(InstructionSource.Constant(_))
+        case Src.SrcLdsDirect | Src.SrcFlatScratchBaseLo | Src.SrcFlatScratchBaseHi => None
         case _ => scalarRegister(encoding)
       }).toRight(unsupportedSource(encoding))
     )
