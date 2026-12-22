@@ -408,7 +408,7 @@ std::shared_ptr<Allocation> findPointer(const void *pointer, size_t *offset = nu
   if (entry == allocations.begin()) return {};
   const auto candidate = std::prev(entry);
   const auto start = candidate->first;
-  if (address >= start && address - start <= candidate->second->size) {
+  if (address >= start && address - start < candidate->second->size) {
     if (offset) *offset = address - start;
     return candidate->second;
   }
