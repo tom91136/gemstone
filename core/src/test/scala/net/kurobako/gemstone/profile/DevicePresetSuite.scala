@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.profile
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 
 class DevicePresetSuite extends Suite {
@@ -19,6 +20,55 @@ class DevicePresetSuite extends Suite {
         bandwidthGBs,
         bandwidthGBs * 0.01,
         preset.name
+      )
+    }
+  }
+
+  test("every preset and its card match the documented source table") {
+    val mismatches = DevicePreset.all.flatMap { preset =>
+      val documented = DocumentedCards.byName(preset.name)
+      val card       = Architecture.named(preset.target).flatMap(_.card).getOrElse(fail(s"${preset.name} has no card"))
+      def check[A](column: String, actual: A, expected: A)(using CanEqual[A, A]): Vec[String] =
+        if actual == expected then Vec.empty else Vec(s"${preset.name} $column: $actual != $expected")
+      Vec(
+        check("target", preset.target, documented.target),
+        check("card name", card.name, preset.name),
+        check("card multiprocessors", card.multiprocessors, Some(documented.multiprocessors.value)),
+        check("card boost MHz", card.boostMhz, Some(documented.boostMhz.value)),
+        check("card bus width", card.busWidthBits, documented.busWidthBits.value),
+        check("card L2", card.l2KiB, documented.l2KiB.value),
+        check("card bandwidth", card.bandwidthGBs, Some(documented.bandwidthGBs.value)),
+        check("multiprocessors", preset.multiprocessors, documented.multiprocessors.value),
+        check("boost MHz", preset.boostMhz, documented.boostMhz.value),
+        check("memory", preset.memoryBytes, documented.memoryBytes.value),
+        check("memory data rate", preset.memoryMTps, documented.memoryMTps.value),
+        check("bus width", preset.busWidthBits, documented.busWidthBits.value),
+        check("L2", preset.l2Bytes, (documented.l2KiB.value * 1024L).toInt)
+      ).flatten
+    }
+    assertEquals(mismatches, Vec.empty[String])
+  }
+
+  test("every documented card value cites a vendor or published source") {
+    DocumentedCards.all.foreach { card =>
+      val sources = Vec(
+        card.multiprocessors.source,
+        card.boostMhz.source,
+        card.memoryBytes.source,
+        card.memoryMTps.source,
+        card.busWidthBits.source,
+        card.l2KiB.source,
+        card.bandwidthGBs.source
+      )
+      sources.foreach { source =>
+        assert(source.detail.nonEmpty, card.name)
+        assert(source.kind == "documented" || source.kind == "published", s"${card.name}: ${source.detail}")
+      }
+      assertEqualsDouble(
+        card.bandwidthGBs.value,
+        card.memoryMTps.value.toDouble * card.busWidthBits.value / 8000.0,
+        card.busWidthBits.value / 8000.0,
+        card.name
       )
     }
   }
