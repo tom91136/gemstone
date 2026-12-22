@@ -120,4 +120,29 @@ class Gfx1036QueueSuite extends Suite {
       )
     }
   }
+
+  test("the model matches the measured gaps of three waves on each of four partitions") {
+    val measured = waves("order", 0)
+    val gaps     = Vec(1, 2).map { waveid =>
+      median(measured.values.map(warps => warps(waveid).end - warps(0).end).toSeq)
+    }
+    val documented = Architecture.Source.Documented("gfx1036 queue probe")
+    val body       = Vec.fill(32)(
+      Op(Some(Pipe.Fp64), 32, Vec.empty, Vec.empty, Architecture.Sourced(40, documented), 1)
+    )
+    val block = PipelineSimulator.simulate(
+      Architecture.gfx1036,
+      Some(Occupancy(1, 12, 48, Map.empty)),
+      Stream.once(body),
+      Some(Placement(Vec(3, 3, 3, 3)))
+    )
+    val last = block.entries.groupBy(_.warp).view.mapValues(_.map(_.issue).max).toMap
+    val predicted = Vec(1, 2).map(waveid => (last(waveid) - last(0)).toDouble)
+    gaps.zip(predicted).zipWithIndex.foreach { case ((seen, model), at) =>
+      assert(
+        math.abs(model - seen) <= seen * 0.25,
+        s"wave ${at + 1}: model $model against measured $seen"
+      )
+    }
+  }
 }
