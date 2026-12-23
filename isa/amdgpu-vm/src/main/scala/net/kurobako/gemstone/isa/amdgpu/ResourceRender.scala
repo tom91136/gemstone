@@ -329,6 +329,13 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
             naming.name(register(bank, first, 0)),
             Render.mergeHalf(register(bank, first, 0), value, high = true)
           )
+        case Packing.PackedZeroingHigh if index % 2 == 0 =>
+          Term.Step(naming.name(register(bank, first, index / 2)), Render.zeroedHalf(value, high = false))
+        case Packing.PackedZeroingHigh =>
+          val target = register(bank, first, index / 2)
+          Term.Step(naming.name(target), Render.mergeHalf(target, value, high = true))
+        case Packing.HighZeroingLow =>
+          Term.Step(naming.name(register(bank, first, 0)), Render.zeroedHalf(value, high = true))
       }
     })
 
@@ -338,9 +345,9 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
   private def stored(span: Span, index: Int): Term = {
     val Span(bank, first, packing) = span
     packing match {
-      case Packing.Dword    => register(bank, first, index)
-      case Packing.Unpacked => Render.truncate(register(bank, first, index), 16)
-      case Packing.Packed   =>
+      case Packing.Dword                              => register(bank, first, index)
+      case Packing.Unpacked                           => Render.truncate(register(bank, first, index), 16)
+      case Packing.Packed | Packing.PackedZeroingHigh =>
         Render.truncate(
           Render.shiftRightLogical(
             register(bank, first, index / 2),
@@ -348,7 +355,8 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
           ),
           16
         )
-      case Packing.High => Render.truncate(Render.shiftRightLogical(register(bank, first, 0), Literal(16L)), 16)
+      case Packing.High | Packing.HighZeroingLow =>
+        Render.truncate(Render.shiftRightLogical(register(bank, first, 0), Literal(16L)), 16)
     }
   }
 

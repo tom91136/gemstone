@@ -216,9 +216,9 @@ private object VMResourceDecoder {
   }
 
   def registers(components: Int, packing: Packing): Int = packing match {
-    case Packing.Packed => (components + 1) / 2
-    case Packing.High   => 1
-    case _              => components
+    case Packing.Packed | Packing.PackedZeroingHigh => (components + 1) / 2
+    case Packing.High | Packing.HighZeroingLow      => 1
+    case _                                          => components
   }
 
   /** The dwords a scalar load of `opcode` reads, each element's bytes, and whether it sign-extends: the s_load and

@@ -2043,6 +2043,10 @@ private object VMInterpreter {
         register(lane) = Execute.mergeHalf(register(lane), value, index % 2 == 1)
       case Packing.High =>
         file(first)(lane) = Execute.mergeHalf(file(first)(lane), value, high = true)
+      case Packing.PackedZeroingHigh =>
+        val register = file(first.offsetBy((index / 2).unsafe[Int >= 0]))
+        register(lane) = Execute.mergeHalf(if (index % 2 == 0) 0L else register(lane), value, index % 2 == 1)
+      case Packing.HighZeroingLow => file(first)(lane) = Execute.mergeHalf(0L, value, high = true)
     }
 
     private def readComponent(
@@ -2056,9 +2060,9 @@ private object VMInterpreter {
       packing match {
         case Packing.Dword    => Bits.low32(file(first.offsetBy(index.unsafe[Int >= 0]))(lane)).toLong
         case Packing.Unpacked => Bits.low16(file(first.offsetBy(index.unsafe[Int >= 0]))(lane)).toLong
-        case Packing.Packed   =>
+        case Packing.Packed | Packing.PackedZeroingHigh =>
           Bits.low16(file(first.offsetBy((index / 2).unsafe[Int >= 0]))(lane) >>> (16 * (index % 2))).toLong
-        case Packing.High => Bits.low16(file(first)(lane) >>> 16).toLong
+        case Packing.High | Packing.HighZeroingLow => Bits.low16(file(first)(lane) >>> 16).toLong
       }
 
     /** The texel bits a store writes for the 32-bit `components`, each placed by the inverse of the selects. */

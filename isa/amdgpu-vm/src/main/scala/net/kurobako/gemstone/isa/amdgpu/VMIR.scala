@@ -195,7 +195,7 @@ private object VMIR {
       buffer: Boolean
   )
 
-  /** Where loaded data lands: whole registers, or one 16-bit half preserving the other or, as ECC makes CDNA parts do,
+  /** Where loaded data lands: whole registers, or one 16-bit half preserving the other or, as SRAM ECC makes a part do,
     * zeroing it.
     */
   enum LoadPlacement derives CanEqual {
@@ -203,10 +203,11 @@ private object VMIR {
   }
 
   /** How typed buffer and image components occupy registers: a dword each, two 16-bit halves to a register from the low
-    * one, one half in the high half of the first register, or a half in the low bits of a register each.
+    * one, one half in the high half of the first register, or a half in the low bits of a register each. The zeroing
+    * forms are loads that zero the half they leave.
     */
   enum Packing derives CanEqual {
-    case Dword, Packed, High, Unpacked
+    case Dword, Packed, High, Unpacked, PackedZeroingHigh, HighZeroingLow
   }
 
   /** The texel coordinates of an image access: the address words, consecutive or as the instruction lists them, two

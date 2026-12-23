@@ -1623,7 +1623,7 @@ private object VMCompiler {
       case EncodingFormat.DS | EncodingFormat.VDS        => decodeDS(machine, target).map(zeroingHalves(_, target))
       case EncodingFormat.MUBUF | EncodingFormat.MTBUF | EncodingFormat.VBUFFER =>
         decodeBuffer(machine, target).map(zeroingHalves(_, target))
-      case format if format.isImage                     => VMResourceDecoder.image(machine, target)
+      case format if format.isImage => VMResourceDecoder.image(machine, target).map(zeroingHalves(_, target))
       case format if format.base == EncodingFormat.VOP1 => decodeVOP1(machine, target)
       case format if format.base == EncodingFormat.VOPC => decodeVOPC(machine, target)
       case format if format.base == EncodingFormat.VOP2 => decodeVOP2(machine, target).map(alignedDot(_, target))
@@ -1649,16 +1649,23 @@ private object VMCompiler {
     case other                         => other
   }
 
-  /** ECC, which the CDNA parts enable, makes a 16-bit load write its whole register, zeroing the half it leaves. */
-  private def zeroingHalves(instruction: Instruction, target: Target): Instruction = target.isa match {
-    case ISA.CDNA1 | ISA.CDNA2 | ISA.CDNA3 | ISA.CDNA4 => instruction match {
-        case load @ Instruction.Load(placement = LoadPlacement.Low) =>
-          load.copy(placement = LoadPlacement.LowZeroingHigh)
-        case load @ Instruction.Load(placement = LoadPlacement.High) =>
-          load.copy(placement = LoadPlacement.HighZeroingLow)
-        case other => other
-      }
-    case _ => instruction
+  /** SRAM ECC makes a 16-bit load write its whole register, zeroing the half it leaves. */
+  private def zeroingHalves(instruction: Instruction, target: Target): Instruction =
+    if (!TargetDefaults.supportsSramecc(target)) instruction
+    else instruction match {
+      case load @ Instruction.Load(placement = LoadPlacement.Low) => load.copy(placement = LoadPlacement.LowZeroingHigh)
+      case load @ Instruction.Load(placement = LoadPlacement.High) =>
+        load.copy(placement = LoadPlacement.HighZeroingLow)
+      case load @ Instruction.FormatLoad(packing = packing) => load.copy(packing = zeroingPacking(packing))
+      case image @ Instruction.Image(packing = packing)     => image.copy(packing = zeroingPacking(packing))
+      case status @ Instruction.WithStatus(access = access) => status.copy(access = zeroingHalves(access, target))
+      case other                                            => other
+    }
+
+  private def zeroingPacking(packing: Packing): Packing = packing match {
+    case Packing.Packed => Packing.PackedZeroingHigh
+    case Packing.High   => Packing.HighZeroingLow
+    case other          => other
   }
 
   /** V_PERMLANE16_SWAP and V_PERMLANE32_SWAP; the VOP3 form's OP_SEL bits 0 and 1 are FI and BOUND_CTRL. */

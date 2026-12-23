@@ -341,46 +341,53 @@ class AMDGPUMemorySuite extends Suite {
     )
   }
 
-  // CDNA3 ISA 9.1.6: with ECC, which every CDNA part enables, a 16-bit load writes the whole VGPR, the other half
-  // zero. LLVM relies on it only for sramecc+ (global_load_ushort and v_perm_b32 for sramecc+ or any, short_d16_hi into
-  // the live register for sramecc- and gfx1030); Tensile's CDNA kernels always do, merging a d16 and a d16_hi load with
-  // v_or_b32 (Cijk_Ailk_Bljk_HB_MT16x16x16, rocBLAS 7.1.1 gfx942).
+  // with SRAM ECC (CDNA3 ISA 9.1.6; gfx906 as measured on a Radeon VII) a 16-bit load writes the whole VGPR, the other
+  // half zero. LLVM relies on it only for sramecc+; Tensile's kernels for these parts always do, merging a d16 and a
+  // d16_hi load with v_or_b32 (Cijk_Ailk_Bljk_HB_MT128x64x8 gfx906 and MT16x16x16 gfx942, rocBLAS 7.1.1).
   private val halves = Vec(0x12345678L, 0xdeadbeefL)
 
+  // llvm-mc: global_load_short_d16 v2, v1, s[6:7] offset:4; global_load_short_d16_hi v3, v1, s[6:7]
+  private val gfx9HalfLoads = octets(0x04, 0x80, 0x90, 0xdc, 0x01, 0x00, 0x06, 0x02) ++
+    octets(0x00, 0x80, 0x94, 0xdc, 0x01, 0x00, 0x06, 0x03)
+
+  // llvm-mc gfx1250: global_load_d16_b16 v2, v1, s[6:7] offset:4; global_load_d16_hi_b16 v3, v1, s[6:7]
+  private val gfx1250HalfLoads = octets(0x06, 0x00, 0x08, 0xee, 0x02, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00) ++
+    octets(0x06, 0xc0, 0x08, 0xee, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00)
+
   for (
-    (target, low, high) <- Seq(
-      (Target("gfx942"), 0x0000beefL, 0x56780000L),
-      (Target("gfx1030"), 0x1234beefL, 0x5678beefL)
+    (target, code, low, high) <- Seq(
+      (Target("gfx906"), gfx9HalfLoads, 0x0000beefL, 0x56780000L),
+      (Target("gfx942"), gfx9HalfLoads, 0x0000beefL, 0x56780000L),
+      (Target("gfx1250"), gfx1250HalfLoads, 0x0000beefL, 0x56780000L),
+      (Target("gfx900"), gfx9HalfLoads, 0x1234beefL, 0x5678beefL),
+      (Target("gfx1030"), gfx9HalfLoads, 0x1234beefL, 0x5678beefL)
     )
   )
-    test(s"$target 16-bit global loads ${if (target.isa.isCDNA) "zero" else "keep"} the other half") {
-      // llvm-mc: global_load_short_d16 v2, v1, s[6:7] offset:4; global_load_short_d16_hi v3, v1, s[6:7]
-      val code = octets(0x04, 0x80, 0x90, 0xdc, 0x01, 0x00, 0x06, 0x02) ++
-        octets(0x00, 0x80, 0x94, 0xdc, 0x01, 0x00, 0x06, 0x03)
+    test(s"$target 16-bit global loads ${if (low >>> 16 == 0L) "zero" else "keep"} the other half") {
       assertEquals(laneResults(target, Vec(halves), program(target, code), 2), Vec(low))
       assertEquals(laneResults(target, Vec(halves), program(target, code), 3), Vec(high))
     }
 
-  test("gfx942 16-bit LDS loads zero the other half") {
-    val gfx942 = Target("gfx942")
-    // llvm-mc: ds_write_b64 v1, v[2:3]; ds_read_u16_d16 v2, v1 offset:4; ds_read_u16_d16_hi v3, v1
-    val code = octets(0x00, 0x00, 0x9a, 0xd8, 0x01, 0x02, 0x00, 0x00) ++
-      octets(0x04, 0x00, 0xb4, 0xd8, 0x01, 0x00, 0x00, 0x02) ++
-      octets(0x00, 0x00, 0xb6, 0xd8, 0x01, 0x00, 0x00, 0x03)
-    assertEquals(laneResults(gfx942, Vec(halves), program(gfx942, code), 2, groupSegmentSize = 64), Vec(0x0000beefL))
-    assertEquals(laneResults(gfx942, Vec(halves), program(gfx942, code), 3, groupSegmentSize = 64), Vec(0x56780000L))
-  }
+  for (target <- Seq(Target("gfx906"), Target("gfx942"))) {
+    test(s"$target 16-bit LDS loads zero the other half") {
+      // llvm-mc: ds_write_b64 v1, v[2:3]; ds_read_u16_d16 v2, v1 offset:4; ds_read_u16_d16_hi v3, v1
+      val code = octets(0x00, 0x00, 0x9a, 0xd8, 0x01, 0x02, 0x00, 0x00) ++
+        octets(0x04, 0x00, 0xb4, 0xd8, 0x01, 0x00, 0x00, 0x02) ++
+        octets(0x00, 0x00, 0xb6, 0xd8, 0x01, 0x00, 0x00, 0x03)
+      assertEquals(laneResults(target, Vec(halves), program(target, code), 2, groupSegmentSize = 64), Vec(0x0000beefL))
+      assertEquals(laneResults(target, Vec(halves), program(target, code), 3, groupSegmentSize = 64), Vec(0x56780000L))
+    }
 
-  test("gfx942 Tensile merges 16-bit buffer loads of the halves of a dword") {
-    val gfx942 = Target("gfx942")
-    // a raw buffer over the lanes' memory in s[12:15], v9 its offset and v17 a stale value, then from the kernel:
-    // buffer_load_short_d16 v12, v9, s[12:15], 0 offen; buffer_load_short_d16_hi v17, v9, s[12:15], 0 offen offset:2;
-    // v_or_b32_e32 v12, v12, v17
-    val code = octets(0x06, 0x01, 0x8c, 0xbe) ++ octets(0xff, 0x00, 0x8e, 0xbe, 0x00, 0x10, 0x00, 0x00) ++
-      octets(0xff, 0x00, 0x8f, 0xbe, 0x00, 0x00, 0x02, 0x00) ++ octets(0x01, 0x03, 0x12, 0x7e) ++
-      octets(0x03, 0x03, 0x22, 0x7e) ++ octets(0x00, 0x10, 0x90, 0xe0, 0x09, 0x0c, 0x03, 0x80) ++
-      octets(0x02, 0x10, 0x94, 0xe0, 0x09, 0x11, 0x03, 0x80) ++ octets(0x0c, 0x23, 0x18, 0x28)
-    assertEquals(laneResults(gfx942, Vec(Vec(0x3c00bc00L, 0xdeadbeefL)), program(gfx942, code), 12), Vec(0x3c00bc00L))
+    test(s"$target Tensile merges 16-bit buffer loads of the halves of a dword") {
+      // a raw buffer over the lanes' memory in s[12:15], v9 its offset and v17 a stale value, then from the kernel:
+      // buffer_load_short_d16 v12, v9, s[12:15], 0 offen; buffer_load_short_d16_hi v17, v9, s[12:15], 0 offen offset:2;
+      // v_or_b32_e32 v12, v12, v17
+      val code = octets(0x06, 0x01, 0x8c, 0xbe) ++ octets(0xff, 0x00, 0x8e, 0xbe, 0x00, 0x10, 0x00, 0x00) ++
+        octets(0xff, 0x00, 0x8f, 0xbe, 0x00, 0x00, 0x02, 0x00) ++ octets(0x01, 0x03, 0x12, 0x7e) ++
+        octets(0x03, 0x03, 0x22, 0x7e) ++ octets(0x00, 0x10, 0x90, 0xe0, 0x09, 0x0c, 0x03, 0x80) ++
+        octets(0x02, 0x10, 0x94, 0xe0, 0x09, 0x11, 0x03, 0x80) ++ octets(0x0c, 0x23, 0x18, 0x28)
+      assertEquals(laneResults(target, Vec(Vec(0x3c00bc00L, 0xdeadbeefL)), program(target, code), 12), Vec(0x3c00bc00L))
+    }
   }
 
   // Tensile's gfx942 SGEMM (Cijk_Ailk_Bjlk_SB_MT32x64x32_MI16x16x4x1, rocBLAS 7.1.1 XPU) reaches the columns of a

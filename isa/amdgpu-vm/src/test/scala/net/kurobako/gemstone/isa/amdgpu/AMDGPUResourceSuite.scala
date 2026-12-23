@@ -889,6 +889,48 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(decoded(Target("gfx1200"), 0xc0, 0xe7, 0x04, 0xf4, 0x00, 0x00, 0x00, 0xf8), VMIR.Instruction.Wait)
   }
 
+  // v2 to v5 before a D16 load that writes only some of their halves
+  private val stale = "v_mov_b32 v2, 0xaaaabbbb\nv_mov_b32 v3, 0xaaaabbbb\nv_mov_b32 v4, 0xccccdddd\n" +
+    "v_mov_b32 v5, 0xaaaabbbb\n"
+
+  test("gfx906 D16 format loads zero the half they leave") {
+    val gfx906 = Target("gfx906")
+    // buffer_load_format_d16_x v2, v0, s[8:11], 0 idxen; _xyz v[3:4]; _hi_x v5, over 16_16_16_16_UINT; the results a
+    // Radeon VII gives
+    val (_, out) = run(
+      gfx906,
+      1,
+      Seq(0x8765f1e2, 0x0badcafe),
+      program(
+        gfx906,
+        descriptor(8L << 16, 1, Identity | (4L << 12) | (12L << 15)) + stale,
+        bytes(0x00, 0x20, 0x20, 0xe0, 0x00, 0x02, 0x02, 0x80) ++
+          bytes(0x00, 0x20, 0x28, 0xe0, 0x00, 0x03, 0x02, 0x80) ++
+          bytes(0x00, 0x20, 0x98, 0xe0, 0x00, 0x05, 0x02, 0x80)
+      )
+    )
+    assertEquals(lane(out, index = 0), Vec(0x0000f1e2, 0x8765f1e2, 0x0000cafe, 0xf1e20000))
+  }
+
+  test("gfx906 D16 image loads zero the half they leave") {
+    val gfx906 = Target("gfx906")
+    val base   = address(1L) >>> 8
+    // 8_8_8_8 UINT, one texel; image_load v[2:3], v[0:1], s[16:23] dmask:0x7 unorm d16 and v4 with dmask:0x1
+    val descriptorWords =
+      Seq(base & 0xffffffffL, (base >>> 32) | (10L << 20) | (4L << 26), 0L, Identity | (9L << 28), 0L, 0, 0, 0)
+    val (_, out) = run(
+      gfx906,
+      1,
+      Seq(0x04030201),
+      imageProgram(
+        gfx906,
+        image(descriptorWords) + descriptorOutput + stale + "v_mov_b32 v0, 0\nv_mov_b32 v1, 0\n",
+        bytes(0x00, 0x17, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x80) ++ bytes(0x00, 0x11, 0x00, 0xf0, 0x00, 0x04, 0x04, 0x80)
+      )
+    )
+    assertEquals(out.take(3), Vec(0x00020001, 0x00000003, 0x00000001))
+  }
+
   test("GFX8 D16 format loads write one half to a register") {
     val gfx803 = Target("gfx803")
     // buffer_load_format_d16_xy v[2:3], v0, s[8:11], 0 idxen over 16_16_UNORM

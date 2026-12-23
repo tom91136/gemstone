@@ -105,7 +105,8 @@ private object RegisterUses {
         : Vec[Span] = packing match {
       case Packing.High => vector(first, 1, bank)
       case Packing.Packed if components % 2 == 1 => vector(first.offsetBy((components / 2).unsafe[Int >= 0]), 1, bank)
-      case Packing.Packed | Packing.Dword | Packing.Unpacked => Unused
+      case Packing.Packed | Packing.Dword | Packing.Unpacked | Packing.PackedZeroingHigh | Packing.HighZeroingLow =>
+        Unused
     }
 
     private def scalarAddress(address: ScalarAddress): Vec[Span] =
