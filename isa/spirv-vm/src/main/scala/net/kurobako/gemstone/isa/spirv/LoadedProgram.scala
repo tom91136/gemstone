@@ -18,10 +18,11 @@ private object LoadedProgram {
       environment: Validation.Environment,
       workgroups: Workgroups = Workgroups.Sequential,
       strict: Boolean = false,
-      device: Option[VulkanDevice] = None
+      device: Option[VulkanDevice] = None,
+      preceding: Vec[Module] = Vec.empty
   ): Either[Fault, LoadedProgram] = {
     val policy = if (strict) Validation.Policy.Strict else Validation.Policy.Compatible
-    val report = Validation.check(module, environment, policy, device)
+    val report = Validation.check(module, environment, policy, device, preceding)
     report.warnings.foreach(issue => Console.err.println(s"SPIR-V validation warning: ${issue.message}"))
     report.outcome match {
       case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups, report.forwardReferences, strict)

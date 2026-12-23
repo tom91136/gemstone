@@ -84,8 +84,11 @@ object ExecutionHandler {
       encode(request, session.specializeImage(image, constants))
     case request @ Operation.LinkImages(images) =>
       encode(request, session.linkImages(images))
-    case request @ Operation.PrepareShader(image, entry, stage, constants, device) =>
-      encode(request, session.prepareShader(ShaderStage(image, entry, stage, constants, device)))
+    case request @ Operation.PrepareShader(image, entry, stage, constants, device, preceding) =>
+      encode(
+        request,
+        session.prepareShader(ShaderStage(image, entry, stage, constants, device, preceding))
+      )
     case request @ Operation.ConfigureVulkanDevice(device) =>
       encode(request, session.configureVulkanDevice(device))
     case request @ Operation.SubmitGraphics(submission, device) =>

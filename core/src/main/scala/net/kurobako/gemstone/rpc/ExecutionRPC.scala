@@ -273,7 +273,8 @@ object ExecutionRPC {
         entry: NonEmpty[String],
         stage: ShaderStageKind,
         constants: Vec[SpecializationConstant],
-        device: Option[VulkanDevice] = None
+        device: Option[VulkanDevice] = None,
+        preceding: Vec[ShaderStageInput] = Vec.empty
     )                                                                          extends Operation[PreparedShader]
     case ConfigureVulkanDevice(device: VulkanDevice)                           extends Operation[Unit]
     case SubmitGraphics(submission: GraphicsSubmission, device: Int in 0 ~ 15) extends Operation[CompletionId]

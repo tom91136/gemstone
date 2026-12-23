@@ -50,7 +50,8 @@ std::optional<std::vector<execution::SpecializationConstant>> specializationCons
 } // namespace
 
 std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t> &image, const char *entry,
-                                                       execution::ShaderStageKind kind, const VkSpecializationInfo *specialization) {
+                                                       execution::ShaderStageKind kind, const VkSpecializationInfo *specialization,
+                                                       const std::vector<execution::ShaderStageInput> &preceding) {
   if (!entry || !*entry) return std::nullopt;
   // Transport buffers must outlive neither this call nor its ordinary host arena.
   host::Scope const rpcScope(nullptr);
@@ -60,7 +61,8 @@ std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t
   if (!client) return std::nullopt;
   auto constants = specializationConstants(specialization);
   if (!constants) return std::nullopt;
-  auto reply = client->call(execution::PrepareShader{.image = image, .entry = {entry}, .stage = kind, .constants = std::move(*constants)});
+  auto reply = client->call(execution::PrepareShader{
+      .image = image, .entry = {entry}, .stage = kind, .constants = std::move(*constants), .preceding = preceding});
   if (!reply) {
     if (gemstone::traceEnabled("vulkan"))
       std::fprintf(stderr, "Gemstone Vulkan: prepare shader %s: %s\n", entry, reply.error().detail.c_str());
@@ -72,6 +74,14 @@ std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t
   // The retained generated value belongs to the pipeline's allocation arena.
   host::Scope const resultScope(rpcScope.previous);
   return prepared;
+}
+
+std::optional<execution::ShaderStageInput> shaderStageInput(const std::vector<uint8_t> &image, const char *entry,
+                                                            execution::ShaderStageKind kind, const VkSpecializationInfo *specialization) {
+  if (!entry || !*entry) return std::nullopt;
+  auto constants = specializationConstants(specialization);
+  if (!constants) return std::nullopt;
+  return execution::ShaderStageInput{.image = image, .entry = {entry}, .kind = kind, .constants = std::move(*constants)};
 }
 
 std::optional<std::vector<uint8_t>> specializeShader(const std::vector<uint8_t> &image, const VkSpecializationInfo *specialization) {

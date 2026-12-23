@@ -85,7 +85,10 @@ template <typename Register> std::optional<BoundStageResources> bindStageResourc
   return result;
 }
 std::optional<gx::PreparedShader> prepareShader(const std::vector<uint8_t> &image, const char *entry, gx::ShaderStageKind kind,
-                                                const VkSpecializationInfo *specialization);
+                                                const VkSpecializationInfo *specialization,
+                                                const std::vector<gx::ShaderStageInput> &preceding = {});
+std::optional<gx::ShaderStageInput> shaderStageInput(const std::vector<uint8_t> &image, const char *entry, gx::ShaderStageKind kind,
+                                                     const VkSpecializationInfo *specialization);
 std::optional<std::vector<uint8_t>> specializeShader(const std::vector<uint8_t> &image, const VkSpecializationInfo *specialization);
 std::optional<gx::LinkedImage> linkShaders(const std::vector<std::vector<uint8_t>> &images);
 

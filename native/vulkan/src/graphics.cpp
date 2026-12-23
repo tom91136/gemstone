@@ -29,6 +29,16 @@ void setStencilFaces(std::array<uint32_t, 2> &state, VkStencilFaceFlags faces, u
   if (faces & VK_STENCIL_FACE_FRONT_BIT) state[0] = value;
   if (faces & VK_STENCIL_FACE_BACK_BIT) state[1] = value;
 }
+uint32_t stageOrder(VkShaderStageFlagBits stage) {
+  switch (stage) {
+    case VK_SHADER_STAGE_VERTEX_BIT: return 0;
+    case VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT: return 1;
+    case VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT: return 2;
+    case VK_SHADER_STAGE_GEOMETRY_BIT: return 3;
+    case VK_SHADER_STAGE_FRAGMENT_BIT: return 4;
+    default: return 5;
+  }
+}
 void recordIndirectDraw(VkCommandBuffer command, VkBuffer indirect, VkDeviceSize offset, uint32_t drawCount, uint32_t stride,
                         bool indexed) {
   std::scoped_lock const lock(stateMutex);
@@ -620,17 +630,28 @@ VkResult implVkCreateGraphicsPipelines(VkDevice, VkPipelineCache, uint32_t count
                                  .back = depth.stencilTestEnable ? graphicsStencil(depth.back) : gx::GraphicsStencil{}};
       }
     }
+    std::vector<const VkPipelineShaderStageCreateInfo *> stages;
     for (uint32_t j = 0; j < info.stageCount; ++j) {
       const auto &stage = info.pStages[j];
       if (pipeline.raster.discard && stage.stage == VK_SHADER_STAGE_FRAGMENT_BIT) continue;
-      const auto module = modules.find(stage.module);
-      if (module == modules.end()) return VK_ERROR_INITIALIZATION_FAILED;
       if (stage.stage != VK_SHADER_STAGE_VERTEX_BIT && stage.stage != VK_SHADER_STAGE_FRAGMENT_BIT) return unsupported(__LINE__);
-      const auto kind = stage.stage == VK_SHADER_STAGE_VERTEX_BIT ? gx::ShaderStageKind::Vertex : gx::ShaderStageKind::Fragment;
-      auto shader = prepareShader(module->second, stage.pName, kind, stage.pSpecializationInfo);
+      stages.push_back(&stage);
+    }
+    std::sort(stages.begin(), stages.end(),
+              [](const auto *left, const auto *right) { return stageOrder(left->stage) < stageOrder(right->stage); });
+    std::vector<execution::ShaderStageInput> preceding;
+    for (const auto *stage : stages) {
+      const auto module = modules.find(stage->module);
+      if (module == modules.end()) return VK_ERROR_INITIALIZATION_FAILED;
+      const auto kind = stage->stage == VK_SHADER_STAGE_VERTEX_BIT ? gx::ShaderStageKind::Vertex : gx::ShaderStageKind::Fragment;
+      auto shader = prepareShader(module->second, stage->pName, kind, stage->pSpecializationInfo, preceding);
       if (!shader) return unsupported(__LINE__);
       if (kind == gx::ShaderStageKind::Vertex) pipeline.vertex = std::move(*shader);
       else pipeline.fragment = std::move(*shader);
+      auto input = shaderStageInput(module->second, stage->pName, kind, stage->pSpecializationInfo);
+      if (!input) return unsupported(__LINE__);
+      preceding.clear();
+      preceding.push_back(std::move(*input));
     }
     if (pipeline.vertex.image.empty()) return VK_ERROR_INITIALIZATION_FAILED;
     if (info.pVertexInputState) {

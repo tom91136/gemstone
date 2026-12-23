@@ -297,4 +297,31 @@ class ShaderPreparationSuite extends Suite {
     assert(ShaderPreparation.prepare(stage).isRight)
     assert(ShaderPreparation.prepare(stage, strict = true).isLeft)
   }
+
+  test("strict mode refuses a pipeline whose stage interfaces do not match") {
+    def stage(model: String, location: Int, storageClass: String): String =
+      shader(
+        model,
+        annotations = s"OpDecorate %var Location $location",
+        declarations = s"""
+          %float = OpTypeFloat 32
+          %v4    = OpTypeVector %float 4
+          %ptr   = OpTypePointer $storageClass %v4
+          %var   = OpVariable %ptr $storageClass
+        """,
+        interfaces = "%var"
+      )
+    val preceding = ShaderStageInput(image(stage("Vertex", 1, "Output")), "main", ShaderStageKind.Vertex, Vec.empty)
+    val pipeline  = ShaderStage(
+      image(stage("Fragment", 2, "Input")),
+      "main",
+      ShaderStageKind.Fragment,
+      Vec.empty,
+      preceding = Vec(preceding)
+    )
+    val strict     = graphics.GraphicsRuntime(checks = ConcurrencyChecks.Off.copy(strict = true))
+    val compatible = graphics.GraphicsRuntime()
+    assert(strict.prepare(pipeline).isLeft)
+    assert(compatible.prepare(pipeline).isRight)
+  }
 }

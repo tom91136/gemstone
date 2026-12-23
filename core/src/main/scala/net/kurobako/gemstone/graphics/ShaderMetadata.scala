@@ -51,8 +51,19 @@ object ShaderMetadata {
       entry: NonEmpty[String],
       kind: ShaderStageKind,
       constants: Vec[SpecializationConstant],
-      device: Option[VulkanDevice] = None
+      device: Option[VulkanDevice] = None,
+      preceding: Vec[ShaderStageInput] = Vec.empty
   )
+
+  /** An earlier stage of the same pipeline, prepared with the stage it precedes so that the interfaces between them can
+    * be checked.
+    */
+  case class ShaderStageInput(
+      image: Vec[Byte],
+      entry: NonEmpty[String],
+      kind: ShaderStageKind,
+      constants: Vec[SpecializationConstant]
+  ) derives Codec
 
   case class PreparedShader(
       image: Vec[Byte],

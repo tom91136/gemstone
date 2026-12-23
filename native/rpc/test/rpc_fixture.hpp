@@ -298,6 +298,10 @@ public:
     std::scoped_lock const lock(stateMutex);
     return preparedEntries;
   }
+  std::vector<ShaderStageInput> precedingStagesOf() {
+    std::scoped_lock const lock(stateMutex);
+    return precedingStages;
+  }
   void specializationTable(std::map<uint32_t, uint32_t> sizes) {
     std::scoped_lock const lock(stateMutex);
     specializationSizes = std::move(sizes);
@@ -428,6 +432,11 @@ public:
   void rejectNextLink(std::string detail) {
     std::scoped_lock const lock(stateMutex);
     linkRejection = std::move(detail);
+  }
+  // The next preparation that carries a preceding stage fails without changing fixture state.
+  void rejectNextPreparedPair(std::string detail) {
+    std::scoped_lock const lock(stateMutex);
+    preparePairRejection = std::move(detail);
   }
   void linkTable(std::vector<LinkedKernel> kernels) {
     std::scoped_lock const lock(stateMutex);
@@ -829,20 +838,27 @@ private:
         GEMSTONE_RPC_REQUIRE(preparedDescriptors.has_value());
         GEMSTONE_RPC_REQUIRE(!request.entry.value.empty());
         preparedEntries.push_back(request.entry.value);
-        specialization.clear();
-        for (const auto &constant : request.constants)
-          specialization.emplace_back(static_cast<uint32_t>(constant.specId.value), constant.value);
-        PreparedShader prepared{};
-        prepared.image = request.image;
-        prepared.entry = {request.entry.value};
-        prepared.stage = request.stage;
-        prepared.descriptors = *preparedDescriptors;
-        prepared.payloads = IntPositive0{static_cast<int32_t>(preparedPayloads)};
-        if (requiredWorkGroupSize)
-          prepared.workgroup = Dimensions{.x = {static_cast<int32_t>((*requiredWorkGroupSize)[0])},
-                                          .y = {static_cast<int32_t>((*requiredWorkGroupSize)[1])},
-                                          .z = {static_cast<int32_t>((*requiredWorkGroupSize)[2])}};
-        encodePayload(result, prepared);
+        precedingStages.assign(request.preceding.begin(), request.preceding.end());
+        if (!preparePairRejection.empty() && !request.preceding.empty()) {
+          failed = true;
+          failure = std::exchange(preparePairRejection, {});
+          failureKind = FailureKind::InvalidRequest;
+        } else {
+          specialization.clear();
+          for (const auto &constant : request.constants)
+            specialization.emplace_back(static_cast<uint32_t>(constant.specId.value), constant.value);
+          PreparedShader prepared{};
+          prepared.image = request.image;
+          prepared.entry = {request.entry.value};
+          prepared.stage = request.stage;
+          prepared.descriptors = *preparedDescriptors;
+          prepared.payloads = IntPositive0{static_cast<int32_t>(preparedPayloads)};
+          if (requiredWorkGroupSize)
+            prepared.workgroup = Dimensions{.x = {static_cast<int32_t>((*requiredWorkGroupSize)[0])},
+                                            .y = {static_cast<int32_t>((*requiredWorkGroupSize)[1])},
+                                            .z = {static_cast<int32_t>((*requiredWorkGroupSize)[2])}};
+          encodePayload(result, prepared);
+        }
       } else if (operationTag == operation::UnloadProgram) {
         GEMSTONE_RPC_REQUIRE(livePrograms.erase(decodePayload<UnloadProgram>(payload).program.value) == 1);
         ++programUnloads;
@@ -1314,6 +1330,7 @@ private:
   std::vector<std::vector<std::vector<uint8_t>>> graphPayloads;
   std::vector<std::vector<uint8_t>> receivedGraphPayloads;
   std::vector<std::string> preparedEntries;
+  std::vector<ShaderStageInput> precedingStages;
   std::vector<ProgramKernel> programKernels{{.name = "add", .linkageName = "add.kd"}};
   std::vector<ProgramGlobal> programGlobals;
   std::set<int64_t> livePrograms;
@@ -1350,7 +1367,7 @@ private:
   std::atomic_bool failGraphicsStatistics{false};
   std::string completionPrints;
   std::string completionErrorPrints;
-  std::string rejectedOperation, droppedOperation, linkRejection;
+  std::string rejectedOperation, droppedOperation, linkRejection, preparePairRejection;
   std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> describedGlobals;
   std::map<std::string, uint64_t> boundGlobals;
   FailureKind rejectedKind = FailureKind::Failed;

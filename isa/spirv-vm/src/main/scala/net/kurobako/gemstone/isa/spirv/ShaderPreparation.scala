@@ -17,19 +17,21 @@ import scala.util.control.NonFatal
   */
 object ShaderPreparation {
   def prepare(shader: ShaderStage, strict: Boolean = false): Either[Fault, PreparedShader] = {
-    val ShaderStage(image, entry, stage, constants, device) = shader
+    val ShaderStage(image, entry, stage, constants, device, preceding) = shader
     try
       for {
         decoded  <- ISA.decode(image).left.map(error => Fault.InvalidRequest(error.message))
         selected <- select(ModuleNormalisation.expandDecorationGroups(decoded), entry, stage)
         module   <- Specialization.specialize(selected, constants)
+        earlier  <- preceding.traverse(stageModule)
         lowered = ShaderLowering.lower(module, stage)
         program <- LoadedProgram.load(
           lowered.module,
           if (stage == ShaderStageKind.Compute) Validation.Environment.VulkanCompute
           else Validation.Environment.VulkanGraphics,
           strict = strict,
-          device = device
+          device = device,
+          preceding = earlier
         )
         metadata <- VMShaderInterface.metadata(program, entry)
         bytes    <- ISA.encode(lowered.module).left.map(error => Fault.InvalidRequest(error.message))
@@ -92,6 +94,13 @@ object ShaderPreparation {
       case _ => ShaderResourceKind.Buffer
     }
   }
+
+  private def stageModule(input: ShaderStageInput): Either[Fault, Module] =
+    for {
+      decoded  <- ISA.decode(input.image).left.map(error => Fault.InvalidRequest(error.message))
+      selected <- select(ModuleNormalisation.expandDecorationGroups(decoded), input.entry, input.kind)
+      module   <- Specialization.specialize(selected, input.constants)
+    } yield module
 
   private def select(module: Module, entry: NonEmpty[String], stage: ShaderStageKind): Either[Fault, Module] = {
     val model = stage match {

@@ -5005,6 +5005,106 @@ TEST_CASE("Vulkan pipeline batches preserve partial success and roll back alloca
   vkDestroyShaderModule(runtime.device, module, nullptr);
 }
 
+TEST_CASE("Vulkan graphics pipelines carry the preceding stage and refuse a rejected interface", "[vulkan][shader]") {
+  TestDevice runtime;
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  fixture.shaderDescriptors({});
+  const uint32_t vertexCode[]{0x07230203, 0x00010000, 0, 1, 0};
+  const uint32_t fragmentCode[]{0x07230203, 0x00010000, 0, 2, 0};
+  VkShaderModuleCreateInfo moduleInfo{};
+  moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+  moduleInfo.codeSize = sizeof(vertexCode);
+  moduleInfo.pCode = vertexCode;
+  VkShaderModule vertexModule = VK_NULL_HANDLE;
+  REQUIRE(vkCreateShaderModule(runtime.device, &moduleInfo, nullptr, &vertexModule) == VK_SUCCESS);
+  moduleInfo.codeSize = sizeof(fragmentCode);
+  moduleInfo.pCode = fragmentCode;
+  VkShaderModule fragmentModule = VK_NULL_HANDLE;
+  REQUIRE(vkCreateShaderModule(runtime.device, &moduleInfo, nullptr, &fragmentModule) == VK_SUCCESS);
+
+  VkSubpassDescription subpass{};
+  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  VkRenderPassCreateInfo passInfo{};
+  passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+  passInfo.subpassCount = 1;
+  passInfo.pSubpasses = &subpass;
+  VkRenderPass pass = VK_NULL_HANDLE;
+  REQUIRE(vkCreateRenderPass(runtime.device, &passInfo, nullptr, &pass) == VK_SUCCESS);
+  VkPipelineLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  REQUIRE(vkCreatePipelineLayout(runtime.device, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
+
+  VkPipelineShaderStageCreateInfo stages[2]{};
+  stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+  stages[0].module = vertexModule;
+  stages[0].pName = "main";
+  stages[1] = stages[0];
+  stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+  stages[1].module = fragmentModule;
+  VkPipelineVertexInputStateCreateInfo input{};
+  input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+  VkPipelineInputAssemblyStateCreateInfo assembly{};
+  assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineRasterizationStateCreateInfo raster{};
+  raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+  VkPipelineMultisampleStateCreateInfo multisample{};
+  multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+  multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  VkViewport viewport{.x = 0.0F, .y = 0.0F, .width = 1.0F, .height = 1.0F, .minDepth = 0.0F, .maxDepth = 1.0F};
+  VkRect2D scissor{.offset = {.x = 0, .y = 0}, .extent = {.width = 1, .height = 1}};
+  VkPipelineViewportStateCreateInfo viewportState{};
+  viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+  viewportState.viewportCount = 1;
+  viewportState.pViewports = &viewport;
+  viewportState.scissorCount = 1;
+  viewportState.pScissors = &scissor;
+  const VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dynamic{};
+  dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+  dynamic.dynamicStateCount = 2;
+  dynamic.pDynamicStates = dynamicStates;
+  VkGraphicsPipelineCreateInfo pipelineInfo{};
+  pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+  pipelineInfo.stageCount = 2;
+  pipelineInfo.pStages = stages;
+  pipelineInfo.pVertexInputState = &input;
+  pipelineInfo.pInputAssemblyState = &assembly;
+  pipelineInfo.pRasterizationState = &raster;
+  pipelineInfo.pMultisampleState = &multisample;
+  pipelineInfo.pViewportState = &viewportState;
+  pipelineInfo.pDynamicState = &dynamic;
+  pipelineInfo.layout = layout;
+  pipelineInfo.renderPass = pass;
+
+  SECTION("the fragment stage carries the vertex stage") {
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    REQUIRE(vkCreateGraphicsPipelines(runtime.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS);
+    const auto sent = fixture.precedingStagesOf();
+    REQUIRE(sent.size() == 1);
+    REQUIRE(sent[0].kind == gemstone::execution::ShaderStageKind::Vertex);
+    REQUIRE(sent[0].entry.value == "main");
+    REQUIRE(sent[0].image.size() == sizeof(vertexCode));
+    REQUIRE(std::memcmp(sent[0].image.data(), vertexCode, sizeof(vertexCode)) == 0);
+    vkDestroyPipeline(runtime.device, pipeline, nullptr);
+  }
+  SECTION("a rejected pair refuses the pipeline") {
+    fixture.rejectNextPreparedPair("the stages do not match");
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    REQUIRE(vkCreateGraphicsPipelines(runtime.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline)
+            == VK_ERROR_FEATURE_NOT_PRESENT);
+    REQUIRE(pipeline == VK_NULL_HANDLE);
+  }
+
+  vkDestroyPipelineLayout(runtime.device, layout, nullptr);
+  vkDestroyRenderPass(runtime.device, pass, nullptr);
+  vkDestroyShaderModule(runtime.device, fragmentModule, nullptr);
+  vkDestroyShaderModule(runtime.device, vertexModule, nullptr);
+}
+
 TEST_CASE("Vulkan graphics pipelines return an error for out-of-range state", "[vulkan]") {
   TestDevice const runtime;
   VkShaderModuleCreateInfo moduleInfo{};
