@@ -31,18 +31,24 @@ private object AccessLayout {
       inline failed: Fault => A,
       inline reached: (V, Int, Option[MatrixLayout], Pointer) => A
   ): A = {
-    val program               = chain.program
-    var source                = start
-    var matrixLayout          = start.matrixLayout
-    var offset                = origin
-    var typeId                = chain.baseType.getOrElse(start.pointee)
+    val program      = chain.program
+    var source       = start
+    var matrixLayout = start.matrixLayout
+    var offset       = origin
+    var typeId       = chain.baseType match {
+      case Some(value) => value
+      case None        => start.pointee
+    }
     var position              = 0
     var failure: Fault | Null = null
     if (element) {
       val first = index(-1)
       failure = pending()
       if (failure == null) {
-        val stride = chain.baseStride.getOrElse(program.storageTypeSize(typeId, start.matrixLayout).raw.toLong)
+        val stride = chain.baseStride match {
+          case Some(value) => value
+          case None        => program.storageTypeSize(typeId, start.matrixLayout).raw.toLong
+        }
         offset = scaled(offset, first, stride)
       }
     }
@@ -74,23 +80,33 @@ private object AccessLayout {
           }
           typeId = member
         case Some(RuntimeType.MatrixType(column, _)) =>
+          val rowMajor = matrixLayout match {
+            case Some(value) => value.rowMajor
+            case None        => false
+          }
           val stride: Long =
-            if (matrixLayout.exists(_.rowMajor)) program.runtimeType(column) match {
+            if (rowMajor) program.runtimeType(column) match {
               case Some(RuntimeType.VectorType(component, _)) => program.typeSize(component).raw.toLong
               case _                                          =>
                 failure = Fault.InvalidRequest("invalid matrix column type")
                 0L
             }
-            else matrixLayout.fold(program.typeSize(column).raw.toLong)(_.stride.raw.toLong)
+            else matrixLayout match {
+              case Some(value) => value.stride.raw.toLong
+              case None        => program.typeSize(column).raw.toLong
+            }
           offset = scaled(offset, current, stride)
-          matrixLayout = matrixLayout.filter(_.rowMajor)
+          matrixLayout = matrixLayout match {
+            case Some(value) if value.rowMajor => Some(value)
+            case _                             => None
+          }
           typeId = column
         case Some(RuntimeType.VectorType(component, _)) =>
-          offset = scaled(
-            offset,
-            current,
-            matrixLayout.filter(_.rowMajor).map(_.stride.raw.toLong).getOrElse(program.typeSize(component).raw.toLong)
-          )
+          val stride = matrixLayout match {
+            case Some(value) if value.rowMajor => value.stride.raw.toLong
+            case _                             => program.typeSize(component).raw.toLong
+          }
+          offset = scaled(offset, current, stride)
           matrixLayout = None
           typeId = component
         case Some(value) => failure = Fault.InvalidRequest(s"cannot index through SPIR-V type $value")
