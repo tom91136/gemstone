@@ -17,7 +17,24 @@ object LittleEndian {
 
   def decode(bytes: Array[Byte], offset: Int, size: Int in 0 ~ 8): Long = {
     requireRange(bytes.length, offset, size)
-    decode(size)(index => bytes(offset + index))
+    size.raw match {
+      case 0 => 0L
+      case 1 => bytes(offset).toLong & 0xffL
+      case 2 => (bytes(offset).toLong & 0xffL) | ((bytes(offset + 1).toLong & 0xffL) << 8)
+      case 4 =>
+        (bytes(offset).toLong & 0xffL) | ((bytes(offset + 1).toLong & 0xffL) << 8) |
+          ((bytes(offset + 2).toLong & 0xffL) << 16) | ((bytes(offset + 3).toLong & 0xffL) << 24)
+      case 8 =>
+        (bytes(offset).toLong & 0xffL) |
+          ((bytes(offset + 1).toLong & 0xffL) << 8) |
+          ((bytes(offset + 2).toLong & 0xffL) << 16) |
+          ((bytes(offset + 3).toLong & 0xffL) << 24) |
+          ((bytes(offset + 4).toLong & 0xffL) << 32) |
+          ((bytes(offset + 5).toLong & 0xffL) << 40) |
+          ((bytes(offset + 6).toLong & 0xffL) << 48) |
+          ((bytes(offset + 7).toLong & 0xffL) << 56)
+      case _ => decode(size)(index => bytes(offset + index))
+    }
   }
 
   def decode(bytes: Vec[Byte], offset: Int, size: Int in 0 ~ 8): Long = {
