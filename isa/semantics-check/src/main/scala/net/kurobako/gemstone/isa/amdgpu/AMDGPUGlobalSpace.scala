@@ -5,6 +5,7 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.check.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.*
+import scala.runtime.LongRef
 
 /** Global memory at every address, over a harness's bytes, so execution reads and writes what definitions do. */
 private[isa] class AMDGPUGlobalSpace(bytes: SeededMemory) extends AddressSpace {
@@ -22,6 +23,9 @@ private[isa] class AMDGPUGlobalSpace(bytes: SeededMemory) extends AddressSpace {
 
   override def readValue(address: GuestAddress, size: Int in 1 ~ 8): Either[Fault, Long] =
     Right(bytes.load(address.raw, size))
+
+  override def readCoherentValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null =
+    readValueInto(address, size, into)
 
   override def write(address: GuestAddress, data: Vec[Byte]): Either[Fault, Unit] =
     Right(bytes.write(address.raw, data))
