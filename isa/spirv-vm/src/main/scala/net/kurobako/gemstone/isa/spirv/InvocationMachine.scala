@@ -435,11 +435,11 @@ private object InvocationMachine {
         ))
     }
 
-  private inline def addressed[A](values: InvocationValues, pointer: Int)(inline body: Pointer => Flow[A]): Flow[A] =
-    address(values, pointer) match {
-      case Left(error)   => Left(error)
-      case Right(source) => body(source)
-    }
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private inline def addressed[A](values: InvocationValues, pointer: Int)(inline body: Pointer => Flow[A]): Flow[A] = {
+    val found = values.pointer(pointer)
+    if (found != null) body(found) else Left(addressFault(values, pointer))
+  }
 
   inline def loadScalar(execution: InvocationState, pointer: Int, size: Int in 1 ~ 8, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
