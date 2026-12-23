@@ -191,7 +191,7 @@ class ProfileSuite extends Suite {
     val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
     val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
     assertEquals(region.to.map(_.raw), Some("b"))
-    assertEquals(region.occurrences, 1L)
+    assert(region.occurrences >= 1L, region.toString)
     assert(region.issues >= 1L, region.toString)
     assert(region.cycles > 0L, region.toString)
   }

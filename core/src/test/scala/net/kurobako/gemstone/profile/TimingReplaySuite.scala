@@ -762,6 +762,18 @@ class TimingReplaySuite extends Suite {
     )
   }
 
+  test("a probe crossed twice in a row continues its region") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "gemstone_probe_a nop;")
+    issue(recorder, 0x18L, 1L, "gemstone_probe_a nop;")
+    issue(recorder, 0x20L, 2L, "gemstone_probe_b nop;")
+    val result = replay(recorder, probes = Probe.marked(recorder.stream))
+    assertEquals(
+      result.regions.map(region => (region.from.raw, region.to.map(_.raw), region.occurrences)).toVector,
+      Vector(("a", Some("b"), 1L), ("b", None, 1L))
+    )
+  }
+
   test("the timing JSON is the pinned schema") {
     val recorder = ProfileRecorder()
     issue(recorder, 0x10L, 0L, "FFMA R1, R1, R1, R1", RegisterUse(Vec.empty[String], Vec("%r1")))
