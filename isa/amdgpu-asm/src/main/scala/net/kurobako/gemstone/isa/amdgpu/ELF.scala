@@ -499,16 +499,18 @@ private object ELF {
     }
   }
 
-  // Locate the last terminating instruction in one allocation-free scan.
+  // only the alignment fill (zero, s_nop, s_code_end) goes, as blocks can follow the last s_endpgm
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def unpaddedCodeSize(code: Vec[Byte], start: Int, size: Int): Int = {
-    var offset  = 0
-    var lastEnd = -1
-    while (offset <= size - 4) {
-      if (LittleEndian.decodeInt32(code, start + offset) == 0xbf810000) lastEnd = offset + 4
-      offset += 4
-    }
-    if (lastEnd < 0) size else lastEnd
+    var end = size
+    while (
+      end >= 4 &&
+      (LittleEndian.decodeInt32(code, start + end - 4) match {
+        case 0 | 0xbf800000 | 0xbf9f0000 => true
+        case _                           => false
+      })
+    ) end -= 4
+    end
   }
 
   /** Absolute 64-bit relocations a linked HIP code object still carries. HIP resolves a device global that is reached
