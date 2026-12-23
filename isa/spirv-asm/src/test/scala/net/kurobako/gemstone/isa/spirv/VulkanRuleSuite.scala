@@ -5620,6 +5620,134 @@ class VulkanRuleSuite extends Suite {
     )
   )
 
+  private def vertexInterface(decorations: String = "", types: String = "", dataType: String = "%v4"): String =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %out
+       |OpDecorate %out Location 0
+       |$decorations
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v4 = OpTypeVector %float 4
+       |$types
+       |%outPtr = OpTypePointer Output $dataType
+       |%out = OpVariable %outPtr Output
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def fragmentInterface(
+      location: Int = 0,
+      decorations: String = "",
+      types: String = "",
+      dataType: String = "%v4"
+  ): String =
+    s"""$vulkan
+       |OpEntryPoint Fragment %main "main" %in
+       |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %in Location $location
+       |$decorations
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v4 = OpTypeVector %float 4
+       |$types
+       |%inPtr = OpTypePointer Input $dataType
+       |%in = OpVariable %inPtr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private case class BrokenPair(
+      name: String,
+      preceding: String,
+      source: String,
+      expected: Vector[String],
+      device: Option[VulkanDevice] = None
+  )
+  private case class AcceptedPair(
+      rule: String,
+      name: String,
+      preceding: String,
+      source: String,
+      device: Option[VulkanDevice] = None
+  )
+
+  private def pipelineViolations(
+      preceding: String,
+      source: String,
+      device: Option[VulkanDevice] = None
+  ): Vector[String] = {
+    val module = assemble(source)
+    VulkanCheck
+      .violations(module, ModuleFacts.of(module), graphicsEnvironment, device, Vec(assemble(preceding)))
+      .map(_.rule)
+      .distinct
+      .toVector
+  }
+
+  private val brokenPairs: Vector[BrokenPair] = Vector(
+    BrokenPair(
+      "an input Location with no output in the preceding stage breaks 08743",
+      vertexInterface(),
+      fragmentInterface(location = 1),
+      Vector("VUID-RuntimeSpirv-OpEntryPoint-08743")
+    ),
+    BrokenPair(
+      "a float output and an int input at one slot break 07754",
+      vertexInterface(dataType = "%float"),
+      fragmentInterface(
+        decorations = "OpDecorate %in Flat",
+        types = "%int = OpTypeInt 32 0",
+        dataType = "%int"
+      ),
+      Vector("VUID-RuntimeSpirv-OpEntryPoint-07754")
+    ),
+    BrokenPair(
+      "a vec4 output and a vec2 input without maintenance4 break 06817",
+      vertexInterface(),
+      fragmentInterface(types = "%v2 = OpTypeVector %float 2", dataType = "%v2"),
+      Vector("VUID-RuntimeSpirv-maintenance4-06817"),
+      Some(withoutFeature("maintenance4"))
+    ),
+    BrokenPair(
+      "an Invariant output and a plain input break 08746",
+      vertexInterface(decorations = "OpDecorate %out Invariant"),
+      fragmentInterface(),
+      Vector("VUID-RuntimeSpirv-OpVariable-08746")
+    )
+  )
+
+  private val acceptedPairs: Vector[AcceptedPair] = Vector(
+    AcceptedPair(
+      "VUID-RuntimeSpirv-OpEntryPoint-08743",
+      "a matching vertex output and fragment input are accepted",
+      vertexInterface(),
+      fragmentInterface()
+    ),
+    AcceptedPair(
+      "VUID-RuntimeSpirv-OpEntryPoint-07754",
+      "an output and input with the same type and width are accepted",
+      vertexInterface(),
+      fragmentInterface()
+    ),
+    AcceptedPair(
+      "VUID-RuntimeSpirv-maintenance4-06817",
+      "a vec4 output and a vec2 input with maintenance4 are accepted",
+      vertexInterface(),
+      fragmentInterface(types = "%v2 = OpTypeVector %float 2", dataType = "%v2"),
+      Some(vulkanDevice())
+    ),
+    AcceptedPair(
+      "VUID-RuntimeSpirv-OpVariable-08746",
+      "an Invariant output and Invariant input are accepted",
+      vertexInterface(decorations = "OpDecorate %out Invariant"),
+      fragmentInterface(decorations = "OpDecorate %in Invariant")
+    )
+  )
+
   (brokenCases ++ deviceBrokenCases).foreach(broken =>
     test(broken.name) {
       assertEquals(violations(broken.source, broken.environment, broken.device), broken.expected)
@@ -5632,10 +5760,22 @@ class VulkanRuleSuite extends Suite {
     }
   )
 
+  brokenPairs.foreach(broken =>
+    test(broken.name) {
+      assertEquals(pipelineViolations(broken.preceding, broken.source, broken.device), broken.expected)
+    }
+  )
+
+  acceptedPairs.foreach(accepted =>
+    test(accepted.name) {
+      assertEquals(pipelineViolations(accepted.preceding, accepted.source, accepted.device), Vector.empty)
+    }
+  )
+
   test("every Vulkan rule has a broken and an accepted case") {
-    val brokenRules     = (brokenCases ++ deviceBrokenCases).flatMap(_.expected).toSet
-    val acceptedRules   = (acceptedCases ++ deviceAcceptedCases).map(_.rule).toSet
-    val missingBroken   = VulkanRuleTable.rules.map(_.id).filterNot(brokenRules).toVector
+    val brokenRules   = (brokenCases ++ deviceBrokenCases).flatMap(_.expected).toSet ++ brokenPairs.flatMap(_.expected)
+    val acceptedRules = (acceptedCases ++ deviceAcceptedCases).map(_.rule).toSet ++ acceptedPairs.map(_.rule)
+    val missingBroken = VulkanRuleTable.rules.map(_.id).filterNot(brokenRules).toVector
     val missingAccepted = VulkanRuleTable.rules.map(_.id).filterNot(acceptedRules).toVector
     assertEquals(missingBroken, Vector.empty[String])
     assertEquals(missingAccepted, Vector.empty[String])

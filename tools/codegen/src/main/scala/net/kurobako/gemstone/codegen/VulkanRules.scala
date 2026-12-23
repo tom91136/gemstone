@@ -159,14 +159,23 @@ object VulkanRules {
     case ImageWriteTexelComponents
     case LongVectorPointerStorage
     case StorageNonWritable(feature: String, models: Vector[String])
+    case InterfaceInputDeclared
+    case InterfaceComponentType
+    case InterfaceDecorationMatch
+    case InterfaceVectorWidening
   }
 
   case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)
 
   private val vulkan = Vector("VulkanCompute", "VulkanGraphics")
 
+  private val vulkanGraphics = Vector("VulkanGraphics")
+
   private def rule(vuid: String, predicate: Predicate, quote: String): Rule =
     Rule(vuid, predicate, vulkan, SPIRVRules.Citation.quoted(SPIRVRules.Document.Vulkan, "", vuid, quote))
+
+  private def graphicsRule(vuid: String, predicate: Predicate, quote: String): Rule =
+    Rule(vuid, predicate, vulkanGraphics, SPIRVRules.Citation.quoted(SPIRVRules.Document.Vulkan, "", vuid, quote))
 
   def document(path: Path): SPIRVSpecification.DocumentText = {
     val json         = ujson.read(Files.readString(path))
@@ -446,6 +455,31 @@ object VulkanRules {
       "If the vertexPipelineStoresAndAtomics feature is not enabled, then all storage image, storage texel buffer, " +
         "and storage buffer variables in the vertex, tessellation, and geometry stages must be decorated with the " +
         "NonWritable decoration"
+    ),
+    graphicsRule(
+      "VUID-RuntimeSpirv-maintenance4-06817",
+      Predicate.InterfaceVectorWidening,
+      "If the maintenance4 feature is not enabled, any vector type output interface variables must not have a " +
+        "higher Component Count than a matching vector type input interface variable"
+    ),
+    graphicsRule(
+      "VUID-RuntimeSpirv-OpEntryPoint-07754",
+      Predicate.InterfaceComponentType,
+      "Any user-defined variables between the OpEntryPoint of two shader stages must have the same type and width " +
+        "for each Component"
+    ),
+    graphicsRule(
+      "VUID-RuntimeSpirv-OpEntryPoint-08743",
+      Predicate.InterfaceInputDeclared,
+      "Any user-defined variables shared between the OpEntryPoint of two shader stages, and declared with Input as " +
+        "its Storage Class for the subsequent shader stage, must have all Location slots and Component words " +
+        "declared in the preceding shader stage\u2019s OpEntryPoint with Output as the Storage Class"
+    ),
+    graphicsRule(
+      "VUID-RuntimeSpirv-OpVariable-08746",
+      Predicate.InterfaceDecorationMatch,
+      "Any variable, Block-decorated OpTypeStruct, or Block-decorated OpTypeStruct members shared between the " +
+        "OpEntryPoint of two shader stages must have matching decorations as defined in interface matching"
     )
   )
 }

@@ -1230,6 +1230,10 @@ object GenerateSPIRVISA {
       case P.LongVectorPointerStorage            => "VulkanPredicate.LongVectorPointerStorage"
       case P.StorageNonWritable(feature, models) =>
         s"VulkanPredicate.StorageNonWritable(${Emission.literal(feature)}, ${longs(models, "ExecutionModel")})"
+      case P.InterfaceInputDeclared   => "VulkanPredicate.InterfaceInputDeclared"
+      case P.InterfaceComponentType   => "VulkanPredicate.InterfaceComponentType"
+      case P.InterfaceDecorationMatch => "VulkanPredicate.InterfaceDecorationMatch"
+      case P.InterfaceVectorWidening  => "VulkanPredicate.InterfaceVectorWidening"
     }
   }
 

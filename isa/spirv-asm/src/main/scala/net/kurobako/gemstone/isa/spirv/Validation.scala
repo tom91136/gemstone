@@ -119,24 +119,27 @@ object Validation {
       module: Module,
       environment: Environment,
       policy: Policy,
-      device: Option[VulkanDevice] = None
+      device: Option[VulkanDevice] = None,
+      preceding: Vec[Module] = Vec.empty
   ): Report = environment match {
     case Environment.OpenCLCompute | Environment.OpenCLLibrary =>
-      checkEnvironment(module, environment, openCL, policy, device)
+      checkEnvironment(module, environment, openCL, policy, device, preceding)
     case Environment.VulkanCompute =>
       checkEnvironment(
         module,
         environment,
         vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint),
         policy,
-        device
+        device,
+        preceding
       )
     case Environment.VulkanGraphics => checkEnvironment(
         module,
         environment,
         vulkan(Set(ExecutionModel.Vertex, ExecutionModel.Fragment), Issue.MissingGraphicsEntryPoint),
         policy,
-        device
+        device,
+        preceding
       )
   }
 
@@ -167,7 +170,8 @@ object Validation {
       environment: Environment,
       requirements: Requirements,
       policy: Policy,
-      device: Option[VulkanDevice]
+      device: Option[VulkanDevice],
+      preceding: Vec[Module]
   ): Report = {
     val facts        = ModuleFacts.of(module)
     val headerIssues =
@@ -221,7 +225,10 @@ object Validation {
     )
     val structure  = StructureCheck.check(module, facts)
     val vuidIssues = if (kernelEnvironment) Vec.empty[Issue]
-    else VulkanCheck.violations(module, facts, environment, device).map(Issue.InvalidRule(_))
+    else
+      VulkanCheck
+        .violations(module, facts, environment, device, preceding)
+        .map(Issue.InvalidRule(_))
     val deviceIssues = if (kernelEnvironment) Vec.empty[Issue]
     else
       device.fold(Vec.empty[Issue]) { advertised =>

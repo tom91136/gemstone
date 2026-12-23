@@ -17,6 +17,12 @@ private[spirv] object FeaturePredicate {
   given CanEqual[FeaturePredicate, FeaturePredicate] = CanEqual.derived
 }
 
+private[spirv] sealed trait PipelinePredicate
+
+private[spirv] object PipelinePredicate {
+  given CanEqual[PipelinePredicate, PipelinePredicate] = CanEqual.derived
+}
+
 private[spirv] enum VulkanPredicate derives CanEqual {
   case AddressingModelAllowed(values: Vec[Long])                            extends VulkanPredicate, StructuralPredicate
   case EntryPointCallGraphAcyclic                                           extends VulkanPredicate, StructuralPredicate
@@ -180,6 +186,10 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case ImageWriteTexelComponents                              extends VulkanPredicate, StructuralPredicate
   case LongVectorPointerStorage                               extends VulkanPredicate, StructuralPredicate
   case StorageNonWritable(feature: String, models: Vec[Long]) extends VulkanPredicate, FeaturePredicate
+  case InterfaceInputDeclared                                 extends VulkanPredicate, PipelinePredicate
+  case InterfaceComponentType                                 extends VulkanPredicate, PipelinePredicate
+  case InterfaceDecorationMatch                               extends VulkanPredicate, PipelinePredicate
+  case InterfaceVectorWidening                                extends VulkanPredicate, PipelinePredicate
 }
 
 private[spirv] object VulkanCheck {
@@ -191,7 +201,8 @@ private[spirv] object VulkanCheck {
       module: Module,
       facts: ModuleFacts,
       environment: Validation.Environment,
-      device: Option[VulkanDevice] = None
+      device: Option[VulkanDevice] = None,
+      preceding: Vec[Module] = Vec.empty
   ): Vec[Validation.RuleViolation] = {
     val vulkan  = VulkanFacts.of(module, facts, device)
     val builder = Vec.newBuilder[Validation.RuleViolation]
@@ -210,6 +221,11 @@ private[spirv] object VulkanCheck {
       }
       index += 1
     }
+    if (environment == Validation.Environment.VulkanGraphics)
+      preceding.foreach { other =>
+        val precedingFacts = VulkanFacts.of(other, ModuleFacts.of(other), device)
+        builder ++= VulkanPipelineCheck.violations(precedingFacts, vulkan)
+      }
     builder.result()
   }
 
@@ -242,6 +258,7 @@ private[spirv] object VulkanCheck {
     }
 
     def findings(predicate: VulkanPredicate, facts: VulkanFacts): Vec[Finding] = predicate match {
+      case _: PipelinePredicate                               => Vec.empty[Finding]
       case _ if deviceOnly(predicate) && facts.device.isEmpty => Vec.empty[Finding]
       case p: StructuralPredicate                             => structural(p, facts)
       case p: FeaturePredicate                                => feature(p, facts)
