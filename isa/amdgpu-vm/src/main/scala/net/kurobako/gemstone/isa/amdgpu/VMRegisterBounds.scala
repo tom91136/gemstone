@@ -71,9 +71,13 @@ private object VMRegisterBounds {
       case i: Instruction.VShiftLeftAdd64 => span(i.dest, 2) && source(i.src) && source(i.addend)
       case i: Instruction.VMatrix         =>
         val shape = i.shape
-        span(i.dest, shape.outputRegisters) && source(i.srcA, shape.aRegisters) &&
-        source(i.srcB, shape.bRegisters) && source(i.srcC, if (shape.sparse) 1 else shape.outputRegisters) &&
-        i.controls.scales.forall(scales => source(scales.a, 1) && source(scales.b, 1))
+        span(i.dest, math.max(shape.outputRegisters, if (shape.sparse) shape.addendRegisters else 0)) &&
+        source(i.srcA, shape.aRegisters) && source(i.srcB, shape.bRegisters) &&
+        source(i.srcC, if (shape.sparse) shape.indexRegisters else shape.addendRegisters) &&
+        i.controls.scales.forall(scales =>
+          source(scales.a, if (shape.scaleBlock == 16) 2 else 1) &&
+            source(scales.b, if (shape.scaleBlock == 16) 2 else 1)
+        )
       case i: Instruction.VConvert      => span(i.dest, i.operation.destWords) && source(i.src, i.operation.sourceWords)
       case i: Instruction.VTrigPreopF64 => span(i.dest, 2) && source(i.src)
       case i: Instruction.Call          => scalarSpan(i.dest, 2)

@@ -87,7 +87,7 @@ private[isa] object MatrixShape {
           case _         => (None, None)
         }
         (formats, blocks, accumulator, result) match {
-          case ((Some(a), Some(b)), Some(count), Some(c), Some(d))
+          case ((Some(a), Some(b)), Some(count), Some(_), Some(_))
               if count >= 1 && selected == MatrixLayout.Cdna5 && (a == MatrixFormat.F64 || b == MatrixFormat.F64) =>
             Left(s"$mnemonic: CDNA5 has no documented 64-bit WMMA element layout")
           case ((Some(a), Some(b)), Some(count), Some(c), Some(d)) if count >= 1 =>
@@ -210,7 +210,7 @@ private[isa] case class MatrixShape(
   def outputBit(item: Int): Int = if (halfRegisters) item * 32 else item * d.width
 
   /** The bit of C's registers at which item `item` of a lane starts. */
-  def addendBit(item: Int): Int = item * c.width
+  def addendBit(item: Int): Int = if (halfRegisters) item * 32 else item * c.width
 
   /** The block, row or column, and k of the element item `item` of `lane` holds in `operand` (A or B) of `rows` rows,
     * depth `depth` and `chunk`, as `block * rows * depth + row * depth + k`, or -1 where the lane holds none.

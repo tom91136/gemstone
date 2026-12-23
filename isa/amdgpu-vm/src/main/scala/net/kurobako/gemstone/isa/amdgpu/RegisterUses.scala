@@ -341,10 +341,12 @@ private object RegisterUses {
           case other                                   => source(other, count)
         }
         val dest      = vector(i.dest, shape.outputRegisters, banked(2))
-        val preserved = if (shape.sparse || shape.halfRegisters) dest else Unused
-        val reads     = operand(i.srcA, shape.aRegisters, 0) ++ operand(i.srcB, shape.bRegisters, 1) ++ preserved ++
-          (if (shape.sparse) source(i.srcC) else operand(i.srcC, shape.outputRegisters, 2)) ++
-          i.controls.scales.fold(Unused)(scales => sources(scales.a, scales.b))
+        val preserved =
+          if (shape.sparse || shape.halfRegisters) vector(i.dest, shape.addendRegisters, banked(2)) else Unused
+        val scaleWords = if (shape.scaleBlock == 16) 2 else 1
+        val reads      = operand(i.srcA, shape.aRegisters, 0) ++ operand(i.srcB, shape.bRegisters, 1) ++ preserved ++
+          (if (shape.sparse) source(i.srcC, shape.indexRegisters) else operand(i.srcC, shape.addendRegisters, 2)) ++
+          i.controls.scales.fold(Unused)(scales => source(scales.a, scaleWords) ++ source(scales.b, scaleWords))
         use(reads, dest)
       case i: Instruction.VPackedMove32 =>
         use(source(i.srcA, 2) ++ source(i.srcB, 2), vector(i.dest, 2))
