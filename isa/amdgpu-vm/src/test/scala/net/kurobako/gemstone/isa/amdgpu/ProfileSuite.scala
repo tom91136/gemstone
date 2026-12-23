@@ -77,7 +77,8 @@ class ProfileSuite extends Suite {
       groupSegmentSize: Int >= 0 = 0,
       computePgmRsrc1: Int = CodeObjectKernel.DefaultComputePgmRsrc1,
       dynamicSegmentBytes: Int >= 0 = 0,
-      observed: Boolean = true
+      observed: Boolean = true,
+      textAddress: Long = 0L
   ): Result = {
     val assembly = f"""s_mov_b32 s2, 0x${base & 0xffffffffL}%x
                       |s_mov_b32 s3, 0x${base >>> 32}%x
@@ -91,7 +92,9 @@ class ProfileSuite extends Suite {
       groupSegmentSize = groupSegmentSize,
       computePgmRsrc1 = computePgmRsrc1,
       kernelCodeProperties = if (wave32) EncodingConstants.KernelCodeProperty.ENABLE_WAVEFRONT_SIZE32 else 0,
-      code = code
+      code = code,
+      textAddress = textAddress,
+      entry = textAddress
     )
     val task = KernelTask
       .validated(
@@ -369,6 +372,23 @@ class ProfileSuite extends Suite {
     assertEquals(branches.map(_.taken), Vector(true, false))
     assertEquals(branches(0).target, address("s_mov_b32 s6"))
     assertEquals(branches(1).target, address("s_mov_b32 s7"))
+  }
+
+  test("a branch target uses the instruction addresses' origin when the text is not at zero") {
+    val result = run(
+      """s_mov_b32 s4, 1
+        |s_cmp_eq_u32 s4, 1
+        |s_cbranch_scc1 1
+        |s_mov_b32 s5, 7
+        |s_mov_b32 s6, 8""".stripMargin,
+      textAddress = 0x1600L
+    )
+    def address(prefix: String): Long =
+      result.stream.instructions
+        .collectFirst { case instruction if instruction.text.startsWith(prefix) => instruction.address }
+        .flatten
+        .getOrElse(fail(s"no instruction $prefix"))
+    assertEquals(result.branches.map(_.target).toVector, Vector(address("s_mov_b32 s6")))
   }
 
   test("a divergent branch reports only the lanes EXEC enables") {

@@ -5198,7 +5198,7 @@ private object VMInterpreter {
     private def branched(taken: Boolean, target: Int): Unit =
       observer.observed { watcher =>
         val address =
-          if (target >= 0 && target < instructionOffsets.length) programCounter(target)
+          if (target >= 0 && target < instructionOffsets.length) instructionOffsets(target).toLong
           else ProfileStream.Unknown
         watcher.branch(taken, address)
       }
