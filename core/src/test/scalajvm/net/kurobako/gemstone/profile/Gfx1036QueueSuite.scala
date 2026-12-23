@@ -136,7 +136,7 @@ class Gfx1036QueueSuite extends Suite {
       Stream.once(body),
       Some(Placement(Vec(3, 3, 3, 3)))
     )
-    val last = block.entries.groupBy(_.warp).view.mapValues(_.map(_.issue).max).toMap
+    val last      = block.entries.groupBy(_.warp).view.mapValues(_.map(_.issue).max).toMap
     val predicted = Vec(1, 2).map(waveid => (last(waveid) - last(0)).toDouble)
     gaps.zip(predicted).zipWithIndex.foreach { case ((seen, model), at) =>
       assert(

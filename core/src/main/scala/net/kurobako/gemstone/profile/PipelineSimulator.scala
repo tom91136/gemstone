@@ -316,7 +316,7 @@ object PipelineSimulator {
       busyUntil.getOrElse(demand.resource, 0L) <= t ||
         queued.getOrElse(demand.resource, Vec.empty[Long]).count(_ > t) < depth(demand.resource)
 
-    val fair = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
+    val fair   = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
     val served = Array.fill(count)(false)
 
     // 0: only ops that need no queued pipe, 1: only ops that wait on one, -1: either
@@ -324,7 +324,7 @@ object PipelineSimulator {
       val warp = warps(index)
       if (!warp.done) {
         stream.op(warp.position) match {
-          case None     =>
+          case None =>
             warp.done = true
             0
           case Some(op) =>
