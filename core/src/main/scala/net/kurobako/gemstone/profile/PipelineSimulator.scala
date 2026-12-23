@@ -316,128 +316,131 @@ object PipelineSimulator {
       busyUntil.getOrElse(demand.resource, 0L) <= t ||
         queued.getOrElse(demand.resource, Vec.empty[Long]).count(_ > t) < depth(demand.resource)
 
-    def cycle(t: Long, start: Int): Int = {
-      var used = 0
-      var next = start
-      for (i <- 0 until count) {
-        val index = (start + i) % count
-        val warp  = warps(index)
-        if (!warp.done) {
-          stream.op(warp.position) match {
-            case None     => warp.done = true
-            case Some(op) =>
-              val cost = math.min(op.issue, slots)
-              val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
-                (op.backEdge && warp.wideUntil > t)
-              val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
-              val reads  = op.readUnits
-              val writes = op.writeUnits
-              val scores = (0 until 6).forall(bit =>
-                (op.waitMask & (1 << bit)) == 0 || warp.scoreboards.getOrElse(bit, 0L) <= t
+    val fair = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
+    val served = Array.fill(count)(false)
+
+    // 0: only ops that need no queued pipe, 1: only ops that wait on one, -1: either
+    def attempt(index: Int, t: Long, used: Int, phase: Int, mark: Boolean): Int = {
+      val warp = warps(index)
+      if (!warp.done) {
+        stream.op(warp.position) match {
+          case None     =>
+            warp.done = true
+            0
+          case Some(op) =>
+            val cost = math.min(op.issue, slots)
+            val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
+              (op.backEdge && warp.wideUntil > t)
+            val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
+            val reads  = op.readUnits
+            val writes = op.writeUnits
+            val scores = (0 until 6).forall(bit =>
+              (op.waitMask & (1 << bit)) == 0 || warp.scoreboards.getOrElse(bit, 0L) <= t
+            )
+            val ready = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
+              (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
+            val demands = claims(op)
+            val waits   = demands.exists(demand => depth(demand.resource) > 0)
+            val free    = demands.forall(accepts(_, t))
+            if ((phase < 0 || (phase == 1) == waits) && !held && ready && free && used + cost <= slots) {
+              val starts =
+                demands.map(demand => demand.resource -> math.max(t, busyUntil.getOrElse(demand.resource, 0L)))
+              val begin = op.pipe.flatMap(pipe =>
+                starts.collectFirst {
+                  case (ProfileReport.Binding.Arithmetic(`pipe`), start) => start
+                }
+              ).getOrElse(t)
+              val latency              = op.latency.value.toLong
+              val (iteration, opIndex) = stream.period match {
+                case Some(p) => (warp.position / p, (warp.position % p).toInt)
+                case None    => (0L, warp.position.toInt)
+              }
+              demands.zip(starts).foreach { case (demand, (_, begins)) =>
+                busyUntil(demand.resource) = begins + demand.cycles
+                if (depth(demand.resource) > 0)
+                  queued(demand.resource) = queued.getOrElse(demand.resource, Vec.empty[Long]).filter(_ > t) :+ begins
+                busyCycles(demand.resource) = busyCycles.getOrElse(demand.resource, 0L) + demand.cycles
+                sources ++= demand.sources
+              }
+              writes.foreach { r =>
+                val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency)
+                if (!warp.ready.get(r).contains(until)) {
+                  warp.ready(r) = until
+                  warp.readyPending.add(r, until)
+                }
+              }
+              op.writeBarrier.foreach(bit =>
+                warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), begin + latency)
               )
-              val ready = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
-                (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
-              val demands = claims(op)
-              val free    = demands.forall(accepts(_, t))
-              if (!held && ready && free && used + cost <= slots) {
-                val starts =
-                  demands.map(demand => demand.resource -> math.max(t, busyUntil.getOrElse(demand.resource, 0L)))
-                val begin = op.pipe.flatMap(pipe =>
-                  starts.collectFirst {
-                    case (ProfileReport.Binding.Arithmetic(`pipe`), start) => start
-                  }
-                ).getOrElse(t)
-                val latency              = op.latency.value.toLong
-                val (iteration, opIndex) = stream.period match {
-                  case Some(p) => (warp.position / p, (warp.position % p).toInt)
-                  case None    => (0L, warp.position.toInt)
-                }
-                demands.zip(starts).foreach { case (demand, (_, begins)) =>
-                  busyUntil(demand.resource) = begins + demand.cycles
-                  if (depth(demand.resource) > 0)
-                    queued(demand.resource) = queued.getOrElse(demand.resource, Vec.empty[Long]).filter(_ > t) :+ begins
-                  busyCycles(demand.resource) = busyCycles.getOrElse(demand.resource, 0L) + demand.cycles
-                  sources ++= demand.sources
-                }
+              op.readBarrier.foreach(bit =>
+                warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), t + 1)
+              )
+              architecture.conditionLatency.foreach(condition =>
                 writes.foreach { r =>
-                  val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency)
-                  if (!warp.ready.get(r).contains(until)) {
-                    warp.ready(r) = until
-                    warp.readyPending.add(r, until)
+                  val until = t + condition.value
+                  if (!warp.condition.get(r).contains(until)) {
+                    warp.condition(r) = until
+                    warp.conditionPending.add(r, until)
                   }
                 }
-                op.writeBarrier.foreach(bit =>
-                  warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), begin + latency)
-                )
-                op.readBarrier.foreach(bit =>
-                  warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), t + 1)
-                )
-                architecture.conditionLatency.foreach(condition =>
-                  writes.foreach { r =>
-                    val until = t + condition.value
-                    if (!warp.condition.get(r).contains(until)) {
-                      warp.condition(r) = until
-                      warp.conditionPending.add(r, until)
+              )
+              gated.foreach(condition => sources += condition.source)
+              op.pipe.foreach { pipe =>
+                val after = architecture.scalarAfter.get(pipe)
+                after.foreach(a => sources += a.source)
+                warp.scalarFrom = t + after.fold(0L)(_.value.toLong)
+                val queue = architecture.pipeQueue.get(pipe)
+                queue.foreach(q => sources += q.source)
+                val cycles = demands.collectFirst {
+                  case demand if demand.resource == ProfileReport.Binding.Arithmetic(pipe) => demand.cycles
+                }
+                warp.vectorFrom = t + queue.flatMap(_ => cycles).fold(1L)(c => math.max(1L, c - 1L))
+              }
+              sources += op.latency.source
+              op.stall.foreach(stall => sources += stall.source)
+              val taken = redirect.filter(_ => op.backEdge)
+              taken.foreach(redirect => sources += redirect.source)
+              val restarted = op.pipe.filter(pipe => architecture.pipeRestart.contains(pipe) && op.rate.isEmpty)
+              restarted.foreach { pipe =>
+                val binding = ProfileReport.Binding.Arithmetic(pipe)
+                if (!warp.restarts.contains(binding))
+                  warp.restarts(binding) = begin + latency
+              }
+              timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
+              op.wide.foreach { wide =>
+                val skew = op.barrier.flatMap(_ => architecture.barrierSkew)
+                  .fold(0L)(skew => skew.value.toLong * math.max(0L, waves.total.toLong - 1L))
+                warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong + skew)
+              }
+              warp.position += 1
+              val issue = architecture.waveIssueCycles.filter(_.value > 1.0)
+              val hold  = math.max(
+                math.max(1L, op.stall.fold(1L)(_.value.toLong)),
+                issue.fold(1L)(cycles => math.ceil(cycles.value).toLong)
+              )
+              issue.foreach(cycles => sources += cycles.source)
+              warp.next = t + taken.fold(hold)(_.value.toLong)
+              if (op.backEdge) {
+                if (count == 1)
+                  warp.restarts.foreachEntry { (binding, gate) =>
+                    val restart = binding match {
+                      case ProfileReport.Binding.Arithmetic(pipe) => architecture.pipeRestart.get(pipe)
+                      case _                                      => None
+                    }
+                    restart.foreach { cycles =>
+                      val drain = math.ceil(cycles.value / math.max(1, active).toDouble).toLong
+                      busyUntil(binding) = busyUntil.getOrElse(binding, 0L).max(gate) + drain
+                      sources += cycles.source
                     }
                   }
-                )
-                gated.foreach(condition => sources += condition.source)
-                op.pipe.foreach { pipe =>
-                  val after = architecture.scalarAfter.get(pipe)
-                  after.foreach(a => sources += a.source)
-                  warp.scalarFrom = t + after.fold(0L)(_.value.toLong)
-                  val queue = architecture.pipeQueue.get(pipe)
-                  queue.foreach(q => sources += q.source)
-                  val cycles = demands.collectFirst {
-                    case demand if demand.resource == ProfileReport.Binding.Arithmetic(pipe) => demand.cycles
-                  }
-                  warp.vectorFrom = t + queue.flatMap(_ => cycles).fold(1L)(c => math.max(1L, c - 1L))
-                }
-                sources += op.latency.source
-                op.stall.foreach(stall => sources += stall.source)
-                val taken = redirect.filter(_ => op.backEdge)
-                taken.foreach(redirect => sources += redirect.source)
-                val restarted = op.pipe.filter(pipe => architecture.pipeRestart.contains(pipe) && op.rate.isEmpty)
-                restarted.foreach { pipe =>
-                  val binding = ProfileReport.Binding.Arithmetic(pipe)
-                  if (!warp.restarts.contains(binding))
-                    warp.restarts(binding) = begin + latency
-                }
-                timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
-                op.wide.foreach { wide =>
-                  val skew = op.barrier.flatMap(_ => architecture.barrierSkew)
-                    .fold(0L)(skew => skew.value.toLong * math.max(0L, waves.total.toLong - 1L))
-                  warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong + skew)
-                }
-                warp.position += 1
-                val issue = architecture.waveIssueCycles.filter(_.value > 1.0)
-                val hold  = math.max(
-                  math.max(1L, op.stall.fold(1L)(_.value.toLong)),
-                  issue.fold(1L)(cycles => math.ceil(cycles.value).toLong)
-                )
-                issue.foreach(cycles => sources += cycles.source)
-                warp.next = t + taken.fold(hold)(_.value.toLong)
-                if (op.backEdge) {
-                  if (count == 1)
-                    warp.restarts.foreachEntry { (binding, gate) =>
-                      val restart = binding match {
-                        case ProfileReport.Binding.Arithmetic(pipe) => architecture.pipeRestart.get(pipe)
-                        case _                                      => None
-                      }
-                      restart.foreach { cycles =>
-                        val drain = math.ceil(cycles.value / math.max(1, active).toDouble).toLong
-                        busyUntil(binding) = busyUntil.getOrElse(binding, 0L).max(gate) + drain
-                        sources += cycles.source
-                      }
-                    }
-                  warp.restarts.clear()
-                }
-                warp.dispatch = t + 1
-                warp.stalls = Map.empty
-                used += cost
-                issuedSlots += cost
-                next = (index + 1) % count
-              } else {
+                warp.restarts.clear()
+              }
+              warp.dispatch = t + 1
+              warp.stalls = Map.empty
+              issuedSlots += cost
+              cost
+            } else {
+              if (mark) {
                 val reason =
                   if (held) Stall.Scheduled
                   else if (!ready) Stall.Dependency
@@ -445,7 +448,53 @@ object PipelineSimulator {
                   else Stall.IssueSlot
                 warp.stalls = warp.stalls.updated(reason, warp.stalls.getOrElse(reason, 0L) + 1L)
               }
+              0
+            }
+        }
+      } else 0
+    }
+
+    def cycle(t: Long, start: Int): Int = {
+      var used = 0
+      var next = start
+      var at   = 0
+      while (at < count) {
+        served(at) = false
+        at += 1
+      }
+      if (fair) {
+        // Ops that need no queued pipe take turns on the issue port.
+        at = 0
+        while (at < count && used < slots) {
+          val index = (start + at) % count
+          val cost  = attempt(index, t, used, 0, mark = true)
+          if (cost > 0) {
+            used += cost
+            next = (index + 1) % count
+            served(index) = true
           }
+          at += 1
+        }
+        // Ops waiting on a queued pipe are served oldest first.
+        at = 0
+        while (at < count) {
+          if (!served(at)) {
+            val cost = attempt(at, t, used, 1, mark = true)
+            if (cost > 0) used += cost
+          }
+          at += 1
+        }
+      } else {
+        at = 0
+        val anchor = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+        while (at < count) {
+          val index = (anchor + at) % count
+          val cost  = attempt(index, t, used, -1, mark = true)
+          if (cost > 0) {
+            used += cost
+            next = (index + 1) % count
+          }
+          at += 1
         }
       }
       next
@@ -593,7 +642,7 @@ object PipelineSimulator {
       while (t < until) {
         val next = cycle(t, start)
         t += 1
-        start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+        start = if (scheduled == Architecture.IssueOrder.OldestFirst && !fair) 0 else next
       }
       machine(t, start)
     }
@@ -625,22 +674,36 @@ object PipelineSimulator {
 
     val Checkpoint = 8192L
 
+    /** Whether any warp or resource still has a deadline after `t` that could release an issue. */
+    def pending(t: Long): Boolean =
+      warps.exists { warp =>
+        warp.next > t || warp.vectorFrom > t || warp.scalarFrom > t || warp.wideUntil > t ||
+        warp.ready.values.exists(_ > t) || warp.condition.values.exists(_ > t) ||
+        warp.scoreboards.values.exists(_ > t) || warp.restarts.values.exists(_ > t)
+      } || busyUntil.values.exists(_ > t) || queued.values.exists(_.exists(_ > t))
+
     def settle(t0: Long, start0: Int): Window = stream.period match {
       case None =>
-        var t     = t0
-        var start = start0
-        while (!warps.forall(_.done)) {
+        var t      = t0
+        var start  = start0
+        var issued = issuedSlots
+        var stuck  = false
+        while (!warps.forall(_.done) && !stuck) {
           val next = cycle(t, start)
+          stuck = !warps.forall(_.done) && issuedSlots == issued && !pending(t)
+          issued = issuedSlots
           t += 1
-          start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+          start = if (scheduled == Architecture.IssueOrder.OldestFirst && !fair) 0 else next
         }
-        Window(
-          length = (timeline.map(_.retire) ++ busyUntil.values).maxOption.getOrElse(0L),
-          passes = count.toLong,
-          busy = busyCycles.toMap,
-          issued = issuedSlots,
-          from = -1L
-        )
+        if (stuck) Window(0L, 0L, Map.empty, 0L, -1L)
+        else
+          Window(
+            length = (timeline.map(_.retire) ++ busyUntil.values).maxOption.getOrElse(0L),
+            passes = count.toLong,
+            busy = busyCycles.toMap,
+            issued = issuedSlots,
+            from = -1L
+          )
       case Some(p) =>
         val marks                 = mutable.LongMap.empty[Long]
         val exact                 = mutable.LongMap.empty[List[Machine]]
@@ -678,7 +741,7 @@ object PipelineSimulator {
           if (found.isEmpty) {
             val next = cycle(t, start)
             t += 1
-            start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+            start = if (scheduled == Architecture.IssueOrder.OldestFirst && !fair) 0 else next
           }
         }
         found.getOrElse(Window(0L, 0L, Map.empty, 0L, -1L))

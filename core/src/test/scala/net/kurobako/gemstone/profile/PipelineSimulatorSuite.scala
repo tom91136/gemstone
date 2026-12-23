@@ -292,6 +292,18 @@ class PipelineSimulatorSuite extends Suite {
     assertEquals(block.binding, Binding.Issue)
   }
 
+  test("a once stream with several waves on one partition examines every warp") {
+    val body  = Vec.fill(2)(op())
+    val block = PipelineSimulator.simulate(
+      Architecture.gfx1036,
+      occupancy(3),
+      Stream.once(body),
+      Some(Placement(Vec(3, 0, 0, 0)))
+    )
+    assert(!block.cyclesPerIteration.isNaN, "the settle must report no progress instead of running on")
+    assertEquals(block.entries.map(_.warp).distinct.sorted, Vec(0, 1, 2))
+  }
+
   test("finite stream reports one pass without steady state") {
     val ops   = Vec(op(), op(reads = Vec("r1"), writes = Vec("r2"), latency = 4), op(reads = Vec("r2")))
     val block = PipelineSimulator.simulate(Architecture.sm89, occupancy(1), Stream.once(ops))
