@@ -219,13 +219,13 @@ The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP, rerun
 
 CUDA regions withheld (6400), by the instruction named in the reason:
 
-- `LDGDEPBAR` 4064, `F2I` 855, `S2R` 614, `QSPC.E.S` 250, `REDUX` 240, `R2UR` 65, `B2R` 38, `MATCH` 28, `BMOV` 21, `FRND` 14, then `MOVM` 8 and `LDC` 2; 189 regions withhold because the steady state did not settle (69) or the cycle count was not positive (120).
+- `LDGDEPBAR` 4064, `F2I` 861, `S2R` 614, `QSPC.E.S` 250, `REDUX` 240, `R2UR` 71, `B2R` 38, `MATCH` 28, `BMOV` 21, `FRND` 14, then `MOVM` 8 and `LDC` 2; 189 regions withhold because the steady state did not settle (69) or the cycle count was not positive (120).
 - Every named instruction is an unmeasured form rather than a decode gap. `NvidiaLatency` has no row for the async-group commit `LDGDEPBAR` (4064, of which 4010 are in `hecbench_attentionMultiHeadKVCache`), the wide `F2I` forms (only the 32-bit one is probed), `S2R` of the mask registers `SR_LEMASK`, `SR_LTMASK` and `SR_GEMASK` (only TID, LANEID and CTAID are probed), `QSPC`, `REDUX`, `R2UR`, `B2R`, `MATCH`, `BMOV`, wide `FRND`, `MOVM` or `LDC`. The suite deliberately asserts that an unprobed form has no producer row, so no value was invented for them; each needs a probe on the RTX 4060 Ti.
 - `LDGDEPBAR` is the largest because the scoreboard it names is released when the async copies it commits finish, which a static view has no records for.
 
 CUDA kernels not analysed (23):
 
-- 19 cubins list no kernels (`the image lists no kernels`); 13 hold only data sections and 8 hold device functions with no entry point (4 `fresnel`, 2 `merkle`, 2 `logan`), so none is a kernel-analysis gap.
+- 19 cubins list no kernels (`the image lists no kernels`); 11 hold only data sections and 8 hold device functions with no entry point (4 `fresnel`, 2 `merkle`, 2 `logan`), so none is a kernel-analysis gap.
 - 4 kernels call a device function outside the kernel that is not linked (`_Z5mergePKmPmPK6ulong4S4_S4_` twice, `_Z16setUpperDiagonalR5SeedLi`, `_Z21Fresnel_Sine_Integrald`). Reporting the caller with the call withheld needs a static-only mode threaded through the shared cubin decode and an open block for the missing callee, which is a model change rather than a small fix.
 
 History: the `F2I.S16.F16.TRUNC.NTZ` selector and the input-path gaps (relocation targets, CUDA-specific sections, text relocation kinds) are closed at base, and the last earlier run on a smaller baseline left 947 withheld CUDA regions and 1 HIP region.
