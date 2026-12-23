@@ -2065,9 +2065,7 @@ private[spirv] object VulkanCheck {
             .filter(entry => models.contains(entry.executionModel))
             .flatMap { entry =>
               entryVariables(facts, entry).collect {
-                case variable
-                    if !facts.hasDecoration(variable.id, Decoration.NonWritable.toLong) &&
-                      storageResource(facts, variable) =>
+                case variable if !nonWritable(facts, variable) && storageResource(facts, variable) =>
                   Finding(
                     variable.instruction,
                     s"a storage resource variable must be decorated NonWritable when $feature is not enabled"
@@ -2658,6 +2656,18 @@ private[spirv] object VulkanCheck {
       val kind = resourceKind(facts, variable)
       kind == "StorageImage" || kind == "StorageTexelBuffer" || kind == "StorageBuffer"
     }
+
+    private def nonWritable(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean =
+      facts.hasDecoration(variable.id, Decoration.NonWritable.toLong) || {
+        val structure = facts.peelArrays(facts.dataType(variable))
+        facts.typeOf(structure) match {
+          case SPIRVType.Struct(members) =>
+            members.indices.forall(index =>
+              facts.hasMemberDecoration(structure, index, Decoration.NonWritable.toLong)
+            )
+          case _ => false
+        }
+      }
 
     private def containsLongVector(facts: VulkanFacts, typeId: Int): Boolean = {
       val visited                             = mutable.HashSet.empty[Int]
