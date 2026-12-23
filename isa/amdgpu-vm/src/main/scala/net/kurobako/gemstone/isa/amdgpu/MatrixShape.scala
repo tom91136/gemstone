@@ -78,21 +78,21 @@ private[isa] object MatrixShape {
           else Some(1)
         )
         val (accumulator, result) = output match {
-          case "f32"      => (Some(MatrixFormat.F32), Some(MatrixFormat.F32))
-          case "f64"      => (Some(MatrixFormat.F64), Some(MatrixFormat.F64))
-          case "i32"      => (Some(MatrixFormat.I32), Some(MatrixFormat.I32))
-          case "f16"      => (Some(MatrixFormat.F16), Some(MatrixFormat.F16))
-          case "bf16"     => (Some(MatrixFormat.BF16), Some(MatrixFormat.BF16))
-          case "bf16f32"  => (Some(MatrixFormat.F32), Some(MatrixFormat.BF16))
-          case _          => (None, None)
+          case "f32"     => (Some(MatrixFormat.F32), Some(MatrixFormat.F32))
+          case "f64"     => (Some(MatrixFormat.F64), Some(MatrixFormat.F64))
+          case "i32"     => (Some(MatrixFormat.I32), Some(MatrixFormat.I32))
+          case "f16"     => (Some(MatrixFormat.F16), Some(MatrixFormat.F16))
+          case "bf16"    => (Some(MatrixFormat.BF16), Some(MatrixFormat.BF16))
+          case "bf16f32" => (Some(MatrixFormat.F32), Some(MatrixFormat.BF16))
+          case _         => (None, None)
         }
         (formats, blocks, accumulator, result) match {
           case ((Some(a), Some(b)), Some(count), Some(c), Some(d))
               if count >= 1 && selected == MatrixLayout.Cdna5 && (a == MatrixFormat.F64 || b == MatrixFormat.F64) =>
             Left(s"$mnemonic: CDNA5 has no documented 64-bit WMMA element layout")
           case ((Some(a), Some(b)), Some(count), Some(c), Some(d)) if count >= 1 =>
-            val rdna3   = isa == ISA.RDNA3 || isa == ISA.RDNA3_5
-            val sparse  = prefix == "s"
+            val rdna3      = isa == ISA.RDNA3 || isa == ISA.RDNA3_5
+            val sparse     = prefix == "s"
             val scaleBlock =
               if (selected != MatrixLayout.Cdna5) 0
               else if (mnemonic.contains("_scale16_")) 16
@@ -235,13 +235,13 @@ private[isa] case class MatrixShape(
       case MatrixLayout.Wave11 => lane % 16 * depth + item
       case MatrixLayout.Cdna5  =>
         val half     = depth / 2
-        val row      = lane % 16 + 16 * (item / half)
-        val local    = item % half
+        val row      = lane  % 16 + 16 * (item / half)
+        val local    = item  % half
         val group    = lane / 16
         val perDword = 32 / format.width
         val dword    = local / perDword
         val position = local % perDword
-        val k =
+        val k        =
           if (sparse && operand == MatrixOperand.B && format.width == 16)
             2 * (dword % 8 + 16 * (dword / 8) + 8 * group) + position
           else if (sparse && operand == MatrixOperand.B)
@@ -252,8 +252,9 @@ private[isa] case class MatrixShape(
           else
             format.width match {
               case 64 | 32 => local + 2 * group
-              case 8       => 4 * (dword % 2 + 4 * (dword / 2 % 2) + 8 * (dword / 4) + 2 * group) + position
-              case _       => perDword * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
+              case 8       => 4 *
+                  (dword % 2 + 4 * (dword / 2 % 2) + 8 * (dword / 4) + 2 * group) + position
+              case _ => perDword * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
             }
         row * depth + k
       case MatrixLayout.Wave12 =>

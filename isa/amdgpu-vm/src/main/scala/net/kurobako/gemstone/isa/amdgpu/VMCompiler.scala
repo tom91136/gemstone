@@ -1612,8 +1612,8 @@ private object VMCompiler {
       case EncodingFormat.SOPK | EncodingFormat.SOPK_INST_LITERAL => decodeSOPK(machine, target)
       case EncodingFormat.SOP2 | EncodingFormat.SOP2_INST_LITERAL | EncodingFormat.SOP2_INST_LITERAL64 =>
         decodeSOP2(machine, target)
-      case EncodingFormat.VOP3P_MFMA                         => decodeMFMA(machine, target)
-      case EncodingFormat.VOP3PX2 if target.isa == ISA.CDNA4 => decodeMFMA(machine, target)
+      case EncodingFormat.VOP3P_MFMA                                               => decodeMFMA(machine, target)
+      case EncodingFormat.VOP3PX2 if target.isa == ISA.CDNA4                       => decodeMFMA(machine, target)
       case format if format.isVOP3PX && target.isa == ISA.CDNA5 && matrix(machine) =>
         decodeScaledWaveMatrix(machine, target)
       case format if format.base == EncodingFormat.VOP3P && machine.definition.mnemonic.raw == "v_mfma_ld_scale_b32" =>
@@ -4091,18 +4091,18 @@ private object VMCompiler {
       target: Target,
       waveSize: Int in (32, 64)
   ): Either[NonEmpty[String], Instruction] = {
-    val opcode      = machine.definition
-    val mnemonic    = opcode.mnemonic.raw
-    val negateLow   = machine(EncodingField.NEG).toInt
-    val negateHigh  = machine(EncodingField.NEG_HI).toInt
-    val opSelection = machine(EncodingField.OP_SEL).toInt
+    val opcode          = machine.definition
+    val mnemonic        = opcode.mnemonic.raw
+    val negateLow       = machine(EncodingField.NEG).toInt
+    val negateHigh      = machine(EncodingField.NEG_HI).toInt
+    val opSelection     = machine(EncodingField.OP_SEL).toInt
     val opSelectionHigh =
       (machine(EncodingField.OP_SEL_HI) | (machine(EncodingField.OP_SEL_HI_2) << 2)).toInt
-    val clamp  = machine.isSet(EncodingField.CLAMP)
-    val cdna5  = target.isa == ISA.CDNA5
+    val clamp = machine.isSet(EncodingField.CLAMP)
+    val cdna5 = target.isa == ISA.CDNA5
     for {
-      _ <- Either.cond[NonEmpty[String], Unit](!cdna5 || waveSize == 32, (), s"$opcode requires wave32")
-      _ <- Either.cond[NonEmpty[String], Unit](!cdna5 || !clamp, (), s"$opcode clamp is not supported")
+      _     <- Either.cond[NonEmpty[String], Unit](!cdna5 || waveSize == 32, (), s"$opcode requires wave32")
+      _     <- Either.cond[NonEmpty[String], Unit](!cdna5 || !clamp, (), s"$opcode clamp is not supported")
       shape <- MatrixShape.of(
         mnemonic,
         target.isa,
@@ -4151,22 +4151,22 @@ private object VMCompiler {
   }
 
   /** CDNA5's block-scaled WMMA (VOP3PX2 and VOP3PX3): 8-bit scales for every block of K of A's rows and B's columns,
-    * read from the byte `k / block` of the scale operands at the lane half SCALE_OP_SEL names, in the format
-    * SCALE_NEG selects. OPSEL and OPSEL_HI give A's and B's element formats.
+    * read from the byte `k / block` of the scale operands at the lane half SCALE_OP_SEL names, in the format SCALE_NEG
+    * selects. OPSEL and OPSEL_HI give A's and B's element formats.
     */
   private def decodeScaledWaveMatrix(
       machine: InstructionDecoder.Decoded,
       target: Target
   ): Either[NonEmpty[String], Instruction] = {
-    val opcode            = machine.definition
-    val mnemonic          = opcode.mnemonic.raw
-    val opSelection       = machine(EncodingField.OP_SEL).toInt
-    val opSelectionHigh   = machine(EncodingField.OP_SEL_HI).toInt
-    val negateLow         = machine(EncodingField.NEG).toInt
-    val negateHigh        = machine(EncodingField.NEG_HI).toInt
-    val scaleFormatLow    = machine(EncodingField.SCALE_NEG).toInt & 3
-    val scaleFormatHigh   = machine(EncodingField.SCALE_NEG_HI).toInt & 3
-    val scaleSelection    = machine(EncodingField.SCALE_OP_SEL).toInt & 1
+    val opcode             = machine.definition
+    val mnemonic           = opcode.mnemonic.raw
+    val opSelection        = machine(EncodingField.OP_SEL).toInt
+    val opSelectionHigh    = machine(EncodingField.OP_SEL_HI).toInt
+    val negateLow          = machine(EncodingField.NEG).toInt
+    val negateHigh         = machine(EncodingField.NEG_HI).toInt
+    val scaleFormatLow     = machine(EncodingField.SCALE_NEG).toInt & 3
+    val scaleFormatHigh    = machine(EncodingField.SCALE_NEG_HI).toInt & 3
+    val scaleSelection     = machine(EncodingField.SCALE_OP_SEL).toInt & 1
     val scaleSelectionHigh = machine(EncodingField.SCALE_OP_SEL_HI).toInt & 1
     def scale(field: EncodingField): Either[NonEmpty[String], InstructionSource] =
       vectorSource(field, machine(field).toInt, machine.literal, target)
@@ -4179,8 +4179,8 @@ private object VMCompiler {
       )
       shape <- MatrixShape.of(mnemonic, target.isa, 32, formatA = opSelection, formatB = opSelectionHigh)
         .leftMap[NonEmpty[String]](message => s"$message: execution is not implemented")
-      a <- vectorSource(EncodingField.SRC0, machine(EncodingField.SRC0).toInt, None, target)
-      b <- vectorSource(EncodingField.SRC1, machine(EncodingField.SRC1).toInt, None, target)
+      a      <- vectorSource(EncodingField.SRC0, machine(EncodingField.SRC0).toInt, None, target)
+      b      <- vectorSource(EncodingField.SRC1, machine(EncodingField.SRC1).toInt, None, target)
       addend <- operandSource(machine, EncodingField.SRC2, machine.literal, target)
         .leftMap[NonEmpty[String]](error => s"$error in $opcode")
       c           <- matrixElements(addend, shape.c)

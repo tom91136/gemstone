@@ -121,8 +121,10 @@ class AMDGPUMatrixSuite extends Suite {
       "gfx1250",
       "v_wmma_f32_16x16x64_fp8_fp8",
       32,
-      (lane, item) => (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
-      (lane, item) => (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
+      (lane, item) =>
+        (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
+      (lane, item) =>
+        (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
       (lane, item) => (0, item % 8 + 8 * (lane / 16), lane % 16)
     )
   )
@@ -207,10 +209,10 @@ class AMDGPUMatrixSuite extends Suite {
     case _                    => Minifloat.E2M1
   }
 
-  private def bits(registers: Array[Array[Long]], lane: Int, bit: Int, width: Int): Long = (0 until width).foldLeft(0L)(
-    (value, offset) =>
+  private def bits(registers: Array[Array[Long]], lane: Int, bit: Int, width: Int): Long =
+    (0 until width).foldLeft(0L)((value, offset) =>
       value | (((registers((bit + offset) / 32)(lane) >>> ((bit + offset) % 32)) & 1L) << offset)
-  )
+    )
 
   private def place(registers: Array[Array[Long]], lane: Int, bit: Int, width: Int, value: Long): Unit =
     (0 until width).foreach { offset =>
@@ -334,10 +336,10 @@ class AMDGPUMatrixSuite extends Suite {
     }
     def range(file: Char, base: Int, count: Int): String =
       if (count == 1) s"$file$base" else s"$file[$base:${base + count - 1}]"
-    val aBase    = 0
-    val bBase    = 16
-    val dBase    = if (accumulators) 0 else 32
-    val dFile    = if (accumulators) 'a' else 'v'
+    val aBase          = 0
+    val bBase          = 16
+    val dBase          = if (accumulators) 0 else 32
+    val dFile          = if (accumulators) 'a' else 'v'
     val (aText, bText) =
       if (operandRegisters == (0, 0)) (matrix.aRegisters, matrix.bRegisters) else operandRegisters
     val operands = Vec(
@@ -361,8 +363,8 @@ class AMDGPUMatrixSuite extends Suite {
     } {
       val (block, row, column) =
         (matrix.outputBlock(lane, item), matrix.outputRow(lane, item), matrix.outputColumn(lane, item))
-      val bit                                = matrix.outputBit(item) + (if (high) 16 else 0)
-      val addend                             =
+      val bit    = matrix.outputBit(item) + (if (high) 16 else 0)
+      val addend =
         decode(matrix.c, bits(c, lane, matrix.addendBit(item) + (if (high) 16 else 0), matrix.c.width))
       def operands(k: Int): (Double, Double) = {
         val aLane = matrix.aSource(block = block, row = row, k = k, lane = lane, blockBroadcast = cbsz, blockId = abid)
@@ -648,15 +650,18 @@ class AMDGPUMatrixSuite extends Suite {
     val perDword = 32 / width
     val mask     = (1L << width) - 1
     val dwords   = rows * depth * width / 1024
-    val byLane = Array.tabulate(32) { lane =>
+    val byLane   = Array.tabulate(32) { lane =>
       val registers = Array.fill(dwords)(0L)
-      for (row <- 0 until rows; at <- 0 until half) {
+      for {
+        row <- 0 until rows
+        at  <- 0 until half
+      } {
         val item = row / 16 * half + at
         val d    = at / perDword
-        val k =
+        val k    =
           if (width == 6) item % 32 + 32 * (lane / 16) + 64 * (item / 32)
           else if (width == 8) 4 * (d % 4 + 8 * (d / 4) + 4 * (lane / 16)) + at % perDword
-          else 8 * (d % 4 + 8 * (d / 4) + 4 * (lane / 16)) + at % perDword
+          else 8 * (d                 % 4 + 8 * (d / 4) + 4 * (lane / 16)) + at % perDword
         val bit = item * width
         registers(bit / 32) |= (value(row, k) & mask) << (bit % 32)
       }
@@ -713,7 +718,7 @@ class AMDGPUMatrixSuite extends Suite {
           c.indices.map(index => ('v', 34 + index) -> c(index)) ++
           scales.map((register, values) => ('v', register) -> values)
       val vectors = run("gfx1250", text, 32, seeds.toMap)
-      val actual = readOutput(m, n, 32, vectors, base).map(_.map(bits =>
+      val actual  = readOutput(m, n, 32, vectors, base).map(_.map(bits =>
         java.lang.Float.intBitsToFloat(bits.toInt).toLong
       ))
       assertEquals(actual, Vec.tabulate(m)(row => Vec.tabulate(n)(column => expected(row, column))), clues(text))
@@ -729,8 +734,12 @@ class AMDGPUMatrixSuite extends Suite {
       ones,
       zero,
       Seq(
-        42 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))),
-        44 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte))))
+        42 -> Array.tabulate(32)(lane =>
+          (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))
+        ),
+        44 -> Array.tabulate(32)(lane =>
+          (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))
+        )
       ),
       48,
       (row, column) => 128L * (1L << (row % 3 + column % 3))
@@ -761,8 +770,12 @@ class AMDGPUMatrixSuite extends Suite {
       sharedOperand(16, 128, 4, (_, _) => encode(MatrixFormat.FP4, 1.0)),
       outputOperand(32, 16, 32, (_, _) => 0L),
       Seq(
-        42 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))),
-        44 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte))))
+        42 -> Array.tabulate(32)(lane =>
+          (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))
+        ),
+        44 -> Array.tabulate(32)(lane =>
+          (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))
+        )
       ),
       48,
       (row, column) => 128L * (1L << (row % 3 + column % 3))

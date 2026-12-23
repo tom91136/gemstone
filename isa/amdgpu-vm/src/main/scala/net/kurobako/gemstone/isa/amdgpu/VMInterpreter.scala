@@ -4648,8 +4648,8 @@ private object VMInterpreter {
             case InstructionSource.VectorRegister(base) =>
               val lane = (if (shape.m > 16) row else row % 16 + 16 * selection).unsafe[Int >= 0]
               (vector(base.offsetBy((block / 4).unsafe[Int >= 0]))(lane) >>> (8 * (block % 4))) & 0xffL
-            case InstructionSource.Constant(0L)          => 0x7fL
-            case other                                   => source(other, 0.unsafe[Int >= 0]) & 0xffL
+            case InstructionSource.Constant(0L) => 0x7fL
+            case other                          => source(other, 0.unsafe[Int >= 0]) & 0xffL
           }
           MatrixArithmetic.scaleBits(format, byte)
         }
@@ -4657,7 +4657,8 @@ private object VMInterpreter {
       def scaleA(row: Int, k: Int): Long = {
         val block = k / scaleBlocks
         val index = row + shape.m * block
-        if (scalesA(index) < 0L) scalesA(index) = controls.scales.fold(0L)(s => scale(s.a, s.formatA, s.selectionA, row, block))
+        if (scalesA(index) < 0L)
+          scalesA(index) = controls.scales.fold(0L)(s => scale(s.a, s.formatA, s.selectionA, row, block))
         scalesA(index)
       }
 

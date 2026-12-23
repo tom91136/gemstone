@@ -82,7 +82,7 @@ private[isa] object MatrixArithmetic {
     * mantissa bits with a bias of 15, and E4M3 four and three with a bias of 7.
     */
   def scaleBits(format: Int, value: Long): Long = {
-    val byte = (value & 0xffL).toInt
+    val byte                          = (value & 0xffL).toInt
     def binary32(value: Double): Long = java.lang.Float.floatToRawIntBits(value.toFloat).toLong & 0xffffffffL
     format match {
       case 0 =>

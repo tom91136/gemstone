@@ -571,7 +571,7 @@ private object RegisterUses {
     }
 
     private def control(instruction: Control): Use = instruction match {
-      case i: Instruction.AddPc => use(source(i.src, 2), Unused)
+      case i: Instruction.AddPc                                        => use(source(i.src, 2), Unused)
       case Instruction.BranchRelative(_, _) | Instruction.Branch(_, _) => NoUse
       case i: Instruction.SubvectorLoopRelative                        => use(scalar(i.state), scalar(i.state))
       case i: Instruction.SubvectorLoop                                => use(scalar(i.state), scalar(i.state))
