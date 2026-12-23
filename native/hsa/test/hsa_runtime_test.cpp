@@ -655,9 +655,8 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   if (!consumed) {
     const char *text = "unknown";
     hsa_status_string(dispatchErrors.status.load(std::memory_order_acquire), &text);
-    INFO("the queue reported " << text);
+    FAIL("the queue reported " << text);
   }
-  REQUIRE(consumed);
   for (uint32_t index = 0; index < outputCount; ++index)
     REQUIRE((static_cast<uint32_t *>(output)[index] == 37 + index));
   // Exact dirty words share bounded 64KiB reads, including the final partial batch.
