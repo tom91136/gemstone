@@ -350,6 +350,36 @@ object IEEE754 {
     (bits & (encoding.signBit - 1L)) > encoding.infinity
   }
 
+  /** The encoding one step from `from` toward `to` at `width`, as C nextafter: a NaN operand yields a quiet NaN, equal
+    * operands (the two zeros included) return `to`, and a zero steps to the smallest subnormal of `to`'s sign.
+    */
+  def nextAfter(from: Long, to: Long, width: Int in (16, 32, 64)): Long = {
+    val encoding  = format(width)
+    val a         = Bits.truncate(from, width)
+    val b         = Bits.truncate(to, width)
+    val magnitude = a & (encoding.signBit - 1L)
+    if (isNaN(a, width) || isNaN(b, width)) encoding.infinity | encoding.quietBit
+    else if (a == b) b
+    else if (magnitude == 0L) { if ((b & (encoding.signBit - 1L)) == 0L) b else (b & encoding.signBit) | 1L }
+    else {
+      def order(bits: Long): Long = {
+        val size = bits & (encoding.signBit - 1L)
+        if ((bits & encoding.signBit) != 0L) -size else size
+      }
+      val towardLarger = order(b) > order(a)
+      val positive     = (a & encoding.signBit) == 0L
+      a + (if (towardLarger == positive) 1L else -1L)
+    }
+  }
+
+  /** The next encoding above `bits` at `width`, as C nextafter(bits, +infinity). */
+  def nextUp(bits: Long, width: Int in (16, 32, 64)): Long =
+    nextAfter(bits, infinity(width), width)
+
+  /** The next encoding below `bits` at `width`, as C nextafter(bits, -infinity). */
+  def nextDown(bits: Long, width: Int in (16, 32, 64)): Long =
+    nextAfter(bits, infinity(width) | signBit(width), width)
+
   /** IEEE 754-2008 minNum with -0 below +0: a NaN operand yields the other operand. */
   def minNum(left: Long, right: Long, width: Int in (16, 32, 64)): Long =
     extremum(left, right, width, Pick.Smaller, NaNPolicy.Ignore)

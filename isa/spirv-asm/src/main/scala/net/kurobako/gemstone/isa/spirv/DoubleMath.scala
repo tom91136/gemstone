@@ -150,15 +150,6 @@ object DoubleMath {
     IEEE754.maxNum(IEEE754.doubleToBinary64(left), IEEE754.doubleToBinary64(right), 64)
   )
 
-  def nextAfterBinary16(from: Long, to: Long): Long = {
-    val x = IEEE754.toDouble(from, 16)
-    val y = IEEE754.toDouble(to, 16)
-    if (x.isNaN || y.isNaN) IEEE754.doubleToBinary16(Double.NaN).toLong
-    else if (x == y) to
-    else if (x == 0.0) { if (y < 0.0) 0x8001L else 1L }
-    else from + (if ((y > x) == (x > 0.0)) 1L else -1L)
-  }
-
   // GLSL defines these through exp at the operand precision, preserving intermediate overflow
   def hyperbolic(value: Double, width: Int in (16, 32, 64), sine: Boolean): Double = {
     def rounded(result: Double): Double = IEEE754.toDouble(IEEE754.fromDouble(result, width), width)

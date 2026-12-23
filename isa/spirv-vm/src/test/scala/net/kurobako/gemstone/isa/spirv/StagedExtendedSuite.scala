@@ -567,22 +567,8 @@ class StagedExtendedSuite extends Suite {
     else if (Math.abs(right) > Math.abs(left)) left
     else floatingMinimum(left, right)
 
-  private def nextAfter(width: Int in (16, 32, 64))(left: Long, right: Long): Long = width.raw match {
-    case 16 =>
-      val from = toDouble(width, left)
-      val to   = toDouble(width, right)
-      if (from.isNaN || to.isNaN) fromDouble(width, Double.NaN)
-      else if (from == to) right
-      else if (from == 0.0) { if (to < 0.0) 0x8001L else 1L }
-      else left + (if ((to > from) == (from > 0.0)) 1L else -1L)
-    case 32 =>
-      IEEE754.floatToBinary32(Math.nextAfter(
-        IEEE754.binary32ToFloat(Binary32.low(left)),
-        IEEE754.binary32ToFloat(Binary32.low(right)).toDouble
-      )).toLong
-    case _ =>
-      IEEE754.doubleToBinary64(Math.nextAfter(IEEE754.binary64ToDouble(left), IEEE754.binary64ToDouble(right)))
-  }
+  private def nextAfter(width: Int in (16, 32, 64))(left: Long, right: Long): Long =
+    IEEE754.nextAfter(left, right, width)
 
   test("OpenCL functions with integer operands or results match the replaced kernels") {
     for {

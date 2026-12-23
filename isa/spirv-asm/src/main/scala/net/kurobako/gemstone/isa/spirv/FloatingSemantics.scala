@@ -191,14 +191,15 @@ object FloatingSemantics {
   @targetName("modulo64")
   def modulo(x: Float64, y: Float64): Float64 = Float64(flooredRemainder(x.toDouble, y.toDouble))
 
-  /** The next value at `width` after `x` toward `y`. */
+  /** The next value at `width` after `x` toward `y`, from the bit-level definition rather than the host library, whose
+    * binary32 adjacent values differ on Scala Native.
+    */
   @targetName("nextAfter16")
-  def nextAfter(x: Float16, y: Float16): Float16 =
-    FloatingPoint[16](DoubleMath.nextAfterBinary16(x.bits.raw, y.bits.raw))
+  def nextAfter(x: Float16, y: Float16): Float16 = FloatingPoint[16](IEEE754.nextAfter(x.bits.raw, y.bits.raw, 16))
   @targetName("nextAfter32")
-  def nextAfter(x: Float32, y: Float32): Float32 = Float32(Math.nextAfter(x.toFloat, y.toDouble))
+  def nextAfter(x: Float32, y: Float32): Float32 = FloatingPoint[32](IEEE754.nextAfter(x.bits.raw, y.bits.raw, 32))
   @targetName("nextAfter64")
-  def nextAfter(x: Float64, y: Float64): Float64 = Float64(Math.nextAfter(x.toDouble, y.toDouble))
+  def nextAfter(x: Float64, y: Float64): Float64 = FloatingPoint[64](IEEE754.nextAfter(x.bits.raw, y.bits.raw, 64))
 
   /** `function` of a binary64 operand at `width`: widened exactly, evaluated, and rounded once to the width. */
   inline def unaryDouble[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
