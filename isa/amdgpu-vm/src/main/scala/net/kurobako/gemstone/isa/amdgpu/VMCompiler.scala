@@ -4094,12 +4094,19 @@ private object VMCompiler {
     val negateLow   = machine(EncodingField.NEG).toInt
     val negateHigh  = machine(EncodingField.NEG_HI).toInt
     val opSelection = machine(EncodingField.OP_SEL).toInt
-    val clamp       = machine.isSet(EncodingField.CLAMP)
+    val opSelectionHigh =
+      (machine(EncodingField.OP_SEL_HI) | (machine(EncodingField.OP_SEL_HI_2) << 2)).toInt
+    val clamp  = machine.isSet(EncodingField.CLAMP)
+    val cdna5  = target.isa == ISA.CDNA5
     for {
+      _ <- Either.cond[NonEmpty[String], Unit](!cdna5 || waveSize == 32, (), s"$opcode requires wave32")
+      _ <- Either.cond[NonEmpty[String], Unit](!cdna5 || !clamp, (), s"$opcode clamp is not supported")
       shape <- MatrixShape.of(
         mnemonic,
         target.isa,
         waveSize,
+        formatA = if (cdna5) opSelection else 0,
+        formatB = if (cdna5) opSelectionHigh else 0,
         signedA = (negateLow & 1) != 0,
         signedB = (negateLow & 2) != 0
       ).leftMap[NonEmpty[String]](message => s"$message: execution is not implemented")
@@ -4135,7 +4142,7 @@ private object VMCompiler {
         negateLow = if (integer) 0 else negateLow,
         negateHigh = if (integer) 0 else negateHigh,
         high = shape.halfRegisters && (opSelection & 4) != 0,
-        indexSet = if (shape.sparse) opSelection & 3 else 0,
+        indexSet = if (shape.sparse && !cdna5) opSelection & 3 else 0,
         clamp = clamp
       )
     )

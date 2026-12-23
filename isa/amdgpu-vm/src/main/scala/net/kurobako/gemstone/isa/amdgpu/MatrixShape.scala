@@ -1,8 +1,13 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+/** Which matrix operand of an instruction an element belongs to. */
+private[isa] enum MatrixOperand derives CanEqual {
+  case A, B
+}
+
 private[isa] object MatrixShape {
   private val Named =
-    raw"v_(s?)(?:mfma|wmma|mfmac|wmmac)(?:_scale)?_([a-z0-9]+)_(\d+)x(\d+)x(\d+)(?:_(\d+)b)?_?([a-z0-9_]+)".r
+    raw"v_(s?)(?:mfma|wmma|mfmac|wmmac)(?:_scale\d*)?_([a-z0-9]+)_(\d+)x(\d+)x(\d+)(?:_(\d+)b)?_?([a-z0-9_]+)".r
 
   /** The shape of the matrix instruction `mnemonic` on `isa` in a wave of `waveSize` lanes, the formats of an f8f6f4
     * instruction's A and B and the signedness of integer WMMA elements given by their selectors.
@@ -20,9 +25,10 @@ private[isa] object MatrixShape {
       case ISA.CDNA1 | ISA.CDNA2 | ISA.CDNA3 | ISA.CDNA4 => Some(MatrixLayout.Core)
       case ISA.RDNA3 | ISA.RDNA3_5 | ISA.GFX11_7         => Some(MatrixLayout.Wave11)
       case ISA.RDNA4                                     => Some(MatrixLayout.Wave12)
+      case ISA.CDNA5                                     => Some(MatrixLayout.Cdna5)
       case _                                             => None
     }
-    val ocp                                     = isa == ISA.CDNA4 || isa == ISA.RDNA4
+    val ocp                                     = isa == ISA.CDNA4 || isa == ISA.RDNA4 || isa == ISA.CDNA5
     def scaled(code: Int): Option[MatrixFormat] = code match {
       case 0 => Some(MatrixFormat.FP8)
       case 1 => Some(MatrixFormat.BF8)
@@ -41,6 +47,9 @@ private[isa] object MatrixShape {
       case "i8"               => Some(MatrixFormat.I8)
       case "iu8"              => Some(if (signed) MatrixFormat.I8 else MatrixFormat.U8)
       case "iu4"              => Some(if (signed) MatrixFormat.I4 else MatrixFormat.U4)
+      case "f8"               => Some(MatrixFormat.FP8)
+      case "f6"               => Some(MatrixFormat.FP6)
+      case "f4"               => Some(MatrixFormat.FP4)
       case "fp8" if ocp       => Some(MatrixFormat.FP8)
       case "bf8" if ocp       => Some(MatrixFormat.BF8)
       case "fp8"              => Some(MatrixFormat.FP8FNUZ)
@@ -78,9 +87,14 @@ private[isa] object MatrixShape {
         }
         (formats, blocks, accumulator) match {
           case ((Some(a), Some(b)), Some(count), Some(c)) if count >= 1 =>
-            val rdna3  = isa == ISA.RDNA3 || isa == ISA.RDNA3_5
-            val sparse = prefix == "s"
-            val shape  = MatrixShape(
+            val rdna3   = isa == ISA.RDNA3 || isa == ISA.RDNA3_5
+            val sparse  = prefix == "s"
+            val scaleBlock =
+              if (selected != MatrixLayout.Cdna5) 0
+              else if (mnemonic.contains("_scale16_")) 16
+              else if (mnemonic.contains("_scale_")) 32
+              else 0
+            val shape = MatrixShape(
               selected,
               rows,
               columns,
@@ -92,7 +106,9 @@ private[isa] object MatrixShape {
               if (selected == MatrixLayout.Core) 64 else waveSize,
               sparse,
               chained = rdna3 && (a == MatrixFormat.F16 || a == MatrixFormat.BF16),
-              grouped = if (rdna3 && a.integer) 16 / a.width else 0
+              grouped = if (rdna3 && a.integer) 16 / a.width else 0,
+              blockLayout = selected == MatrixLayout.Cdna5 && (input == "f8f6f4" || scaleBlock > 0),
+              scaleBlock = scaleBlock
             )
             Right(if (isa == ISA.CDNA4) shape.split else shape)
           case _ => Left(s"$mnemonic has no matrix shape on $isa")
@@ -146,7 +162,9 @@ private[isa] case class MatrixShape(
     chunkA: Int = 0,
     chunkB: Int = 0,
     chained: Boolean = false,
-    grouped: Int = 0
+    grouped: Int = 0,
+    blockLayout: Boolean = false,
+    scaleBlock: Int = 0
 ) {
 
   /** The K elements of A that registers hold. */
@@ -154,6 +172,7 @@ private[isa] case class MatrixShape(
 
   private def items(rows: Int, depth: Int, format: MatrixFormat): Int = layout match {
     case MatrixLayout.Core   => depth * rows * blocks / 64
+    case MatrixLayout.Cdna5  => rows * depth * blocks / 32
     case MatrixLayout.Wave11 => depth
     case MatrixLayout.Wave12 =>
       val narrow = depth * 16 / 32
@@ -170,6 +189,9 @@ private[isa] case class MatrixShape(
   def aRegisters: Int = registers(aItems, a.width)
   def bRegisters: Int = registers(bItems, b.width)
 
+  /** The dwords of SRC2 that hold a sparse A's index codes, two bits per stored element. */
+  def indexRegisters: Int = if (layout == MatrixLayout.Cdna5) math.max(1, (2 * aItems + 31) / 32) else 1
+
   /** Gfx11 keeps a 16-bit element of C/D in one half of each register. */
   def halfRegisters: Boolean = layout == MatrixLayout.Wave11 && c.width == 16
 
@@ -178,10 +200,18 @@ private[isa] case class MatrixShape(
   /** The bit of C/D's registers at which item `item` of a lane starts, in the low half on gfx11. */
   def outputBit(item: Int): Int = if (halfRegisters) item * 32 else item * c.width
 
-  /** The block, row or column, and k of the element item `item` of `lane` holds in an operand of `rows` rows, depth
-    * `depth` and `chunk`, as `block * rows * depth + row * depth + k`, or -1 where the lane holds none.
+  /** The block, row or column, and k of the element item `item` of `lane` holds in `operand` (A or B) of `rows` rows,
+    * depth `depth` and `chunk`, as `block * rows * depth + row * depth + k`, or -1 where the lane holds none.
     */
-  private def input(lane: Int, item: Int, rows: Int, depth: Int, format: MatrixFormat, chunk: Int): Int =
+  private def input(
+      lane: Int,
+      item: Int,
+      rows: Int,
+      depth: Int,
+      format: MatrixFormat,
+      chunk: Int,
+      operand: MatrixOperand
+  ): Int =
     layout match {
       case MatrixLayout.Core =>
         val count  = depth * rows * blocks / 64
@@ -191,6 +221,29 @@ private[isa] case class MatrixShape(
         val k      = run * groups * (item / run) + run * (lane / (rows * blocks)) + item % run
         (block * rows + lane % rows) * depth + k
       case MatrixLayout.Wave11 => lane % 16 * depth + item
+      case MatrixLayout.Cdna5  =>
+        val half     = depth / 2
+        val row      = lane % 16 + 16 * (item / half)
+        val local    = item % half
+        val group    = lane / 16
+        val perDword = 32 / format.width
+        val dword    = local / perDword
+        val position = local % perDword
+        val k =
+          if (sparse && operand == MatrixOperand.B && format.width == 16)
+            2 * (dword % 8 + 16 * (dword / 8) + 8 * group) + position
+          else if (sparse && operand == MatrixOperand.B)
+            4 * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
+          else if (blockLayout && format.width == 6) item % 32 + 32 * group + 64 * (item / 32)
+          else if (blockLayout && format.width == 8) 4 * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
+          else if (blockLayout) 8 * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
+          else
+            format.width match {
+              case 64 | 32 => local + 2 * group
+              case 8       => 4 * (dword % 2 + 4 * (dword / 2 % 2) + 8 * (dword / 4) + 2 * group) + position
+              case _       => perDword * (dword % 4 + 8 * (dword / 4) + 4 * group) + position
+            }
+        row * depth + k
       case MatrixLayout.Wave12 =>
         val narrow                            = depth * 16 / 32
         val run                               = if (format.width == 16) narrow / 2 else narrow
@@ -220,18 +273,26 @@ private[isa] case class MatrixShape(
       val row     = item  % height + height * (group / perItem) + height * rows * (item / height % groups)
       (block * m + row) * n + lane % n
     case MatrixLayout.Wave11 => (lane / 16 + waveSize / 16 * item) * n + lane % 16
+    case MatrixLayout.Cdna5  => (item % 8 + 8 * (lane / 16) + 16 * (item / 8)) * n + lane % 16
     case MatrixLayout.Wave12 =>
       val row = if (waveSize == 32) 8 * (lane / 16) + item else 8 * (lane / 16 % 2) + item + 4 * (lane / 32)
       row * n + lane % 16
   }
 
-  private def located(rows: Int, depth: Int, items: Int, format: MatrixFormat, chunk: Int): (Array[Int], Array[Int]) = {
+  private def located(
+      rows: Int,
+      depth: Int,
+      items: Int,
+      format: MatrixFormat,
+      chunk: Int,
+      operand: MatrixOperand
+  ): (Array[Int], Array[Int]) = {
     val lanes = Array.fill(blocks * rows * depth)(-1)
     val held  = Array.fill(blocks * rows * depth)(-1)
     for {
       lane <- 0 until waveSize
       item <- 0 until items
-      at = input(lane, item, rows, depth, format, chunk)
+      at = input(lane, item, rows, depth, format, chunk, operand)
       if at >= 0 && lanes(at) < 0
     } {
       lanes(at) = lane
@@ -240,8 +301,8 @@ private[isa] case class MatrixShape(
     (lanes, held)
   }
 
-  private lazy val aLocated = located(m, storedK, aItems, a, chunkA)
-  private lazy val bLocated = located(n, k, bItems, b, chunkB)
+  private lazy val aLocated = located(m, storedK, aItems, a, chunkA, MatrixOperand.A)
+  private lazy val bLocated = located(n, k, bItems, b, chunkB, MatrixOperand.B)
   private lazy val outputs  =
     Array.tabulate(waveSize * outputItems)(index => output(index / outputItems, index % outputItems))
 

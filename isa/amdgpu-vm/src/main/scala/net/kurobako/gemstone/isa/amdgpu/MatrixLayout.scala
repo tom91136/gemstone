@@ -4,5 +4,5 @@ package net.kurobako.gemstone.isa.amdgpu
   * MFMA chapter of the CDNA ISA defines, or the gfx11 and gfx12 WMMA layouts.
   */
 private[isa] enum MatrixLayout derives CanEqual {
-  case Core, Wave11, Wave12
+  case Core, Wave11, Wave12, Cdna5
 }

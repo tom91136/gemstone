@@ -4605,7 +4605,7 @@ private object VMInterpreter {
       )
       val constant: Long                     = source(instruction.srcC, 0.unsafe[Int >= 0])
       val indices: Array[Array[Long]] | Null =
-        if (shape.sparse) matrixRegisters(instruction.srcC, banked = false, 1) else null
+        if (shape.sparse) matrixRegisters(instruction.srcC, banked = false, shape.indexRegisters) else null
       private val scalesA = Array.fill(if (controls.scales.isEmpty) 0 else shape.m * ((shape.k + 31) / 32))(-1L)
       private val scalesB = Array.fill(if (controls.scales.isEmpty) 0 else shape.n * ((shape.k + 31) / 32))(-1L)
 
