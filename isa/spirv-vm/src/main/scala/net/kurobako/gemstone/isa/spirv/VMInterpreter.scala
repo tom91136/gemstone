@@ -1090,17 +1090,13 @@ private object VMInterpreter {
     memory.invocation = execution.storage
     memory.since = execution.readsSince
     execution.preempted = false
-    var executed                      = 0
-    var slices                        = 0
-    val trackPc                       = memory.races != null || memory.init != null || memory.globalInit != null
-    val hasSwitching                  = switching.length != 0
-    def charge(): Either[Fault, Unit] =
-      if (executed == 0) InstructionCompleted
-      else {
-        val charged = control.checkpoint(executed.toLong.unsafe[Long > 0])
-        executed = 0
-        charged
-      }
+    var executed     = 0
+    var slices       = 0
+    val trackPc      = memory.races != null || memory.init != null || memory.globalInit != null
+    val hasSwitching = switching.length != 0
+    def charge(count: Int): Either[Fault, Unit] =
+      if (count == 0) InstructionCompleted
+      else control.checkpoint(count.toLong.unsafe[Long > 0])
     while (execution.pc < execution.currentFunction.end) {
       val at = execution.pc
       if (trackPc) memory.pc = at
@@ -1110,25 +1106,28 @@ private object VMInterpreter {
       result match {
         case Left(_: AddressSpace.Pending.type) =>
           execution.awaitMemory(memory.readStamp)
-          return charge()
-        case Left(error: Fault) => return charge().flatMap(_ => Left(error))
+          return charge(executed)
+        case Left(error: Fault) => return charge(executed).flatMap(_ => Left(error))
         case Right(_)           =>
           if (memory.since != AddressSpace.Now) {
             execution.readsSince = AddressSpace.Now
             memory.since = AddressSpace.Now
           }
       }
-      if (execution.yielded) return charge()
-      if (hasSwitching && switching(at)) { execution.preempted = true; return charge() }
-      if (executed == ChargeInterval) charge() match {
-        case Left(fault) => return Left(fault)
-        case Right(())   =>
-          slices += 1
-          // Lanes that run on, such as spin-waits, yield so other subgroups make independent forward progress.
-          if (slices == sliceCharges) { execution.preempted = true; return Right(()) }
+      if (execution.yielded) return charge(executed)
+      if (hasSwitching && switching(at)) { execution.preempted = true; return charge(executed) }
+      if (executed == ChargeInterval) {
+        charge(executed) match {
+          case Left(fault) => return Left(fault)
+          case Right(())   =>
+            executed = 0
+            slices += 1
+            // Lanes that run on, such as spin-waits, yield so other subgroups make independent forward progress.
+            if (slices == sliceCharges) { execution.preempted = true; return Right(()) }
+        }
       }
     }
-    charge().flatMap(_ =>
+    charge(executed).flatMap(_ =>
       Left(Fault.InvalidRequest(
         s"SPIR-V function %${execution.currentFunction.id} " +
           s"(${program.names.getOrElse(execution.currentFunction.id, "unnamed")}) reached OpFunctionEnd without OpReturn"
