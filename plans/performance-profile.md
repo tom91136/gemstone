@@ -1,6 +1,6 @@
 # Performance Profile Model
 
-Status: F0, F1 and F2 are done as recorded in `performance-profile-resume.md`, F3 is done in `cost-model.md`, and F4 is done as an offline timing replay (`core/.../profile/TimingReplay.scala`, `TimingReport.scala`), validated by timing pipelined cp.async kernels on the RTX 4060 Ti. Nsight Compute warp-state sampling is not available in this environment (ncu 2022.1.1 predates sm_89), so that half of the F4 validation stays open. F5 is partly done: the sm_90 and sm_100 family tables are audited with their provenance recorded, `profile` and `timing` share their target and output flags with pinned JSON schemas, and every simplification of F0 to F4 is listed below; the node cards' LDS latency is probed, and F5 stays open only where no reachable hardware or offline document can settle an estimate (the sm_90/sm_100 memory latency and L1 load rate, and the iGPU global-load tiers; the gfx803 rows are now probed on the RX 550 of the 6700k). Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
+Status: F0, F1 and F2 are done as recorded in `performance-profile-resume.md`, F3 is done in `cost-model.md`, and F4 is done as an offline timing replay (`core/.../profile/TimingReplay.scala`, `TimingReport.scala`), validated by timing pipelined cp.async kernels on the RTX 4060 Ti. Nsight Compute warp-state sampling is not available in this environment (ncu 2022.1.1 predates sm_89), so that half of the F4 validation stays open. F5 is partly done: the sm_90 and sm_100 family tables are audited with their provenance recorded, `profile` and `timing` share their target and output flags with pinned JSON schemas, and every simplification of F0 to F4 is listed below; the node cards' LDS latency is probed, and F5 stays open only where no reachable hardware or offline document can settle an estimate (the sm_90/sm_100 memory latency and L1 load rate, and the iGPU global-load tiers; the gfx803 rows are now probed on the RX 550 of the 6700k). Probe points are done too: a named boundary on a static instruction, from source markers, explorer-named addresses or detected loops, with region statistics (cycles, issues, stalls by reason between two probes) in `TimingReport` and its JSON schema. Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
 
 ## Goal
 
@@ -60,8 +60,7 @@ Hardware and probes:
 
 Missing:
 - per-architecture instruction cost tables (F3);
-- any notion of time in the VM: async work still completes at issue, so overlap is only visible to the offline replay (F4);
-- user-named probe points.
+- any notion of time in the VM: async work still completes at issue, so overlap is only visible to the offline replay (F4).
 
 ## Architecture
 
@@ -102,7 +101,11 @@ This runs as a replay over the recorded event stream, offline from VM execution,
 
 ### 4. Probe points and statistics
 
-- **Probe points:** user-named regions, set from the explorer, from source markers (PTX labels, SASS addresses, AMDGPU labels, SPIR-V labels or debug lines), or from loops the control-flow structure detects automatically.
+- **Probe points:** a named boundary before one static instruction of a kernel (`core/.../profile/Probe.scala`). A region runs from a probe to the next probe that issues on the same warp, and the tail region runs to that warp's last issue. They come from three sources:
+  - **source markers**: an instruction whose text carries `gemstone_probe_<name>` (name = letters, digits, `_`, `.`, `-`). What the executed text keeps decides what can be marked. PTX renders its own statements, so `bra.uni gemstone_probe_a;` before `gemstone_probe_a:` carries the name. A SASS assembled listing keeps a symbolic branch target, ``BRA `(gemstone_probe_a)``, while a cubin's disassembly has only addresses. AMDGPU code objects and SPIR-V modules render numeric operands only, so their points are named on the stream by instruction index or address.
+  - **the explorer**, which names the instruction of the selected step by its address (`Probe.at` resolves an address to the first instruction there);
+  - **detected loops**: for each natural loop of a recorded control flow graph, a `loop<k>.header` point at the header's first instruction and a `loop<k>.latch` point (or `loop<k>.latch<j>`) at each latch's last, so the region between them is one iteration.
+  `benchmarks timing` adds them with `--probe name@address` (decimal or hex, repeatable), `--marker-probes` and `--loop-probes`.
 - **Statistics:** per region and per kernel:
   - instruction mix;
   - transactions and efficiency per space;
@@ -112,6 +115,7 @@ This runs as a replay over the recorded event stream, offline from VM execution,
   - occupancy and its limiter;
   - register pressure (peak and time-weighted);
   - async overlap ratio (time with async work in flight and compute issuing).
+- **Region statistics:** between two probe points the replay reports the cycles their spans covered, the issues inside them and the stall cycles those issues were held for, by reason. They aggregate by (from, to) pair over every warp and pass with an occurrence count, and are `region` lines in the timing JSON (`from`, `to`, `occurrences`, `cycles`, `issues`, `stalls`, with `to` = `end` for the tail region).
 - **Output:** a stable machine-readable schema (JSON lines), an explorer view (timeline, heat map over the listing, top bottlenecks), and a CLI summary.
 
 ## Phases
@@ -324,6 +328,7 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 - A try-wait's timeout hint is a suspend time in nanoseconds in PTX, while the replay treats it as cycles, so only the presence and relative size of a bounded wait are modelled.
 - Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.
 - The memory model serves a request at a fixed tier latency plus a bandwidth-limited service time, not a queueing model of the memory system.
+- Probe regions are per warp and summed, so their cycles can exceed the launch's wall cycles; a probe crossed while its own region is open continues that region, so an instruction that lowers to several issues and a self-loop do not close empty regions onto themselves.
 
 ## Checks for every task
 

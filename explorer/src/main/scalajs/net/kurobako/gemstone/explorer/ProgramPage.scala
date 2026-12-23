@@ -33,6 +33,8 @@ object ProgramPage {
     val heatOn     = Var(false)
     val metric     = Var(Heat.Metric.Issues)
     val chosen     = Var(Option.empty[Architecture])
+    val probes     = Var(Vec.empty[Probe.Point])
+    val probeName  = Var("")
 
     val heat = loaded.signal.combineWith(result.signal, chosen.signal).map {
       case (Some(program), Some(found), Some(architecture)) =>
@@ -121,6 +123,17 @@ object ProgramPage {
 
     def move(by: Long): Unit = seek(selected.now().getOrElse(0L) + by)
 
+    /** Names the instruction of the selected step as a probe point, as a listing selection would. */
+    def markCurrent(): Unit =
+      for {
+        name    <- probeName.now().refine[NonEmpty[String]].toOption
+        found   <- result.now()
+        issue   <- selected.now()
+        step    <- trace.now().stepAt(issue)
+        address <- step.location.instruction
+        points  <- Probe.at(found.stream, name, address.raw).toOption
+      } probes.update(_ ++ points)
+
     div(
       cls := "page program",
       div(
@@ -151,7 +164,18 @@ object ProgramPage {
           )
         ),
         button("Load", onClick --> (_ => load())),
-        button(cls := "primary", "Run", onClick --> (_ => run()))
+        button(cls := "primary", "Run", onClick --> (_ => run())),
+        label(
+          cls := "field",
+          "probe",
+          input(
+            cls         := "probe",
+            placeholder := "name",
+            controlled(value <-- probeName.signal, onInput.mapToValue --> probeName)
+          )
+        ),
+        button("Mark", onClick --> (_ => markCurrent())),
+        span(cls := "probe-list", child.text <-- probes.signal.map(_.map(_.name.raw).mkString(", ")))
       ),
       div(
         cls := "status-line",
