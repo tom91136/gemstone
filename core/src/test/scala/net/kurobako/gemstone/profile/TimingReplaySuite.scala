@@ -776,6 +776,30 @@ class TimingReplaySuite extends Suite {
     )
   }
 
+  test("a boundary keeps the strongest probe name and reports the shadowed") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "IADD3 R1, R1, R1, R1")
+    issue(recorder, 0x18L, 1L, "IADD3 R2, R2, R2, R2")
+    issue(recorder, 0x20L, 2L, "IADD3 R3, R3, R3, R3")
+    val probes = Vec(Probe.Point("auto", "k", 1, Probe.Origin.Loop), Probe.Point("mine", "k", 1))
+    val result = replay(recorder, probes = probes)
+    assertEquals(result.regions.map(region => (region.from.raw, region.to.map(_.raw))).toVector, Vector(("mine", None)))
+    assertEquals(result.shadowed.map((dropped, winner) => dropped.name.raw -> winner.name.raw).toVector, Vector(
+      "auto" -> "mine"
+    ))
+    assert(TimingReport.jsonLines(result).exists(_.contains("\"record\":\"probe\"")))
+  }
+
+  test("an ambiguous probe set reports an error instead of regions") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "IADD3 R1, R1, R1, R1")
+    issue(recorder, 0x18L, 1L, "IADD3 R2, R2, R2, R2")
+    val result = replay(recorder, probes = Vec(Probe.Point("a", "k", 0), Probe.Point("a", "k", 1)))
+    assert(result.probeError.exists(_.contains("a")), result.probeError.toString)
+    assert(result.regions.isEmpty)
+    assert(TimingReport.jsonLines(result).exists(_.contains("\"error\"")))
+  }
+
   test("the timing JSON is the pinned schema") {
     val recorder = ProfileRecorder()
     issue(recorder, 0x10L, 0L, "FFMA R1, R1, R1, R1", RegisterUse(Vec.empty[String], Vec("%r1")))

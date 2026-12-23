@@ -63,6 +63,34 @@ class ProbeSuite extends Suite {
     )
   }
 
+  test("loops of several graphs have distinct names") {
+    val recorder = ProfileRecorder()
+    val graph    = ControlFlowGraph(Vec(Some(Vec(1)), Some(Vec(2)), Some(Vec(1, 3)), Some(Vec(4)), None), 0)
+    recorder.controlFlow("k", graph, Vec(0x10L, 0x18L, 0x20L, 0x28L, 0x30L))
+    recorder.controlFlow("called", graph, Vec(0x50L, 0x58L, 0x60L, 0x68L, 0x70L))
+    assertEquals(
+      Probe.loops(recorder.stream).map(_.name.raw).toVector,
+      Vector("k#0.loop0.header", "k#0.loop0.latch", "called#1.loop0.header", "called#1.loop0.latch")
+    )
+  }
+
+  test("a user probe wins over a marker, and a marker over a loop") {
+    val loop     = Probe.Point("loop0.header", "k", 1, Probe.Origin.Loop)
+    val marker   = Probe.Point("stage", "k", 1, Probe.Origin.Marker)
+    val user     = Probe.Point("mine", "k", 1)
+    val resolved = Probe.resolve(Vec(loop, marker, user)).value
+    assertEquals(resolved.points.map(_.name.raw).toVector, Vector("mine"))
+    assertEquals(
+      resolved.shadowed.map((dropped, winner) => dropped.name.raw -> winner.name.raw).toVector,
+      Vector("loop0.header" -> "mine", "stage" -> "mine")
+    )
+  }
+
+  test("the same user name at two addresses is an error") {
+    assert(Probe.resolve(Vec(Probe.Point("a", "k", 1), Probe.Point("a", "k", 2))).isLeft)
+    assert(Probe.resolve(Vec(Probe.Point("a", "k", 1), Probe.Point("a", "k", 1))).isRight)
+  }
+
   test("an address names the instruction it locates, and a missing one is an error") {
     val recorder = ProfileRecorder()
     record(recorder, 0x10L, 0L, "nop;")
