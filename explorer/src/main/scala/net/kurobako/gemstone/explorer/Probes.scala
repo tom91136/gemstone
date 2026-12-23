@@ -9,8 +9,10 @@ import net.kurobako.gemstone.profile.*
   */
 object Probes {
 
-  /** Cycles the explorer's replay runs before it stops and reports the regions as partial. */
-  val Limit: Long = 1000000L
+  /** Cycles the explorer's replay runs before it stops and reports the regions as partial: 500,000 cycles takes about
+    * 0.84 s in linked JavaScript on a cluster node, and 1,000,000 took 1.74 s.
+    */
+  val Limit: Long = 500000L
 
   /** One boundary the user named: the name and the listing address it was marked at. */
   final case class Named(name: NonEmpty[String], address: Long) derives CanEqual

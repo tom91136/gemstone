@@ -3,7 +3,6 @@ package net.kurobako.gemstone.explorer
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.profile.*
-import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
@@ -48,6 +47,18 @@ class ProbesSuite extends Suite {
       Right(Vector(1))
     )
     assert(Probes.resolve(recorder.stream, Vec(Probes.Named("a", 0x99L))).isLeft)
+  }
+
+  test("a replay that reaches its limit reports partial regions") {
+    val recorder = ProfileRecorder()
+    record(recorder, 0x10L, 0L, "IADD3 R1, R1, R1, R1")
+    record(recorder, 0x18L, 1L, "mbarrier.try_wait [bar], 0;")
+    recorder.asynchronous(0.unsafe[Int >= 0], AsyncKind.Wait, 0L, 0L)
+    record(recorder, 0x20L, 2L, "IADD3 R2, R2, R2, R2")
+    val named  = Vec(Probes.Named("a", 0x10L), Probes.Named("b", 0x18L))
+    val result = Probes.regions(recorder.stream, Architecture.sm89, named, 10000L).value
+    assert(result.counters.truncated, result.counters.toString)
+    assert(result.regions.exists(region => region.from.raw == "a"), result.regions.toString)
   }
 
   test("the regions between named probes cover the stream between them") {

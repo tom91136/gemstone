@@ -330,7 +330,7 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 - Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.
 - The memory model serves a request at a fixed tier latency plus a bandwidth-limited service time, not a queueing model of the memory system.
 - Probe regions are per warp and summed, so their cycles can exceed the launch's wall cycles; a probe crossed while its own region is open continues that region, so an instruction that lowers to several issues and a self-loop do not close empty regions onto themselves.
-- The explorer replays at most 1,000,000 cycles of a recorded stream, and reports a region set as partial when it stops there.
+- The explorer replays at most 500,000 cycles of a recorded stream, and reports a region set as partial when it stops there: a measured 0.84 s in linked JavaScript on a cluster node (1,000,000 cycles took 1.74 s), so the limit keeps one replay near a second.
 
 ## Checks for every task
 

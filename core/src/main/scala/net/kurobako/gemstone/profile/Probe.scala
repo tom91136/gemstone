@@ -79,7 +79,7 @@ object Probe {
       val prefix = if (several) s"${graph.kernel}#$graphIndex." else ""
       graph.controlFlow.loops.zipWithIndex.flatMap { (loop, index) =>
         val header = Point(
-          NonEmpty.validate(s"$prefix" + s"loop$index.header"),
+          NonEmpty.validate(s"${prefix}loop$index.header"),
           kernel,
           graph.controlFlow.blocks(loop.header).first,
           Origin.Loop
@@ -87,7 +87,7 @@ object Probe {
         val latches = loop.latches.zipWithIndex.map { (latch, latchIndex) =>
           val suffix = if (loop.latches.size == 1) "" else latchIndex.toString
           Point(
-            NonEmpty.validate(s"$prefix" + s"loop$index.latch$suffix"),
+            NonEmpty.validate(s"${prefix}loop$index.latch$suffix"),
             kernel,
             graph.controlFlow.blocks(latch).last,
             Origin.Loop
