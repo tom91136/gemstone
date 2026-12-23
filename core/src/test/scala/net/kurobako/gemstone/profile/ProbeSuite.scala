@@ -69,6 +69,7 @@ class ProbeSuite extends Suite {
     val recorder = ProfileRecorder()
     record(recorder, 0x10L, 0L, "nop;")
     record(recorder, 0x18L, 1L, "nop;")
+    record(recorder, 0x18L, 2L, "nop;")
     assertEquals(Probe.at(recorder.stream, "a", "k", 0x18L), Right(Vec(Probe.Point("a", "k", 1))))
     assert(Probe.at(recorder.stream, "a", "k", 0x99L).isLeft)
     assert(Probe.at(recorder.stream, "a", "other", 0x18L).isLeft)

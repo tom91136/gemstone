@@ -66,21 +66,20 @@ object Probe {
       }
     })
 
-  /** The probe points named `name` at every instruction of `kernel` whose recorded address is `address`, since a source
-    * address can lower to several instructions.
+  /** The probe point named `name` at the first instruction of `kernel` whose recorded address is `address`. An address
+    * is a boundary, so a source address that lowers to several instructions marks only where it starts.
     */
   def at(
       stream: ProfileStream,
       name: NonEmpty[String],
       kernel: NonEmpty[String],
       address: Long
-  ): Either[String, Vec[Point]] = {
-    val found = Vec.from(stream.instructions.zipWithIndex.collect {
+  ): Either[String, Vec[Point]] =
+    stream.instructions.zipWithIndex.collectFirst {
       case (instruction, index) if instruction.kernel == kernel && instruction.address.exists(_.raw == address) =>
         Point(name, kernel, index)
-    })
-    if (found.isEmpty)
-      Left(s"no instruction of ${kernel.raw} at 0x${address.toHexString}")
-    else Right(found)
-  }
+    } match {
+      case Some(point) => Right(Vec(point))
+      case None        => Left(s"no instruction of ${kernel.raw} at 0x${address.toHexString}")
+    }
 }
