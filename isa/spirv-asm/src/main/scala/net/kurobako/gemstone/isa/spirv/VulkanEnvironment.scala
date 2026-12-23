@@ -265,11 +265,20 @@ private[spirv] final class VulkanFacts private (
     else span * count
 
   /** The Location decorations of a variable and its structure members, with the number of locations each consumes. */
-  def locationSpans(variable: VulkanFacts.Variable): Vec[(Long, Long)] =
+  def locationSpans(variable: VulkanFacts.Variable): Vec[(Long, Long)] = {
+    val raw  = dataType(variable)
+    val data =
+      if (hasDecoration(variable.id, Decoration.PerVertexKHR))
+        typeOf(raw) match {
+          case SPIRVType.Array(element, _)     => element
+          case SPIRVType.RuntimeArray(element) => element
+          case _                               => raw
+        }
+      else raw
     decorationParameters(variable.id, Decoration.Location) match {
-      case Some(location) => Vec((location, locationSpan(dataType(variable))))
+      case Some(location) => Vec((location, locationSpan(data)))
       case None           =>
-        val structure = peelArrays(dataType(variable))
+        val structure = peelArrays(data)
         typeOf(structure) match {
           case SPIRVType.Struct(members) =>
             Vec.from(members.indices.flatMap(index =>
@@ -280,6 +289,7 @@ private[spirv] final class VulkanFacts private (
           case _ => Vec.empty[(Long, Long)]
         }
     }
+  }
 
   def interfaceSlots(variable: VulkanFacts.Variable, executionModel: Long): Vec[(Long, Long)] = {
     val slots     = mutable.ArrayBuffer.empty[(Long, Long)]
