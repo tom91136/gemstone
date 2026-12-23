@@ -3,11 +3,9 @@ package net.kurobako.gemstone.profile
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.flow.*
-import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
-import net.kurobako.gemstone.vm.LaunchObserver.*
 
 class ProbeSuite extends Suite {
 
@@ -77,7 +75,8 @@ class ProbeSuite extends Suite {
   }
 
   test("a probe spec is a name and a decimal or hexadecimal address") {
-    def shown(spec: String): Either[String, (String, Long)] = Probe.parse(spec).map((name, address) => (name: String) -> address)
+    def shown(spec: String): Either[String, (String, Long)] =
+      Probe.parse(spec).map((name, address) => (name: String) -> address)
     assertEquals(shown("region_a@0x18"), Right(("region_a", 0x18L)))
     assertEquals(shown("b@24"), Right(("b", 24L)))
     assert(shown("@24").isLeft)

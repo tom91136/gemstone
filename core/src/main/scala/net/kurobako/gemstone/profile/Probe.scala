@@ -33,8 +33,10 @@ object Probe {
       if (next < 0) None
       else {
         val start = next + Marker.length
-        var end   = start
-        while (end < text.length && nameChar(text.charAt(end))) end += 1
+        val end   = text.indexWhere(value => !nameChar(value), start) match {
+          case -1  => text.length
+          case cut => cut
+        }
         if (end > start) text.substring(start, end).refine[NonEmpty[String]].toOption
         else find(start)
       }
@@ -94,7 +96,7 @@ object Probe {
         Point(name, instruction.kernel, index)
     } match {
       case Some(point) => Right(Vec(point))
-      case None        => Left(s"no instruction at 0x${address.toHexString}${kernel.fold("")(name => s" of ${name.raw}")}")
+      case None => Left(s"no instruction at 0x${address.toHexString}${kernel.fold("")(name => s" of ${name.raw}")}")
     }
 
   /** A probe named by a command line: `name@address`, the address in decimal or hexadecimal. */
@@ -103,7 +105,7 @@ object Probe {
     if (at <= 0 || at == spec.length - 1) Left(s"a probe is name@address: $spec")
     else
       spec.substring(0, at).refine[NonEmpty[String]].left.map(_ => s"a probe needs a name: $spec").flatMap { name =>
-        val digits = spec.substring(at + 1)
+        val digits  = spec.substring(at + 1)
         val address =
           if (digits.startsWith("0x") || digits.startsWith("0X"))
             try Right(java.lang.Long.parseUnsignedLong(digits.substring(2), 16))

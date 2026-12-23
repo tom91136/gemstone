@@ -739,7 +739,9 @@ class TimingReplaySuite extends Suite {
 
   test("loop probes report one iteration per pass") {
     val recorder = ProfileRecorder()
-    (0 until 5).foreach(index => issue(recorder, 0x10L + index * 8L, index.toLong, s"IADD3 R$index, R$index, R$index, R$index"))
+    (0 until 5).foreach(index =>
+      issue(recorder, 0x10L + index * 8L, index.toLong, s"IADD3 R$index, R$index, R$index, R$index")
+    )
     val graph = ControlFlowGraph(
       Vec(Some(Vec(1)), Some(Vec(2)), Some(Vec(1, 3)), Some(Vec(4)), None),
       0

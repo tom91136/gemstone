@@ -132,8 +132,8 @@ object TimingReplay {
     def held: Long = stalls.values.sum
   }
 
-  /** A replayed launch: its issues, its counters, the stalls of each static instruction that issued, the weakest
-    * source among the architecture values the timeline rests on, and the statistics of each probe region.
+  /** A replayed launch: its issues, its counters, the stalls of each static instruction that issued, the weakest source
+    * among the architecture values the timeline rests on, and the statistics of each probe region.
     */
   case class Result(
       entries: Vec[Entry],

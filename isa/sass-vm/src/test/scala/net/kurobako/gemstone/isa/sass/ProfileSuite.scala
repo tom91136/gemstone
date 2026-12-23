@@ -226,7 +226,7 @@ class ProfileSuite extends Suite {
     assertEquals(memory.run(kernel.compile().value, task, TaskControl(observer = Some(recorder))), Right(()))
     val stream    = recorder.stream
     val addresses = stream.instructions.flatMap(_.address).map(_.raw).distinct
-    val probes =
+    val probes    =
       Probe.at(stream, "a", kernel.name, addresses(0)).value ++ Probe.at(stream, "b", kernel.name, addresses(2)).value
     val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
     val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))

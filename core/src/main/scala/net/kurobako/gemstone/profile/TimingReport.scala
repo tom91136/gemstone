@@ -4,9 +4,8 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.string.*
 
 /** A [[TimingReplay]] as JSON lines and as a text summary. The JSON schema is versioned by `schema`: one `timing` line
-  * for the launch, one `instruction` line for each static instruction that issued, ranked the way a sampling
-  * profiler ranks them, by the cycles each spent stalled, and one `region` line for each pair of probe points that
-  * occurred.
+  * for the launch, one `instruction` line for each static instruction that issued, ranked the way a sampling profiler
+  * ranks them, by the cycles each spent stalled, and one `region` line for each pair of probe points that occurred.
   *
   * The `timing` line has `record`, `schema`, `cycles`, `issueCycles`, `issueDensity` (issues per cycle), `stalls` (a
   * reason to cycles object) and `source` (the `kind` and `detail` of the weakest architecture value the model used). It
@@ -105,13 +104,15 @@ object TimingReport {
     if (counters.truncated) lines += "truncated: the replay hit its cycle limit"
     counters.ranked.foreach((stall, cycles) => lines += f"stall ${stallName(stall)}: $cycles%d cycles")
     result.regions.sortBy(region => -region.cycles).foreach { region =>
-      val to   = region.to.fold("end")(_.raw)
-      val once = if (region.occurrences == 1L) "occurrence" else "occurrences"
+      val to      = region.to.fold("end")(_.raw)
+      val once    = if (region.occurrences == 1L) "occurrence" else "occurrences"
       val reasons =
-        region.stalls.toVector.sortBy((stall, _) => stall.ordinal).map((stall, cycles) => s"${stallName(stall)} $cycles")
-      val held    = if (reasons.isEmpty) "" else reasons.mkString(", ")
+        region.stalls.toVector.sortBy((stall, _) => stall.ordinal).map((stall, cycles) =>
+          s"${stallName(stall)} $cycles"
+        )
+      val held = if (reasons.isEmpty) "" else reasons.mkString(", ")
       lines += f"region ${region.from.raw} -> $to: ${region.occurrences}%d $once, ${region.cycles}%d cycles, " +
-        f"${region.issues}%d issues (${held})"
+        f"${region.issues}%d issues ($held)"
     }
     val held = result.ranked
     if (held.nonEmpty) lines += "top instructions by held cycles:"

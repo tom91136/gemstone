@@ -275,7 +275,7 @@ class ProfileSuite extends Suite {
     val stream    = result.stream
     val kernel    = stream.instructions.head.kernel
     val addresses = stream.instructions.flatMap(_.address).map(_.raw).distinct
-    val probes =
+    val probes    =
       Probe.at(stream, "a", kernel, addresses(0)).value ++ Probe.at(stream, "b", kernel, addresses(2)).value
     val timing = TimingReplay.replay(stream, Architecture.gfx1030, probes = probes)
     val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
