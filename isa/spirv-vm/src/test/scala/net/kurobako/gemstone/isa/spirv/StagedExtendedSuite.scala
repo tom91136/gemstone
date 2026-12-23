@@ -620,21 +620,9 @@ class StagedExtendedSuite extends Suite {
               exponentWidth
             )(OperandIds.none)(fail("no power")).asBinary.tupled,
             { (raw, exponentRaw) =>
-              val value                           = toDouble(width, raw)
-              val n                               = signExtend(exponentRaw, exponentWidth).toInt
-              val negative                        = (raw & (1L << (width - 1))) != 0L
-              def root(magnitude: Double): Double =
-                if (n == 3) Math.cbrt(magnitude)
-                else if (n == -3) 1.0 / Math.cbrt(magnitude)
-                else Math.pow(magnitude, 1.0 / n.toDouble)
-              val evaluated =
-                if (opcode == OpenCL.Pown) Math.pow(value, n.toDouble)
-                else if (n == 0) Double.NaN
-                else if (value == 0.0 && negative && (n & 1) != 0) { if (n < 0) Double.NegativeInfinity else -0.0 }
-                else if (value < 0.0 && (n & 1) != 0) -root(-value)
-                else if (value < 0.0) Double.NaN
-                else root(value)
-              fromDouble(width, evaluated)
+              val value = toDouble(width, raw)
+              val n     = signExtend(exponentRaw, exponentWidth).toInt
+              fromDouble(width, if (opcode == OpenCL.Pown) Math.pow(value, n.toDouble) else DoubleMath.rootn(value, n))
             },
             same(width)
           ),

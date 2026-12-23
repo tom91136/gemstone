@@ -101,7 +101,16 @@ object DoubleMath {
   private def root(value: Double, n: Int): Double =
     if (n == 3) Math.cbrt(value)
     else if (n == -3) 1.0 / Math.cbrt(value)
-    else Math.pow(value, 1.0 / n.toDouble)
+    else {
+      val exponent = 1.0 / n.toDouble
+      val estimate = Math.pow(value, exponent)
+      if (estimate == 0.0 || !estimate.isFinite) estimate
+      else {
+        // rounding 1/n alone costs tens of ulp far from one, so add its error back to first order
+        val error = IEEE754.fma(-exponent, n.toDouble, 1.0) / n.toDouble
+        estimate + estimate * error * Math.log(value)
+      }
+    }
 
   /** The unbiased exponent of a finite non-zero value, subnormals included. */
   def exponent(value: Double): Int = {
