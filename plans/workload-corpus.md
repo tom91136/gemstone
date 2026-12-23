@@ -208,39 +208,33 @@ The static analysis and the hardware sample on the RTX 4060 Ti are done (see the
 
 `BenchmarkRunner analyse` now takes an embedded kernel image as well as a benchmark case: `--image <path>` reads a cubin, a code object, an executable carrying either, or a directory of them, `--kernel <name>` narrows to one kernel, and `--architecture` is optional for an image because the target it names selects the model. For each kernel it decodes the code with the loader the VM uses (`Cubin` and `LoadedProgram` for SASS, `CodeObject` and `LoadedProgram` for AMDGPU), issues every instruction once in layout order through `StaticProfile.stream`, and reports every region's status and steady-state cycles from `BlockAnalysis`, or the first reason it was withheld.
 
-The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP. The CUDA executables hold their cubins in zstd-compressed fatbin entries, so the 1368 sm_89 cubins of the 600 programs that carry one were extracted first. The 486 HIP gfx1030 executables are read directly; their clang offload bundles carry 510 code objects. The HIP code is costed with the gfx1036 model, the only calibrated AMDGPU model, because gfx1030 has no probed front end of its own.
+The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP, rerun at main `f51c76661` on 2026-12-23. The CUDA executables hold their cubins in zstd-compressed fatbin entries, so every entry is decompressed first and the CUDA ELF images are deduplicated by content: 1049 unique HeCBench cubins from 509 programs (1047 of them sm_89, beside one sm_75 and one sm_90 image; the 6317 images inside the CUDA support libraries are dropped). The HIP corpus is the gfx1030 HeCBench artifact of the pinned sources, 528 executables read directly. The HIP code is costed with the gfx1036 model, the only calibrated AMDGPU model, because gfx1030 has no probed front end of its own.
 
 | Corpus | Kernels | Fully analysed | Partly analysed | Not analysed | Skipped images |
 | --- | --- | --- | --- | --- | --- |
-| CUDA sm_89 | 7939 | 0 | 7748 | 191 | 2 |
-| HIP gfx1030 | 3991 | 3967 | 24 | 0 | 7 |
+| CUDA sm_89 | 5134 | 3684 | 1427 | 23 | 0 |
+| HIP gfx1030 | 7101 | 6044 | 69 | 988 | 29 |
 
 "Fully analysed" means every region of the kernel executed.
 
-CUDA regions withheld (155972), by the instruction named in the reason:
+CUDA regions withheld (6400), by the instruction named in the reason:
 
-- `DSETP.GEU.AND` 25571, `MUFU.LG2` 20530, `NOP` 14354, `LDG.E` 8922, `LD.E.U16` 7441, `SHFL.BFLY` 7135, `LDS` 6705, `LDG.E.64` 6192, `FCHK` 6112, `LDC.64` 4729, then `LDG.E.U16` 3232, `LDG.E.64.CONSTANT` 2971, `LDL` 2868, `MUFU.EX2` 2842 and `MUFU.SIN` 2407.
-- The first groups are model gaps. `NvidiaLatency` has no producer for `DSETP`, `FCHK`, `SHFL`, `MUFU` or `F2F`, and a load gets no memory tier because a static view records no accesses, so `BlockAnalysis.latencyOf` withholds it. An `LDG` is the first withheld reason of 5088 kernels.
-- `NOP` has no pipe and no encoded stall, so `StaticTiming` gives it no schedule and `BlockAnalysis.opOf` withholds every block that holds one; every withheld CUDA kernel has such a region, and 1117 kernels withhold only NOPs. A one-cycle estimate for a pipeless instruction without a schedule is the trivial fix.
-- `@!PT LDS` and the other scheduled-memory rows are the same schedule gap on a real memory instruction.
+- `LDGDEPBAR` 4064, `F2I` 855, `S2R` 614, `QSPC.E.S` 250, `REDUX` 240, `R2UR` 65, `B2R` 38, `MATCH` 28, `BMOV` 21, `FRND` 14, then `MOVM` 8 and `LDC` 2; 189 regions withhold because the steady state did not settle (69) or the cycle count was not positive (120).
+- Every named instruction is an unmeasured form rather than a decode gap. `NvidiaLatency` has no row for the async-group commit `LDGDEPBAR` (4064, of which 4010 are in `hecbench_attentionMultiHeadKVCache`), the wide `F2I` forms (only the 32-bit one is probed), `S2R` of the mask registers `SR_LEMASK`, `SR_LTMASK` and `SR_GEMASK` (only TID, LANEID and CTAID are probed), `QSPC`, `REDUX`, `R2UR`, `B2R`, `MATCH`, `BMOV`, wide `FRND`, `MOVM` or `LDC`. The suite deliberately asserts that an unprobed form has no producer row, so no value was invented for them; each needs a probe on the RTX 4060 Ti.
+- `LDGDEPBAR` is the largest because the scoreboard it names is released when the async copies it commits finish, which a static view has no records for.
 
-CUDA kernels not analysed (191):
+CUDA kernels not analysed (23):
 
-- 183 cubins list no kernels (`the image lists no kernels`).
-- 4 kernels fail with an unsupported `F2I.S16.F16.TRUNC.NTZ` source selector: decoder gap in `isa/sass-asm/.../Cubin.scala`.
-- 4 kernels call a device function outside the kernel that is not linked (`_Z5mergePKmPmPK6ulong4S4_S4_`, `_Z16setUpperDiagonalR5SeedLi`, `_Z21Fresnel_Sine_Integrald`).
-- 2 cubins are skipped because the image holds no kernel image.
+- 19 cubins list no kernels (`the image lists no kernels`); 13 hold only data sections and 8 hold device functions with no entry point (4 `fresnel`, 2 `merkle`, 2 `logan`), so none is a kernel-analysis gap.
+- 4 kernels call a device function outside the kernel that is not linked (`_Z5mergePKmPmPK6ulong4S4_S4_` twice, `_Z16setUpperDiagonalR5SeedLi`, `_Z21Fresnel_Sine_Integrald`). Reporting the caller with the call withheld needs a static-only mode threaded through the shared cubin decode and an open block for the missing callee, which is a model change rather than a small fix.
 
-The earlier run's input-path gaps are closed: a cubin with a CUDA-specific section whose recorded file extent runs past the image now decodes (the section keeps its memory extent and a file-backed prefix), unbound constant and text relocation targets are bound to placeholder addresses in static analysis while a launch still rejects them, and the text relocation kinds 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3e, 0x3f, 0x40, 0x42, 0x44, 0x45, 0x4a and 0x64 resolve (0x44/0x45 are a loader-selected YIELD/NOP slot, left as encoded because both candidates are scheduling-only).
+History: the `F2I.S16.F16.TRUNC.NTZ` selector and the input-path gaps (relocation targets, CUDA-specific sections, text relocation kinds) are closed at base, and the last earlier run on a smaller baseline left 947 withheld CUDA regions and 1 HIP region.
 
 HIP:
 
-- 3967 of 3991 kernels are fully analysed, over 134359 executed regions.
-- 16 kernels are withheld for irreducible control flow (812 regions): `BlockAnalysis` analyses only reducible graphs.
-- 8 kernels are withheld for a missing schedule on `VBinary` and `VMadF32` rows (13 regions).
-- 7 executables carry no code object.
-
-The producer and schedule gaps named above are closed: `NvidiaLatency` now names `DSETP`, `FCHK`, `SHFL`, `MUFU` and `F2F` (SHFL reuses the probed SHFL.DOWN row, and the others inherit or estimate from the probe of their unit, each with its basis in the source), `NOP` takes the schedule its control word encodes, a static memory row assumes a first-level hit when no access is recorded, and the HIP `VBinary`/`VMadF32` schedules decode again while irreducible graphs are analysed as components. The table and counts above come from the input-path rerun before those model fixes; a rerun on the images that match the earlier 1028-image baseline went from 31461 to 947 withheld CUDA regions and from 825 to 1 withheld HIP regions.
+- 6044 of 7101 kernels are fully analysed, over 228005 executed regions.
+- 69 kernels (80 regions) are withheld because the steady state did not settle within the simulator's cycle limit.
+- 988 kernels in 18 executables are not analysed because a branch targets a byte that is not an instruction, in the rocPRIM template kernels of for example `hecbench_sortKV_hip`, `hecbench_logic-rewrite_hip` and `hecbench_radixsort2_hip`. This is the one new large finding of the rerun; it is recorded, not fixed.
 
 Hardware sample: done. `HardwareSample` (in `isa/sass-vm` test sources) takes one loop of a compiled sm_89 cubin, keeps its body instruction words unchanged and splices them into a scaffold that the repository's SASS assembler encodes: a trip counter, two `S2R SR_CLOCKLO` reads and a store of both clock halves and the trip count to the output buffer. The result is written into a carrier cubin and every control word is regenerated by `ControlWords`; `hardware-sample/launch.cpp` is the driver launcher. The sample is 13 loops of the 1430 single-block loops among the 1813 executed loop regions of the corpus results (the other 383 are not one straight block), chosen to cover the main region kinds: FP32 chains, FP64, SHFL, shared loads and stores with barriers, global loads, integer, PRMT and mixed control. Of 18 chosen loops, 4 have bodies reading constant-bank offsets beyond the carrier's 24-byte parameter bank, which the regenerator rejects, and 1 computes its store address from zeroed registers, which faults. Each loop ran one warp, 4096 trips, 8 repeats after a warm-up on the RTX 4060 Ti (sm_89, driver 620.85.02) with ptxas 13.3.73 loop bodies; the rows are committed in `hardware-sample/sample.tsv` with the scaffold text in `hardware-sample/loops/`, the body words in the row, and `HardwareSampleSuite` rebuilds every prediction from them.
 
