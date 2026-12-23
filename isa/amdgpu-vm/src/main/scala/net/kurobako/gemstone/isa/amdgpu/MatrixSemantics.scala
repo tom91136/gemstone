@@ -111,6 +111,14 @@ private object MatrixSemantics {
     val shape = instruction.shape
     val clamp = instruction.controls.clamp
     if (shape.chained) chained(algebra, instruction)(sinks)
+    else if (shape.d == MatrixFormat.BF16 && shape.c == MatrixFormat.F32)
+      sinks.multiplyMatrices(instruction)(
+        c => c,
+        a => widen(algebra, shape.a, a),
+        b => widen(algebra, shape.b, b),
+        (sum, a, b, _, _) => product(algebra, sum, a, b),
+        sum => algebra.primitive(sum)(MatrixArithmetic.roundBf16)
+      )
     else shape.c match {
       case MatrixFormat.F64 =>
         sinks.multiplyMatrices(instruction)(

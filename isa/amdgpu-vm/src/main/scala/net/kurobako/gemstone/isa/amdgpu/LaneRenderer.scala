@@ -1769,7 +1769,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
     val controls         = instruction.controls
     val banked           = (controls.banks & 4) != 0
     val c                = if (shape.sparse) InstructionSource.VectorRegister(instruction.dest) else instruction.srcC
-    val cWidth           = shape.c.width
+    val dWidth           = shape.d.width
     val (aWidth, bWidth) = (shape.a.width, shape.b.width)
     def operand(value: InstructionSource, bank: Int)(register: Int): Term =
       matrixRegister(value, (controls.banks & bank) != 0, register)
@@ -1784,7 +1784,8 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
       def block(lane: Int): Int  = shape.outputBlock(lane, item)
       def row(lane: Int): Int    = shape.outputRow(lane, item)
       def column(lane: Int): Int = shape.outputColumn(lane, item)
-      val bit                    = shape.outputBit(item) + (if (controls.high) 16 else 0)
+      val cWidth                 = shape.c.width
+      val bit                    = shape.addendBit(item) + (if (controls.high) 16 else 0)
       val held                   = matrixBits(c, matrixRegister(c, banked, _), None, bit, cWidth)
       val sign                   = Literal(1L << (cWidth - 1))
       val magnitude              = if ((controls.negateHigh & 4) != 0) Render.and(held, Render.not(sign)) else held
@@ -1871,10 +1872,10 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
       lane(
         target,
         if (shape.halfRegisters) Render.mergeHalf(target, element(register), controls.high)
-        else if (cWidth == 64)
+        else if (dWidth == 64)
           if (register % 2 == 0) Render.truncate(element(register / 2), 32)
           else Render.shiftRightLogical(element(register / 2), Literal(32L))
-        else if (cWidth == 16)
+        else if (dWidth == 16)
           Render.or(
             Render.truncate(element(2 * register), 16),
             Render.shiftLeft(Render.truncate(element(2 * register + 1), 16), Literal(16L))

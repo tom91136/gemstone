@@ -77,16 +77,20 @@ private[isa] object MatrixShape {
           if (legacy && selected == MatrixLayout.Core) legacyItems(input).map(items => 64 * items / (rows * depth))
           else Some(1)
         )
-        val accumulator = output match {
-          case "f32"  => Some(MatrixFormat.F32)
-          case "f64"  => Some(MatrixFormat.F64)
-          case "i32"  => Some(MatrixFormat.I32)
-          case "f16"  => Some(MatrixFormat.F16)
-          case "bf16" => Some(MatrixFormat.BF16)
-          case _      => None
+        val (accumulator, result) = output match {
+          case "f32"      => (Some(MatrixFormat.F32), Some(MatrixFormat.F32))
+          case "f64"      => (Some(MatrixFormat.F64), Some(MatrixFormat.F64))
+          case "i32"      => (Some(MatrixFormat.I32), Some(MatrixFormat.I32))
+          case "f16"      => (Some(MatrixFormat.F16), Some(MatrixFormat.F16))
+          case "bf16"     => (Some(MatrixFormat.BF16), Some(MatrixFormat.BF16))
+          case "bf16f32"  => (Some(MatrixFormat.F32), Some(MatrixFormat.BF16))
+          case _          => (None, None)
         }
-        (formats, blocks, accumulator) match {
-          case ((Some(a), Some(b)), Some(count), Some(c)) if count >= 1 =>
+        (formats, blocks, accumulator, result) match {
+          case ((Some(a), Some(b)), Some(count), Some(c), Some(d))
+              if count >= 1 && selected == MatrixLayout.Cdna5 && (a == MatrixFormat.F64 || b == MatrixFormat.F64) =>
+            Left(s"$mnemonic: CDNA5 has no documented 64-bit WMMA element layout")
+          case ((Some(a), Some(b)), Some(count), Some(c), Some(d)) if count >= 1 =>
             val rdna3   = isa == ISA.RDNA3 || isa == ISA.RDNA3_5
             val sparse  = prefix == "s"
             val scaleBlock =
@@ -103,6 +107,7 @@ private[isa] object MatrixShape {
               a,
               b,
               c,
+              d,
               if (selected == MatrixLayout.Core) 64 else waveSize,
               sparse,
               chained = rdna3 && (a == MatrixFormat.F16 || a == MatrixFormat.BF16),
@@ -157,6 +162,7 @@ private[isa] case class MatrixShape(
     a: MatrixFormat,
     b: MatrixFormat,
     c: MatrixFormat,
+    d: MatrixFormat,
     waveSize: Int = 64,
     sparse: Boolean = false,
     chunkA: Int = 0,
@@ -195,10 +201,16 @@ private[isa] case class MatrixShape(
   /** Gfx11 keeps a 16-bit element of C/D in one half of each register. */
   def halfRegisters: Boolean = layout == MatrixLayout.Wave11 && c.width == 16
 
-  def outputRegisters: Int = if (halfRegisters) outputItems else registers(outputItems, c.width)
+  def outputRegisters: Int = if (halfRegisters) outputItems else registers(outputItems, d.width)
 
-  /** The bit of C/D's registers at which item `item` of a lane starts, in the low half on gfx11. */
-  def outputBit(item: Int): Int = if (halfRegisters) item * 32 else item * c.width
+  /** The dwords of the C operand, which can be wider than D (a bf16f32 result). */
+  def addendRegisters: Int = if (halfRegisters) outputItems else registers(outputItems, c.width)
+
+  /** The bit of D's registers at which item `item` of a lane starts, in the low half on gfx11. */
+  def outputBit(item: Int): Int = if (halfRegisters) item * 32 else item * d.width
+
+  /** The bit of C's registers at which item `item` of a lane starts. */
+  def addendBit(item: Int): Int = item * c.width
 
   /** The block, row or column, and k of the element item `item` of `lane` holds in `operand` (A or B) of `rows` rows,
     * depth `depth` and `chunk`, as `block * rows * depth + row * depth + k`, or -1 where the lane holds none.

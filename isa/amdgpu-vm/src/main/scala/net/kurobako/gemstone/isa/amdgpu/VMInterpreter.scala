@@ -4601,7 +4601,7 @@ private object VMInterpreter {
       val addends: Array[Array[Long]] | Null = matrixRegisters(
         if (shape.sparse) InstructionSource.VectorRegister(instruction.dest) else instruction.srcC,
         banked,
-        shape.outputRegisters
+        shape.addendRegisters
       )
       val constant: Long                     = source(instruction.srcC, 0.unsafe[Int >= 0])
       val indices: Array[Array[Long]] | Null =
@@ -4655,7 +4655,7 @@ private object VMInterpreter {
             addends,
             constant,
             lane,
-            shape.outputBit(item) + (if (controls.high) 16 else 0),
+            shape.addendBit(item) + (if (controls.high) 16 else 0),
             shape.c.width
           ),
           shape.c.width
@@ -4670,7 +4670,7 @@ private object VMInterpreter {
     private def writeMatrix(instruction: Instruction.VMatrix, results: Array[Array[Long]]): Unit = {
       val shape       = instruction.shape
       val controls    = instruction.controls
-      val cWidth      = shape.c.width
+      val dWidth      = shape.d.width
       val destination = if ((controls.banks & 4) != 0) accumulator else vector
       var register    = 0
       while (register < shape.outputRegisters) {
@@ -4679,8 +4679,8 @@ private object VMInterpreter {
           target(lane) =
             if (shape.halfRegisters)
               Execute.mergeHalf(target(lane), results(register)(lane), controls.high)
-            else if (cWidth == 64) Bits.low32(results(register / 2)(lane) >>> (32 * (register % 2))).toLong
-            else if (cWidth == 16)
+            else if (dWidth == 64) Bits.low32(results(register / 2)(lane) >>> (32 * (register % 2))).toLong
+            else if (dWidth == 16)
               Bits.low16(results(2 * register)(lane)).toLong |
                 (Bits.low16(results(2 * register + 1)(lane)).toLong << 16)
             else Bits.low32(results(register)(lane)).toLong
