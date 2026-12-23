@@ -13,7 +13,8 @@ import net.kurobako.gemstone.string.*
   * ran, `waits` (`count`, `blockedCycles`, `timeouts`) when a unit waited, and `truncated` when the replay hit its
   * cycle limit. Each `instruction` line has `record`, `index`, `issues`, `held`, `stalls`, `kernel` and `text`, plus
   * `function` and `address` where the stream has them. Each `region` line has `record`, `from`, `to` (`end` for the
-  * region after the last probe), `occurrences`, `cycles`, `issues` and `stalls`.
+  * region after the last probe), `occurrences`, `cycles`, `issues` and `stalls`. A `probe` line reports a point a
+  * stronger one shadowed (`name`, `instruction`, `by`) or a probe set that could not be used (`error`).
   */
 object TimingReport {
 
@@ -70,6 +71,16 @@ object TimingReport {
         value.instruction.address.foreach(address => line("address") = ujson.Str(address.raw.toString))
         line
     }
+    val probeLines =
+      result.probeError.map(error => ujson.Obj("record" -> "probe", "error" -> error)).toVector ++
+        result.shadowed.map { (dropped, winner) =>
+          ujson.Obj(
+            "record"      -> "probe",
+            "name"        -> dropped.name.raw,
+            "instruction" -> dropped.instruction.toDouble,
+            "by"          -> winner.name.raw
+          )
+        }
     val regions = result.regions.map { region =>
       ujson.Obj(
         "record"      -> "region",
@@ -81,7 +92,7 @@ object TimingReport {
         "stalls"      -> stalls(region.stalls)
       )
     }
-    (launch +: (instructions ++ regions)).map(ujson.write(_))
+    (launch +: (instructions ++ Vec.from(probeLines) ++ regions)).map(ujson.write(_))
   }
 
   /** A short text summary: the timeline's length and density, the asynchronous overlap, the ranked stall reasons, and
@@ -103,6 +114,12 @@ object TimingReport {
     }
     if (counters.truncated) lines += "truncated: the replay hit its cycle limit"
     counters.ranked.foreach((stall, cycles) => lines += f"stall ${stallName(stall)}: $cycles%d cycles")
+    def probeAt(index: Int): String =
+      result.instructions.lift(index).fold(s"instruction $index")(value => ProfileStream.located(value.instruction))
+    result.probeError.foreach(error => lines += s"probes: $error; no regions were reported")
+    result.shadowed.foreach { (dropped, winner) =>
+      lines += s"probe ${dropped.name.raw} shadowed by ${winner.name.raw} at ${probeAt(dropped.instruction)}"
+    }
     result.regions.sortBy(region => -region.cycles).foreach { region =>
       val to      = region.to.fold("end")(_.raw)
       val once    = if (region.occurrences == 1L) "occurrence" else "occurrences"

@@ -33,7 +33,7 @@ object ProgramPage {
     val heatOn     = Var(false)
     val metric     = Var(Heat.Metric.Issues)
     val chosen     = Var(Option.empty[Architecture])
-    val probes     = Var(Vec.empty[Probe.Point])
+    val probes     = Var(Vec.empty[Probes.Named])
     val probeName  = Var("")
 
     val heat = loaded.signal.combineWith(result.signal, chosen.signal).map {
@@ -72,6 +72,7 @@ object ProgramPage {
       liveness.set(Liveness.empty)
       selected.set(None)
       result.set(None)
+      probes.set(Vec.empty)
     }
 
     def load(): Unit = {
@@ -123,16 +124,21 @@ object ProgramPage {
 
     def move(by: Long): Unit = seek(selected.now().getOrElse(0L) + by)
 
-    /** Names the instruction of the selected step as a probe point, as a listing selection would. */
+    /** Names the instruction of the selected step, keeping its address so a rerun resolves it again. */
     def markCurrent(): Unit =
       for {
         name    <- probeName.now().refine[NonEmpty[String]].toOption
-        found   <- result.now()
         issue   <- selected.now()
         step    <- trace.now().stepAt(issue)
         address <- step.location.instruction
-        points  <- Probe.at(found.stream, name, address.raw).toOption
-      } probes.update(_ ++ points)
+      } {
+        val named = Probes.Named(name, address.raw)
+        probes.now().find(probe => probe.name == name && probe.address != named.address) match {
+          case Some(other) => status.set(Left(s"probe $name is already named at 0x${other.address.toHexString}"))
+          case None if !probes.now().exists(_ == named) => probes.update(_ :+ named)
+          case None                                     => ()
+        }
+      }
 
     div(
       cls := "page program",
@@ -175,7 +181,11 @@ object ProgramPage {
           )
         ),
         button("Mark", onClick --> (_ => markCurrent())),
-        span(cls := "probe-list", child.text <-- probes.signal.map(_.map(_.name.raw).mkString(", ")))
+        span(
+          cls := "probe-list",
+          child.text <--
+            probes.signal.map(_.map(probe => s"${probe.name.raw}@0x${probe.address.toHexString}").mkString(", "))
+        )
       ),
       div(
         cls := "status-line",
@@ -231,6 +241,42 @@ object ProgramPage {
                 )
               )
             case (None, _, _, _, _, _) => div(cls := "empty", "Load a program to list its instructions.")
+          },
+          child <-- result.signal.combineWith(chosen.signal, probes.signal).map {
+            case (Some(found), Some(architecture), named) if named.nonEmpty =>
+              Probes.regions(found.stream, architecture, named) match {
+                case Left(error)   => div(cls := "empty", error)
+                case Right(timing) =>
+                  div(
+                    cls := "probe-regions",
+                    Option.when(timing.counters.truncated)(
+                      div(
+                        cls := "empty",
+                        s"the replay stopped at ${timing.counters.cycles} cycles; the regions are partial"
+                      )
+                    ),
+                    timing.probeError.map(error => div(cls := "empty", error)),
+                    timing.shadowed.map { (dropped, winner) =>
+                      div(cls := "probe-shadowed", s"probe ${dropped.name.raw} shadowed by ${winner.name.raw}")
+                    },
+                    timing.regions.sortBy(region => -region.cycles).map { region =>
+                      val reasons = region.stalls.toVector
+                        .sortBy((stall, _) => stall.ordinal)
+                        .map((stall, cycles) => s"$stall $cycles")
+                        .mkString(", ")
+                      div(
+                        cls := "probe-region",
+                        s"${region.from.raw} -> ${region.to.fold("end")(_.raw)}: ${region.occurrences} x, " +
+                          s"${region.cycles} cycles, ${region.issues} issues" +
+                          (if (reasons.isEmpty) "" else s" ($reasons)")
+                      )
+                    }
+                  )
+              }
+            case (Some(_), None, named) if named.nonEmpty =>
+              div(cls := "empty", "Choose an architecture to time the probes.")
+            case (None, _, named) if named.nonEmpty => div(cls := "empty", "Run the program to time the probes.")
+            case _                                  => emptyNode
           }
         ),
         div(

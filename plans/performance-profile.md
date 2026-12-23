@@ -103,9 +103,10 @@ This runs as a replay over the recorded event stream, offline from VM execution,
 
 - **Probe points:** a named boundary before one static instruction of a kernel (`core/.../profile/Probe.scala`). A region runs from a probe to the next probe that issues on the same warp, and the tail region runs to that warp's last issue. They come from three sources:
   - **source markers**: an instruction whose text carries `gemstone_probe_<name>` (name = letters, digits, `_`, `.`, `-`). What the executed text keeps decides what can be marked. PTX renders its own statements, so `bra.uni gemstone_probe_a;` before `gemstone_probe_a:` carries the name (checked in `ptxVm`'s ProfileSuite). SASS disassembly, AMDGPU code objects and SPIR-V modules render numeric operands only (a cubin has addresses, an AMDGPU label is an offset, a SPIR-V id is a number), so their points are named on the stream by address or instruction index instead.
-  - **the explorer**, which names the instruction of the selected step by its address (`Probe.at` resolves an address to the first instruction there);
-  - **detected loops**: for each natural loop of a recorded control flow graph, a `loop<k>.header` point at the header's first instruction and a `loop<k>.latch` point (or `loop<k>.latch<j>`) at each latch's last, so the region between them is one iteration.
+  - **the explorer**, which names the instruction of the selected step by its address (`Probe.at` resolves an address to the first instruction there), keeps the boundary by address so a rerun resolves it again, clears the names when a program is loaded, and replays the recorded stream for the chosen architecture with them, showing each region's occurrences, cycles, issues and stalls (its replay stops at a cycle limit, so a long launch reports partial regions rather than stalling the page);
+  - **detected loops**: for each natural loop of a recorded control flow graph, a `loop<k>.header` point at the header's first instruction and a `loop<k>.latch` point (or `loop<k>.latch<j>`) at each latch's last, so the region between them is one iteration. Loop numbers restart per graph, so with several graphs in one stream the graph's kernel and position prefix the names (`main#0.loop0.header`).
   `benchmarks timing` adds them with `--probe name@address` (decimal or hex, repeatable), `--marker-probes` and `--loop-probes`.
+  A boundary that several sources name keeps the strongest: a user's name over a marker, and a marker over a loop. The points it shadowed are reported (`probe` lines in the timing JSON and summary), and one user name at two addresses is an error rather than a silently merged region.
 - **Statistics:** per region and per kernel:
   - instruction mix;
   - transactions and efficiency per space;
@@ -329,6 +330,7 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 - Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.
 - The memory model serves a request at a fixed tier latency plus a bandwidth-limited service time, not a queueing model of the memory system.
 - Probe regions are per warp and summed, so their cycles can exceed the launch's wall cycles; a probe crossed while its own region is open continues that region, so an instruction that lowers to several issues and a self-loop do not close empty regions onto themselves.
+- The explorer replays at most 1,000,000 cycles of a recorded stream, and reports a region set as partial when it stops there.
 
 ## Checks for every task
 

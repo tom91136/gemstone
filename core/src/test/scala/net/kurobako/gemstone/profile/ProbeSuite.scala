@@ -4,6 +4,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.flow.*
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 
@@ -49,7 +50,7 @@ class ProbeSuite extends Suite {
     record(recorder, 0x20L, 2L, "gemstone_probe_b nop;")
     assertEquals(
       Probe.marked(recorder.stream),
-      Vec(Probe.Point("a", "k", 0), Probe.Point("b", "k", 2))
+      Vec(Probe.Point("a", "k", 0, Probe.Origin.Marker), Probe.Point("b", "k", 2, Probe.Origin.Marker))
     )
   }
 
@@ -59,7 +60,10 @@ class ProbeSuite extends Suite {
     recorder.controlFlow("k", graph, Vec(0x10L, 0x18L, 0x20L, 0x28L, 0x30L))
     assertEquals(
       Probe.loops(recorder.stream),
-      Vec(Probe.Point("loop0.header", "k", 1), Probe.Point("loop0.latch", "k", 2))
+      Vec(
+        Probe.Point("loop0.header", "k", 1, Probe.Origin.Loop),
+        Probe.Point("loop0.latch", "k", 2, Probe.Origin.Loop)
+      )
     )
   }
 

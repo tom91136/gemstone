@@ -140,7 +140,9 @@ object TimingReplay {
       counters: Counters,
       instructions: Vec[InstructionStall],
       source: Architecture.Source,
-      regions: Vec[Region] = Vec.empty
+      regions: Vec[Region] = Vec.empty,
+      shadowed: Vec[(Probe.Point, Probe.Point)] = Vec.empty,
+      probeError: Option[String] = None
   ) derives CanEqual {
 
     /** The instructions ranked by stalled cycles, as a sampling profiler ranks them. */
@@ -496,7 +498,13 @@ object TimingReplay {
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
 
-    val probeAt: Map[Int, NonEmpty[String]] = probes.map(point => point.instruction -> point.name).toMap
+    val resolved                            = Probe.resolve(probes)
+    val probeAt: Map[Int, NonEmpty[String]] =
+      resolved.toOption.fold(Map.empty[Int, NonEmpty[String]])(_.points.map(point =>
+        point.instruction -> point.name
+      ).toMap)
+    val shadowed   = resolved.toOption.fold(Vec.empty[(Probe.Point, Probe.Point)])(_.shadowed)
+    val probeError = resolved.fold(error => Some(error), _ => None)
     val spanTotals = mutable.LinkedHashMap.empty[(NonEmpty[String], Option[NonEmpty[String]]), RegionTotal]
 
     val busy: mutable.Map[Int, Long]                  = mutable.Map.empty
@@ -942,6 +950,6 @@ object TimingReplay {
           Stall.values.zip(total.stalls).collect { case (stall, cycles) if cycles > 0L => stall -> cycles }.toMap
         )
       })
-    Result(Vec.from(entries), counters, instructionStalls, sources.max, regions)
+    Result(Vec.from(entries), counters, instructionStalls, sources.max, regions, shadowed, probeError)
   }
 }

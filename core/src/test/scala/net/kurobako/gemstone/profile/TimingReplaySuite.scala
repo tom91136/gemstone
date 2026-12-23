@@ -784,9 +784,12 @@ class TimingReplaySuite extends Suite {
     val probes = Vec(Probe.Point("auto", "k", 1, Probe.Origin.Loop), Probe.Point("mine", "k", 1))
     val result = replay(recorder, probes = probes)
     assertEquals(result.regions.map(region => (region.from.raw, region.to.map(_.raw))).toVector, Vector(("mine", None)))
-    assertEquals(result.shadowed.map((dropped, winner) => dropped.name.raw -> winner.name.raw).toVector, Vector(
-      "auto" -> "mine"
-    ))
+    assertEquals(
+      result.shadowed.map((dropped, winner) => dropped.name.raw -> winner.name.raw).toVector,
+      Vector(
+        "auto" -> "mine"
+      )
+    )
     assert(TimingReport.jsonLines(result).exists(_.contains("\"record\":\"probe\"")))
   }
 
