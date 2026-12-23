@@ -132,20 +132,34 @@ object TimingReplay {
     def held: Long = stalls.values.sum
   }
 
-  /** A replayed launch: its issues, its counters, the stalls of each static instruction that issued, and the weakest
-    * source among the architecture values the timeline rests on.
+  /** A replayed launch: its issues, its counters, the stalls of each static instruction that issued, the weakest
+    * source among the architecture values the timeline rests on, and the statistics of each probe region.
     */
   case class Result(
       entries: Vec[Entry],
       counters: Counters,
       instructions: Vec[InstructionStall],
-      source: Architecture.Source
+      source: Architecture.Source,
+      regions: Vec[Region] = Vec.empty
   ) derives CanEqual {
 
     /** The instructions ranked by stalled cycles, as a sampling profiler ranks them. */
     def ranked: Vec[InstructionStall] =
       Vec.from(instructions.filter(_.held > 0L).toVector.sortBy(value => (-value.held, value.instruction.text)))
   }
+
+  /** What happened between two probe points: how many times the pair occurred, the cycles their spans covered, the
+    * issues inside them and the stall cycles those issues were held for, by reason. `to` is absent for the tail region
+    * after the last probe.
+    */
+  case class Region(
+      from: NonEmpty[String],
+      to: Option[NonEmpty[String]],
+      occurrences: Long,
+      cycles: Long,
+      issues: Long,
+      stalls: Map[Stall, Long]
+  ) derives CanEqual
 
   /** Cycles the replay runs before it gives up on a stream that never unblocks. */
   val Limit: Long = 20000000L
@@ -403,7 +417,8 @@ object TimingReplay {
       architecture: Architecture,
       occupancy: Option[Occupancy] = None,
       placement: Option[PipelineSimulator.Placement] = None,
-      limit: Long = Limit
+      limit: Long = Limit,
+      probes: Vec[Probe.Point] = Vec.empty
   ): Result = {
     val collect = Collect()
     stream.foreach(collect)

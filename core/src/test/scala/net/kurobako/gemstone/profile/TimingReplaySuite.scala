@@ -2,6 +2,7 @@ package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.flow.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
@@ -59,8 +60,9 @@ class TimingReplaySuite extends Suite {
       recorder: ProfileRecorder,
       placement: Option[PipelineSimulator.Placement] = None,
       limit: Long = TimingReplay.Limit,
-      architecture: Architecture = Architecture.sm89
-  ): TimingReplay.Result = TimingReplay.replay(recorder.stream, architecture, None, placement, limit)
+      architecture: Architecture = Architecture.sm89,
+      probes: Vec[Probe.Point] = Vec.empty
+  ): TimingReplay.Result = TimingReplay.replay(recorder.stream, architecture, None, placement, limit, probes)
 
   test("a dependent chain issues after its producer's latency, and the scoreboard is the stall") {
     val recorder = ProfileRecorder()
@@ -713,6 +715,46 @@ class TimingReplaySuite extends Suite {
     val result = replay(recorder, limit = 100L)
     assert(!result.counters.truncated, s"truncated after ${result.counters.cycles} cycles")
     assertEquals(result.entries.size, 5)
+  }
+
+  test("the region between two probes reports its cycles, issues and stalls") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "gemstone_probe_a nop;")
+    issue(recorder, 0x18L, 1L, "FFMA R1, R1, R1, R1", RegisterUse(Vec.empty[String], Vec("%r1")))
+    issue(recorder, 0x20L, 2L, "FFMA R2, R1, R1, R1", RegisterUse(Vec("%r1"), Vec("%r2")))
+    issue(recorder, 0x28L, 3L, "gemstone_probe_b nop;")
+    issue(recorder, 0x30L, 4L, "FFMA R3, R3, R3, R3")
+    val result = replay(recorder, probes = Probe.marked(recorder.stream))
+    val region = result.regions.find(_.from == "a").get
+    assertEquals(region.to, Some("b": net.kurobako.gemstone.constraint.NonEmpty[String]))
+    assertEquals(region.occurrences, 1L)
+    assertEquals(region.cycles, 6L)
+    assertEquals(region.issues, 3L)
+    assertEquals(region.stalls.get(TimingReplay.Stall.Dependency), Some(3L))
+    val tail = result.regions.find(_.from == "b").get
+    assertEquals(tail.to, None)
+    assertEquals(tail.cycles, 5L)
+    assertEquals(tail.issues, 1L)
+  }
+
+  test("loop probes report one iteration per pass") {
+    val recorder = ProfileRecorder()
+    (0 until 5).foreach(index => issue(recorder, 0x10L + index * 8L, index.toLong, s"IADD3 R$index, R$index, R$index, R$index"))
+    val graph = ControlFlowGraph(
+      Vec(Some(Vec(1)), Some(Vec(2)), Some(Vec(1, 3)), Some(Vec(4)), None),
+      0
+    )
+    recorder.controlFlow("k", graph, Vec(0x10L, 0x18L, 0x20L, 0x28L, 0x30L))
+    issue(recorder, 0x18L, 10L, "IADD3 R1, R1, R1, R1")
+    issue(recorder, 0x20L, 11L, "IADD3 R2, R2, R2, R2")
+    issue(recorder, 0x18L, 12L, "IADD3 R1, R1, R1, R1")
+    issue(recorder, 0x20L, 13L, "IADD3 R2, R2, R2, R2")
+    val result = replay(recorder, probes = Probe.loops(recorder.stream))
+    val body   = result.regions.find(_.from == "loop0.header").get
+    assertEquals(body.to, Some("loop0.latch": net.kurobako.gemstone.constraint.NonEmpty[String]))
+    assertEquals(body.occurrences, 3L)
+    assertEquals(body.issues, 3L)
+    assertEquals(result.regions.find(_.from == "loop0.latch").map(_.occurrences), Some(2L))
   }
 
   test("the timing JSON is the pinned schema") {
