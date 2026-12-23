@@ -177,6 +177,25 @@ class ProfileSuite extends Suite {
     assert(stores.forall(_.text.startsWith("OpStore")), stores.headOption.map(_.text).toString)
   }
 
+  test("two probes named on the stream report the region between them") {
+    val memory = RegionMemory()
+    val in     = memory.allocate((4L * Lanes).refine[Long > 0].value)
+    val out    = memory.allocate((4L * Lanes).refine[Long > 0].value)
+    val stream = recordStream(copy(1), "copy", memory, Vec(buffer(in), buffer(out)), Group)
+    val facts  = Facts()
+    facts.instructions = stream.instructions
+    stream.foreach(facts)
+    val kernel = stream.instructions.head.kernel
+    val opened = facts.issues.map(_._2.instruction).distinct
+    val probes = Vec(Probe.Point("a", kernel, opened(1)), Probe.Point("b", kernel, opened(3)))
+    val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
+    val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
+    assertEquals(region.to.map(_.raw), Some("b"))
+    assertEquals(region.occurrences, 1L)
+    assert(region.issues >= 1L, region.toString)
+    assert(region.cycles > 0L, region.toString)
+  }
+
   test("structural instructions charge no issue") {
     val memory = RegionMemory()
     val in     = memory.allocate((4L * Lanes).refine[Long > 0].value)

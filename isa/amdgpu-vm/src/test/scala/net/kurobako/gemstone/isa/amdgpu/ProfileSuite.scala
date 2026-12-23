@@ -270,6 +270,21 @@ class ProfileSuite extends Suite {
     assertEquals(timing.counters.stalls.getOrElse(TimingReplay.Stall.AsyncWait, 0L), 0L)
   }
 
+  test("two probes named by address report the region between them") {
+    val result    = run("s_mov_b32 s4, 1\ns_mov_b32 s5, 2\ns_mov_b32 s6, 3")
+    val stream    = result.stream
+    val kernel    = stream.instructions.head.kernel
+    val addresses = stream.instructions.flatMap(_.address).map(_.raw).distinct
+    val probes =
+      Probe.at(stream, "a", kernel, addresses(0)).value ++ Probe.at(stream, "b", kernel, addresses(2)).value
+    val timing = TimingReplay.replay(stream, Architecture.gfx1030, probes = probes)
+    val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
+    assertEquals(region.to.map(_.raw), Some("b"))
+    assertEquals(region.occurrences, 1L)
+    assertEquals(region.issues, 2L)
+    assert(region.cycles > 0L, region.toString)
+  }
+
   test("an LDS store reports the offset within the workgroup's window") {
     val result = run("v_lshlrev_b32 v1, 2, v0\nds_write_b32 v1, v2 offset:16", groupSegmentSize = 512)
     assertEquals(

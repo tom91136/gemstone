@@ -213,6 +213,29 @@ class ProfileSuite extends Suite {
     assertEquals(pipes("EXIT;"), None)
   }
 
+  test("two probes named by address report the region between them") {
+    val kernel = program(89, "IADD3 R1, R1, R1, R1\nIADD3 R2, R2, R2, R2\nIADD3 R3, R3, R3, R3\nEXIT")
+    val memory = Memory()
+    val task   = KernelTask.validated(
+      kernel.name,
+      LaunchGeometry.Dimensions(32, 1, 1),
+      LaunchGeometry.Dimensions(1, 1, 1),
+      Vec[KernelTask.Argument]()
+    ).value
+    val recorder = ProfileRecorder()
+    assertEquals(memory.run(kernel.compile().value, task, TaskControl(observer = Some(recorder))), Right(()))
+    val stream    = recorder.stream
+    val addresses = stream.instructions.flatMap(_.address).map(_.raw).distinct
+    val probes =
+      Probe.at(stream, "a", kernel.name, addresses(0)).value ++ Probe.at(stream, "b", kernel.name, addresses(2)).value
+    val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
+    val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
+    assertEquals(region.to.map(_.raw), Some("b"))
+    assertEquals(region.occurrences, 1L)
+    assertEquals(region.issues, 2L)
+    assert(region.cycles > 0L, region.toString)
+  }
+
   test("each SASS instruction records its own register reads and writes") {
     val kernel = program(89, "FADD R2, R0, R1;\nFFMA R4, R2, R3, R1;\nEXIT")
     val memory = Memory()

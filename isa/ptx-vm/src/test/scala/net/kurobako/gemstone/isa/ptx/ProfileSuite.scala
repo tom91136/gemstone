@@ -533,6 +533,25 @@ class ProfileSuite extends Suite {
     assertEquals(timing.counters.timeouts, 1L)
   }
 
+  test("two marker probes report the region between them") {
+    val result = run(
+      """bra.uni gemstone_probe_a;
+        |gemstone_probe_a:
+        |add.s32 %r1, %r1, 1;
+        |bra.uni gemstone_probe_b;
+        |gemstone_probe_b:
+        |add.s32 %r2, %r2, 1;""".stripMargin
+    )
+    val probes = Probe.marked(result.stream)
+    assertEquals(probes.map(_.name.raw).toVector, Vector("a", "b"))
+    val timing = TimingReplay.replay(result.stream, Architecture.sm89, probes = probes)
+    val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
+    assertEquals(region.to.map(_.raw), Some("b"))
+    assertEquals(region.occurrences, 1L)
+    assert(region.issues >= 2L, region.toString)
+    assert(region.cycles > 0L, region.toString)
+  }
+
   test("a PTX launch reports static and dynamic shared bytes with no registers") {
     val result = run("", declarations = ".shared .align 4 .b8 smem[512];", dynamicShared = 256)
     assertEquals(result.stream.resources, Some(KernelResources(32, 32, None, 768L)))
