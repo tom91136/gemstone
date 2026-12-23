@@ -2337,6 +2337,10 @@ class VulkanRuleSuite extends Suite {
         VulkanDeviceValue("maxComputeWorkGroupSize[2]", 64L),
         VulkanDeviceValue("maxComputeWorkGroupInvocations", invocations),
         VulkanDeviceValue("maxComputeSharedMemorySize", 65536L),
+        VulkanDeviceValue("maxVertexInputAttributes", 16L),
+        VulkanDeviceValue("maxVertexOutputComponents", 64L),
+        VulkanDeviceValue("maxFragmentInputComponents", 64L),
+        VulkanDeviceValue("maxFragmentOutputAttachments", 8L),
         VulkanDeviceValue("minTexelOffset", -8L),
         VulkanDeviceValue("maxTexelOffset", 7L),
         VulkanDeviceValue("minTexelGatherOffset", -8L),
@@ -3016,6 +3020,84 @@ class VulkanRuleSuite extends Suite {
     Accepted(rule, name, source, environment, device)
 
   private val graphicsEnvironment = Validation.Environment.VulkanGraphics
+
+  private def vertexLocation(location: Int): String =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %var
+       |OpDecorate %var Location $location
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v4 = OpTypeVector %float 4
+       |%m4 = OpTypeMatrix %v4 4
+       |%ptr = OpTypePointer Input %m4
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def imageWrite(texel: String): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%uint = OpTypeInt 32 0
+       |%v2u = OpTypeVector %uint 2
+       |%v2f = OpTypeVector %float 2
+       |%v4f = OpTypeVector %float 4
+       |%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f
+       |%ptr = OpTypePointer UniformConstant %img
+       |%var = OpVariable %ptr UniformConstant
+       |%u0 = OpConstant %uint 0
+       |%f0 = OpConstant %float 0
+       |%coord = OpConstantComposite %v2u %u0 %u0
+       |%texel2 = OpConstantComposite %v2f %f0 %f0
+       |%texel4 = OpConstantComposite %v4f %f0 %f0 %f0 %f0
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%image = OpLoad %img %var
+       |OpImageWrite %image %coord $texel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def longVectorPointer(storageClass: String): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v8 = OpTypeVector %float 8
+       |%ptr = OpTypePointer $storageClass %v8
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def storageBuffer(model: String, nonWritable: Boolean): String =
+    s"""$vulkan
+       |OpEntryPoint $model %main "main" %var
+       |${if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else ""}
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |${if (nonWritable) "OpDecorate %var NonWritable" else ""}
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%ptr = OpTypePointer StorageBuffer %block
+       |%var = OpVariable %ptr StorageBuffer
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
 
   private val brokenCases: Vector[Broken] = Vector(
     Broken(
@@ -4163,6 +4245,18 @@ class VulkanRuleSuite extends Suite {
       Vector("VUID-RuntimeSpirv-OpImageSample-06436"),
       Validation.Environment.VulkanCompute,
       Some(vulkanDevice())
+    ),
+    Broken(
+      "an Input pointer to an eight-component vector breaks 12297",
+      longVectorPointer("Input"),
+      Vector("VUID-RuntimeSpirv-Type-12297"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpImageWrite texel with fewer components than the image format breaks 07112",
+      imageWrite("%texel2"),
+      Vector("VUID-RuntimeSpirv-OpImageWrite-07112"),
+      Validation.Environment.VulkanCompute
     )
   )
 
@@ -4876,6 +4970,16 @@ class VulkanRuleSuite extends Suite {
       "a sample offset within the device range is accepted",
       imageOffset(gather = false, 0, 0),
       device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-Type-12297",
+      "a Function pointer to an eight-component vector is accepted",
+      longVectorPointer("Function")
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-OpImageWrite-07112",
+      "an OpImageWrite texel with as many components as the image format is accepted",
+      imageWrite("%texel4")
     )
   )
 
@@ -5114,6 +5218,27 @@ class VulkanRuleSuite extends Suite {
       bitCount64,
       Vector("VUID-RuntimeSpirv-None-10824"),
       Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a vertex input matrix past maxVertexInputAttributes breaks 06272",
+      vertexLocation(14),
+      Vector("VUID-RuntimeSpirv-Location-06272"),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a fragment storage buffer that is not NonWritable breaks 06340",
+      storageBuffer("Fragment", nonWritable = false),
+      Vector("VUID-RuntimeSpirv-NonWritable-06340"),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a vertex storage buffer that is not NonWritable breaks 06341",
+      storageBuffer("Vertex", nonWritable = false),
+      Vector("VUID-RuntimeSpirv-NonWritable-06341"),
+      graphicsEnvironment,
       Some(vulkanDevice())
     )
   )
@@ -5419,6 +5544,27 @@ class VulkanRuleSuite extends Suite {
       "a 64-bit bit count with maintenance9 is accepted",
       bitCount64,
       device = Some(vulkanDevice(features = deviceFeatures :+ "maintenance9"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-Location-06272",
+      "a vertex input matrix within maxVertexInputAttributes is accepted",
+      vertexLocation(12),
+      graphicsEnvironment,
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-NonWritable-06340",
+      "a fragment storage buffer with fragmentStoresAndAtomics is accepted",
+      storageBuffer("Fragment", nonWritable = false),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "fragmentStoresAndAtomics"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-NonWritable-06341",
+      "a vertex storage buffer with vertexPipelineStoresAndAtomics is accepted",
+      storageBuffer("Vertex", nonWritable = false),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "vertexPipelineStoresAndAtomics"))
     )
   )
 
@@ -5583,8 +5729,8 @@ class VulkanRuleSuite extends Suite {
         |%in = OpVariable %ptr Input""".stripMargin
     )
     assertEquals(violations(array31, graphicsEnvironment), Vector.empty)
-    assertEquals(violations(vector31, graphicsEnvironment), Vector.empty)
-    assertEquals(violations(vector30, graphicsEnvironment), Vector.empty)
+    assertEquals(violations(vector31, graphicsEnvironment), Vector("VUID-RuntimeSpirv-Type-12297"))
+    assertEquals(violations(vector30, graphicsEnvironment), Vector("VUID-RuntimeSpirv-Type-12297"))
   }
 
   test("deeply shared empty or overflowing interface types do not make the location check visit every path") {
