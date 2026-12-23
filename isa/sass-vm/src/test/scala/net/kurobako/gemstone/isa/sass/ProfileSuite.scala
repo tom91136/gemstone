@@ -229,6 +229,11 @@ class ProfileSuite extends Suite {
     val probes =
       Probe.at(stream, "a", kernel.name, addresses(0)).value ++ Probe.at(stream, "b", kernel.name, addresses(2)).value
     val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
+    val seen   = Collector()
+    stream.foreach(seen)
+    println(s"PROBE-DEBUG regions=${timing.regions.mkString(" ")} issues=${
+      seen.issues.map(issue => s"${issue.unit.raw}:${issue.instruction} lanes=${issue.lanes.size}/${issue.subgroupSize.raw}").mkString(" ")
+    } texts=${stream.instructions.map(instruction => s"${instruction.address.map(_.raw)}:${instruction.text}").mkString(" | ")}")
     val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
     assertEquals(region.to.map(_.raw), Some("b"))
     assertEquals(region.occurrences, 1L)
