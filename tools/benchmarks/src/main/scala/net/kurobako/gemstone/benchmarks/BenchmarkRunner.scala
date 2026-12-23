@@ -49,7 +49,10 @@ object BenchmarkRunner {
       architecture: Architecture,
       stream: Option[Path],
       replay: Option[Path],
-      json: Option[Path]
+      json: Option[Path],
+      probes: Vec[String],
+      markers: Boolean,
+      loops: Boolean
   )
 
   case class ImageOptions(
@@ -131,9 +134,14 @@ object BenchmarkRunner {
           help = "Read a profile stream instead of running the case"
         ).map(Path.of(_)).orNone,
         Opts.option[String]("json", help = "Write the timing as JSON lines to this file").map(Path.of(_)).orNone,
+        Opts.options[String]("probe", help = "Name a probe point as name@address, in decimal or hex (repeatable)")
+          .orEmpty.map(_.toVector),
+        Opts.flag("marker-probes", help = "Add a probe point at every source marker in the stream").orFalse,
+        Opts.flag("loop-probes", help = "Add a probe point at every detected loop header and latch").orFalse,
         Opts.arguments[String]("case-argument").orEmpty
-      ).tupled.mapValidated { (name, architecture, stream, replay, json, arguments) =>
-        selectTiming(name, architecture, stream, replay, json, arguments.toVector).toValidatedNel
+      ).tupled.mapValidated { (name, architecture, stream, replay, json, probes, markers, loops, arguments) =>
+        selectTiming(name, architecture, stream, replay, json, probes, markers, loops, arguments.toVector)
+          .toValidatedNel
       })
     )
   )
@@ -190,11 +198,26 @@ object BenchmarkRunner {
             sys.exit(1)
           case Right(recorded) =>
             persist(options.stream, recorded)
-            val result = TimingReplay.replay(recorded, options.architecture)
-            Console.out.println(TimingReport.summary(result, Top))
-            options.json.foreach(path =>
-              Files.writeString(path, TimingReport.jsonLines(result).map(_ + "\n").mkString)
-            )
+            val named = options.probes.foldLeft[Either[String, Vec[Probe.Point]]](Right(Vec.empty)) {
+              (found, spec) =>
+                found.flatMap(points =>
+                  Probe.parse(spec).flatMap((name, address) => Probe.at(recorded, name, address)).map(points ++ _)
+                )
+            }
+            named match {
+              case Left(error) =>
+                Console.err.println(error)
+                sys.exit(1)
+              case Right(points) =>
+                val probes = points ++
+                  (if (options.markers) Probe.marked(recorded) else Vec.empty[Probe.Point]) ++
+                  (if (options.loops) Probe.loops(recorded) else Vec.empty[Probe.Point])
+                val result = TimingReplay.replay(recorded, options.architecture, probes = probes)
+                Console.out.println(TimingReport.summary(result, Top))
+                options.json.foreach(path =>
+                  Files.writeString(path, TimingReport.jsonLines(result).map(_ + "\n").mkString)
+                )
+            }
         }
       case Right(Action.AnalyseImage(options)) =>
         KernelAnalysis.run(options.architecture, options.image, options.kernel, options.block, options.json) match {
@@ -304,10 +327,13 @@ object BenchmarkRunner {
       stream: Option[Path],
       replay: Option[Path],
       json: Option[Path],
+      probes: Vector[String],
+      markers: Boolean,
+      loops: Boolean,
       arguments: Vector[String]
   ): Either[String, Action] =
     selectCase(name, architecture, stream, replay, arguments).map { (resolved, benchmark) =>
-      Action.Timing(TimingOptions(resolved, stream, replay, json), benchmark)
+      Action.Timing(TimingOptions(resolved, stream, replay, json, Vec.from(probes), markers, loops), benchmark)
     }
 
   private[benchmarks] def architectureFor(

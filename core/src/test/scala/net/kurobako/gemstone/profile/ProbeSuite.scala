@@ -71,7 +71,17 @@ class ProbeSuite extends Suite {
     record(recorder, 0x18L, 1L, "nop;")
     record(recorder, 0x18L, 2L, "nop;")
     assertEquals(Probe.at(recorder.stream, "a", "k", 0x18L), Right(Vec(Probe.Point("a", "k", 1))))
+    assertEquals(Probe.at(recorder.stream, "a", 0x18L), Right(Vec(Probe.Point("a", "k", 1))))
     assert(Probe.at(recorder.stream, "a", "k", 0x99L).isLeft)
     assert(Probe.at(recorder.stream, "a", "other", 0x18L).isLeft)
+  }
+
+  test("a probe spec is a name and a decimal or hexadecimal address") {
+    def shown(spec: String): Either[String, (String, Long)] = Probe.parse(spec).map((name, address) => (name: String) -> address)
+    assertEquals(shown("region_a@0x18"), Right(("region_a", 0x18L)))
+    assertEquals(shown("b@24"), Right(("b", 24L)))
+    assert(shown("@24").isLeft)
+    assert(shown("a@").isLeft)
+    assert(shown("a@zz").isLeft)
   }
 }

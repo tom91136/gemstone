@@ -74,12 +74,42 @@ object Probe {
       name: NonEmpty[String],
       kernel: NonEmpty[String],
       address: Long
+  ): Either[String, Vec[Point]] = locate(stream, name, address, Some(kernel))
+
+  /** The probe point named `name` at the first instruction whose recorded address is `address`, whichever kernel the
+    * stream launched first.
+    */
+  def at(stream: ProfileStream, name: NonEmpty[String], address: Long): Either[String, Vec[Point]] =
+    locate(stream, name, address, None)
+
+  private def locate(
+      stream: ProfileStream,
+      name: NonEmpty[String],
+      address: Long,
+      kernel: Option[NonEmpty[String]]
   ): Either[String, Vec[Point]] =
     stream.instructions.zipWithIndex.collectFirst {
-      case (instruction, index) if instruction.kernel == kernel && instruction.address.exists(_.raw == address) =>
-        Point(name, kernel, index)
+      case (instruction, index)
+          if instruction.address.exists(_.raw == address) && kernel.forall(_ == instruction.kernel) =>
+        Point(name, instruction.kernel, index)
     } match {
       case Some(point) => Right(Vec(point))
-      case None        => Left(s"no instruction of ${kernel.raw} at 0x${address.toHexString}")
+      case None        => Left(s"no instruction at 0x${address.toHexString}${kernel.fold("")(name => s" of ${name.raw}")}")
     }
+
+  /** A probe named by a command line: `name@address`, the address in decimal or hexadecimal. */
+  def parse(spec: String): Either[String, (NonEmpty[String], Long)] = {
+    val at = spec.lastIndexOf('@')
+    if (at <= 0 || at == spec.length - 1) Left(s"a probe is name@address: $spec")
+    else
+      spec.substring(0, at).refine[NonEmpty[String]].left.map(_ => s"a probe needs a name: $spec").flatMap { name =>
+        val digits = spec.substring(at + 1)
+        val address =
+          if (digits.startsWith("0x") || digits.startsWith("0X"))
+            try Right(java.lang.Long.parseUnsignedLong(digits.substring(2), 16))
+            catch { case _: NumberFormatException => Left(s"not an address: $digits") }
+          else digits.toLongOption.toRight(s"not an address: $digits")
+        address.map(name -> _)
+      }
+  }
 }
