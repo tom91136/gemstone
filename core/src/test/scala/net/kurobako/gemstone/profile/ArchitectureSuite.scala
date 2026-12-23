@@ -548,8 +548,8 @@ class ArchitectureSuite extends Suite {
     )
   }
 
-  test("kepler issue count is an estimate") {
-    assertEquals(Architecture.sm37.throughput.issues.source.kind, "estimate")
+  test("kepler issue count is documented") {
+    assertEquals(Architecture.sm37.throughput.issues.source.kind, "documented")
   }
 
   test("maxwell and pascal register partitions hold 16384 registers") {

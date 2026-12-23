@@ -188,8 +188,8 @@ object Architecture {
     "CUDA C++ Programming Guide 13, shared memory: 32 banks of 4 bytes, unchanged from Maxwell to Blackwell"
   )
   private val keplerSectors = Source.Estimate(
-    "32-byte L2 line of K80 in the same table; its 128-byte L1 load granularity is not used, so global loads are " +
-      "assumed to bypass L1"
+    "32-byte L2 line of K80 in the same table; the Kepler tuning guide caches global loads in L2 only by default, " +
+      "so the 128-byte L1 load granularity is not used"
   )
   private val keplerBanks = Source.Documented(
     "CUDA C++ Programming Guide 11.8, appendix K.3.3 shared memory: 32 banks, with two addressing modes"
@@ -335,8 +335,9 @@ object Architecture {
     rates(
       Sourced(
         8.0,
-        Source.Estimate(
-          "four warp schedulers with two dispatch units each on the Kepler SMX; no fetched source gives the issue count"
+        Source.Documented(
+          "NVIDIA Kepler GK110/210 architecture whitepaper v1.1: four warp schedulers and eight instruction " +
+            "dispatch units per SMX"
         )
       ),
       fma = table3("3.5 and 3.7")(192),
@@ -885,9 +886,9 @@ object Architecture {
     )
   }
 
-  private val consumerBlackwellTensor = Source.Estimate(
-    "dense FP16 tensor peak of the RTX 5090 (419 TFLOPS, FP16 accumulate, recalled and not checked) over 170 SMs " +
-      "at 2.41 GHz, about 512 multiply-accumulates per SM per cycle"
+  private val consumerBlackwellTensor = Source.Documented(
+    "NVIDIA RTX Blackwell GPU Architecture whitepaper v1.1, Table 4: RTX 5080 peak FP16 tensor 225.1 TFLOPS with " +
+      "FP16 accumulate over 84 SMs at 2617 MHz, 512 multiply-accumulates per SM per cycle"
   )
 
   private val consumerBlackwellLatency = {
