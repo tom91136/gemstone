@@ -377,6 +377,7 @@ private object ScalarControl {
       case Instruction.CallRelative(link, displacement)        => Some(call(Render, machine)(link, displacement))
       case Instruction.SGetPc(link, _)                         => Some(getPc(Render, machine)(link))
       case Instruction.SSetPc(target)                          => Some(setPc(machine)(target))
+      case Instruction.AddPc(source, size)                      => Some(addPc(Render, machine)(source, size))
       case Instruction.SSwapPc(link, target)                   => Some(swapPc(Render, machine)(link, target))
       case Instruction.ForkRelative(mask, displacement)        => Some(fork(machine)(mask, displacement))
       case Instruction.ForkIndirect(mask, target)              => Some(forkIndirect(machine)(mask, target))
