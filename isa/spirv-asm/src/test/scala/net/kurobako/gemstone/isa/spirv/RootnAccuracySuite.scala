@@ -78,10 +78,7 @@ class RootnAccuracySuite extends Suite {
   }
 
   private def check(format: String, values: Seq[Double], tolerance: Double)(error: (Double, Int) => Double): Unit = {
-    val worst = Degrees.map(n => n -> values.map(x => error(x, n) -> x).maxBy(_._1))
-    worst.foreach { case (n, (ulp, x)) =>
-      println(f"rootn $format n=$n%d max=$ulp%.3f ulp at ${java.lang.Double.toHexString(x)}")
-    }
+    val worst  = Degrees.map(n => n -> values.map(x => error(x, n) -> x).maxBy(_._1))
     val beyond = worst.collect { case (n, (ulp, x)) if !(ulp <= tolerance) => f"n=$n%d $ulp%.1f ulp at $x%s" }
     assert(beyond.isEmpty, s"$format beyond $tolerance ulp: ${beyond.mkString(", ")}")
   }

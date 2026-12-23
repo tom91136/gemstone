@@ -106,7 +106,6 @@ object DoubleMath {
       val estimate = Math.pow(value, exponent)
       if (estimate == 0.0 || !estimate.isFinite) estimate
       else {
-        // rounding 1/n alone costs tens of ulp far from one, so add its error back to first order
         val error = IEEE754.fma(-exponent, n.toDouble, 1.0) / n.toDouble
         estimate + estimate * error * Math.log(value)
       }
