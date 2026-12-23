@@ -169,6 +169,11 @@ object PipelineSimulator {
 
   private case class Claim(resource: ProfileReport.Binding, cycles: Long, sources: Vec[Architecture.Source])
 
+  /** Which ops an attempt may serve: those that need no queued pipe, those waiting on one, or either. */
+  private enum Phase derives CanEqual {
+    case Free, Queued, Any
+  }
+
   // stalls leave small bubbles in a resource that still bounds the block
   private val Saturated = 0.9
 
@@ -319,8 +324,7 @@ object PipelineSimulator {
     val fair   = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
     val served = Array.fill(count)(false)
 
-    // 0: only ops that need no queued pipe, 1: only ops that wait on one, -1: either
-    def attempt(index: Int, t: Long, used: Int, phase: Int, mark: Boolean): Int = {
+    def attempt(index: Int, t: Long, used: Int, phase: Phase): Int = {
       val warp = warps(index)
       if (!warp.done) {
         stream.op(warp.position) match {
@@ -341,8 +345,13 @@ object PipelineSimulator {
               (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
             val demands = claims(op)
             val waits   = demands.exists(demand => depth(demand.resource) > 0)
-            val free    = demands.forall(accepts(_, t))
-            if ((phase < 0 || (phase == 1) == waits) && !held && ready && free && used + cost <= slots) {
+            val serves  = phase match {
+              case Phase.Free   => !waits
+              case Phase.Queued => waits
+              case Phase.Any    => true
+            }
+            val free = demands.forall(accepts(_, t))
+            if (serves && !held && ready && free && used + cost <= slots) {
               val starts =
                 demands.map(demand => demand.resource -> math.max(t, busyUntil.getOrElse(demand.resource, 0L)))
               val begin = op.pipe.flatMap(pipe =>
@@ -440,14 +449,12 @@ object PipelineSimulator {
               issuedSlots += cost
               cost
             } else {
-              if (mark) {
-                val reason =
-                  if (held) Stall.Scheduled
-                  else if (!ready) Stall.Dependency
-                  else if (!free) Stall.PipeBusy
-                  else Stall.IssueSlot
-                warp.stalls = warp.stalls.updated(reason, warp.stalls.getOrElse(reason, 0L) + 1L)
-              }
+              val reason =
+                if (held) Stall.Scheduled
+                else if (!ready) Stall.Dependency
+                else if (!free) Stall.PipeBusy
+                else Stall.IssueSlot
+              warp.stalls = warp.stalls.updated(reason, warp.stalls.getOrElse(reason, 0L) + 1L)
               0
             }
         }
@@ -463,11 +470,10 @@ object PipelineSimulator {
         at += 1
       }
       if (fair) {
-        // Ops that need no queued pipe take turns on the issue port.
         at = 0
         while (at < count && used < slots) {
           val index = (start + at) % count
-          val cost  = attempt(index, t, used, 0, mark = true)
+          val cost  = attempt(index, t, used, Phase.Free)
           if (cost > 0) {
             used += cost
             next = (index + 1) % count
@@ -475,11 +481,10 @@ object PipelineSimulator {
           }
           at += 1
         }
-        // Ops waiting on a queued pipe are served oldest first.
         at = 0
         while (at < count) {
           if (!served(at)) {
-            val cost = attempt(at, t, used, 1, mark = true)
+            val cost = attempt(at, t, used, Phase.Queued)
             if (cost > 0) used += cost
           }
           at += 1
@@ -489,7 +494,7 @@ object PipelineSimulator {
         val anchor = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
         while (at < count) {
           val index = (anchor + at) % count
-          val cost  = attempt(index, t, used, -1, mark = true)
+          val cost  = attempt(index, t, used, Phase.Any)
           if (cost > 0) {
             used += cost
             next = (index + 1) % count
