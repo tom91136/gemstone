@@ -325,8 +325,7 @@ TEST_CASE("HIP device writes report out of memory when the server is out of reso
   void *device = nullptr;
   REQUIRE((hipMalloc(&device, 64) == hipSuccess));
   std::vector<uint8_t> host(64, 0xaa);
-  fixture.rejectNext(gemstone::execution::operation::WriteAllocationRectangle,
-                     gemstone::execution::FailureKind::OutOfResources);
+  fixture.rejectNext(gemstone::execution::operation::WriteAllocationRectangle, gemstone::execution::FailureKind::OutOfResources);
   CHECK((hipMemcpy(device, host.data(), host.size(), hipMemcpyHostToDevice) == hipErrorOutOfMemory));
   CHECK((hipGetLastError() == hipErrorOutOfMemory));
   REQUIRE((hipFree(device) == hipSuccess));
