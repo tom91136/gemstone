@@ -4,9 +4,11 @@
 # kind order: 32 independent v_mul_f64 per wave with no clock read inside the burst, one
 #   s_memtime (with wait) after the last op; ops is 32 and end is that stamp. delay
 #   staggers the warps by a dependent v_fma_f32 chain of delay * (2 - waveid) iterations.
-# kind share: a loop of 16 independent v_mul_f64 plus one clock check, run until a shared
-#   deadline window cycles after the block's first clock read; ops is how many each wave
-#   issued and end is its clock after the loop.
+# kind share: a loop of 11 independent v_mul_f64 plus one clock check, run until a shared
+#   deadline window cycles after the block's first clock read; ops is the probe's raw
+#   counter, which adds 16 per iteration of 11 FP64 ops (multiply by 11/16 for real
+#   ops) and end is its clock after the loop. 1616 counted ops in 20000 cycles is
+#   18.0 cycles per FP64 op, consistent with the model's 16, not 12.3.
 # kind single: the same share loop with one wave per SIMD.
 kind	delay	window	simd	waveid	ops	end
 order	0	0	0	0	32	364272
