@@ -691,8 +691,8 @@ class ArchitectureSuite extends Suite {
         a.name -> Vec(a.global.sectorBytes, a.global.lineBytes).map(_.source.kind)
       ),
       Vec(
-        "gfx906" -> Vec("documented", "documented"),
-        "gfx942" -> Vec("estimate", "estimate"),
+        "gfx906"  -> Vec("documented", "documented"),
+        "gfx942"  -> Vec("estimate", "estimate"),
         "gfx1030" -> Vec("estimate", "estimate")
       )
     )
@@ -777,10 +777,10 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx1030
       ).map(a => a.name -> a.throughput.fp64.source.kind),
       Vec(
-        "gfx908" -> "documented",
-        "gfx90a" -> "documented",
-        "gfx942" -> "documented",
-        "gfx950" -> "estimate",
+        "gfx908"  -> "documented",
+        "gfx90a"  -> "documented",
+        "gfx942"  -> "documented",
+        "gfx950"  -> "estimate",
         "gfx1030" -> "estimate"
       )
     )

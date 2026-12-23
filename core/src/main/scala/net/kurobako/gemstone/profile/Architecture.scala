@@ -1003,7 +1003,7 @@ object Architecture {
       "cycle, so one per SIMD32 across the four SIMD32s of a WGP"
   )
   private val rdnaWhitepaper = "AMD RDNA architecture whitepaper, 2019"
-  private val rdnaSimdRate = Source.Documented(
+  private val rdnaSimdRate   = Source.Documented(
     s"$rdnaWhitepaper: four SIMD32s per dual compute unit, each a 32-lane vector ALU, 256 FLOPs per cycle"
   )
   private val rdnaIssue = Source.Documented(
@@ -1012,12 +1012,12 @@ object Architecture {
   private val rdnaMufu = Source.Documented(
     s"$rdnaWhitepaper: 8-lane transcendental unit per SIMD32, a wavefront in four clock cycles"
   )
-  private val gcnWhitepaper  = "AMD Graphics Core Next architecture whitepaper, 2012"
-  private val gcnIsa         = "AMD Graphics Core Next 3 Instruction Set Architecture reference guide, 2016"
-  private val siIsa          = "AMD Southern Islands Series Instruction Set Architecture, 2012"
-  private val gcn3Lds        = Source.Documented(s"$gcnIsa, lines 920-924: 32 banks of 4 bytes")
-  private val gcn3Lines      = Source.Documented(s"$gcnIsa, lines 3645-3646: 64-byte L1 cache lines")
-  private val siLds          = Source.Documented(
+  private val gcnWhitepaper = "AMD Graphics Core Next architecture whitepaper, 2012"
+  private val gcnIsa        = "AMD Graphics Core Next 3 Instruction Set Architecture reference guide, 2016"
+  private val siIsa         = "AMD Southern Islands Series Instruction Set Architecture, 2012"
+  private val gcn3Lds       = Source.Documented(s"$gcnIsa, lines 920-924: 32 banks of 4 bytes")
+  private val gcn3Lines     = Source.Documented(s"$gcnIsa, lines 3645-3646: 64-byte L1 cache lines")
+  private val siLds         = Source.Documented(
     s"$siIsa, section 9.3: 32 banks of 4-byte dwords, each bank 1R/1W per clock"
   )
   private val gcnFmaRate = Source.Documented(
@@ -1026,8 +1026,8 @@ object Architecture {
   private val gcnAluRate = Source.Documented(
     s"$gcnWhitepaper, compute unit: four SIMD16s, one operation per work item per clock"
   )
-  private val volcanicLds    = amdgpuTd("FeatureAddressableLocalMemorySize65536 in FeatureVolcanicIslands, line 1501")
-  private val rdna2Timing    = Source.Probed(
+  private val volcanicLds = amdgpuTd("FeatureAddressableLocalMemorySize65536 in FeatureVolcanicIslands, line 1501")
+  private val rdna2Timing = Source.Probed(
     "profile_timing.hip, s_memtime around dependent chains on one wave32 (Nextcloud probe kit)",
     "Ryzen 9 9950X3D integrated GPU, gfx1036, run as gfx1030",
     "amdgpu, ROCm 7.1.1 runtime",
