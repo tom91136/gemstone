@@ -12,7 +12,7 @@ struct CaseInvocation {
   std::string elementCount;
 };
 
-inline bool acceptsElementCount(std::string_view category) { return category != "bruteforce"; }
+inline bool acceptsElementCount(std::string_view category) { return category != "bruteforce" && category != "conversions"; }
 
 inline std::vector<std::string> caseArguments(std::string_view category, const CaseInvocation &invocation) {
   std::vector<std::string> arguments{invocation.name};
