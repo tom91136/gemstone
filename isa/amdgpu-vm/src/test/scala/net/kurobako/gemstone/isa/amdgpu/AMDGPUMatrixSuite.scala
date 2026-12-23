@@ -640,6 +640,147 @@ class AMDGPUMatrixSuite extends Suite {
     )
   }
 
+  /** Per-lane dwords of a `rows` x `depth` A or B operand of `width`-bit elements in CDNA5's block-scale layout (ISA
+    * Reference Guide 7.12.6.1): a 16-row half of K per lane, the lane group taking the other half of each 8 elements.
+    */
+  private def sharedOperand(rows: Int, depth: Int, width: Int, value: (Int, Int) => Long): Array[Array[Long]] = {
+    val half     = depth / 2
+    val perDword = 32 / width
+    val mask     = (1L << width) - 1
+    val dwords   = rows * depth * width / 1024
+    val byLane = Array.tabulate(32) { lane =>
+      val registers = Array.fill(dwords)(0L)
+      for (row <- 0 until rows; at <- 0 until half) {
+        val item = row / 16 * half + at
+        val d    = at / perDword
+        val k =
+          if (width == 6) item % 32 + 32 * (lane / 16) + 64 * (item / 32)
+          else if (width == 8) 4 * (d % 4 + 8 * (d / 4) + 4 * (lane / 16)) + at % perDword
+          else 8 * (d % 4 + 8 * (d / 4) + 4 * (lane / 16)) + at % perDword
+        val bit = item * width
+        registers(bit / 32) |= (value(row, k) & mask) << (bit % 32)
+      }
+      registers
+    }
+    Array.tabulate(dwords)(register => Array.tabulate(32)(lane => byLane(lane)(register)))
+  }
+
+  /** Per-lane dwords of an `m` x `n` C or D operand of `width`-bit elements in CDNA5's layout: lane
+    * `column + 16 * (row / 8 % 2)` holds row `row % 8 + 8 * (row / 16)` at item `row % 8 + 8 * (row / 16)`.
+    */
+  private def outputOperand(m: Int, n: Int, width: Int, value: (Int, Int) => Long): Array[Array[Long]] = {
+    val items  = m * n / 32
+    val mask   = (1L << width) - 1
+    val dwords = m * n * width / 1024
+    val byLane = Array.tabulate(32) { lane =>
+      val registers = Array.fill(dwords)(0L)
+      for (item <- 0 until items) {
+        val row = item % 8 + 8 * (lane / 16) + 16 * (item / 8)
+        val bit = item * width
+        registers(bit / 32) |= (value(row, lane % 16) & mask) << (bit % 32)
+      }
+      registers
+    }
+    Array.tabulate(dwords)(register => Array.tabulate(32)(lane => byLane(lane)(register)))
+  }
+
+  /** The `m` x `n` elements of `width` bits `vectors` holds from register `base` in CDNA5's C/D layout. */
+  private def readOutput(m: Int, n: Int, width: Int, vectors: Array[Array[Long]], base: Int): Vec[Vec[Long]] =
+    Vec.tabulate(m) { row =>
+      Vec.tabulate(n) { column =>
+        val lane = column + 16 * (row / 8 % 2)
+        val item = row % 8 + 8 * (row / 16)
+        val bit  = item * width
+        (vectors(base + bit / 32)(lane) >>> (bit % 32)) & ((1L << width) - 1)
+      }
+    }
+
+  test("gfx1250 block-scaled WMMA scales each block of K by the selected lane half's byte") {
+    def check(
+        text: String,
+        m: Int,
+        n: Int,
+        a: Array[Array[Long]],
+        b: Array[Array[Long]],
+        c: Array[Array[Long]],
+        scales: Seq[(Int, Array[Long])],
+        base: Int,
+        expected: (Int, Int) => Long
+    ): Unit = {
+      val seeds =
+        a.indices.map(index => ('v', 2 + index) -> a(index)) ++
+          b.indices.map(index => ('v', 18 + index) -> b(index)) ++
+          c.indices.map(index => ('v', 34 + index) -> c(index)) ++
+          scales.map((register, values) => ('v', register) -> values)
+      val vectors = run("gfx1250", text, 32, seeds.toMap)
+      val actual = readOutput(m, n, 32, vectors, base).map(_.map(bits =>
+        java.lang.Float.intBitsToFloat(bits.toInt).toLong
+      ))
+      assertEquals(actual, Vec.tabulate(m)(row => Vec.tabulate(n)(column => expected(row, column))), clues(text))
+    }
+    val ones = sharedOperand(16, 128, 8, (_, _) => encode(MatrixFormat.FP8, 1.0))
+    val zero = outputOperand(16, 16, 32, (_, _) => 0L)
+    // 32 values per scale: byte j of lane r scales K = 32j..32j+31, so each output sums 32 * 2^(r%3) * 2^(c%3) per block
+    check(
+      "v_wmma_scale_f32_16x16x128_f8f6f4 v[48:55], v[2:17], v[18:33], v[34:41], v42, v44",
+      16,
+      16,
+      ones,
+      ones,
+      zero,
+      Seq(
+        42 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))),
+        44 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte))))
+      ),
+      48,
+      (row, column) => 128L * (1L << (row % 3 + column % 3))
+    )
+    // 16 values per scale: eight blocks over two scale dwords, and SCALE_OPSEL picks the upper lane half
+    check(
+      "v_wmma_scale16_f32_16x16x128_f8f6f4 v[48:55], v[2:17], v[18:33], v[34:41], v[42:43], v[44:45] matrix_a_scale:MATRIX_SCALE_ROW1",
+      16,
+      16,
+      ones,
+      ones,
+      zero,
+      Seq(
+        42 -> Array.tabulate(32)(lane => if (lane >= 16) 0x8281807fL else 0L),
+        43 -> Array.tabulate(32)(lane => if (lane >= 16) 0x86858483L else 0L),
+        44 -> Array.fill(32)(0x7f7f7f7fL),
+        45 -> Array.fill(32)(0x7f7f7f7fL)
+      ),
+      48,
+      (_, _) => 16L * 255L
+    )
+    // the 32-row F4 form puts rows 16-31 in the upper lane half of the scale VGPR too
+    check(
+      "v_wmma_scale_f32_32x16x128_f4 v[48:63], v[2:17], v[18:25], v[26:41], v42, v44",
+      32,
+      16,
+      sharedOperand(32, 128, 4, (_, _) => encode(MatrixFormat.FP4, 1.0)),
+      sharedOperand(16, 128, 4, (_, _) => encode(MatrixFormat.FP4, 1.0)),
+      outputOperand(32, 16, 32, (_, _) => 0L),
+      Seq(
+        42 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte)))),
+        44 -> Array.tabulate(32)(lane => (0 until 4).foldLeft(0L)((word, byte) => word | ((127 + lane % 3).toLong << (8 * byte))))
+      ),
+      48,
+      (row, column) => 128L * (1L << (row % 3 + column % 3))
+    )
+    // E4M3 scales: 0x38 is 2^0, one for every block
+    check(
+      "v_wmma_scale_f32_32x16x128_f4 v[48:63], v[2:17], v[18:25], v[26:41], v42, v44 matrix_a_scale_fmt:E4M3 matrix_b_scale_fmt:E4M3",
+      32,
+      16,
+      sharedOperand(32, 128, 4, (_, _) => encode(MatrixFormat.FP4, 1.0)),
+      sharedOperand(16, 128, 4, (_, _) => encode(MatrixFormat.FP4, 1.0)),
+      outputOperand(32, 16, 32, (_, _) => 0L),
+      Seq(42 -> Array.fill(32)(0x38383838L), 44 -> Array.fill(32)(0x38383838L)),
+      48,
+      (_, _) => 128L
+    )
+  }
+
   test("element arithmetic: products join a binary32 sum one rounding at a time, in K order") {
     // 1 + 2^-24 is a tie, which rounds to 1 each time, where the exact sum 1 + 2^-23 is representable
     val half = fromRaw[Float32](java.lang.Float.floatToRawIntBits(math.scalb(1.0f, -12)) & 0xffffffffL)
