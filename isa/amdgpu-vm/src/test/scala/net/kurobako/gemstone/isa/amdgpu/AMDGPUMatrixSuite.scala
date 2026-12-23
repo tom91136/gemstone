@@ -307,7 +307,7 @@ class AMDGPUMatrixSuite extends Suite {
     val integral = matrix.c == MatrixFormat.BF16
     val a        = Array.ofDim[Long](matrix.aRegisters, waveSize)
     val b        = Array.ofDim[Long](matrix.bRegisters, waveSize)
-    val c        = Array.ofDim[Long](matrix.outputRegisters, waveSize)
+    val c        = Array.ofDim[Long](matrix.addendRegisters, waveSize)
     val index    = Array.ofDim[Long](math.max(1, matrix.aItems / 16), waveSize)
     val scale    = Array.ofDim[Long](2, waveSize)
     for (lane <- 0 until waveSize) {
@@ -320,7 +320,7 @@ class AMDGPUMatrixSuite extends Suite {
       (0 until matrix.outputItems).foreach { item =>
         val value =
           if (clamp) 2147483600.0 + random.nextInt(32) else (random.nextInt(17) - 8).toDouble
-        place(c, lane, matrix.outputBit(item) + (if (high) 16 else 0), matrix.c.width, encode(matrix.c, value))
+        place(c, lane, matrix.addendBit(item) + (if (high) 16 else 0), matrix.c.width, encode(matrix.c, value))
       }
       (0 until index.length).foreach { register =>
         index(register)(lane) = (0 until 8).foldLeft(0L) { (word, pair) =>
@@ -344,12 +344,12 @@ class AMDGPUMatrixSuite extends Suite {
       range(dFile, dBase, matrix.outputRegisters),
       range('v', aBase, aText),
       range('v', bBase, bText),
-      if (matrix.sparse) range('v', 104, index.length) else range(dFile, dBase, matrix.outputRegisters)
+      if (matrix.sparse) range('v', 104, index.length) else range(dFile, dBase, matrix.addendRegisters)
     ) ++ (if (scales.nonEmpty) Vec("v101", "v102") else Vec.empty[String])
     val text  = s"$mnemonic ${operands.mkString(", ")} $modifiers".trim
     val seeds = (0 until matrix.aRegisters).map(register => ('v', aBase + register) -> a(register)) ++
       (0 until matrix.bRegisters).map(register => ('v', bBase + register) -> b(register)) ++
-      (0 until matrix.outputRegisters).map(register => (dFile, dBase + register) -> c(register)) ++
+      (0 until matrix.addendRegisters).map(register => (dFile, dBase + register) -> c(register)) ++
       (0 until index.length).map(register => ('v', 104 + register) -> index(register)) ++
       Seq(('v', 101) -> scale(0), ('v', 102) -> scale(1))
     val vectors = run(target, text, waveSize, seeds.toMap)
@@ -362,7 +362,8 @@ class AMDGPUMatrixSuite extends Suite {
       val (block, row, column) =
         (matrix.outputBlock(lane, item), matrix.outputRow(lane, item), matrix.outputColumn(lane, item))
       val bit                                = matrix.outputBit(item) + (if (high) 16 else 0)
-      val addend                             = decode(matrix.c, bits(c, lane, bit, matrix.c.width))
+      val addend                             =
+        decode(matrix.c, bits(c, lane, matrix.addendBit(item) + (if (high) 16 else 0), matrix.c.width))
       def operands(k: Int): (Double, Double) = {
         val aLane = matrix.aSource(block = block, row = row, k = k, lane = lane, blockBroadcast = cbsz, blockId = abid)
         val aItem = matrix.aItem(block = block, row = row, k = k)
@@ -425,11 +426,12 @@ class AMDGPUMatrixSuite extends Suite {
         }
       val exact    = accumulate(if ((negate & 4) != 0) -addend else addend, 0)
       val expected =
-        if (matrix.c == MatrixFormat.I32)
+        if (matrix.d == MatrixFormat.I32)
           if (clamp) math.max(Int.MinValue.toDouble, math.min(Int.MaxValue.toDouble, exact))
           else exact.toLong.toInt.toDouble
+        else if (matrix.d == MatrixFormat.BF16) decode(MatrixFormat.BF16, encode(MatrixFormat.BF16, exact))
         else exact
-      assertEquals(decode(matrix.c, bits(result, lane, bit, matrix.c.width)), expected, clues(text, lane, item))
+      assertEquals(decode(matrix.d, bits(result, lane, bit, matrix.d.width)), expected, clues(text, lane, item))
     }
   }
 
@@ -618,6 +620,7 @@ class AMDGPUMatrixSuite extends Suite {
     checkProduct("gfx1250", "v_wmma_f32_16x16x32_bf16", waveSize = 32)
     checkProduct("gfx1250", "v_wmma_f16_16x16x32_f16", waveSize = 32)
     checkProduct("gfx1250", "v_wmma_bf16_16x16x32_bf16", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_bf16f32_16x16x32_bf16", waveSize = 32)
     checkProduct("gfx1250", "v_wmma_f32_16x16x64_fp8_fp8", waveSize = 32)
     checkProduct("gfx1250", "v_wmma_f16_16x16x64_fp8_fp8", waveSize = 32)
     checkProduct("gfx1250", "v_wmma_f32_16x16x128_fp8_bf8", waveSize = 32)
