@@ -685,17 +685,20 @@ class ArchitectureSuite extends Suite {
     )
   }
 
-  test("unreachable cache geometry is an estimate") {
-    val estimates = Vec("estimate", "estimate")
+  test("unreachable cache geometry is documented for GCN and estimated elsewhere") {
     assertEquals(
       Vec(Architecture.gfx906, Architecture.gfx942, Architecture.gfx1030).map(a =>
         a.name -> Vec(a.global.sectorBytes, a.global.lineBytes).map(_.source.kind)
       ),
-      Vec("gfx906", "gfx942", "gfx1030").map(_ -> estimates)
+      Vec(
+        "gfx906" -> Vec("documented", "documented"),
+        "gfx942" -> Vec("estimate", "estimate"),
+        "gfx1030" -> Vec("estimate", "estimate")
+      )
     )
   }
 
-  test("unreachable bank widths are estimates") {
+  test("unreachable bank widths are documented in the ISA references") {
     assertEquals(
       Vec(
         Architecture.gfx600,
@@ -704,7 +707,7 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx700,
         Architecture.gfx906
       ).map(a => a.name -> a.shared.bankBytes.source.kind),
-      Vec("gfx600", "gfx601", "gfx602", "gfx700", "gfx906").map(_ -> "estimate")
+      Vec("gfx600", "gfx601", "gfx602", "gfx700", "gfx906").map(_ -> "documented")
     )
   }
 
@@ -764,7 +767,7 @@ class ArchitectureSuite extends Suite {
     }
   }
 
-  test("unreachable fp64 rates are estimates") {
+  test("unreachable fp64 rates are documented where ROCm states them") {
     assertEquals(
       Vec(
         Architecture.gfx908,
@@ -773,16 +776,22 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx950,
         Architecture.gfx1030
       ).map(a => a.name -> a.throughput.fp64.source.kind),
-      Vec("gfx908", "gfx90a", "gfx942", "gfx950", "gfx1030").map(_ -> "estimate")
+      Vec(
+        "gfx908" -> "documented",
+        "gfx90a" -> "documented",
+        "gfx942" -> "documented",
+        "gfx950" -> "estimate",
+        "gfx1030" -> "estimate"
+      )
     )
   }
 
-  test("unreachable matrix rates are estimates") {
+  test("unreachable matrix rates are documented where ROCm states them") {
     assertEquals(
       Vec(Architecture.gfx908, Architecture.gfx90a, Architecture.gfx942, Architecture.gfx950).map(a =>
         a.name -> a.throughput.tensor.source.kind
       ),
-      Vec("gfx908", "gfx90a", "gfx942", "gfx950").map(_ -> "estimate")
+      Vec("gfx908" -> "documented", "gfx90a" -> "documented", "gfx942" -> "documented", "gfx950" -> "documented")
     )
   }
 
@@ -797,7 +806,7 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx1030.throughput.fma,
         Architecture.gfx1150.throughput.alu
       ).map(_.source.kind),
-      Vec("estimate", "estimate", "estimate", "estimate", "estimate", "estimate", "estimate")
+      Vec("estimate", "documented", "documented", "estimate", "estimate", "documented", "estimate")
     )
   }
 

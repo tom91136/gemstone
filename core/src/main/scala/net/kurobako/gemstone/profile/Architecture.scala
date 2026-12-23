@@ -1002,11 +1002,29 @@ object Architecture {
       "cycle, so one per SIMD32 across the four SIMD32s of a WGP"
   )
   private val rdnaWhitepaper = "AMD RDNA architecture whitepaper, 2019"
+  private val rdnaSimdRate = Source.Documented(
+    s"$rdnaWhitepaper: four SIMD32s per dual compute unit, each a 32-lane vector ALU, 256 FLOPs per cycle"
+  )
+  private val rdnaIssue = Source.Documented(
+    s"$rdnaWhitepaper: each SIMD32 decodes and issues an instruction every clock"
+  )
+  private val rdnaMufu = Source.Documented(
+    s"$rdnaWhitepaper: 8-lane transcendental unit per SIMD32, a wavefront in four clock cycles"
+  )
   private val gcnWhitepaper  = "AMD Graphics Core Next architecture whitepaper, 2012"
   private val gcnIsa         = "AMD Graphics Core Next 3 Instruction Set Architecture reference guide, 2016"
   private val siIsa          = "AMD Southern Islands Series Instruction Set Architecture, 2012"
   private val gcn3Lds        = Source.Documented(s"$gcnIsa, lines 920-924: 32 banks of 4 bytes")
   private val gcn3Lines      = Source.Documented(s"$gcnIsa, lines 3645-3646: 64-byte L1 cache lines")
+  private val siLds          = Source.Documented(
+    s"$siIsa, section 9.3: 32 banks of 4-byte dwords, each bank 1R/1W per clock"
+  )
+  private val gcnFmaRate = Source.Documented(
+    s"$gcnWhitepaper, compute unit: four SIMD16s, 128 floating-point operations per clock"
+  )
+  private val gcnAluRate = Source.Documented(
+    s"$gcnWhitepaper, compute unit: four SIMD16s, one operation per work item per clock"
+  )
   private val volcanicLds    = amdgpuTd("FeatureAddressableLocalMemorySize65536 in FeatureVolcanicIslands, line 1501")
   private val rdna2Timing    = Source.Probed(
     "profile_timing.hip, s_memtime around dependent chains on one wave32 (Nextcloud probe kit)",
@@ -1055,24 +1073,35 @@ object Architecture {
   )
 
   private def gcnThroughput(fp64: Sourced[Double], tensor: Sourced[Double]) = Throughput(
-    issues = Sourced(1.0, recalled(gcnWhitepaper)),
-    fma = Sourced(64.0, recalled(gcnWhitepaper)),
-    alu = Sourced(64.0, recalled(gcnWhitepaper)),
+    issues = Sourced(
+      1.0,
+      Source.Estimate("the GCN whitepaper gives five issues per CU per cycle, not a per-SIMD slot count; 1 kept")
+    ),
+    fma = Sourced(64.0, gcnFmaRate),
+    alu = Sourced(64.0, gcnAluRate),
     mufu = Sourced(
       16.0,
       Source.Estimate("assumed quarter rate of FP32 for transcendental VALU operations; no rate is cited")
     ),
     fp64 = fp64,
     tensor = tensor,
-    loadStore = Sourced(1.0, recalled(gcnWhitepaper)),
-    shared = Sourced(1.0, recalled(gcnIsa))
+    loadStore = Sourced(
+      1.0,
+      Source.Estimate("the GCN whitepaper gives a full 64B L1D line read per hit but no sustained sector rate; 1 kept")
+    ),
+    shared = Sourced(
+      1.0,
+      Source.Estimate("the GCN3 ISA gives 32 banks of 4-byte dwords at 1R/1W per clock but no wavefront rate; 1 kept")
+    )
   )
 
   private val noMatrix = Source.Documented("the ISA reference guide of this generation defines no matrix instructions")
 
   private def fp64Ratio(ratio: Int, basis: String) = Sourced(64.0 / ratio, Source.Estimate(basis))
 
-  private val gcnSectors = recalled("AMD Graphics Core Next architecture whitepaper, 2012: 64-byte L1 cache lines")
+  private val gcnSectors = Source.Documented(
+    s"$gcnWhitepaper, vector memory: 64B L1 data and L2 cache lines, a full line read per hit"
+  )
 
   private val radeonViiLatency = Source.Probed(
     "latency_tiers.hip, one lane pointer chase over a Fisher-Yates permutation of cache lines (64-byte lines), " +
@@ -1134,7 +1163,7 @@ object Architecture {
   val gfx906: Architecture = Architecture(
     "gfx906",
     Global(Sourced(64, gcnSectors), Sourced(64, gcnSectors)),
-    Banks(Sourced(32, llvm("FeatureLDSBankCount32 of ISA version 9.0")), Sourced(4, recalled(gcnIsa))),
+    Banks(Sourced(32, llvm("FeatureLDSBankCount32 of ISA version 9.0")), Sourced(4, gcn3Lds)),
     gcnLimits(
       waves = 40,
       registers = 16384,
@@ -1193,7 +1222,7 @@ object Architecture {
     gfx906.derived(name, gfx6Basis).copy(
       limits = gfx6Limits,
       throughput = gfx906.throughput.copy(fp64 = fp64Ratio(ratio, basis)),
-      shared = Banks(Sourced(32, llvm("FeatureLDSBankCount32 of ISA version 6.0")), Sourced(4, recalled(siIsa)))
+      shared = Banks(Sourced(32, llvm("FeatureLDSBankCount32 of ISA version 6.0")), Sourced(4, siLds))
     )
 
   private val consumerGcn = "consumer GCN parts run FP64 at 1/16 of FP32; the compute parts of this family are faster"
@@ -1217,7 +1246,7 @@ object Architecture {
       throughput = gfx906.throughput.copy(fp64 = fp64Ratio(ratio, basis)),
       shared = Banks(
         Sourced(banks, llvm(s"FeatureLDSBankCount$banks of the ISA version of $name")),
-        Sourced(4, recalled(gcnIsa))
+        Sourced(4, gcn3Lds)
       )
     )
 
@@ -1342,18 +1371,22 @@ object Architecture {
   )
   val gfx90c: Architecture = gfx9("gfx90c")
 
-  private val mi100Tensor = recalled(
-    "AMD CDNA architecture whitepaper, 2020: MI100 peak FP16 matrix rate of 184.6 TFLOPS, 1024 FLOPs per CU per cycle"
+  private val mi100Doc = "AMD Instinct MI100 microarchitecture, ROCm 10.2.0 documentation"
+  private val mi250Doc = "AMD Instinct MI250 microarchitecture, ROCm 10.2.0 documentation"
+  private val mi300Doc = "AMD Instinct MI300 microarchitecture, ROCm 10.2.0 documentation"
+  private val mi350Doc = "AMD Instinct MI350 microarchitecture, ROCm 10.2.0 documentation"
+
+  private val mi100Tensor = Source.Documented(
+    s"$mi100Doc: Matrix FP16 1024 FLOPS/clock/CU, 184.6 TFLOPS peak"
   )
-  private val mi200Tensor = recalled(
-    "AMD CDNA 2 architecture whitepaper, 2021: MI250X peak FP16 matrix rate of 383 TFLOPS, 1024 FLOPs per CU per cycle"
+  private val mi200Tensor = Source.Documented(
+    s"$mi250Doc: Matrix FP16 1024 FLOPS/clock/CU, 362.1 TFLOPS peak"
   )
-  private val mi300Tensor = recalled(
-    "AMD CDNA 3 architecture whitepaper, 2023: MI300X peak dense FP16 matrix rate of 1307 TFLOPS, 2048 FLOPs per CU " +
-      "per cycle"
+  private val mi300Tensor = Source.Documented(
+    s"$mi300Doc: Matrix FP16 2048 FLOPS/clock/CU, 1307.4 TFLOPS peak"
   )
-  private val mi350Tensor = recalled(
-    "AMD CDNA 4 architecture whitepaper, 2025: 4096 dense FP16 FLOPs per CU per cycle, twice CDNA 3"
+  private val mi350Tensor = Source.Documented(
+    s"$mi350Doc: 16-bit matrix execution resources are twice CDNA3's, so 4096 FLOPS/clock/CU from the 2048 of MI300"
   )
 
   val gfx908: Architecture = gfx906
@@ -1362,8 +1395,8 @@ object Architecture {
       throughput = gfx906.throughput.copy(
         fp64 = Sourced(
           32.0,
-          recalled(
-            "AMD Instinct MI100 specification: peak FP64 of 11.5 TFLOPS against 23.1 TFLOPS FP32, half rate"
+          Source.Documented(
+            s"$mi100Doc: Vector FP64 64 FLOPS/clock/CU against 128 for FP32, 11.5 TFLOPS peak"
           )
         ),
         tensor = Sourced(512.0, mi100Tensor)
@@ -1387,7 +1420,9 @@ object Architecture {
       throughput = gfx908.throughput.copy(
         fp64 = Sourced(
           64.0,
-          recalled("AMD Instinct MI250X specification: peak vector FP64 of 47.9 TFLOPS, equal to vector FP32")
+          Source.Documented(
+            s"$mi250Doc: Vector FP64 128 FLOPS/clock/CU, equal to vector FP32; the MI250X peak is 47.9 TFLOPS"
+          )
         ),
         tensor = Sourced(512.0, mi200Tensor)
       ),
@@ -1403,9 +1438,7 @@ object Architecture {
       throughput = gfx90a.throughput.copy(
         fp64 = Sourced(
           64.0,
-          recalled(
-            "AMD Instinct MI300X specification: peak vector FP64 of 81.7 TFLOPS over 304 CUs at 2.1 GHz"
-          )
+          Source.Documented(s"$mi300Doc: Vector FP64 128 FLOPS/clock/CU, 81.7 TFLOPS peak")
         ),
         tensor = Sourced(1024.0, mi300Tensor)
       )
@@ -1429,14 +1462,14 @@ object Architecture {
       throughput = gfx942.throughput.copy(
         fp64 = Sourced(
           64.0,
-          recalled(
-            "AMD Instinct MI355X specification: peak vector FP64 of 78.6 TFLOPS over 256 CUs at 2.4 GHz"
+          Source.Estimate(
+            s"$mi350Doc gives MI355X vector FP64 78.6 TFLOPS but no per-clock rate or clock; 64 kept from CDNA3"
           )
         ),
         tensor = Sourced(2048.0, mi350Tensor),
         shared = Sourced(
           2.0,
-          Source.Estimate("assumed 2.0 LDS bandwidth over CDNA3 (the CDNA 4 description is not read)")
+          Source.Documented(s"$mi350Doc: the CDNA4 LDS doubles the read bandwidth of the prior generation")
         )
       )
     )
@@ -1468,23 +1501,22 @@ object Architecture {
     Global(
       Sourced(
         128,
-        Source.Estimate("assumed equal to the 128-byte L0 line; the timing probe does not measure sector size")
+        Source.Estimate(
+          "the RDNA whitepaper gives a 128-byte L0 line read in full; no separate sector size is stated, so 128 kept"
+        )
       ),
-      Sourced(128, recalled(rdna2Isa))
+      Sourced(
+        128,
+        Source.Estimate("the RDNA2 ISA reference gives no cache line size; 128 kept from the RDNA whitepaper's L0 line")
+      )
     ),
     Banks(Sourced(32, rdna2Timing), Sourced(4, rdna2Lds)),
     rdnaLimits(waves = 64, registers = 32768, granule = 512, generation = "gfx10.3"),
     Throughput(
-      issues = Sourced(
-        4.0,
-        Source.Estimate("assumed, not cited: one wave per SIMD32 per cycle on the four SIMD32s of a WGP")
-      ),
-      fma = Sourced(128.0, recalled(rdnaWhitepaper)),
-      alu = Sourced(128.0, recalled(rdnaWhitepaper)),
-      mufu = Sourced(
-        32.0,
-        Source.Estimate("assumed quarter rate of FP32 for transcendental VALU operations; no rate is cited")
-      ),
+      issues = Sourced(4.0, rdnaIssue),
+      fma = Sourced(128.0, rdnaSimdRate),
+      alu = Sourced(128.0, rdnaSimdRate),
+      mufu = Sourced(32.0, rdnaMufu),
       fp64 = Sourced(
         8.0,
         recalled(
@@ -1495,7 +1527,10 @@ object Architecture {
       tensor = Sourced(0.0, amdgpuTd("FeatureISAVersion10_3_0, lines 1970-1981 (partial read), has no WMMA feature")),
       loadStore = Sourced(
         2.0,
-        Source.Estimate("assumed: one 128-byte line per cycle per CU, two CUs per WGP; not cited")
+        Source.Estimate(
+          "the RDNA whitepaper gives one 128-byte L0 line per SIMD per clock; the sector count it covers is not " +
+            "stated, so 2 kept"
+        )
       ),
       shared = Sourced(
         2.0,
@@ -1961,7 +1996,9 @@ object Architecture {
   )
 
   private val unsourcedFp64 =
-    Source.Estimate("no source read for this part; 8.0 is the RDNA2 value carried over, not checked")
+    Source.Estimate(
+      "the RDNA4 ISA reference gives no FP64 rate for this part; 8.0 is the RDNA2 value carried over, not checked"
+    )
 
   private val gfx12ScalarCounter = Source.Estimate(
     "GFX12's scalar memory waits on s_wait_kmcnt; s_wait_dscnt covers LDS"
@@ -1996,7 +2033,7 @@ object Architecture {
   )
 
   private val gfx125xLines = Source.Estimate(
-    "assumed 128-byte sector and line as on RDNA; LLVM has no data cache line size and no gfx125x document was read"
+    "assumed 128-byte sector and line as on RDNA; the RDNA4 ISA reference and LLVM both give no data cache line size"
   )
 
   val gfx1250: Architecture = gfx1150
