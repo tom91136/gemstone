@@ -186,7 +186,8 @@ class ProfileSuite extends Suite {
     facts.instructions = stream.instructions
     stream.foreach(facts)
     val kernel = stream.instructions.head.kernel
-    val opened = facts.issues.map(_.issue.instruction).distinct
+    // Structural issues are not replayed, so only the issues the replay keeps can bound a region.
+    val opened = facts.issues.map(_.issue).filterNot(_.structural).map(_.instruction).distinct
     val probes = Vec(Probe.Point("a", kernel, opened(1)), Probe.Point("b", kernel, opened(3)))
     val timing = TimingReplay.replay(stream, Architecture.sm89, probes = probes)
     val region = timing.regions.find(_.from == "a").getOrElse(fail(timing.regions.toString))
