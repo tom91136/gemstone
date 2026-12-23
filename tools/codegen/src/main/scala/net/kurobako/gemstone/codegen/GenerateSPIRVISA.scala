@@ -1491,7 +1491,7 @@ object GenerateSPIRVISA {
         s"Predicate.ResultMember($index, ${Emission.collection("Vec", checks.map(renderTypeCheck))})"
       case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
-      case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"
+      case SPIRVRules.Predicate.ImageOfResult(imageIndex)                    => s"Predicate.ImageOfResult($imageIndex)"
       case SPIRVRules.Predicate.ImageTypeMatches(imageIndex, depthMayDiffer) =>
         s"Predicate.ImageTypeMatches(imageIndex = $imageIndex, depthMayDiffer = $depthMayDiffer)"
       case SPIRVRules.Predicate.Pointer(storageClasses, pointeeClasses) =>

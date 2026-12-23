@@ -1144,8 +1144,8 @@ class RuleCoverageSuite extends Suite {
       Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
     ),
-    "OpTypeSampledImage"  -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
-    "OpSampledImage"      -> Witness(imageBase, "OpSampledImage", Vector("%si", "%r", "%imgVal", "%sampVal"), ""),
+    "OpTypeSampledImage"    -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
+    "OpSampledImage"        -> Witness(imageBase, "OpSampledImage", Vector("%si", "%r", "%imgVal", "%sampVal"), ""),
     "OpSampledImage.OpenCL" -> Witness(
       openCLSampledImageBase,
       "OpSampledImage",
