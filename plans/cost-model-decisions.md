@@ -149,6 +149,16 @@ Decided 2026-12-12: every limit below is fixed where the VM or its recorded fact
 
 The sources report, kept with the probe kit, lists in section 4 the amd.com documents to download by hand. Downloading a document upgrades the values it backs, under the rule in Architecture audits.
 
+Lane T735 (2026-12-23) settled what it could from documents it could open. The ROCm Instinct microarchitecture pages (MI100, MI250, MI300, MI350) give the CDNA per-CU matrix and vector FP64 rates, so those values are now `Documented`; the GCN and RDNA whitepapers and the GCN3 and Southern Islands ISA guides give the SIMD widths, LDS bank geometry and 64-byte GCN cache lines; the Kepler and RTX Blackwell whitepapers give the Kepler SMX issue count and the RTX 5080 FP16 tensor peak. The NVIDIA per-SM L1 return rate stays an `Estimate`, because no document read states it.
+
+Still to download by hand, because www.amd.com could not be reached from the lane host:
+- the CDNA, CDNA 2, CDNA 3 and CDNA 4 architecture whitepapers;
+- the Radeon RX 6900 XT, RX 5700 XT, RX 7900 XTX and RX 9070 XT specifications;
+- the Instinct MI100, MI250X, MI300X and MI355X specifications;
+- AMD RDNA 2 and RDNA 4 documentation that states data cache line sizes.
+
+Every value that remains an `Estimate` names in its source text the document that would settle it, or says what the read document does not give. No value was changed without a document.
+
 ## Generic aliases
 
 `gfx9` and `gfx12` stay aliases of `gfx900` and `gfx1200`. The LLVM generic processor names are decoder targets of their own, from one table in `Target` that lists the processors each runs on; the cost model aliases each generic to its first member.

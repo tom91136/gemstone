@@ -71,7 +71,7 @@ Done in `e8b1f15c`: scheduling data comes from `llvm-min-tblgen --print-records`
 
 ### 4. Architecture tables for every family
 
-Done in `e8b1f15c`: tables for sm_50 to sm_121 and GFX6 to GFX12, one rate per pipe, and `Published` memory latencies; the architecture audits were approved on 2026-11-07 (`cost-model-decisions.md`). Open: values cited to documents nobody could read and the amd.com downloads listed in `cost-model-decisions.md`.
+Done in `e8b1f15c`: tables for sm_50 to sm_121 and GFX6 to GFX12, one rate per pipe, and `Published` memory latencies; the architecture audits were approved on 2026-11-07 (`cost-model-decisions.md`). The values cited to documents nobody could read are settled where a vendor document was obtainable: the ROCm Instinct microarchitecture pages give the CDNA per-CU rates, the GCN and RDNA whitepapers and ISA guides give the SIMD, LDS and cache-line figures, and the Kepler and RTX Blackwell whitepapers give the SM issue and tensor rates. Open: the CDNA whitepapers and Radeon/Instinct product pages on www.amd.com, which could not be downloaded, and the NVIDIA per-SM L1 rate, which no document states (`cost-model-decisions.md`).
 
 - NVIDIA: sm_50 to sm_121, from the documented limits (CUDA guide tables and the `cuda_occupancy.h` constants per compute capability) and documented throughput. Banks (32 of 4 bytes) and sectors (32 bytes in 128-byte lines) have been stable since Maxwell, and their source says so.
 - AMDGPU: GFX6 to GFX12, CDNA1 to CDNA5, RDNA1 to RDNA4, from LLVM `AMDGPUBaseInfo` (wave limits, VGPR granules, LDS) and the ISA guides. LDS banks and the cache line come from the guides, and the gfx1036 probe anchors RDNA2.
