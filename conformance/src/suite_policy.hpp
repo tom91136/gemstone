@@ -56,9 +56,9 @@ inline void applySuiteIsolatedEnvironment(std::map<std::string, std::string> &en
 
 // Suite knobs forwarded to cases. A machine profile may set all of them but the interpreter directory.
 inline constexpr auto SuiteEnvironmentKeys = std::to_array<std::string_view>(
-    {environment::DeviceCount, environment::VulkanCtsTimeoutSeconds, environment::OpenclCtsElementCount,
-     environment::OpenclCtsTimeoutSeconds, environment::OpenclCtsWimpyOn, environment::OpenclCtsAtomicIterationCount,
-     environment::OpenclCtsAtomicThreadCount, environment::InterpreterDirectory});
+    {environment::DeviceCount, environment::VulkanCtsTimeoutSeconds, environment::OpenclCtsArguments,
+     environment::OpenclCtsElementCount, environment::OpenclCtsTimeoutSeconds, environment::OpenclCtsWimpyOn,
+     environment::OpenclCtsAtomicIterationCount, environment::OpenclCtsAtomicThreadCount, environment::InterpreterDirectory});
 
 inline bool suiteEnvironmentKey(std::string_view key) {
   using namespace aspartame;

@@ -138,7 +138,11 @@ public:
     std::string elements;
     if (const auto *value = std::getenv(conformance::environment::OpenclCtsElementCount); value && *value && !imageCategory())
       elements = value;
-    auto arguments = conformance::opencl::caseArguments(CONFORMANCE_CTS_CATEGORY, {.name = name, .wimpy = wimpy, .elementCount = elements});
+    std::vector<std::string> extra;
+    if (const auto *value = std::getenv(conformance::environment::OpenclCtsArguments); value && *value)
+      extra = conformance::opencl::parseArguments(value);
+    auto arguments = conformance::opencl::caseArguments(
+        CONFORMANCE_CTS_CATEGORY, {.name = name, .wimpy = wimpy, .elementCount = elements, .extraArguments = std::move(extra)});
     arguments.insert(arguments.begin(), "opencl_cts_" CONFORMANCE_CTS_CATEGORY);
     if (std::string_view(CONFORMANCE_CTS_CATEGORY) == "compiler" || std::string_view(CONFORMANCE_CTS_CATEGORY) == "spirv_new") {
       const auto *support = std::getenv(conformance::environment::SupportDir);

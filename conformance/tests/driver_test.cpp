@@ -1590,6 +1590,16 @@ TEST_CASE("interpreter directory is forwarded to cases as a suite setting", "[dr
   CHECK(conformance::reservedEnvironmentKey(conformance::environment::InterpreterDirectory));
 }
 
+TEST_CASE("OpenCL CTS arguments are forwarded to cases as a suite setting", "[driver]") {
+  const conformance_test::Environment arguments(conformance::environment::OpenclCtsArguments, "-f -2");
+  TemporaryDirectory const scratch;
+  auto env = baseEnvironment();
+  CHECK(env.at(conformance::environment::OpenclCtsArguments) == "-f -2");
+  prepareRuntimeEnvironment(env, scratch.path / "artifact", scratch.path / "support", {}, "opencl");
+  CHECK(env.at(conformance::environment::OpenclCtsArguments) == "-f -2");
+  CHECK_FALSE(conformance::invalidSuiteSetting(conformance::environment::OpenclCtsArguments, "-f -2").has_value());
+}
+
 TEST_CASE("named harness variables reach cases without becoming suite settings", "[driver]") {
   const conformance_test::Environment forwarding(conformance::environment::ForwardedEnvironmentKeys, "TEST_FORWARDED_TRACE");
   const conformance_test::Environment forwarded("TEST_FORWARDED_TRACE", "cuda");

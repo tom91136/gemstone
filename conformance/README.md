@@ -222,6 +222,7 @@ selected only by `all`.
 | Environment variable | Effect |
 | --- | --- |
 | `CONFORMANCE_OPENCL_CTS_ELEMENT_COUNT` | OpenCL input count; empty keeps the upstream default; `bruteforce` and `conversions` take none |
+| `CONFORMANCE_OPENCL_CTS_ARGUMENTS` | Extra arguments for the OpenCL CTS's own parser, whitespace separated (`-f -d -g -r -1 -2 -3 -4 -8 -16` select types, relaxed math and vector sizes) |
 | `CONFORMANCE_OPENCL_CTS_WIMPY_ON` | Reduced OpenCL stress; `0` disables it |
 | `CONFORMANCE_OPENCL_CTS_ATOMIC_ITERATION_COUNT` / `_THREAD_COUNT` | OpenCL C11 atomic stress |
 | `CONFORMANCE_OPENCL_CTS_TIMEOUT_SECONDS` | OpenCL per-case deadline in seconds (default 600) |
