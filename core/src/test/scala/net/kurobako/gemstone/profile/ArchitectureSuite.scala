@@ -262,7 +262,11 @@ class ArchitectureSuite extends Suite {
     )
     assertEquals(
       front(Architecture.gfx906),
-      (Some(64), Some(22), Some(22), Some(11), Map(Pipe.Fma -> 3), Map.empty[Pipe, Int])
+      (Some(64), Some(19), Some(19), Some(11), Map(Pipe.Fma -> 3), Map.empty[Pipe, Int])
+    )
+    assertEquals(
+      Architecture.gfx906.fetch.map(fetch => (fetch.block.value, fetch.entry.value, fetch.cycles.value)),
+      Some((32, 8, 4))
     )
     assertEquals(
       front(Architecture.gfx1012),
@@ -270,7 +274,9 @@ class ArchitectureSuite extends Suite {
     )
     Vec(Architecture.gfx906, Architecture.gfx1012).foreach { gfx =>
       val sources = gfx.fetchLine.toVector ++ gfx.lineRedirect ++ gfx.branchRedirect ++ gfx.conditionLatency ++
-        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder
+        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder ++ gfx.fetch.toVector.flatMap(fetch =>
+          Vector(fetch.block, fetch.entry, fetch.cycles)
+        )
       assert(sources.nonEmpty && sources.forall(_.source.kind == "probed"), gfx.name)
     }
   }

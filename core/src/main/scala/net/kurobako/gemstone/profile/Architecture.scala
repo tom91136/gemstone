@@ -72,6 +72,12 @@ object Architecture {
   /** How shared memory or LDS serves a request: banks of `bankBytes` each, one word per bank per wavefront. */
   case class Banks(count: Sourced[Int], bankBytes: Sourced[Int]) derives CanEqual
 
+  /** What a taken branch waits for while its target is refetched: the fetch restarts at the `block`-byte aligned
+    * address below the target and fills the wave's instruction buffer in order, one `entry`-byte fetch entry every
+    * `cycles`, so a target `offset` bytes into its block is ready after `ceil(offset / entry) * cycles`.
+    */
+  case class Fetch(block: Sourced[Int], entry: Sourced[Int], cycles: Sourced[Int]) derives CanEqual
+
   /** What one multiprocessor (an SM, a WGP, or a CU) serves per cycle, which turns the waste of a profile into cycles
     * the resource spends on it. `issues` counts subgroup instructions issued across its schedulers or SIMDs. The
     * compute pipes count lane results per cycle: `fma` for FP32 multiply-add, `alu` for 32-bit integer and logic,
@@ -1136,9 +1142,11 @@ object Architecture {
   private val gfx906FrontEnd = Source.Probed(
     "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after " +
       "or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
-      "(1024 trips, median of 101 launches); fitted to 35 loop rows with the 4-cycle wave issue interval: fetch " +
-      "line 64, line redirect 22, branch redirect 22, condition latency 11 and a scalar op 3 cycles after a v_fma " +
-      "(mean 5.9 percent, worst 14.6 percent)",
+      "(1024 trips, median of 101 launches); its 2026-12-23 offset probe pads the top of 2 to 16 v_fma_f32 loops in " +
+      "4-byte steps over 64 bytes: the cost repeats every 32 bytes, is least at a 32-byte boundary and rises 4 " +
+      "cycles per 8 bytes; fitted to 67 loop rows with the 4-cycle wave issue interval: line redirect 19, branch " +
+      "redirect 19, one 8-byte fetch entry per 4 cycles, condition latency 11 and a scalar op 3 cycles after a " +
+      "v_fma (mean 3.3 percent, worst 16.7 percent)",
     "AMD Radeon VII, gfx906",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1199,11 +1207,12 @@ object Architecture {
       Pipe.Fp64 -> Sourced(19, radeonViiChain),
       Pipe.Mufu -> Sourced(39, radeonViiChain)
     ),
-    branchRedirect = Some(Sourced(22, gfx906FrontEnd)),
+    branchRedirect = Some(Sourced(19, gfx906FrontEnd)),
     issueOrder = Some(Sourced(Architecture.IssueOrder.OldestFirst, gfx906IssueOrder)),
     waveIssueCycles = Some(Sourced(4.0, gfx906WaveIssue)),
     fetchLine = Some(Sourced(64, gfx906FrontEnd)),
-    lineRedirect = Some(Sourced(22, gfx906FrontEnd)),
+    lineRedirect = Some(Sourced(19, gfx906FrontEnd)),
+    fetch = Some(Fetch(Sourced(32, gfx906FrontEnd), Sourced(8, gfx906FrontEnd), Sourced(4, gfx906FrontEnd))),
     conditionLatency = Some(Sourced(11, gfx906FrontEnd)),
     scalarAfter = Map(Pipe.Fma -> Sourced(3, gfx906FrontEnd))
   )
@@ -2197,6 +2206,8 @@ case class Architecture(
       * loop crossing a line boundary pays.
       */
     lineRedirect: Option[Architecture.Sourced[Int]] = None,
+    /** The refetch a taken back-edge waits for, where the target's place in its fetch block adds to the redirect. */
+    fetch: Option[Architecture.Fetch] = None,
     /** Cycles after the op that wrote a back-edge's condition before the back-edge can issue. */
     conditionLatency: Option[Architecture.Sourced[Int]] = None,
     barrierSync: Option[Architecture.Sourced[Int]] = None,
@@ -2268,6 +2279,7 @@ case class Architecture(
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,
       fetchLine = fetchLine.map(inherit(_)),
       lineRedirect = lineRedirect.map(inherit(_)),
+      fetch = fetch.map(value => Architecture.Fetch(inherit(value.block), inherit(value.entry), inherit(value.cycles))),
       conditionLatency = conditionLatency.map(inherit(_)),
       scalarAfter = scalarAfter.view.mapValues(inherit(_)).toMap,
       pipeQueue = pipeQueue.view.mapValues(inherit(_)).toMap

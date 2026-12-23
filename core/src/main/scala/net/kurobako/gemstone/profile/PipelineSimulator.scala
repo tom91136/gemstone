@@ -262,7 +262,12 @@ object PipelineSimulator {
         if spans.nonEmpty && stream.period.contains(spans.size)
         if spans.map(_.start / line.value).min == spans.map(span => (span.end - 1) / line.value).max
       } yield Architecture.Sourced(inside.value, inside.source)
-      within.getOrElse(crossing)
+      val base = within.getOrElse(crossing)
+      architecture.fetch.filter(_ => spans.nonEmpty).fold(base) { fetch =>
+        val offset  = spans.map(_.start).min % fetch.block.value
+        val entries = ((offset + fetch.entry.value - 1) / fetch.entry.value).toInt
+        base.copy(value = base.value + entries * fetch.cycles.value)
+      }
     }
     var issuedSlots = 0L
 

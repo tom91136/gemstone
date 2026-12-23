@@ -206,6 +206,19 @@ class PipelineSimulatorSuite extends Suite {
     assertEqualsDouble(run(Architecture.gfx1036, body, warps = 1, lone).cyclesPerIteration, 41.0, 1e-9)
   }
 
+  test("a gfx906 back-edge refetches its target in 8-byte entries") {
+    val body = Vec.fill(4)(op(pipe = Some(Pipe.Fma))) ++ Vec(
+      op(writes = Vec("s0", "scc")),
+      op(reads = Vec("s0"), writes = Vec("scc")),
+      op(reads = Vec("scc")).copy(backEdge = true)
+    )
+    val sizes                     = Vec(8L, 8L, 8L, 8L, 4L, 4L, 4L)
+    def cost(start: Long): Double =
+      run(Architecture.gfx906, at(body, start, sizes), warps = 1, lone).cyclesPerIteration
+    assertEqualsDouble(cost(0x48L) - cost(0x40L), 4.0, 1e-9)
+    assertEqualsDouble(cost(0x58L) - cost(0x40L), 12.0, 1e-9)
+  }
+
   test("an op without a pipe waits the scalar-after cycles behind an fma op") {
     val body   = Vec(op(pipe = Some(Pipe.Fma)), op(), op(), op().copy(backEdge = true))
     val issues = run(Architecture.gfx1036, body, warps = 1, lone).entries.filter(_.iteration == 0L).map(_.issue)
