@@ -235,11 +235,8 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals((0 until 5).map(lane(raw, _, 1).head), Seq(0x1002, 0x1003, 0, 0, 0))
   }
 
-  // Measured on a Radeon VII (gfx906) through ROCm 5.7.1, amdgpu in Linux 7.3.8, on 2026-12-22: a vector buffer access
-  // through a structured descriptor (STRIDE 4) with data format 0, no ADD_TID and the default
-  // out-of-bounds select is unbound, so loads return zero and stores and atomics are dropped. The
-  // 32-bit UINT data format is the control that reaches memory. A raw descriptor (STRIDE 0) is left
-  // alone, where the ISA's raw bounds check applies instead.
+  // Measured on a Radeon VII (gfx906) on 2026-12-22: an access through a descriptor with data format
+  // 0 and no ADD_TID reads zero and its stores and atomics are dropped.
   test("GCN5 unbound buffers read zero and drop stores and atomics") {
     val gfx906                              = Target("gfx906")
     def descriptorWith(word3: Long): String = descriptor(4L << 16, 16, word3)
@@ -258,6 +255,10 @@ class AMDGPUResourceSuite extends Suite {
     val atomic = assemble(gfx906, "v_mov_b32 v1, v0\nv_mov_b32 v5, 1\nbuffer_atomic_add v5, v1, s[8:11], 0 idxen\n")
     val (untouched, _) = run(gfx906, 4, ascending, program(gfx906, descriptorWith(0), atomic))
     assertEquals(untouched.take(4).toSeq, ascending.take(4).toSeq)
+    val (keptRaw, _) = run(gfx906, 4, ascending, program(gfx906, descriptor(0L, 16, 0), store))
+    assertEquals(keptRaw.take(4).toSeq, ascending.take(4).toSeq)
+    val (untouchedRaw, _) = run(gfx906, 4, ascending, program(gfx906, descriptor(0L, 16, 0), atomic))
+    assertEquals(untouchedRaw.take(4).toSeq, ascending.take(4).toSeq)
     val (incremented, _) =
       run(gfx906, 4, ascending, program(gfx906, descriptorWith(Identity | (4L << 15) | (4L << 12)), atomic))
     assertEquals(incremented.take(4).toSeq, ascending.take(4).map(_ + 1).toSeq)
