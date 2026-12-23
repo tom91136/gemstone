@@ -806,7 +806,7 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx1030.throughput.fma,
         Architecture.gfx1150.throughput.alu
       ).map(_.source.kind),
-      Vec("estimate", "documented", "documented", "estimate", "estimate", "documented", "estimate")
+      Vec("estimate", "documented", "documented", "estimate", "estimate", "documented", "documented")
     )
   }
 
