@@ -3065,6 +3065,26 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
+  private val perVertexArrayInput =
+    s"""$vulkan
+       |OpEntryPoint Fragment %main "main" %var
+       |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %var Location 15
+       |OpDecorate %var PerVertexKHR
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v4 = OpTypeVector %float 4
+       |%uint = OpTypeInt 32 0
+       |%len = OpConstant %uint 3
+       |%arr = OpTypeArray %v4 %len
+       |%ptr = OpTypePointer Input %arr
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
   private def longVectorPointer(storageClass: String): String =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
@@ -5549,6 +5569,13 @@ class VulkanRuleSuite extends Suite {
       "VUID-RuntimeSpirv-Location-06272",
       "a vertex input matrix within maxVertexInputAttributes is accepted",
       vertexLocation(12),
+      graphicsEnvironment,
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-Location-06272",
+      "a PerVertexKHR fragment input array counts one location",
+      perVertexArrayInput,
       graphicsEnvironment,
       device = Some(vulkanDevice())
     ),
