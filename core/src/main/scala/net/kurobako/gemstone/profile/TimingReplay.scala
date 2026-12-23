@@ -700,8 +700,6 @@ object TimingReplay {
         }
       }
       probeAt.get(step.instruction).foreach { name =>
-        // An instruction lowers to several issues at one address, and a self-loop repeats its header, so a probe
-        // crossed while its own region is open continues it instead of closing an empty region onto itself.
         if (!warp.opened.exists(_.from == name)) {
           closeRegion(warp, Some(name), t)
           warp.opened = Some(Span(name, t))
