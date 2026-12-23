@@ -339,14 +339,32 @@ class PipelineSimulatorSuite extends Suite {
     assertEquals(once.entries.map(_.iteration).distinct, Vec(0L))
   }
 
+  test("waves on several oldest-first partitions that run a block once cost the steady state of waves in turn") {
+    val body = Vec(
+      op(Some(Pipe.Fma), reads = Vec("r0"), writes = Vec("r1"), latency = 4),
+      op(Some(Pipe.Fp64), reads = Vec("r1"), writes = Vec("r2"), latency = 8),
+      op(reads = Vec("r2"), writes = Vec("r3"))
+    )
+    val spread = Some(Placement(Vec(16, 16, 16, 16)))
+    val inTurn = Architecture.gfx1036.copy(issueOrder = None)
+    val once   = PipelineSimulator.simulate(Architecture.gfx1036, occupancy(64), Stream.once(body), spread)
+    val steady = PipelineSimulator.simulate(inTurn, occupancy(64), Stream.repeat(body), spread)
+    assertEqualsDouble(once.cyclesPerIteration, steady.cyclesPerIteration, 1e-9)
+    assertEquals(once.binding, steady.binding)
+    assertEqualsDouble(once.noise, steady.noise, 1e-9)
+    assertEquals(once.entries.map(_.iteration).distinct, Vec(0L))
+  }
+
   test("an instruction on a pipe that is not the busiest never lowers the cost of a block of many waves") {
     val body = Vec.fill(6)(op(Some(Pipe.Fp64), reads = Vec("r0"), writes = Vec("r1"), latency = 8))
-    val cost = (ops: Vec[Op]) =>
-      PipelineSimulator.simulate(Architecture.sm89, occupancy(16), Stream.once(ops)).cyclesPerIteration
-    val base = cost(body)
-    (0 to body.size).foreach { at =>
-      val grown = cost(body.take(at) ++ Vec(op()) ++ body.drop(at))
-      assert(grown >= base, s"an instruction at $at costs $grown against $base")
+    Vec(Architecture.sm89, Architecture.gfx1036).foreach { architecture =>
+      val cost = (ops: Vec[Op]) =>
+        PipelineSimulator.simulate(architecture, occupancy(16), Stream.once(ops)).cyclesPerIteration
+      val base = cost(body)
+      (0 to body.size).foreach { at =>
+        val grown = cost(body.take(at) ++ Vec(op()) ++ body.drop(at))
+        assert(grown >= base, s"an instruction at $at of ${architecture.name} costs $grown against $base")
+      }
     }
   }
 

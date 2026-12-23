@@ -217,12 +217,14 @@ object PipelineSimulator {
       placement: Option[Placement] = None,
       limit: Long = SettleLimit
   ): Block = {
-    val block   = pass(architecture, occupancy, stream, placement, limit)
     val waves   = residency(architecture, occupancy, placement)
-    val overlap = stream.period.isEmpty && waves.count > 1 && waves.scheduled == Architecture.IssueOrder.RoundRobin
+    val block   = pass(architecture, waves, stream, limit)
+    val overlap = stream.period.isEmpty && waves.count > 1 &&
+      (waves.active > 1 || waves.scheduled == Architecture.IssueOrder.RoundRobin)
     if (!overlap) block
     else {
-      val steady = pass(architecture, occupancy, stream.overlapped, placement, limit)
+      val turns  = waves.copy(scheduled = Architecture.IssueOrder.RoundRobin)
+      val steady = pass(architecture, turns, stream.overlapped, limit)
       block.copy(
         cyclesPerIteration = steady.cyclesPerIteration,
         binding = steady.binding,
@@ -236,14 +238,12 @@ object PipelineSimulator {
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def pass(
       architecture: Architecture,
-      occupancy: Option[Occupancy],
+      waves: Residency,
       stream: Stream,
-      placement: Option[Placement],
       limit: Long
   ): Block = {
     val rates      = architecture.throughput
     val partitions = architecture.limits.partitions.value
-    val waves      = residency(architecture, occupancy, placement)
     val count      = waves.count
     val active     = waves.active
     val scheduled  = waves.scheduled
