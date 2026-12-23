@@ -264,6 +264,23 @@ private[spirv] final class VulkanFacts private (
     else if (count > interfaceLocationLimit / span) interfaceLocationLimit + 1
     else span * count
 
+  /** The Location decorations of a variable and its structure members, with the number of locations each consumes. */
+  def locationSpans(variable: VulkanFacts.Variable): Vec[(Long, Long)] =
+    decorationParameters(variable.id, Decoration.Location) match {
+      case Some(location) => Vec((location, locationSpan(dataType(variable))))
+      case None           =>
+        val structure = peelArrays(dataType(variable))
+        typeOf(structure) match {
+          case SPIRVType.Struct(members) =>
+            Vec.from(members.indices.flatMap(index =>
+              memberDecorationValue(structure, index, Decoration.Location).map(location =>
+                (location, locationSpan(members(index)))
+              )
+            ))
+          case _ => Vec.empty[(Long, Long)]
+        }
+    }
+
   def interfaceSlots(variable: VulkanFacts.Variable, executionModel: Long): Vec[(Long, Long)] = {
     val slots     = mutable.ArrayBuffer.empty[(Long, Long)]
     val raw       = dataType(variable)

@@ -280,6 +280,44 @@ object VulkanRuleTable {
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-OpImageSample-06436: \"If an OpImageSample* or OpImageFetch* operation has an image operand of Offset or ConstOffset then the offset value must be less than or equal to maxTexelOffset\""
     ),
     VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-Location-06272",
+      VulkanPredicate.LocationLimit,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-Location-06272: \"The sum of Location and the number of locations the variable it decorates consumes must be less than or equal to the value for the matching Execution Model defined in Shader Input and Output Locations\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-OpImageWrite-07112",
+      VulkanPredicate.ImageWriteTexelComponents,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-OpImageWrite-07112: \"OpImageWrite to any Image whose Image Format is not Unknown must have the Texel operand contain at least as many components as the corresponding VkFormat as given in the SPIR-V Image Format compatibility table\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-Type-12297",
+      VulkanPredicate.LongVectorPointerStorage,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-Type-12297: \"Any pointer type whose Type parameter is a vector type with more than four components (or an aggregate containing such a type) must have Storage Class of Function, Private, Uniform, Workgroup, StorageBuffer, PhysicalStorageBuffer, PushConstant, or ShaderRecordBufferKHR.\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-NonWritable-06340",
+      VulkanPredicate.StorageNonWritable("fragmentStoresAndAtomics", Vec(ExecutionModel.Fragment.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-NonWritable-06340: \"If the fragmentStoresAndAtomics feature is not enabled, then all storage image, storage texel buffer, and storage buffer variables in the fragment stage must be decorated with the NonWritable decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-NonWritable-06341",
+      VulkanPredicate.StorageNonWritable(
+        "vertexPipelineStoresAndAtomics",
+        Vec(
+          ExecutionModel.Vertex.toLong,
+          ExecutionModel.TessellationControl.toLong,
+          ExecutionModel.TessellationEvaluation.toLong,
+          ExecutionModel.Geometry.toLong
+        )
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-NonWritable-06341: \"If the vertexPipelineStoresAndAtomics feature is not enabled, then all storage image, storage texel buffer, and storage buffer variables in the vertex, tessellation, and geometry stages must be decorated with the NonWritable decoration\""
+    ),
+    VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-None-04634",
       VulkanPredicate.EntryPointCallGraphAcyclic,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
@@ -473,7 +511,10 @@ object VulkanRuleTable {
       VulkanPredicate.CompareExchangeUnequalMakeVisible,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10878: \"UnequalMemorySemantics of OpAtomicCompareExchange must not have MakeVisible bit set unless this bit is also set in the corresponding EqualMemorySemantics\""
-    ),
+    )
+  )
+
+  private def chunk2: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-UnequalMemorySemantics-10879",
       VulkanPredicate.CompareExchangeUnequalVolatile,
@@ -513,10 +554,7 @@ object VulkanRuleTable {
       VulkanPredicate.InputAttachmentStorageClass,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-InputAttachmentIndex-06678: \"Variables decorated with InputAttachmentIndex must be in the UniformConstant Storage Class\""
-    )
-  )
-
-  private def chunk2: Vec[VulkanCheck.VulkanRule] = Vec(
+    ),
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-DescriptorSet-06491",
       VulkanPredicate.DescriptorStorageCorrespondence,
@@ -700,7 +738,10 @@ object VulkanRuleTable {
       VulkanPredicate.SubpassDataCoordinates,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-SubpassData-04660: \"coordinates used for a SubpassData must be the\""
-    ),
+    )
+  )
+
+  private def chunk3: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-Offset-04865",
       VulkanPredicate.ImageOffsetSampled,
@@ -743,10 +784,7 @@ object VulkanRuleTable {
       ),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-06672: \"The Location or Component decorations must only be used with the Input, Output, RayPayloadKHR, IncomingRayPayloadKHR, HitAttributeKHR, HitObjectAttributeNV, CallableDataKHR, IncomingCallableDataKHR, or ShaderRecordBufferKHR storage classes\""
-    )
-  )
-
-  private def chunk3: Vec[VulkanCheck.VulkanRule] = Vec(
+    ),
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-Location-04916",
       VulkanPredicate.LocationRequiredNonStruct,
@@ -930,7 +968,10 @@ object VulkanRuleTable {
       VulkanPredicate.OffsetBlockSize,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04689: \"The size of any output block containing any member decorated with Offset that is a 64-bit type must be a multiple of 8\""
-    ),
+    )
+  )
+
+  private def chunk4: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-Offset-04690",
       VulkanPredicate.OffsetFirstMember,
@@ -960,10 +1001,7 @@ object VulkanRuleTable {
       VulkanPredicate.XfbBufferStride,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-XfbBuffer-04693: \"All variables or block members in the output interface of the entry point being compiled decorated with a specific XfbBuffer value must all be decorated with identical XfbStride values\""
-    )
-  )
-
-  private def chunk4: Vec[VulkanCheck.VulkanRule] = Vec(
+    ),
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-Stream-04694",
       VulkanPredicate.XfbBufferStream,
@@ -1297,7 +1335,10 @@ object VulkanRuleTable {
       VulkanPredicate.AtomicWidth(Vec(StorageClass.Workgroup.toLong), "shaderSharedInt64Atomics"),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06279: \"shaderSharedInt64Atomics must be enabled for 64-bit integer atomic operations to be supported on a Pointer with a Storage Class of Workgroup\""
-    ),
+    )
+  )
+
+  private def chunk5: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-RuntimeSpirv-vulkanMemoryModel-06265",
       VulkanPredicate.MemoryScopeFeature(Scope.Device.toLong, "vulkanMemoryModel", "vulkanMemoryModelDeviceScope"),
@@ -1327,10 +1368,7 @@ object VulkanRuleTable {
       VulkanPredicate.StorageImageFormatDecorated(write = true),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-apiVersion-07954: \"If VkPhysicalDeviceProperties::apiVersion is less than Vulkan 1.3, the VK_KHR_format_feature_flags2 extension is not supported, and the shaderStorageImageWriteWithoutFormat feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cSampled\u201d operand of 2 and an \u201cImage Format\u201d operand of Unknown must be decorated with NonWritable\""
-    )
-  )
-
-  private def chunk5: Vec[VulkanCheck.VulkanRule] = Vec(
+    ),
     VulkanCheck.VulkanRule(
       "VUID-RuntimeSpirv-apiVersion-07955",
       VulkanPredicate.StorageImageFormatDecorated(write = false),
@@ -1529,7 +1567,10 @@ object VulkanRuleTable {
       ),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Execution-10688: \"Execution Mode TileShadingRateQCOM must not be used in any stage other than compute\""
-    ),
+    )
+  )
+
+  private def chunk6: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-TileAttachmentQCOM-10689",
       VulkanPredicate.StorageClassRequiresCapability(
@@ -1571,10 +1612,7 @@ object VulkanRuleTable {
       VulkanPredicate.StorageClassImageDim(StorageClass.TileAttachmentQCOM.toLong, Dim.Value2D.toLong),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-10693: \"OpTypeImage variables in the TileAttachmentQCOM Storage Class must have Dim equal to 2D\""
-    )
-  )
-
-  private def chunk6: Vec[VulkanCheck.VulkanRule] = Vec(
+    ),
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-OpTypeImage-10694",
       VulkanPredicate.StorageClassImageSampled(StorageClass.TileAttachmentQCOM.toLong, Vec(1L, 2L)),

@@ -170,12 +170,16 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case ViewportRelativeCompanion(companions: Vec[Long]) extends VulkanPredicate, FeaturePredicate
   case InterfaceNoPointerStorage(storageClasses: Vec[Long], pointerStorage: Vec[Long])
       extends VulkanPredicate, FeaturePredicate
-  case ForwardPointerStorage(values: Vec[Long])            extends VulkanPredicate, FeaturePredicate
-  case PointerConversionWidth(width: Long)                 extends VulkanPredicate, FeaturePredicate
-  case SubpassDataArrayInputAttachmentIndex                extends VulkanPredicate, StructuralPredicate
-  case GroupBroadcastIndexConstant(opcode: String)         extends VulkanPredicate, FeaturePredicate
-  case CopyMemorySizeMultiple                              extends VulkanPredicate, FeaturePredicate
-  case ImageOffsetLimit(gather: Boolean, minimum: Boolean) extends VulkanPredicate, FeaturePredicate
+  case ForwardPointerStorage(values: Vec[Long])               extends VulkanPredicate, FeaturePredicate
+  case PointerConversionWidth(width: Long)                    extends VulkanPredicate, FeaturePredicate
+  case SubpassDataArrayInputAttachmentIndex                   extends VulkanPredicate, StructuralPredicate
+  case GroupBroadcastIndexConstant(opcode: String)            extends VulkanPredicate, FeaturePredicate
+  case CopyMemorySizeMultiple                                 extends VulkanPredicate, FeaturePredicate
+  case ImageOffsetLimit(gather: Boolean, minimum: Boolean)    extends VulkanPredicate, FeaturePredicate
+  case LocationLimit                                          extends VulkanPredicate, FeaturePredicate
+  case ImageWriteTexelComponents                              extends VulkanPredicate, StructuralPredicate
+  case LongVectorPointerStorage                               extends VulkanPredicate, StructuralPredicate
+  case StorageNonWritable(feature: String, models: Vec[Long]) extends VulkanPredicate, FeaturePredicate
 }
 
 private[spirv] object VulkanCheck {
@@ -231,7 +235,8 @@ private[spirv] object VulkanCheck {
           VulkanPredicate.InitializerRequiresFeature(_, _) | VulkanPredicate.ImageOffsetOperand(_) |
           VulkanPredicate.VectorComponentCount(_, _) | VulkanPredicate.UniformRuntimeArrayLastMember(_) |
           VulkanPredicate.BitOperationBaseWidth(_) | VulkanPredicate.GroupBroadcastIndexConstant(_) |
-          VulkanPredicate.CopyMemorySizeMultiple | VulkanPredicate.ImageOffsetLimit(_, _) =>
+          VulkanPredicate.CopyMemorySizeMultiple | VulkanPredicate.ImageOffsetLimit(_, _) |
+          VulkanPredicate.LocationLimit | VulkanPredicate.StorageNonWritable(_, _) =>
         true
       case _ => false
     }
@@ -1175,6 +1180,30 @@ private[spirv] object VulkanCheck {
             else Vec.empty[Finding]
           }
         }.distinct
+      case VulkanPredicate.ImageWriteTexelComponents =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (Instruction.ImageWrite(image, _, texel, _), index) =>
+            val format = facts.typeOf(resultTypeOf(facts, Operand.id(image))) match {
+              case SPIRVType.Image(_, _, _, _, _, _, format) => format
+              case _                                         => 0L
+            }
+            (imageFormatComponents(format), texelComponents(facts, Operand.id(texel))) match {
+              case (Some(required), Some(actual)) if actual < required =>
+                Vec(Finding(index, s"the Texel operand has $actual components but the image format needs $required"))
+              case _ => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.LongVectorPointerStorage =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypePointer(_, storage, pointee), index)
+              if !longVectorPointerStorageClasses.contains(Operand.unsigned(storage)) &&
+                containsLongVector(facts, Operand.id(pointee)) =>
+            Finding(
+              index,
+              "a pointer to a vector with more than four components must not have this storage class"
+            )
+        }
     }
 
     private def feature(p: FeaturePredicate, facts: VulkanFacts): Vec[Finding] = p match {
@@ -2006,6 +2035,46 @@ private[spirv] object VulkanCheck {
                   }
             }
         }
+      case VulkanPredicate.LocationLimit =>
+        facts.entryPoints
+          .flatMap { entry =>
+            interfaceLimits(facts, entry.executionModel).flatMap { (storageClass, limit) =>
+              entry.interface
+                .flatMap(id => facts.variable(id))
+                .filter(variable =>
+                  variable.storageClass == storageClass &&
+                    !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong)
+                )
+                .distinct
+                .flatMap { variable =>
+                  facts.locationSpans(variable).collect {
+                    case (location, span) if span > 0 && location >= 0 && location + span > limit =>
+                      Finding(
+                        variable.instruction,
+                        s"Location $location plus the $span locations it consumes exceeds the limit of $limit"
+                      )
+                  }
+                }
+            }
+          }
+          .distinct
+      case VulkanPredicate.StorageNonWritable(feature, models) =>
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
+        else
+          facts.entryPoints
+            .filter(entry => models.contains(entry.executionModel))
+            .flatMap { entry =>
+              entryVariables(facts, entry).collect {
+                case variable
+                    if !facts.hasDecoration(variable.id, Decoration.NonWritable.toLong) &&
+                      storageResource(facts, variable) =>
+                  Finding(
+                    variable.instruction,
+                    s"a storage resource variable must be decorated NonWritable when $feature is not enabled"
+                  )
+              }
+            }
+            .distinct
     }
 
     /** The id of the ConstOffset image operand, when every parameter before it has a known shape. */
@@ -2566,6 +2635,80 @@ private[spirv] object VulkanCheck {
           }
         case _ => ""
       }
+    }
+
+    private def interfaceLimits(facts: VulkanFacts, executionModel: Long): Vec[(Long, Long)] = {
+      def limit(name: String): Option[Long] = deviceLimit(facts, name)
+      executionModel.toInt match {
+        case ExecutionModel.Vertex =>
+          Vec(
+            limit("maxVertexInputAttributes").map(value => (StorageClass.Input.toLong, value)),
+            limit("maxVertexOutputComponents").map(value => (StorageClass.Output.toLong, value / 4))
+          ).flatten
+        case ExecutionModel.Fragment =>
+          Vec(
+            limit("maxFragmentInputComponents").map(value => (StorageClass.Input.toLong, value / 4)),
+            limit("maxFragmentOutputAttachments").map(value => (StorageClass.Output.toLong, value))
+          ).flatten
+        case _ => Vec.empty[(Long, Long)]
+      }
+    }
+
+    private def storageResource(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean = {
+      val kind = resourceKind(facts, variable)
+      kind == "StorageImage" || kind == "StorageTexelBuffer" || kind == "StorageBuffer"
+    }
+
+    private def containsLongVector(facts: VulkanFacts, typeId: Int): Boolean = {
+      val visited                             = mutable.HashSet.empty[Int]
+      def visit(id: Int, depth: Int): Boolean =
+        depth <= 64 && visited.add(id) && (facts.typeOf(id) match {
+          case SPIRVType.Vector(_, count)      => count > 4
+          case SPIRVType.Matrix(column, _)     => visit(column, depth + 1)
+          case SPIRVType.Array(element, _)     => visit(element, depth + 1)
+          case SPIRVType.RuntimeArray(element) => visit(element, depth + 1)
+          case SPIRVType.Struct(members)       => members.exists(member => visit(member, depth + 1))
+          case _                               => false
+        })
+      visit(typeId, 0)
+    }
+
+    private val longVectorPointerStorageClasses: Set[Long] = Set(
+      StorageClass.Function,
+      StorageClass.Private,
+      StorageClass.Uniform,
+      StorageClass.Workgroup,
+      StorageClass.StorageBuffer,
+      StorageClass.PhysicalStorageBuffer,
+      StorageClass.PushConstant,
+      StorageClass.ShaderRecordBufferKHR
+    ).map(_.toLong)
+
+    private def texelComponents(facts: VulkanFacts, id: Int): Option[Long] =
+      facts.typeOf(resultTypeOf(facts, id)) match {
+        case SPIRVType.Vector(_, count)                         => Some(count)
+        case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) => Some(1L)
+        case _                                                  => None
+      }
+
+    private def imageFormatComponents(format: Long): Option[Long] = format.toInt match {
+      case ImageFormat.Unknown => None
+      case ImageFormat.Rgba32f | ImageFormat.Rgba16f | ImageFormat.Rgba8 | ImageFormat.Rgba8Snorm |
+          ImageFormat.Rgba16 | ImageFormat.Rgba16Snorm | ImageFormat.Rgba32i | ImageFormat.Rgba16i |
+          ImageFormat.Rgba8i | ImageFormat.Rgba32ui | ImageFormat.Rgba16ui | ImageFormat.Rgba8ui |
+          ImageFormat.Rgb10A2 | ImageFormat.Rgb10a2ui =>
+        Some(4L)
+      case ImageFormat.Rg32f | ImageFormat.Rg16f | ImageFormat.Rg16 | ImageFormat.Rg16Snorm |
+          ImageFormat.Rg32i | ImageFormat.Rg16i | ImageFormat.Rg8i | ImageFormat.Rg32ui |
+          ImageFormat.Rg16ui | ImageFormat.Rg8ui | ImageFormat.Rg8 | ImageFormat.Rg8Snorm =>
+        Some(2L)
+      case ImageFormat.R11fG11fB10f => Some(3L)
+      case ImageFormat.R32f | ImageFormat.R16f | ImageFormat.R16 | ImageFormat.R16Snorm |
+          ImageFormat.R32i | ImageFormat.R16i | ImageFormat.R8i | ImageFormat.R32ui |
+          ImageFormat.R16ui | ImageFormat.R8ui | ImageFormat.R8 | ImageFormat.R8Snorm |
+          ImageFormat.R64ui | ImageFormat.R64i =>
+        Some(1L)
+      case _ => None
     }
 
     private def hasDynamicArrayIndex(

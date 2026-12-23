@@ -1225,6 +1225,11 @@ object GenerateSPIRVISA {
       case P.CopyMemorySizeMultiple            => "VulkanPredicate.CopyMemorySizeMultiple"
       case P.ImageOffsetLimit(gather, minimum) =>
         s"VulkanPredicate.ImageOffsetLimit(gather = $gather, minimum = $minimum)"
+      case P.LocationLimit                       => "VulkanPredicate.LocationLimit"
+      case P.ImageWriteTexelComponents           => "VulkanPredicate.ImageWriteTexelComponents"
+      case P.LongVectorPointerStorage            => "VulkanPredicate.LongVectorPointerStorage"
+      case P.StorageNonWritable(feature, models) =>
+        s"VulkanPredicate.StorageNonWritable(${Emission.literal(feature)}, ${longs(models, "ExecutionModel")})"
     }
   }
 

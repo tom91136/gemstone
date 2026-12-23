@@ -155,6 +155,10 @@ object VulkanRules {
     case GroupBroadcastIndexConstant(opcode: String)
     case CopyMemorySizeMultiple
     case ImageOffsetLimit(gather: Boolean, minimum: Boolean)
+    case LocationLimit
+    case ImageWriteTexelComponents
+    case LongVectorPointerStorage
+    case StorageNonWritable(feature: String, models: Vector[String])
   }
 
   case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)
@@ -407,6 +411,41 @@ object VulkanRules {
       Predicate.ImageOffsetLimit(gather = false, minimum = false),
       "If an OpImageSample* or OpImageFetch* operation has an image operand of Offset or ConstOffset then the " +
         "offset value must be less than or equal to maxTexelOffset"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-Location-06272",
+      Predicate.LocationLimit,
+      "The sum of Location and the number of locations the variable it decorates consumes must be less than or " +
+        "equal to the value for the matching Execution Model defined in Shader Input and Output Locations"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-OpImageWrite-07112",
+      Predicate.ImageWriteTexelComponents,
+      "OpImageWrite to any Image whose Image Format is not Unknown must have the Texel operand contain at least as " +
+        "many components as the corresponding VkFormat as given in the SPIR-V Image Format compatibility table"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-Type-12297",
+      Predicate.LongVectorPointerStorage,
+      "Any pointer type whose Type parameter is a vector type with more than four components (or an aggregate " +
+        "containing such a type) must have Storage Class of Function, Private, Uniform, Workgroup, StorageBuffer, " +
+        "PhysicalStorageBuffer, PushConstant, or ShaderRecordBufferKHR."
+    ),
+    rule(
+      "VUID-RuntimeSpirv-NonWritable-06340",
+      Predicate.StorageNonWritable("fragmentStoresAndAtomics", Vector("Fragment")),
+      "If the fragmentStoresAndAtomics feature is not enabled, then all storage image, storage texel buffer, and " +
+        "storage buffer variables in the fragment stage must be decorated with the NonWritable decoration"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-NonWritable-06341",
+      Predicate.StorageNonWritable(
+        "vertexPipelineStoresAndAtomics",
+        Vector("Vertex", "TessellationControl", "TessellationEvaluation", "Geometry")
+      ),
+      "If the vertexPipelineStoresAndAtomics feature is not enabled, then all storage image, storage texel buffer, " +
+        "and storage buffer variables in the vertex, tessellation, and geometry stages must be decorated with the " +
+        "NonWritable decoration"
     )
   )
 }
