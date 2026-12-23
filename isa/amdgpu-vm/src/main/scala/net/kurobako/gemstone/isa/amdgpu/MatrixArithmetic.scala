@@ -74,6 +74,43 @@ private[isa] object MatrixArithmetic {
   /** A widened element scaled by two to the power of an E8M0 scale's exponent, exactly; the NaN scale gives NaN. */
   def scaled(value: Float32, scale: ScaleE8M0): Float64 = Float64(value.toDouble * scale.toDouble)
 
+  /** A widened element scaled by a binary32 block scale, exactly. */
+  def scaledFloat(value: Float32, scale: Float32): Float64 = Float64(value.toDouble * scale.toDouble)
+
+  /** An 8-bit block scale in `format` (0 E8M0, 1 E5M3, 2 E4M3) as the binary32 multiplier it encodes, by the CDNA5 ISA
+    * Reference Guide 7.12.6's table: E8M0 is a power of two with a bias of 127, E5M3 has five exponent and three
+    * mantissa bits with a bias of 15, and E4M3 four and three with a bias of 7.
+    */
+  def scaleBits(format: Int, value: Long): Long = {
+    val byte = (value & 0xffL).toInt
+    def binary32(value: Double): Long = java.lang.Float.floatToRawIntBits(value.toFloat).toLong & 0xffffffffL
+    format match {
+      case 0 =>
+        if (byte == 0xff) 0x7fc00000L
+        else if (byte == 0) 0x00400000L
+        else byte.toLong << 23
+      case 1 =>
+        val (exponent, mantissa) = ((byte >> 3) & 0x1f, byte & 7)
+        if (exponent == 31 && mantissa == 7) 0x7fc00000L
+        else if (exponent == 0) binary32(math.scalb(mantissa / 8.0, -14))
+        else binary32(math.scalb(1.0 + mantissa / 8.0, exponent - 15))
+      case _ =>
+        val (exponent, mantissa) = ((byte >> 3) & 0xf, byte & 7)
+        if (exponent == 15 && mantissa == 7) 0x7fc00000L
+        else if (exponent == 0) binary32(math.scalb(mantissa / 8.0, -6))
+        else binary32(math.scalb(1.0 + mantissa / 8.0, exponent - 7))
+    }
+  }
+
+  /** [[scaleBits]] for E8M0 as the algebra sees it. */
+  def scaleE8M0(value: UInt[8]): Float32 = fromRaw[Float32](scaleBits(0, bits(value)))
+
+  /** [[scaleBits]] for E5M3 as the algebra sees it. */
+  def scaleE5M3(value: UInt[8]): Float32 = fromRaw[Float32](scaleBits(1, bits(value)))
+
+  /** [[scaleBits]] for E4M3 as the algebra sees it. */
+  def scaleE4M3(value: UInt[8]): Float32 = fromRaw[Float32](scaleBits(2, bits(value)))
+
   /** `sum` plus the product of two scaled elements, rounded once to binary32, or the quiet NaN where it is NaN. The
     * product of elements of at most 4 significant bits under scales is exact in binary64; the binary64 sum, made odd
     * where it is inexact, then rounds to binary32 as the exact sum would.

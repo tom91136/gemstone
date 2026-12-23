@@ -1846,11 +1846,35 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
               bWidth.unsafe[Int in 1 ~ 64]
             )
           } else matrixBits(instruction.srcB, operand(instruction.srcB, 2), Some(bLane), bBit, bWidth)
+        def scale(value: InstructionSource, format: Int, selection: Int, row: Int => Int): Term =
+          if (shape.layout != MatrixLayout.Cdna5)
+            matrixScale(value, selection, matrixLane(lane => row(lane) + shape.m * (k / 32)))
+          else {
+            val block = k / (if (shape.scaleBlock > 0) shape.scaleBlock else 32)
+            val at    = matrixLane(lane => if (shape.m > 16) row(lane) else row(lane) % 16 + 16 * selection)
+            val byte  = value match {
+              case InstructionSource.VectorRegister(register) =>
+                Render.and(
+                  Render.shiftRightLogical(
+                    read(naming.vector(register.offsetBy((block / 4).unsafe[Int >= 0])), at),
+                    Literal(8L * (block % 4))
+                  ),
+                  Literal(0xffL)
+                )
+              case InstructionSource.Constant(0L) => Literal(0x7fL)
+              case other                          => Render.truncate(source(other), 8)
+            }
+            format match {
+              case 0 => Render.primitive(byte)(MatrixArithmetic.scaleE8M0(_: UInt[8]))
+              case 1 => Render.primitive(byte)(MatrixArithmetic.scaleE5M3(_: UInt[8]))
+              case _ => Render.primitive(byte)(MatrixArithmetic.scaleE4M3(_: UInt[8]))
+            }
+          }
         val (scaleA, scaleB) =
           controls.scales.fold((Literal(if (shape.grouped > 0) k.toLong else 0L): Term, Literal(0L): Term))(scales =>
             (
-              matrixScale(scales.a, scales.selectionA, matrixLane(lane => row(lane) + shape.m * (k / 32))),
-              matrixScale(scales.b, scales.selectionB, matrixLane(lane => column(lane) + shape.n * (k / 32)))
+              scale(scales.a, scales.formatA, scales.selectionA, row),
+              scale(scales.b, scales.formatB, scales.selectionB, column)
             )
           )
         (inputA(a), inputB(matrixInput(controls, b, bBit, bWidth, 1)), scaleA, scaleB)

@@ -4606,8 +4606,10 @@ private object VMInterpreter {
       val constant: Long                     = source(instruction.srcC, 0.unsafe[Int >= 0])
       val indices: Array[Array[Long]] | Null =
         if (shape.sparse) matrixRegisters(instruction.srcC, banked = false, shape.indexRegisters) else null
-      private val scalesA = Array.fill(if (controls.scales.isEmpty) 0 else shape.m * ((shape.k + 31) / 32))(-1L)
-      private val scalesB = Array.fill(if (controls.scales.isEmpty) 0 else shape.n * ((shape.k + 31) / 32))(-1L)
+      private val scaleBlocks = if (shape.scaleBlock > 0) shape.scaleBlock else 32
+      private val scaleCount  = if (controls.scales.isEmpty) 0 else shape.k / scaleBlocks + 1
+      private val scalesA     = Array.fill(if (controls.scales.isEmpty) 0 else shape.m * scaleCount)(-1L)
+      private val scalesB     = Array.fill(if (controls.scales.isEmpty) 0 else shape.n * scaleCount)(-1L)
 
       private def elements(
           value: InstructionSource,
@@ -4635,15 +4637,35 @@ private object VMInterpreter {
         extracted
       }
 
-      def scaleA(row: Int, chunk: Int): Long = {
-        val index = row + shape.m * chunk
-        if (scalesA(index) < 0L) scalesA(index) = controls.scales.fold(0L)(s => matrixScale(s.a, s.selectionA, index))
+      /** The scale `source` holds for row `row` (A) or column (B) over block `block` of K: the byte `block % 4` of the
+        * register `block / 4` of lane `row % 16 + 16 * selection` on CDNA5, and byte `selection` of lane `index` on the
+        * matrix core. A scalar source has a single scale in its low byte.
+        */
+      private def scale(value: InstructionSource, format: Int, selection: Int, row: Int, block: Int): Long =
+        if (shape.layout != MatrixLayout.Cdna5) matrixScale(value, selection, row + shape.m * block)
+        else {
+          val byte = value match {
+            case InstructionSource.VectorRegister(base) =>
+              val lane = (if (shape.m > 16) row else row % 16 + 16 * selection).unsafe[Int >= 0]
+              (vector(base.offsetBy((block / 4).unsafe[Int >= 0]))(lane) >>> (8 * (block % 4))) & 0xffL
+            case InstructionSource.Constant(0L)          => 0x7fL
+            case other                                   => source(other, 0.unsafe[Int >= 0]) & 0xffL
+          }
+          MatrixArithmetic.scaleBits(format, byte)
+        }
+
+      def scaleA(row: Int, k: Int): Long = {
+        val block = k / scaleBlocks
+        val index = row + shape.m * block
+        if (scalesA(index) < 0L) scalesA(index) = controls.scales.fold(0L)(s => scale(s.a, s.formatA, s.selectionA, row, block))
         scalesA(index)
       }
 
-      def scaleB(column: Int, chunk: Int): Long = {
-        val index = column + shape.n * chunk
-        if (scalesB(index) < 0L) scalesB(index) = controls.scales.fold(0L)(s => matrixScale(s.b, s.selectionB, index))
+      def scaleB(column: Int, k: Int): Long = {
+        val block = k / scaleBlocks
+        val index = column + shape.n * block
+        if (scalesB(index) < 0L)
+          scalesB(index) = controls.scales.fold(0L)(s => scale(s.b, s.formatB, s.selectionB, column, block))
         scalesB(index)
       }
 
@@ -4766,8 +4788,8 @@ private object VMInterpreter {
                     sum,
                     left(aLane * aItems + aItem),
                     right(bLane * bItems + bHeld(bBase + dense)),
-                    if (scaled) operands.scaleA(row, dense / 32) else if (grouped) k.toLong else 0L,
-                    if (scaled) operands.scaleB(column, dense / 32) else 0L
+                    if (scaled) operands.scaleA(row, dense) else if (grouped) k.toLong else 0L,
+                    if (scaled) operands.scaleB(column, dense) else 0L
                   )
                   k += 1
                 }

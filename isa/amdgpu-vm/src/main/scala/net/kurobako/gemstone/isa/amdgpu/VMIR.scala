@@ -109,7 +109,14 @@ private object VMIR {
   /** The E8M0 scales of a block-scaled matrix product: byte `selectionA` of `a` scales each row of A over each 32
     * elements of K, and byte `selectionB` of `b` each column of B.
     */
-  case class MatrixScales(a: InstructionSource, selectionA: Int, b: InstructionSource, selectionB: Int)
+  case class MatrixScales(
+      a: InstructionSource,
+      selectionA: Int,
+      b: InstructionSource,
+      selectionB: Int,
+      formatA: Int = 0,
+      formatB: Int = 0
+  )
 
   /** A matrix instruction's modifiers. `banks` bits 0, 1 and 2 place A, B and C/D in the accumulator registers.
     * `blockBroadcast` and `blockId` broadcast one block of A's lanes (CBSZ, ABID); `laneGroups` permutes B's lanes

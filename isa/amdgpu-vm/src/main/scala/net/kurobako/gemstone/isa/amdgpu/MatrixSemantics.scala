@@ -177,6 +177,20 @@ private object MatrixSemantics {
           (sum, a, b, _, _) => product(algebra, sum, a, b),
           sum => algebra.primitive(sum)(MatrixArithmetic.roundBf16)
         )
+      case _ if instruction.controls.scales.nonEmpty && shape.layout == MatrixLayout.Cdna5 =>
+        sinks.multiplyMatrices(instruction)(
+          c => c,
+          a => widen(algebra, shape.a, a),
+          b => widen(algebra, shape.b, b),
+          (sum, a, b, scaleA, scaleB) =>
+            algebra.primitive(
+              algebra.primitive(a, scaleA)(MatrixArithmetic.scaledFloat),
+              algebra.primitive(b, scaleB)(MatrixArithmetic.scaledFloat),
+              sum,
+              sinks.modeRegister
+            )(MatrixArithmetic.scaledFma),
+          sum => sum
+        )
       case _ if instruction.controls.scales.nonEmpty =>
         sinks.multiplyMatrices(instruction)(
           c => c,
