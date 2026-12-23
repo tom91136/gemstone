@@ -3099,7 +3099,7 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
-  private def storageBuffer(model: String, nonWritable: Boolean): String =
+  private def storageBuffer(model: String, decorations: String = ""): String =
     s"""$vulkan
        |OpEntryPoint $model %main "main" %var
        |${if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else ""}
@@ -3107,10 +3107,11 @@ class VulkanRuleSuite extends Suite {
        |OpDecorate %var Binding 0
        |OpDecorate %block Block
        |OpMemberDecorate %block 0 Offset 0
-       |${if (nonWritable) "OpDecorate %var NonWritable" else ""}
+       |OpMemberDecorate %block 1 Offset 4
+       |$decorations
        |%void = OpTypeVoid
        |%uint = OpTypeInt 32 0
-       |%block = OpTypeStruct %uint
+       |%block = OpTypeStruct %uint %uint
        |%ptr = OpTypePointer StorageBuffer %block
        |%var = OpVariable %ptr StorageBuffer
        |%fn = OpTypeFunction %void
@@ -3118,6 +3119,9 @@ class VulkanRuleSuite extends Suite {
        |%entry = OpLabel
        |OpReturn
        |OpFunctionEnd""".stripMargin
+
+  private val memberNonWritable: String =
+    "OpMemberDecorate %block 0 NonWritable\nOpMemberDecorate %block 1 NonWritable"
 
   private val brokenCases: Vector[Broken] = Vector(
     Broken(
@@ -5249,15 +5253,22 @@ class VulkanRuleSuite extends Suite {
     ),
     Broken(
       "a fragment storage buffer that is not NonWritable breaks 06340",
-      storageBuffer("Fragment", nonWritable = false),
+      storageBuffer("Fragment"),
       Vector("VUID-RuntimeSpirv-NonWritable-06340"),
       graphicsEnvironment,
       Some(vulkanDevice())
     ),
     Broken(
       "a vertex storage buffer that is not NonWritable breaks 06341",
-      storageBuffer("Vertex", nonWritable = false),
+      storageBuffer("Vertex"),
       Vector("VUID-RuntimeSpirv-NonWritable-06341"),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a fragment storage buffer with one member not NonWritable breaks 06340",
+      storageBuffer("Fragment", "OpMemberDecorate %block 0 NonWritable"),
+      Vector("VUID-RuntimeSpirv-NonWritable-06340"),
       graphicsEnvironment,
       Some(vulkanDevice())
     )
@@ -5582,16 +5593,30 @@ class VulkanRuleSuite extends Suite {
     accepted(
       "VUID-RuntimeSpirv-NonWritable-06340",
       "a fragment storage buffer with fragmentStoresAndAtomics is accepted",
-      storageBuffer("Fragment", nonWritable = false),
+      storageBuffer("Fragment"),
       graphicsEnvironment,
       device = Some(vulkanDevice(features = deviceFeatures :+ "fragmentStoresAndAtomics"))
     ),
     accepted(
       "VUID-RuntimeSpirv-NonWritable-06341",
       "a vertex storage buffer with vertexPipelineStoresAndAtomics is accepted",
-      storageBuffer("Vertex", nonWritable = false),
+      storageBuffer("Vertex"),
       graphicsEnvironment,
       device = Some(vulkanDevice(features = deviceFeatures :+ "vertexPipelineStoresAndAtomics"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-NonWritable-06340",
+      "a fragment storage buffer whose members are all NonWritable is accepted",
+      storageBuffer("Fragment", memberNonWritable),
+      graphicsEnvironment,
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-NonWritable-06341",
+      "a vertex storage buffer whose members are all NonWritable is accepted",
+      storageBuffer("Vertex", memberNonWritable),
+      graphicsEnvironment,
+      device = Some(vulkanDevice())
     )
   )
 
