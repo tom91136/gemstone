@@ -175,6 +175,8 @@ object TimingReplay {
     var block: Option[Block]                          = None
     var done: Boolean                                 = false
     var demands: Option[Vec[Demand]]                  = None
+    var opened: Option[Span]                          = None
+    var lastEnd: Long                                 = 0L
     val ready: mutable.Map[String, Long]              = mutable.Map.empty[String, Long]
     val pending: Array[Long]                          = Array.fill(Stall.values.length)(0L)
     val restarts: mutable.Map[Pipe, Long]             = mutable.Map.empty[Pipe, Long]
@@ -262,6 +264,22 @@ object TimingReplay {
   }
 
   private final class Demand(val resource: Int, val cycles: Long, val source: Architecture.Source)
+
+  /** An open probe region on one warp: the probe that opened it, when, and what issued inside it so far. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class Span(val from: NonEmpty[String], val start: Long) {
+    var issues: Long        = 0L
+    val stalls: Array[Long] = Array.fill(Stall.values.length)(0L)
+  }
+
+  /** Everything measured between one pair of probe points over the launch. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class RegionTotal {
+    var occurrences: Long   = 0L
+    var cycles: Long        = 0L
+    var issues: Long        = 0L
+    val stalls: Array[Long] = Array.fill(Stall.values.length)(0L)
+  }
 
   /** Reads the stream once into per-unit issue sequences, keeping each issue's requests and asynchronous steps. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -437,7 +455,7 @@ object TimingReplay {
       val partition = assigned.indices.find(p => index >= offsets(p) && index < offsets(p + 1)).getOrElse(0)
       Warp(index, partition, workgroup, steps)
     })
-    run(architecture, warps, stream.instructions, limit)
+    run(architecture, warps, stream.instructions, limit, probes)
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -470,12 +488,16 @@ object TimingReplay {
       architecture: Architecture,
       warps: Vec[Warp],
       instructions: Vec[ProfileStream.Instruction],
-      limit: Long
+      limit: Long,
+      probes: Vec[Probe.Point]
   ): Result = {
     val rates      = architecture.throughput
     val partitions = architecture.limits.partitions.value
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
+
+    val probeAt: Map[Int, NonEmpty[String]] = probes.map(point => point.instruction -> point.name).toMap
+    val spanTotals = mutable.LinkedHashMap.empty[(NonEmpty[String], Option[NonEmpty[String]]), RegionTotal]
 
     val busy: mutable.Map[Int, Long]                  = mutable.Map.empty
     val queued: mutable.Map[Int, mutable.Queue[Long]] = mutable.Map.empty
@@ -647,6 +669,35 @@ object TimingReplay {
       case _                                                                                                 => false
     }
 
+    def closeRegion(warp: Warp, to: Option[NonEmpty[String]], at: Long): Unit = warp.opened.foreach { span =>
+      val total = spanTotals.getOrElseUpdate((span.from, to), RegionTotal())
+      total.occurrences += 1L
+      total.cycles += at - span.start
+      total.issues += span.issues
+      var index = 0
+      while (index < span.stalls.length) {
+        total.stalls(index) += span.stalls(index)
+        index += 1
+      }
+      warp.opened = None
+    }
+
+    def recordRegion(warp: Warp, step: Step, t: Long, end: Long): Unit = {
+      warp.opened.foreach { span =>
+        span.issues += 1L
+        var index = 0
+        while (index < warp.pending.length) {
+          span.stalls(index) += warp.pending(index)
+          index += 1
+        }
+      }
+      probeAt.get(step.instruction).foreach { name =>
+        closeRegion(warp, Some(name), t)
+        warp.opened = Some(Span(name, t))
+      }
+      warp.lastEnd = end
+    }
+
     def handle(warp: Warp, step: Step, t: Long): Unit = {
       val merged = mutable.LinkedHashMap.empty[(AsyncKind, Long), Long]
       step.async.foreach { entry =>
@@ -787,6 +838,7 @@ object TimingReplay {
       issues(step.instruction) += 1L
       val stall = Stall.values.zip(warp.pending).maxByOption(_._2).filter(_._2 > 0L).map(_._1)
       entries += Entry(warp.index, step.instruction, step.issued, t, t + latency, warp.pending.sum, stall)
+      if (probeAt.nonEmpty) recordRegion(warp, step, t, t + latency)
       java.util.Arrays.fill(warp.pending, 0L)
       warp.position += 1
       warp.demands = None
@@ -849,6 +901,7 @@ object TimingReplay {
       if (anyIssued) issueCycles += 1L
       t += 1L
     }
+    warps.foreach(warp => closeRegion(warp, None, warp.lastEnd))
     val truncated = t > limit && warps.exists(!_.done)
 
     val counters = Counters(
@@ -873,6 +926,18 @@ object TimingReplay {
         Stall.values.zip(perInstruction(index)).collect { case (stall, cycles) if cycles > 0L => stall -> cycles }.toMap
       )
     )
-    Result(Vec.from(entries), counters, instructionStalls, sources.max)
+    val regions = Vec.from(spanTotals.toVector
+      .sortBy((key, _) => (key._1.raw, key._2.fold("")(_.raw)))
+      .map { case ((from, to), total) =>
+        Region(
+          from,
+          to,
+          total.occurrences,
+          total.cycles,
+          total.issues,
+          Stall.values.zip(total.stalls).collect { case (stall, cycles) if cycles > 0L => stall -> cycles }.toMap
+        )
+      })
+    Result(Vec.from(entries), counters, instructionStalls, sources.max, regions)
   }
 }

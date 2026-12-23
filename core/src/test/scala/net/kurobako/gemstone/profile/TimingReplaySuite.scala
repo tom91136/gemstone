@@ -624,7 +624,7 @@ class TimingReplaySuite extends Suite {
   }
 
   test("the timing JSON schema version covers its field types") {
-    assertEquals(TimingReport.Schema, 2)
+    assertEquals(TimingReport.Schema, 3)
   }
 
   test("a zero-rate pipe drops its demand instead of overflowing") {
@@ -754,7 +754,12 @@ class TimingReplaySuite extends Suite {
     assertEquals(body.to, Some("loop0.latch": net.kurobako.gemstone.constraint.NonEmpty[String]))
     assertEquals(body.occurrences, 3L)
     assertEquals(body.issues, 3L)
-    assertEquals(result.regions.find(_.from == "loop0.latch").map(_.occurrences), Some(2L))
+    assertEquals(
+      result.regions.find(region => region.from == "loop0.latch" && region.to.exists(_.raw == "loop0.header")).map(
+        _.occurrences
+      ),
+      Some(2L)
+    )
   }
 
   test("the timing JSON is the pinned schema") {
@@ -764,7 +769,7 @@ class TimingReplaySuite extends Suite {
     assertEquals(
       TimingReport.jsonLines(replay(recorder)),
       Vec(
-        """{"record":"timing","schema":2,"cycles":5,"issueCycles":2,"issueDensity":0.4,"stalls":{"dependency":3},"source":{"kind":"inherited","detail":"from compiler encoding, the compiler's encoded issue stalls"}}""",
+        """{"record":"timing","schema":3,"cycles":5,"issueCycles":2,"issueDensity":0.4,"stalls":{"dependency":3},"source":{"kind":"inherited","detail":"from compiler encoding, the compiler's encoded issue stalls"}}""",
         """{"record":"instruction","index":0,"issues":1,"held":0,"stalls":{},"kernel":"k","text":"FFMA R1, R1, R1, R1","function":"k","address":"16"}""",
         """{"record":"instruction","index":1,"issues":1,"held":3,"stalls":{"dependency":3},"kernel":"k","text":"FFMA R2, R1, R1, R1","function":"k","address":"24"}"""
       )

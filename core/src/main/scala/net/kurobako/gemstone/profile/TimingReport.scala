@@ -4,19 +4,21 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.string.*
 
 /** A [[TimingReplay]] as JSON lines and as a text summary. The JSON schema is versioned by `schema`: one `timing` line
-  * for the launch, then one `instruction` line for each static instruction that issued, ranked the way a sampling
-  * profiler ranks them, by the cycles each spent stalled.
+  * for the launch, one `instruction` line for each static instruction that issued, ranked the way a sampling
+  * profiler ranks them, by the cycles each spent stalled, and one `region` line for each pair of probe points that
+  * occurred.
   *
   * The `timing` line has `record`, `schema`, `cycles`, `issueCycles`, `issueDensity` (issues per cycle), `stalls` (a
   * reason to cycles object) and `source` (the `kind` and `detail` of the weakest architecture value the model used). It
   * adds `async` (`transfers`, `bytes`, `cycles`, `overlap`, `overlapRate`, `concurrency`, `buffers`) when a transfer
   * ran, `waits` (`count`, `blockedCycles`, `timeouts`) when a unit waited, and `truncated` when the replay hit its
   * cycle limit. Each `instruction` line has `record`, `index`, `issues`, `held`, `stalls`, `kernel` and `text`, plus
-  * `function` and `address` where the stream has them.
+  * `function` and `address` where the stream has them. Each `region` line has `record`, `from`, `to` (`end` for the
+  * region after the last probe), `occurrences`, `cycles`, `issues` and `stalls`.
   */
 object TimingReport {
 
-  val Schema: Int = 2
+  val Schema: Int = 3
 
   private def stallName(stall: TimingReplay.Stall): String = stall.toString.toLowerCaseRoot
 
@@ -69,7 +71,18 @@ object TimingReport {
         value.instruction.address.foreach(address => line("address") = ujson.Str(address.raw.toString))
         line
     }
-    (launch +: instructions).map(ujson.write(_))
+    val regions = result.regions.map { region =>
+      ujson.Obj(
+        "record"      -> "region",
+        "from"        -> region.from.raw,
+        "to"          -> region.to.fold("end")(_.raw),
+        "occurrences" -> region.occurrences.toDouble,
+        "cycles"      -> region.cycles.toDouble,
+        "issues"      -> region.issues.toDouble,
+        "stalls"      -> stalls(region.stalls)
+      )
+    }
+    (launch +: (instructions ++ regions)).map(ujson.write(_))
   }
 
   /** A short text summary: the timeline's length and density, the asynchronous overlap, the ranked stall reasons, and
@@ -91,6 +104,15 @@ object TimingReport {
     }
     if (counters.truncated) lines += "truncated: the replay hit its cycle limit"
     counters.ranked.foreach((stall, cycles) => lines += f"stall ${stallName(stall)}: $cycles%d cycles")
+    result.regions.sortBy(region => -region.cycles).foreach { region =>
+      val to   = region.to.fold("end")(_.raw)
+      val once = if (region.occurrences == 1L) "occurrence" else "occurrences"
+      val reasons =
+        region.stalls.toVector.sortBy((stall, _) => stall.ordinal).map((stall, cycles) => s"${stallName(stall)} $cycles")
+      val held    = if (reasons.isEmpty) "" else reasons.mkString(", ")
+      lines += f"region ${region.from.raw} -> $to: ${region.occurrences}%d $once, ${region.cycles}%d cycles, " +
+        f"${region.issues}%d issues (${held})"
+    }
     val held = result.ranked
     if (held.nonEmpty) lines += "top instructions by held cycles:"
     held.take(top).foreach { value =>
