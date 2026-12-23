@@ -28,7 +28,8 @@ private[spirv] object VulkanPipelineCheck {
   /** Decorations that the interface matching rules compare, so the ones they except or that the match itself fixes are
     * left out: Location and Component identify the slot, BuiltIn variables are not user-defined, transform feedback
     * decorations and interpolation decorations are excepted, RelaxedPrecision is excepted between an input and an
-    * output, and PerVertexKHR is handled by the matching type rule that peels the input array.
+    * output, Invariant is legal only on GLSL outputs, which still match a plain input, and PerVertexKHR is handled by
+    * the matching type rule that peels the input array.
     */
   private val unmatchedDecorations: Set[Long] = Set(
     Decoration.Location,
@@ -43,6 +44,7 @@ private[spirv] object VulkanPipelineCheck {
     Decoration.Centroid,
     Decoration.Sample,
     Decoration.RelaxedPrecision,
+    Decoration.Invariant,
     Decoration.PerVertexKHR
   ).map(_.toLong)
 
@@ -241,7 +243,6 @@ private[spirv] object VulkanPipelineCheck {
       case _                            => 32L
     }
 
-    // Each element of a repeated type starts one span further; stop once the span leaves the location limit.
     def eachSpan(start: Long, count: Long, span: Long)(element: Long => Unit): Unit = {
       val bounded = math.min(count, if (span > 0) interfaceLocationLimit / span + 1 else 1L)
       (0L until bounded).foreach(index => element(start + index * span))

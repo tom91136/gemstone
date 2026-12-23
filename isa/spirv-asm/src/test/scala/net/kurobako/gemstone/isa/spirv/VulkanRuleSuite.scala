@@ -5713,9 +5713,9 @@ class VulkanRuleSuite extends Suite {
       Some(withoutFeature("maintenance4"))
     ),
     BrokenPair(
-      "an Invariant output and a plain input break 08746",
-      vertexInterface(decorations = "OpDecorate %out Invariant"),
-      fragmentInterface(),
+      "a PerPrimitiveEXT input and a plain output break 08746",
+      vertexInterface(),
+      fragmentInterface(decorations = "OpDecorate %in PerPrimitiveEXT"),
       Vector("VUID-RuntimeSpirv-OpVariable-08746")
     )
   )
@@ -5742,9 +5742,9 @@ class VulkanRuleSuite extends Suite {
     ),
     AcceptedPair(
       "VUID-RuntimeSpirv-OpVariable-08746",
-      "an Invariant output and Invariant input are accepted",
+      "an Invariant output and a plain input are accepted",
       vertexInterface(decorations = "OpDecorate %out Invariant"),
-      fragmentInterface(decorations = "OpDecorate %in Invariant")
+      fragmentInterface()
     )
   )
 
