@@ -96,6 +96,34 @@ class AMDGPUMatrixSuite extends Suite {
       (lane, item) => (0, lane % 16, 4 * (lane / 32) + 8 * (lane / 16 % 2) + item),
       (lane, item) => (0, lane % 16, 4 * (lane / 32) + 8 * (lane / 16 % 2) + item),
       (lane, item) => (0, 8 * (lane / 16 % 2) + 4 * (lane / 32) + item, lane % 16)
+    ),
+    // CDNA5 ISA 7.12.2, 32-bit A 16x4: v0-v1 hold k = 0, 1 in lanes 0-15 and k = 2, 3 in lanes 16-31
+    Formula(
+      "gfx1250",
+      "v_wmma_f32_16x16x4_f32",
+      32,
+      (lane, item) => (0, lane % 16, item + 2 * (lane / 16)),
+      (lane, item) => (0, lane % 16, item + 2 * (lane / 16)),
+      (lane, item) => (0, item % 8 + 8 * (lane / 16) + 16 * (item / 8), lane % 16)
+    ),
+    // CDNA5 16-bit A 16x32: two elements per dword, four dwords per lane group, then the next 8 k
+    Formula(
+      "gfx1250",
+      "v_wmma_f16_16x16x32_f16",
+      32,
+      (lane, item) => (0, lane % 16, 2 * (item / 2 % 4 + 8 * (item / 8) + 4 * (lane / 16)) + item % 2),
+      (lane, item) => (0, lane % 16, 2 * (item / 2 % 4 + 8 * (item / 8) + 4 * (lane / 16)) + item % 2),
+      (lane, item) => (0, item % 8 + 8 * (lane / 16), lane % 16)
+    ),
+    // CDNA5 8-bit A 16x64: four bytes per dword, k = 4 * (GPR % 2 + 4 * (GPR / 2 % 2) + 8 * (GPR / 4) + 2 * (lane / 16))
+    // + GPR_bits / 8
+    Formula(
+      "gfx1250",
+      "v_wmma_f32_16x16x64_fp8_fp8",
+      32,
+      (lane, item) => (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
+      (lane, item) => (0, lane % 16, 4 * (item / 4 % 2 + 4 * (item / 8 % 2) + 8 * (item / 16) + 2 * (lane / 16)) + item % 4),
+      (lane, item) => (0, item % 8 + 8 * (lane / 16), lane % 16)
     )
   )
 
@@ -271,7 +299,8 @@ class AMDGPUMatrixSuite extends Suite {
       clamp: Boolean = false,
       scales: Option[(Int, Int)] = None,
       indexSet: Int = 0,
-      broadcast: (Int, Int, Int) = (0, 0, 0)
+      broadcast: (Int, Int, Int) = (0, 0, 0),
+      operandRegisters: (Int, Int) = (0, 0)
   )(using munit.Location): Unit = {
     val matrix = MatrixShape.of(mnemonic, target.unsafe[Target].isa, waveSize, formatA, formatB, signedA, signedB).value
     val random = Random(mnemonic.hashCode ^ modifiers.hashCode)
@@ -279,7 +308,7 @@ class AMDGPUMatrixSuite extends Suite {
     val a        = Array.ofDim[Long](matrix.aRegisters, waveSize)
     val b        = Array.ofDim[Long](matrix.bRegisters, waveSize)
     val c        = Array.ofDim[Long](matrix.outputRegisters, waveSize)
-    val index    = Array.ofDim[Long](1, waveSize)
+    val index    = Array.ofDim[Long](math.max(1, matrix.aItems / 16), waveSize)
     val scale    = Array.ofDim[Long](2, waveSize)
     for (lane <- 0 until waveSize) {
       (0 until matrix.aItems).foreach(item =>
@@ -293,10 +322,12 @@ class AMDGPUMatrixSuite extends Suite {
           if (clamp) 2147483600.0 + random.nextInt(32) else (random.nextInt(17) - 8).toDouble
         place(c, lane, matrix.outputBit(item) + (if (high) 16 else 0), matrix.c.width, encode(matrix.c, value))
       }
-      index(0)(lane) = (0 until 8).foldLeft(0L) { (word, pair) =>
-        val first  = random.nextInt(3)
-        val second = first + 1 + random.nextInt(3 - first)
-        word | ((first | (second << 2)).toLong << (4 * pair))
+      (0 until index.length).foreach { register =>
+        index(register)(lane) = (0 until 8).foldLeft(0L) { (word, pair) =>
+          val first  = random.nextInt(3)
+          val second = first + 1 + random.nextInt(3 - first)
+          word | ((first | (second << 2)).toLong << (4 * pair))
+        }
       }
       scale(0)(lane) = (0 until 4).foldLeft(0L)((word, byte) => word | ((125 + random.nextInt(5)).toLong << (8 * byte)))
       scale(1)(lane) = (0 until 4).foldLeft(0L)((word, byte) => word | ((125 + random.nextInt(5)).toLong << (8 * byte)))
@@ -307,17 +338,20 @@ class AMDGPUMatrixSuite extends Suite {
     val bBase    = 16
     val dBase    = if (accumulators) 0 else 32
     val dFile    = if (accumulators) 'a' else 'v'
+    val (aText, bText) =
+      if (operandRegisters == (0, 0)) (matrix.aRegisters, matrix.bRegisters) else operandRegisters
     val operands = Vec(
       range(dFile, dBase, matrix.outputRegisters),
-      range('v', aBase, matrix.aRegisters),
-      range('v', bBase, matrix.bRegisters),
-      if (matrix.sparse) "v100" else range(dFile, dBase, matrix.outputRegisters)
+      range('v', aBase, aText),
+      range('v', bBase, bText),
+      if (matrix.sparse) range('v', 104, index.length) else range(dFile, dBase, matrix.outputRegisters)
     ) ++ (if (scales.nonEmpty) Vec("v101", "v102") else Vec.empty[String])
     val text  = s"$mnemonic ${operands.mkString(", ")} $modifiers".trim
     val seeds = (0 until matrix.aRegisters).map(register => ('v', aBase + register) -> a(register)) ++
       (0 until matrix.bRegisters).map(register => ('v', bBase + register) -> b(register)) ++
       (0 until matrix.outputRegisters).map(register => (dFile, dBase + register) -> c(register)) ++
-      Seq(('v', 100) -> index(0), ('v', 101) -> scale(0), ('v', 102) -> scale(1))
+      (0 until index.length).map(register => ('v', 104 + register) -> index(register)) ++
+      Seq(('v', 101) -> scale(0), ('v', 102) -> scale(1))
     val vectors = run(target, text, waveSize, seeds.toMap)
     val result = Array.tabulate(matrix.outputRegisters)(register => vectors((if (accumulators) 128 else 32) + register))
     val (cbsz, abid, blgp) = broadcast
@@ -334,9 +368,10 @@ class AMDGPUMatrixSuite extends Suite {
         val aItem = matrix.aItem(block = block, row = row, k = k)
         val left  = decode(matrix.a, bits(a, aLane, aItem * matrix.a.width, matrix.a.width))
         val dense =
-          if (matrix.sparse)
-            4 * (k / 2) + ((index(0)(aLane) >>> (2 * matrix.aItems * indexSet + 2 * aItem)) & 3L).toInt
-          else k
+          if (matrix.sparse) {
+            val at = 2 * matrix.aItems * indexSet + 2 * aItem
+            4 * (k / 2) + ((index(at / 32)(aLane) >>> (at % 32)) & 3L).toInt
+          } else k
         val bLane = matrix.bSource(block = block, k = dense, column = column, lane = lane, laneGroups = blgp)
         val right =
           decode(
@@ -575,6 +610,31 @@ class AMDGPUMatrixSuite extends Suite {
       checkProduct("gfx1201", "v_swmmac_i32_16x16x64_iu4", "neg_lo:[1,1,0]", waveSize = waveSize)
       checkProduct("gfx1201", "v_swmmac_f32_16x16x32_fp8_fp8", waveSize = waveSize)
     }
+  }
+
+  test("gfx1250 WMMA and SWMMAC: every format family and the sparse A's index") {
+    checkProduct("gfx1250", "v_wmma_f32_16x16x4_f32", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f32_16x16x32_f16", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f32_16x16x32_bf16", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f16_16x16x32_f16", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_bf16_16x16x32_bf16", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f32_16x16x64_fp8_fp8", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f16_16x16x64_fp8_fp8", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f32_16x16x128_fp8_bf8", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_f16_16x16x128_bf8_fp8", waveSize = 32)
+    checkProduct("gfx1250", "v_wmma_i32_16x16x64_iu8", "neg_lo:[1,0,0]", waveSize = 32, signedB = false)
+    checkProduct("gfx1250", "v_wmma_f32_32x16x128_f4", waveSize = 32)
+    checkProduct("gfx1250", "v_swmmac_f32_16x16x64_f16", waveSize = 32)
+    checkProduct("gfx1250", "v_swmmac_i32_16x16x128_iu8", "neg_lo:[0,1,0]", waveSize = 32, signedA = false)
+    checkProduct(
+      "gfx1250",
+      "v_wmma_f32_16x16x128_f8f6f4",
+      "matrix_a_fmt:FP6 matrix_b_fmt:BF8",
+      waveSize = 32,
+      formatA = 2,
+      formatB = 1,
+      operandRegisters = (16, 16)
+    )
   }
 
   test("element arithmetic: products join a binary32 sum one rounding at a time, in K order") {
