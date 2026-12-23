@@ -2286,6 +2286,32 @@ case class Architecture(
     )
   }
 
+  def backEdgeRedirect(target: Long, end: Option[Long]): Option[Architecture.Sourced[Int]] =
+    branchRedirect.map { crossing =>
+      val placed = for {
+        line   <- fetchLine
+        inside <- lineRedirect
+        extent <- end
+      } yield {
+        val chosen = if (target / line.value == (extent - 1) / line.value) inside else crossing
+        chosen.copy(source = Architecture.Source.weakest(chosen.source, line.source))
+      }
+      val base = placed.getOrElse(crossing)
+      fetch.fold(base) { fetch =>
+        val offset  = target % fetch.block.value
+        val entries = ((offset + fetch.entry.value - 1) / fetch.entry.value).toInt
+        base.copy(
+          value = base.value + entries * fetch.cycles.value,
+          source = Architecture.Source.weakest(
+            base.source,
+            fetch.block.source,
+            fetch.entry.source,
+            fetch.cycles.source
+          )
+        )
+      }
+    }
+
   private def on(
       card: Architecture.Card,
       l2Control: Option[Architecture.L2Control] = None,

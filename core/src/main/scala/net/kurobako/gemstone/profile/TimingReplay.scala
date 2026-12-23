@@ -457,7 +457,7 @@ object TimingReplay {
       val partition = assigned.indices.find(p => index >= offsets(p) && index < offsets(p + 1)).getOrElse(0)
       Warp(index, partition, workgroup, steps)
     })
-    run(architecture, warps, stream.instructions, limit, probes)
+    run(architecture, warps, stream.instructions, stream.graphs, limit, probes)
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -490,6 +490,7 @@ object TimingReplay {
       architecture: Architecture,
       warps: Vec[Warp],
       instructions: Vec[ProfileStream.Instruction],
+      graphs: Vec[ProfileStream.Graph],
       limit: Long,
       probes: Vec[Probe.Point]
   ): Result = {
@@ -497,6 +498,18 @@ object TimingReplay {
     val partitions = architecture.limits.partitions.value
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
+
+    val extents: Map[String, (Set[Long], Map[Long, Long])] = graphs.map { graph =>
+      val offsets = graph.offsets.toVector
+      graph.kernel -> (offsets.toSet, offsets.zip(offsets.drop(1)).toMap)
+    }.toMap
+
+    def loop(instruction: ProfileStream.Instruction, target: Long): Option[(Long, Option[Long])] =
+      for {
+        address        <- instruction.address.map(_.raw)
+        (starts, ends) <- extents.get(instruction.kernel.raw)
+        if target <= address && starts.contains(address) && starts.contains(target)
+      } yield (target, ends.get(address))
 
     val resolved                            = Probe.resolve(probes)
     val probeAt: Map[Int, NonEmpty[String]] =
@@ -842,7 +855,12 @@ object TimingReplay {
       val wave = architecture.waveIssueCycles.filter(_.value > 1.0)
       wave.foreach(value => sources += value.source)
       val hold     = math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong))
-      val redirect = branch.filter(_.taken).flatMap(_ => architecture.branchRedirect)
+      val redirect = branch.filter(_.taken).flatMap { value =>
+        loop(instructions(step.instruction), value.target) match {
+          case Some((target, end)) => architecture.backEdgeRedirect(target, end)
+          case None                => architecture.branchRedirect
+        }
+      }
       redirect.foreach(value => sources += value.source)
       warp.next = t + redirect.fold(hold)(_.value.toLong)
       issues(step.instruction) += 1L

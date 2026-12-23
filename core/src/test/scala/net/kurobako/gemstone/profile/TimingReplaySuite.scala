@@ -64,6 +64,67 @@ class TimingReplaySuite extends Suite {
       probes: Vec[Probe.Point] = Vec.empty
   ): TimingReplay.Result = TimingReplay.replay(recorder.stream, architecture, None, placement, limit, probes)
 
+  private def chain(offsets: Vec[Long]): ControlFlowGraph =
+    ControlFlowGraph(
+      Vec.tabulate(offsets.size)(index => Option.when(index + 1 < offsets.size)(Vec(index + 1))),
+      0
+    )
+
+  private def begins(
+      architecture: Architecture,
+      offsets: Vec[Long],
+      script: Vec[(Long, Option[Long])]
+  ): Vec[Long] = {
+    val recorder = ProfileRecorder()
+    recorder.controlFlow("k", chain(offsets), offsets)
+    script.zipWithIndex.foreach { case ((address, target), index) =>
+      issue(recorder, address, index.toLong, if (target.nonEmpty) "BRA" else "IADD3 R1, R1, R1, R1")
+      target.foreach(target => recorder.branch(taken = true, target))
+    }
+    TimingReplay.replay(recorder.stream, architecture, None, None, 10000L).entries.map(_.begin)
+  }
+
+  private def loopStream(rows: Vec[HardwareLoops.Row]): ProfileStream = {
+    val addresses = rows.map(_.address.getOrElse(fail("a row without an address")))
+    val offsets   = (addresses.head - 4L) +: addresses :+ (addresses.last + 4L)
+    val recorder  = ProfileRecorder()
+    recorder.controlFlow("k", chain(offsets), offsets)
+    (0 until 4).foreach { trip =>
+      rows.zipWithIndex.foreach { case (row, index) =>
+        issue(
+          recorder,
+          addresses(index),
+          (trip * rows.size + index).toLong,
+          row.text,
+          RegisterUse(row.reads, row.writes),
+          Some(row.schedule),
+          row.pipe
+        )
+      }
+      recorder.branch(taken = true, addresses.head)
+    }
+    recorder.stream
+  }
+
+  private def loopOps(rows: Vec[HardwareLoops.Row]): Vec[PipelineSimulator.Op] = {
+    val addresses = rows.map(_.address.getOrElse(fail("a row without an address")))
+    rows.zipWithIndex.map { case (row, index) =>
+      val end     = if (index + 1 < rows.size) addresses(index + 1) else addresses(index) + 4L
+      val planned = Architecture.Sourced(row.schedule.plannedCycles, Architecture.Source.Estimate("the test's row"))
+      PipelineSimulator.Op(
+        row.pipe,
+        32,
+        row.reads,
+        row.writes,
+        planned,
+        1,
+        Some(planned),
+        backEdge = index == rows.size - 1,
+        span = Some(PipelineSimulator.Extent(addresses(index), end))
+      )
+    }
+  }
+
   test("a dependent chain issues after its producer's latency, and the scoreboard is the stall") {
     val recorder = ProfileRecorder()
     issue(recorder, 0x10L, 0L, "FFMA R1, R1, R1, R1", RegisterUse(Vec.empty[String], Vec("%r1")))
@@ -592,6 +653,92 @@ class TimingReplaySuite extends Suite {
     assertEquals(plain.entries.map(_.begin), Vec(0L, 1L, 2L))
     assertEquals(redirected.entries.map(_.begin), Vec(0L, 1L, 11L))
     assertEquals(timed(taken = false, Some(10)).entries.map(_.begin), Vec(0L, 1L, 2L))
+  }
+
+  test("a taken back-edge within one fetch line pays the line redirect and across a line the branch redirect") {
+    val offsets = Vec(0x40L, 0x60L, 0x64L, 0x84L, 0x88L)
+    val seen    = begins(
+      Architecture.gfx1036,
+      offsets,
+      Vec(0x40L -> None, 0x60L -> Some(0x40L), 0x40L -> None, 0x84L -> Some(0x40L), 0x40L -> None)
+    )
+    assertEquals(seen(2) - seen(1), 11L)
+    assertEquals(seen(4) - seen(3), 23L)
+  }
+
+  test("a gfx906 back-edge waits for the fetch entries before its target") {
+    val offsets = Vec(0x40L, 0x48L, 0x58L, 0x60L, 0x64L, 0x68L, 0x6cL, 0x70L, 0x74L)
+    val seen    = begins(
+      Architecture.gfx906,
+      offsets,
+      Vec(
+        0x40L -> None,
+        0x60L -> Some(0x40L),
+        0x48L -> None,
+        0x68L -> Some(0x48L),
+        0x58L -> None,
+        0x70L -> Some(0x58L),
+        0x40L -> None
+      )
+    )
+    assertEquals(seen(2) - seen(1), 19L)
+    assertEquals(seen(4) - seen(3), 23L)
+    assertEquals(seen(6) - seen(5), 31L)
+  }
+
+  test("a taken forward branch pays the branch redirect, not the loop rule") {
+    val offsets = Vec(0x10L, 0x14L, 0x20L)
+    val seen    = begins(Architecture.gfx1036, offsets, Vec(0x10L -> Some(0x20L), 0x20L -> None))
+    assertEquals(seen(1) - seen(0), 23L)
+  }
+
+  test("a stream without instruction addresses pays the branch redirect") {
+    val recorder  = ProfileRecorder()
+    val owner     = MachineUnit(Coordinates(0, 0, 0), 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
+    val workgroup = Coordinates(0, 0, 0)
+    def at(lane: Int): Fault.Location =
+      Fault.Location("k", Some("k"), None, Some(workgroup), Some(lane.unsafe[Int >= 0]))
+    val branch = new State(0L, 0, warp, "BRA") { override def unit: MachineUnit = owner }
+    val next   = new State(1L, 0, warp, "IADD3 R1, R1, R1, R1") { override def unit: MachineUnit = owner }
+    assertEquals(recorder.instruction(at(0), branch), Right(()))
+    recorder.branch(taken = true, 0x10L)
+    assertEquals(recorder.instruction(at(1), next), Right(()))
+    val result = TimingReplay.replay(recorder.stream, Architecture.gfx1036)
+    assertEquals(result.entries.map(_.begin), Vec(0L, 23L))
+  }
+
+  test("a real gfx1036 loop pays the same redirect in the replay and the static model") {
+    def compared(name: String, expected: Long): Unit = {
+      val rows     = HardwareLoops.gfx1036(name)
+      val replayed = TimingReplay
+        .replay(loopStream(rows), Architecture.gfx1036)
+        .entries
+      val replayedRedirects =
+        Vec.tabulate(3)(trip => (trip + 1) * rows.size).map(top => replayed(top).begin - replayed(top - 1).begin)
+      def cost(architecture: Architecture): Double =
+        PipelineSimulator
+          .simulate(
+            architecture,
+            Some(Occupancy(1, 1, Architecture.gfx1036.limits.subgroups.value, Map.empty)),
+            PipelineSimulator.Stream.repeat(loopOps(rows))
+          )
+          .cyclesPerIteration
+      val redirected = cost(Architecture.gfx1036)
+      val plain      = cost(Architecture.gfx1036.copy(branchRedirect = None))
+      // Without a redirect the branch pays the one-cycle hold both models give it, so the extra is one short of it.
+      val staticRedirect = math.round(redirected - plain) + 1L
+      assert(staticRedirect == expected, s"$name static redirect $staticRedirect")
+      assertEquals(replayedRedirects, Vec.fill(3)(expected), s"$name replay redirects")
+    }
+    compared("stream_ffma_1", 11L)
+    compared("stream_ffma_8", 23L)
+  }
+
+  test("a back-edge redirect is no more trusted than the fetch line that chose it") {
+    val guessed      = Architecture.Source.Estimate("the test's line")
+    val architecture = Architecture.gfx1036.copy(fetchLine = Some(Architecture.Sourced(64, guessed)))
+    assertEquals(architecture.backEdgeRedirect(0x40L, Some(0x64L)).map(_.source), Some(guessed))
+    assertEquals(architecture.backEdgeRedirect(0x40L, Some(0x88L)).map(_.source), Some(guessed))
   }
 
   test("a loop trip restarts the fp64 pipe after its first result") {

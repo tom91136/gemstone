@@ -255,20 +255,13 @@ object PipelineSimulator {
     val timeline   = mutable.ArrayBuffer.empty[Entry]
     val sources    = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
     val spans      = stream.period.fold(Vec.empty[Extent])(p => Vec.tabulate(p)(stream.op(_).flatMap(_.span)).flatten)
-    val redirect   = architecture.branchRedirect.map { crossing =>
-      val within = for {
-        line   <- architecture.fetchLine
-        inside <- architecture.lineRedirect
-        if spans.nonEmpty && stream.period.contains(spans.size)
-        if spans.map(_.start / line.value).min == spans.map(span => (span.end - 1) / line.value).max
-      } yield Architecture.Sourced(inside.value, inside.source)
-      val base = within.getOrElse(crossing)
-      architecture.fetch.filter(_ => spans.nonEmpty).fold(base) { fetch =>
-        val offset  = spans.map(_.start).min % fetch.block.value
-        val entries = ((offset + fetch.entry.value - 1) / fetch.entry.value).toInt
-        base.copy(value = base.value + entries * fetch.cycles.value)
-      }
-    }
+    val redirect   =
+      if (spans.isEmpty) architecture.branchRedirect
+      else
+        architecture.backEdgeRedirect(
+          spans.map(_.start).min,
+          Option.when(stream.period.contains(spans.size))(spans.map(_.end).max)
+        )
     var issuedSlots = 0L
 
     def claim(
