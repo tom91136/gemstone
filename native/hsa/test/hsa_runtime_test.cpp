@@ -138,8 +138,12 @@ void publishBarrier(hsa_queue_t *queue, uint64_t index, hsa_signal_t completion,
   hsa_signal_store_screlease(queue->doorbell_signal, static_cast<hsa_signal_value_t>(index));
 }
 
-[[nodiscard]] bool awaitReadIndex(hsa_queue_t *queue, uint64_t index) {
-  return gemstone_test::waitUntil([&] { return hsa_queue_load_read_index_scacquire(queue) == index; }, std::chrono::seconds(5));
+[[nodiscard]] bool awaitReadIndex(hsa_queue_t *queue, uint64_t index, const QueueErrors *errors = nullptr,
+                                  const gemstone_test::RpcFixture *fixture = nullptr) {
+  const auto advanced = [&] { return hsa_queue_load_read_index_scacquire(queue) == index; };
+  gemstone_test::waitUntil(
+      [&] { return advanced() || (errors && errors->calls.load(std::memory_order_acquire) != 0) || (fixture && fixture->failed()); });
+  return advanced();
 }
 
 bool settles(hsa_signal_t signal, hsa_signal_value_t value) {
@@ -623,7 +627,9 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   REQUIRE(kernel.handle == modernKernel.handle);
   REQUIRE((hsa_executable_symbol_get_info(kernel, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_OBJECT, &object) == HSA_STATUS_SUCCESS));
   hsa_queue_t *queue = nullptr;
-  REQUIRE((hsa_queue_create(gpu, 64, HSA_QUEUE_TYPE_MULTI, nullptr, nullptr, UINT32_MAX, UINT32_MAX, &queue) == HSA_STATUS_SUCCESS));
+  QueueErrors dispatchErrors;
+  REQUIRE((hsa_queue_create(gpu, 64, HSA_QUEUE_TYPE_MULTI, QueueErrors::record, &dispatchErrors, UINT32_MAX, UINT32_MAX, &queue)
+           == HSA_STATUS_SUCCESS));
   // One range per group crosses the RPC page boundary. Verify the final group is copied back.
   constexpr uint32_t outputCount = gemstone::execution::MaximumElements + 1;
   void *output = nullptr;
@@ -644,8 +650,13 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   REQUIRE((packet->completion_signal.handle == 0));
   const auto readsBeforeDispatch = fixture.reads.load();
   publish(queue, packet, 1);
-  const bool consumed = awaitReadIndex(queue, 1);
+  const bool consumed = awaitReadIndex(queue, 1, &dispatchErrors, &fixture);
   fixture.check();
+  if (!consumed) {
+    const char *text = "unknown";
+    hsa_status_string(dispatchErrors.status.load(std::memory_order_acquire), &text);
+    INFO("the queue reported " << text);
+  }
   REQUIRE(consumed);
   for (uint32_t index = 0; index < outputCount; ++index)
     REQUIRE((static_cast<uint32_t *>(output)[index] == 37 + index));
@@ -1214,7 +1225,7 @@ TEST_CASE("HSA silent barrier fails a device-to-host copy once the RPC window pa
   CHECK((std::chrono::steady_clock::now() - started < std::chrono::seconds(5)));
 
   hsa_signal_store_screlease(dependency, 0);
-  REQUIRE(awaitReadIndex(queue, 1));
+  REQUIRE(awaitReadIndex(queue, 1, &errors));
   CHECK((hsa_signal_load_scacquire(completion) == 0));
   REQUIRE((hsa_queue_destroy(queue) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));

@@ -113,6 +113,12 @@ template <typename Predicate, typename Rep, typename Period>
   return true;
 }
 
+/** Waits until the predicate holds, for a caller whose harness supplies the time limit. */
+template <typename Predicate> void waitUntil(Predicate predicate) {
+  while (!predicate())
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
 inline size_t processThreadCount() { return gemstone::platform::threadCount(); }
 
 inline std::filesystem::path dataPath(const std::filesystem::path &built) {

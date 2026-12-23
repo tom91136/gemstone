@@ -405,6 +405,11 @@ public:
     GEMSTONE_RPC_REQUIRE(!active && launches > 0 && awaited == launches);
     GEMSTONE_RPC_REQUIRE(graphPayloads.empty());
   }
+  /** Whether a worker has recorded a failure; check() rethrows it. */
+  bool failed() const {
+    std::scoped_lock const lock(failureMutex);
+    return firstFailure != nullptr;
+  }
   void failNextGraphicsStatistics() { failGraphicsStatistics = true; }
   void printOnCompletion(std::string text) {
     std::scoped_lock const lock(stateMutex);
