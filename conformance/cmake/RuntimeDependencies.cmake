@@ -82,8 +82,7 @@ function(bundle_runtime_dependencies)
     if(EXISTS "${dependency}")
       file(COPY "${dependency}" DESTINATION "${bundle_DESTINATION}" FOLLOW_SYMLINK_CHAIN)
       list(APPEND bundled "${dependency}")
-      # A library finds its kernels and data under <name>/library beside it (rocBLAS reads
-      # rocblas/library beside librocblas.so), so the closure carries that directory with the library.
+      # rocBLAS reads its kernels from rocblas/library beside librocblas.so
       get_filename_component(real_dependency "${dependency}" REALPATH)
       get_filename_component(dependency_name "${real_dependency}" NAME)
       string(REGEX REPLACE "^lib" "" dependency_stem "${dependency_name}")

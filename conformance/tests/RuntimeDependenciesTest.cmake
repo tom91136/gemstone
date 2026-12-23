@@ -24,8 +24,6 @@ file(WRITE "${directory}/main.c"
 execute_process(COMMAND "${CONFORMANCE_TEST_CC}" -o "${directory}/program" "${directory}/main.c"
   "${directory}/lib/libconformance_needed.so.1" COMMAND_ERROR_IS_FATAL ANY)
 
-# rocBLAS finds its kernels and Tensile data under lib/rocblas/library, so a library's data
-# directory travels with the library, without a per-program install.
 file(MAKE_DIRECTORY "${directory}/lib/conformance_needed/library")
 file(WRITE "${directory}/lib/conformance_needed/library/data.txt" "kernels\n")
 file(MAKE_DIRECTORY "${directory}/lib/conformance_unused/library")
