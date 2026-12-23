@@ -3282,7 +3282,6 @@ class ExecutionOperandSuite extends Suite {
     assertEquals(atomic(gfx1100, Vec(0x00, 0x00, 0xb4, 0xd8, 0x03, 0x05, 0x00, 0x02), 7L, Vec(5 -> 9L), 1), 9)
   }
 
-  // 32-bit UINT data format, so the descriptor is bound and the atomic reaches memory
   private val UintFormat = (4L << 15) | (4L << 12)
 
   /** A global or buffer atomic on the pair at an allocation's start that holds `old`, with v[4:5] holding `operand`,
