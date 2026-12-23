@@ -105,25 +105,15 @@ class NextAfterSuite extends Suite {
         mismatches.take(40).map("\n  " + _).mkString
     )
 
-  test("IEEE754.nextAfter, nextUp and nextDown agree with the bit definition at every width") {
+  test("IEEE754.nextAfter agrees with the bit definition at every width") {
     val bad = widths.flatMap { width =>
-      val steps = for {
+      for {
         x <- values(width)
         y <- values(width)
         expected = reference(x, y, width)
         actual   = IEEE754.nextAfter(x, y, width)
         if !sameBits(actual, expected, width)
       } yield s"[$width] nextAfter(${hex(x, width)}, ${hex(y, width)}) = ${hex(actual, width)}, expected ${hex(expected, width)}"
-      val edges = values(width).flatMap { x =>
-        Seq(
-          "nextUp"   -> (IEEE754.nextUp(x, width), reference(x, infinityBits(width), width)),
-          "nextDown" -> (IEEE754.nextDown(x, width), reference(x, signBit(width) | infinityBits(width), width))
-        ).collect {
-          case (name, (actual, expected)) if !sameBits(actual, expected, width) =>
-            s"[$width] $name(${hex(x, width)}) = ${hex(actual, width)}, expected ${hex(expected, width)}"
-        }
-      }
-      steps ++ edges
     }
     report("IEEE754 adjacency", bad)
   }
@@ -148,7 +138,7 @@ class NextAfterSuite extends Suite {
 
   test("fract stays at or below the largest value under one at every width") {
     val bad = widths.flatMap { width =>
-      val below = IEEE754.toDouble(IEEE754.nextDown(IEEE754.one(width), width), width)
+      val below = IEEE754.toDouble(IEEE754.one(width) - 1L, width)
       Seq(below, (below + 1.0) / 2.0, Math.nextUp(below), Math.nextDown(1.0)).flatMap { x =>
         val result = Elementary.fract(Float64(x), width).toDouble
         Option.unless(result <= below)(s"[$width] fract($x) = $result, above $below")

@@ -372,14 +372,6 @@ object IEEE754 {
     }
   }
 
-  /** The next encoding above `bits` at `width`, as C nextafter(bits, +infinity). */
-  def nextUp(bits: Long, width: Int in (16, 32, 64)): Long =
-    nextAfter(bits, infinity(width), width)
-
-  /** The next encoding below `bits` at `width`, as C nextafter(bits, -infinity). */
-  def nextDown(bits: Long, width: Int in (16, 32, 64)): Long =
-    nextAfter(bits, infinity(width) | signBit(width), width)
-
   /** IEEE 754-2008 minNum with -0 below +0: a NaN operand yields the other operand. */
   def minNum(left: Long, right: Long, width: Int in (16, 32, 64)): Long =
     extremum(left, right, width, Pick.Smaller, NaNPolicy.Ignore)
