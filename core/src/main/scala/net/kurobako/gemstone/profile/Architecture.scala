@@ -1680,6 +1680,14 @@ object Architecture {
     "HIP 7.1.52802, clang 20"
   )
 
+  private val gfx1036SharedReadIssue = Source.Probed(
+    "64 ds_read_b32 and 64 s_add_u32 interleaved, 1 to 8 waves on one SIMD: 2 waves each end after 192 cycles per " +
+      "trip, as 1 wave does, so 264 instructions issue in 192 cycles (2026-12-24, median of 201 launches)",
+    "Ryzen 9 7950X integrated GPU, gfx1036, one WGP",
+    "amdgpu, ROCm 7.1.1 runtime",
+    "HIP 7.1.52802, clang 20"
+  )
+
   val gfx1036: Architecture = rdna2Base.copy(
     name = "gfx1036",
     throughput = rdna2Base.throughput.copy(fp64 = Sourced(8.0, gfx1036Rate)),
@@ -1701,7 +1709,8 @@ object Architecture {
     conditionLatency = Some(Sourced(11, gfx1036FrontEnd)),
     scalarAfter = Map(Pipe.Fma -> Sourced(3, gfx1036FrontEnd)),
     pipeQueue = Map(Pipe.Fp64 -> Sourced(1, gfx1036FrontEnd), Pipe.Mufu -> Sourced(1, gfx1036FrontEnd)),
-    addressLanes = Some(Sourced(32, gfx1036AddressPass))
+    addressLanes = Some(Sourced(32, gfx1036AddressPass)),
+    sharedReadBesideScalar = Some(Sourced(true, gfx1036SharedReadIssue))
   )
 
   private def rdna2(name: String): Architecture =
@@ -2256,6 +2265,8 @@ case class Architecture(
       * arithmetic demand of its pipe in the throughput table, with a vector op's result ready after those cycles.
       */
     vectorIssueHold: Option[Architecture.Sourced[Boolean]] = None,
+    /** Whether an LDS read of one wave issues in the same cycle as a scalar instruction of another. */
+    sharedReadBesideScalar: Option[Architecture.Sourced[Boolean]] = None,
     branchRedirect: Option[Architecture.Sourced[Int]] = None,
     issueOrder: Option[Architecture.Sourced[Architecture.IssueOrder]] = None,
     /** The wait counter a scalar memory access increments, where it is not LGKM: GFX12's scalar memory waits on
@@ -2346,6 +2357,7 @@ case class Architecture(
       sharedPipes = sharedPipes.view.mapValues(_ => Architecture.Source.Inherited(this.name, basis)).toMap,
       waveIssueCycles = waveIssueCycles.map(inherit(_)),
       vectorIssueHold = None,
+      sharedReadBesideScalar = None,
       branchRedirect = branchRedirect.map(inherit(_)),
       barrierSync = barrierSync.map(inherit(_)),
       barrierSkew = barrierSkew.map(inherit(_)),
@@ -2363,6 +2375,12 @@ case class Architecture(
       addressLanes = addressLanes.map(inherit(_))
     )
   }
+
+  def issuePort(text: String): PipelineSimulator.Port =
+    if (!sharedReadBesideScalar.exists(_.value)) PipelineSimulator.Port.Both
+    else if (text.startsWith("ds_read")) PipelineSimulator.Port.SharedRead
+    else if (text.startsWith("s_")) PipelineSimulator.Port.Scalar
+    else PipelineSimulator.Port.Both
 
   def addressPasses(lanes: Int): Int =
     addressLanes.fold(1)(width => math.max(1, (lanes + width.value - 1) / width.value))

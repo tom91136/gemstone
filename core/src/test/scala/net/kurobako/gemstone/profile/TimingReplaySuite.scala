@@ -410,6 +410,28 @@ class TimingReplaySuite extends Suite {
     assert(result.entries.last.held >= 30L, s"held ${result.entries.last.held}")
   }
 
+  test("an LDS read and a scalar instruction of two waves issue in the same cycle on gfx1036") {
+    val recorder = ProfileRecorder()
+    val texts    = Vec.fill(4)("ds_read_b32 v0, v1") ++ Vec.fill(4)("s_nop 0")
+    (0 until 2).foreach { index =>
+      val owner =
+        MachineUnit(Coordinates(0, 0, 0), index.unsafe[Int >= 0], 32.unsafe[Int >= 0], MachineUnit.State.Running)
+      val lanes = Vec.tabulate(32)(offset => (index * 32 + offset).unsafe[Int >= 0])
+      texts.zipWithIndex.foreach { (text, step) =>
+        val state = new State(index * 10L + step, owner.ordinal, lanes, text) {
+          override def unit: MachineUnit = owner
+        }
+        assertEquals(recorder.instruction(at(0x10L + step * 8L), state), Right(()))
+      }
+    }
+    val result = TimingReplay.replay(
+      recorder.stream,
+      Architecture.gfx1036,
+      placement = Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0)))
+    )
+    assertEquals(result.counters.issueCycles, 12L)
+  }
+
   test("issue order follows the architecture's table") {
     val recorder = ProfileRecorder()
     (0 until 2).foreach { index =>

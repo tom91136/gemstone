@@ -397,7 +397,8 @@ object BlockAnalysis {
             waitMask = schedule match {
               case Schedule.Encoded(_, _, _, wait) => wait.raw
               case _                               => 0
-            }
+            },
+            port = architecture.issuePort(instruction.text)
           )
         }
     }

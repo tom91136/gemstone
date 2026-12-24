@@ -21,6 +21,13 @@ object PipelineSimulator {
   /** The bytes an op occupies, `end` exclusive. */
   case class Extent(start: Long, end: Long)
 
+  /** Which side of a partition's issue slot an instruction takes: a scalar instruction and a shared read take one each,
+    * so two waves can issue them together.
+    */
+  enum Port derives CanEqual {
+    case Scalar, SharedRead, Both
+  }
+
   case class Op(
       pipe: Option[Pipe],
       lanes: Int,
@@ -38,7 +45,8 @@ object PipelineSimulator {
       wide: Option[Architecture.Sourced[Int]] = None,
       writeBarrier: Option[Int] = None,
       readBarrier: Option[Int] = None,
-      waitMask: Int = 0
+      waitMask: Int = 0,
+      port: Port = Port.Both
   ) {
     lazy val readUnits: Vec[String]  = reads.flatMap(name => Liveness.units(name, units.getOrElse(name, 1)))
     lazy val writeUnits: Vec[String] = writes.flatMap(name => Liveness.units(name, units.getOrElse(name, 1)))
@@ -266,6 +274,8 @@ object PipelineSimulator {
     val sources     = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
     val spans       = stream.period.fold(Vec.empty[Extent])(p => Vec.tabulate(p)(stream.op(_).flatMap(_.span)).flatten)
     var issuedSlots = 0L
+    var scalarSide  = 0
+    var sharedSide  = 0
     val skew        = architecture.barrierSkew.fold(0L)(_.value.toLong)
 
     def claim(
@@ -360,15 +370,17 @@ object PipelineSimulator {
     val fair   = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
     val served = Array.fill(count)(false)
 
-    def attempt(index: Int, t: Long, used: Int, phase: Phase): Int = {
+    def attempt(index: Int, t: Long, phase: Phase): Boolean = {
       val warp = warps(index)
       if (!warp.done) {
         stream.op(warp.position) match {
           case None =>
             warp.done = true
-            0
+            false
           case Some(op) =>
             val cost    = math.min(op.issue, slots)
+            val scalar  = if (op.port == Port.SharedRead) 0 else cost
+            val shared  = if (op.port == Port.Scalar) 0 else cost
             val barrier = op.barrier.filter(_ => architecture.barrierBlock.isDefined)
               .map(sync => sync.value.toLong + skew * (waves.block - 1L))
             val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
@@ -389,7 +401,7 @@ object PipelineSimulator {
               case Phase.Any    => true
             }
             val free = demands.forall(accepts(_, t))
-            if (serves && !held && ready && free && used + cost <= slots) {
+            if (serves && !held && ready && free && scalarSide + scalar <= slots && sharedSide + shared <= slots) {
               val starts =
                 demands.map(demand => demand.resource -> math.max(t, busyUntil.getOrElse(demand.resource, 0L)))
               val begin = op.pipe.flatMap(pipe =>
@@ -501,8 +513,10 @@ object PipelineSimulator {
               }
               warp.dispatch = t + 1
               warp.stalls = Map.empty
-              issuedSlots += cost
-              cost
+              scalarSide += scalar
+              sharedSide += shared
+              if (op.port != Port.Both) sources ++= architecture.sharedReadBesideScalar.map(_.source)
+              true
             } else {
               val reason =
                 if (held) Stall.Scheduled
@@ -510,14 +524,15 @@ object PipelineSimulator {
                 else if (!free) Stall.PipeBusy
                 else Stall.IssueSlot
               warp.stalls = warp.stalls.updated(reason, warp.stalls.getOrElse(reason, 0L) + 1L)
-              0
+              false
             }
         }
-      } else 0
+      } else false
     }
 
     def cycle(t: Long, start: Int): Int = {
-      var used = 0
+      scalarSide = 0
+      sharedSide = 0
       var next = start
       var at   = 0
       while (at < count) {
@@ -526,11 +541,9 @@ object PipelineSimulator {
       }
       if (fair) {
         at = 0
-        while (at < count && used < slots) {
+        while (at < count && (scalarSide < slots || sharedSide < slots)) {
           val index = (start + at) % count
-          val cost  = attempt(index, t, used, Phase.Free)
-          if (cost > 0) {
-            used += cost
+          if (attempt(index, t, Phase.Free)) {
             next = (index + 1) % count
             served(index) = true
           }
@@ -538,10 +551,7 @@ object PipelineSimulator {
         }
         at = 0
         while (at < count) {
-          if (!served(at)) {
-            val cost = attempt(at, t, used, Phase.Queued)
-            if (cost > 0) used += cost
-          }
+          if (!served(at)) attempt(at, t, Phase.Queued)
           at += 1
         }
       } else {
@@ -549,14 +559,11 @@ object PipelineSimulator {
         val anchor = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
         while (at < count) {
           val index = (anchor + at) % count
-          val cost  = attempt(index, t, used, Phase.Any)
-          if (cost > 0) {
-            used += cost
-            next = (index + 1) % count
-          }
+          if (attempt(index, t, Phase.Any)) next = (index + 1) % count
           at += 1
         }
       }
+      issuedSlots += math.max(scalarSide, sharedSide)
       next
     }
 

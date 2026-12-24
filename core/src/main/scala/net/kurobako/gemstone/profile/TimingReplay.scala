@@ -956,20 +956,30 @@ object TimingReplay {
         val p        = if (oldest) offset else (rotation + offset) % partitions
         val group    = members(p)
         val anchor   = if (oldest) 0 else pointers(p)
-        var used     = 0
+        var scalar   = 0
+        var shared   = 0
         var examined = 0
         var pointer  = anchor
         val issued   = mutable.Set.empty[Int]
-        while (used < cap && available > 0L && examined < group.size) {
+        while ((scalar < cap || shared < cap) && examined < group.size) {
           val index = (anchor + examined) % group.size
           val warp  = group(index)
           examined += 1
           if (!warp.done && blocks(warp, t).isEmpty) {
-            issue(warp, t)
-            issued += warp.index
-            used += 1
-            available -= 1L
-            pointer = (index + 1) % group.size
+            val port      = architecture.issuePort(instructions(warp.current.instruction).text)
+            val addScalar = if (port == PipelineSimulator.Port.SharedRead) 0 else 1
+            val addShared = if (port == PipelineSimulator.Port.Scalar) 0 else 1
+            val used      = math.max(scalar, shared)
+            val added     = math.max(scalar + addScalar, shared + addShared) - used
+            if (scalar + addScalar <= cap && shared + addShared <= cap && added <= available) {
+              if (port != PipelineSimulator.Port.Both) sources ++= architecture.sharedReadBesideScalar.map(_.source)
+              issue(warp, t)
+              issued += warp.index
+              scalar += addScalar
+              shared += addShared
+              available -= added
+              pointer = (index + 1) % group.size
+            }
           }
         }
         if (issued.nonEmpty && !oldest) pointers(p) = pointer

@@ -26,7 +26,8 @@ class PipelineSimulatorSuite extends Suite {
       wide: Option[Int] = None,
       writeBarrier: Option[Int] = None,
       readBarrier: Option[Int] = None,
-      waitMask: Int = 0
+      waitMask: Int = 0,
+      port: Port = Port.Both
   ): Op = Op(
     pipe,
     32,
@@ -42,7 +43,8 @@ class PipelineSimulatorSuite extends Suite {
     wide = wide.map(Architecture.Sourced(_, documented)),
     writeBarrier = writeBarrier,
     readBarrier = readBarrier,
-    waitMask = waitMask
+    waitMask = waitMask,
+    port = port
   )
 
   private def run(body: Vec[Op], subgroups: Int): Block =
@@ -58,6 +60,20 @@ class PipelineSimulatorSuite extends Suite {
 
   private def instruction(pipe: Option[Pipe]): ProfileStream.Instruction =
     ProfileStream.Instruction("kernel".unsafe[NonEmpty[String]], None, None, "op", RegisterUse.empty, None, pipe)
+
+  test("gfx1036 issues an LDS read of one wave beside a scalar instruction of another") {
+    def last(second: Port): Long = {
+      val body = Vec.fill(8)(op(port = Port.SharedRead)) ++ Vec.fill(8)(op(port = second))
+      PipelineSimulator.simulate(
+        Architecture.gfx1036,
+        occupancy(2),
+        Stream.once(body),
+        Some(Placement(Vec(2, 0, 0, 0)))
+      ).entries.map(_.issue).max
+    }
+    assertEquals(last(Port.Scalar), 23L)
+    assertEquals(last(Port.Both), 31L)
+  }
 
   test("dependency chain runs at the sum of its latencies") {
     val chain = Vec(
