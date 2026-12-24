@@ -37,7 +37,7 @@ struct Backend {
       if (alias != p) {
         if (kind == "registered") {
           check(hipHostUnregister(p));
-          std::free(p);
+          releaseOrdinary(p);
         } else {
           check(hipHostFree(p));
         }
@@ -49,7 +49,7 @@ struct Backend {
   void release(void *p) const {
     if (kind == "registered") {
       check(hipHostUnregister(p));
-      std::free(p);
+      releaseOrdinary(p);
     } else if (kind == "host") {
       check(hipHostFree(p));
     } else {

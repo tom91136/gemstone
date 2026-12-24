@@ -101,7 +101,7 @@ struct Backend {
       check(hsa_amd_memory_lock(p, size, &gpu, 1, &alias));
       if (alias != p) {
         check(hsa_amd_memory_unlock(p));
-        std::free(p);
+        releaseOrdinary(p);
         throw Unsupported("locked host pointer graphs require identical host/device addresses");
       }
     } else {
@@ -113,7 +113,7 @@ struct Backend {
   void release(void *p) const {
     if (kind == "locked") {
       check(hsa_amd_memory_unlock(p));
-      std::free(p);
+      releaseOrdinary(p);
     } else if (kind == "pool") {
       check(hsa_amd_memory_pool_free(p));
     } else {

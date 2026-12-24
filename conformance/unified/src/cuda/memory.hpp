@@ -41,7 +41,7 @@ struct Backend {
       check(symbol<int (*)(uint64_t *, void *, unsigned)>("cuMemHostGetDevicePointer_v2")(&alias, p, 0));
       if (alias != reinterpret_cast<uintptr_t>(p)) {
         check(symbol<int (*)(void *)>("cuMemHostUnregister")(p));
-        std::free(p);
+        releaseOrdinary(p);
         throw Unsupported("registered pointer graphs require identical host/device addresses");
       }
       return p;
@@ -54,7 +54,7 @@ struct Backend {
   void release(void *p) {
     if (kind == "registered") {
       check(symbol<int (*)(void *)>("cuMemHostUnregister")(p));
-      std::free(p);
+      releaseOrdinary(p);
     } else if (kind == "pinned") {
       check(symbol<int (*)(void *)>("cuMemFreeHost")(p));
     } else {
