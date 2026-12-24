@@ -767,6 +767,26 @@ TEST_CASE("CUDA symbol queries and copies reach a registered device variable", "
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA registered variables keep the initialiser of the device image", "[cuda][code-mode]") {
+  FailureSession session;
+  constexpr char constantPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.visible .const .align 4 .u32 weight = 7;\n"
+                                 ".visible .entry probe() { ret; }\n";
+  auto fatbin = ptxFatbin(constantPtx);
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                                   {{.name = "weight", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}}});
+  session.fixture.describeGlobal("weight", 4, {7, 0, 0, 0});
+  session.fixture.expectGlobalBinding("weight", 0, {});
+  unsigned hostShadow = 0;
+  __cudaRegisterVar(handle, reinterpret_cast<const char *>(&hostShadow), nullptr, "weight", 0, sizeof(hostShadow), 1, 0);
+
+  unsigned copied = 0;
+  REQUIRE(cudaMemcpyFromSymbol(&copied, &hostShadow, sizeof(copied), 0, cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(copied == 7);
+  __cudaUnregisterFatBinary(handle);
+}
+
 TEST_CASE("CUDA host stubs launch through the runtime entry point", "[cuda][code-mode]") {
   FailureSession session;
   auto fatbin = ptxFatbin();

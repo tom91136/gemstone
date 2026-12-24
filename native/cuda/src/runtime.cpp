@@ -2332,7 +2332,6 @@ struct FatBinary {
 };
 
 struct RegisteredVariable {
-  const void *initial = nullptr;
   const void *hostVariable = nullptr;
   void **hostPointerAddress = nullptr;
   std::string deviceName;
@@ -2388,16 +2387,6 @@ CUresult ensureRuntimeContext() {
   return status == CUDA_SUCCESS ? cuCtxSetCurrent(context) : status;
 }
 
-CUresult registerGlobal(CUmodule module, const char *name, const void *initial, size_t size) {
-  CUdeviceptr address = 0;
-  size_t declared = 0;
-  auto status = cuModuleGetGlobal_v2(&address, &declared, module, name);
-  if (status == CUDA_ERROR_NOT_FOUND) return CUDA_SUCCESS; // host shadows may be absent from the device image
-  if (status == CUDA_SUCCESS && size > declared) status = CUDA_ERROR_INVALID_VALUE;
-  if (status == CUDA_SUCCESS && size != 0) status = cuMemcpyHtoD_v2(address, initial, size);
-  return status;
-}
-
 // Callers hold registrationMutex.
 CUresult loadFatBinary(FatBinary &fat) {
   if (fat.module) return CUDA_SUCCESS;
@@ -2411,27 +2400,6 @@ CUresult loadFatBinary(FatBinary &fat) {
           {.name = variable->deviceName.c_str(), .size = variable->size, .hostPointerAddress = variable->hostPointerAddress});
   auto status = loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false,
                            fat.cubin, &managedGlobals);
-  if (status == CUDA_SUCCESS) {
-    for (const auto &variable : registeredVariables) {
-      if (variable->fatBinary != &fat || variable->managed) continue;
-      std::unique_ptr<unsigned char[]> zeros;
-      const void *initial = variable->initial;
-      if (!initial) {
-        zeros.reset(new (std::nothrow) unsigned char[variable->size]{});
-        if (!zeros) {
-          status = CUDA_ERROR_UNKNOWN;
-          break;
-        }
-        initial = zeros.get();
-      }
-      status = registerGlobal(fat.module, variable->deviceName.c_str(), initial, variable->size);
-      if (status != CUDA_SUCCESS) {
-        if (gemstone::traceEnabled("cuda"))
-          std::fprintf(stderr, "Gemstone CUDA global %s failed: %d\n", variable->deviceName.c_str(), static_cast<int>(status));
-        break;
-      }
-    }
-  }
   if (status == CUDA_SUCCESS) {
     for (const auto &variable : registeredVariables) {
       if (variable->fatBinary != &fat || !variable->managed) continue;
@@ -10977,7 +10945,6 @@ void __cudaRegisterVar(void **handle, const char *hostVariable, char *, const ch
   if (!handle || !*handle || !deviceName || size == 0) return;
   try {
     auto entry = std::make_unique<RegisteredVariable>();
-    entry->initial = hostVariable;
     entry->hostVariable = hostVariable;
     entry->deviceName = deviceName;
     entry->size = size;
