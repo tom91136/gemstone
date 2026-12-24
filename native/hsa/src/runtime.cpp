@@ -1515,8 +1515,8 @@ hsa_status_t copyPitched(RuntimeState &runtime, Pitched<unsigned char> to, Pitch
     const auto deviceSide = [&](const gemstone::MemoryRange &range, AllocationRef &side) {
       for (const auto &[_, allocation] : runtime.allocations) {
         const gemstone::MemoryRange backing{.base = reinterpret_cast<uintptr_t>(allocation->base), .size = allocation->size};
-        if (allocation->pool != GpuPool || !backing.overlaps(range)) continue;
-        if (range.base < backing.base || range.end() > backing.end()) return false;
+        if (allocation->pool != GpuPool || range.base < backing.base || range.base >= backing.end()) continue;
+        if (range.end() > backing.end()) return false;
         side = allocation;
       }
       return true;
