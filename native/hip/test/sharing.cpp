@@ -389,4 +389,44 @@ TEST_CASE("HIP shares an allocation with a second process through IPC handles", 
   peer.send('f');
   peer.finish();
 }
+
+TEST_CASE("HIP counts a physical allocation once until nothing holds it", "[hip][sharing]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  size_t empty = 0;
+  size_t total = 0;
+  REQUIRE((hipMemGetInfo(&empty, &total) == hipSuccess));
+  const auto available = [] {
+    size_t bytes = 0;
+    size_t capacity = 0;
+    REQUIRE((hipMemGetInfo(&bytes, &capacity) == hipSuccess));
+    return bytes;
+  };
+
+  auto *const handle = create();
+  CHECK((available() == empty - Size));
+  const int shared = exported(handle);
+  hipMemGenericAllocationHandle_t imported = nullptr;
+  REQUIRE((import(&imported, shared) == hipSuccess));
+  REQUIRE(close(shared) == 0);
+  CHECK((available() == empty - Size));
+  REQUIRE((hipMemRelease(imported) == hipSuccess));
+  CHECK((available() == empty - Size));
+
+  auto *const address = mapped(handle);
+  REQUIRE((hipMemRelease(handle) == hipSuccess));
+  CHECK((available() == empty - Size));
+  REQUIRE((hipMemUnmap(address, Size) == hipSuccess));
+  CHECK((available() == empty));
+  REQUIRE((hipMemAddressFree(address, Size) == hipSuccess));
+
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  hipMemGenericAllocationHandle_t oversized = nullptr;
+  CHECK((hipMemCreate(&oversized, total + Size, &prop, 0) == hipErrorOutOfMemory));
+  CHECK((available() == empty));
+}
 #endif

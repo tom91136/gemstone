@@ -38,6 +38,7 @@
 #include "gemstone/hsa/aql.hpp"
 #include "gemstone/hsa/aql_execution.hpp"
 #include "gemstone/hsa/device_heap.hpp"
+#include "gemstone/hsa/device_memory.hpp"
 #include "gemstone/hsa/device_model.hpp"
 #include "gemstone/hsa/doorbell_monitor.hpp"
 #include "gemstone/hsa/executable_metadata.hpp"
@@ -3432,6 +3433,10 @@ void setDeviceHeapLimit(size_t limit) {
   auto &runtime = state();
   std::scoped_lock const guard(runtime.deviceHeapMutex);
   runtime.deviceHeapLimit = limit;
+}
+
+std::optional<gemstone::DeviceLedger::Charge> holdDeviceMemory(uint32_t device, uint64_t bytes) {
+  return state().ledger.tryHold(device, bytes, deviceMemoryBytes());
 }
 
 void *hostcallBuffer() {
