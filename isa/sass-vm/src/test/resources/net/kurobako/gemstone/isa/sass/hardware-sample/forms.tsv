@@ -5,6 +5,10 @@
 # <form>_knee<n> puts n IADD3s between the instruction and its first consumer; <form>_rate issues eight
 # independent instructions per trip. warps all share one block.
 # name	warps	blockWarps	trips	predicted	measured
+b2r_knee0	1	1	4096	54.0000	54.0005
+b2r_knee16	1	1	4096	75.0000	75.0005
+b2r_pred_knee0	1	1	4096	60.0000	60.0005
+b2r_pred_knee16	1	1	4096	75.0000	75.0005
 f2i_f64_knee0	1	1	4096	71.0000	71.0020
 f2i_f64_knee16	1	1	4096	71.0000	71.0015
 f2i_f64_rate	1	1	4096	164.0000	164.0020
@@ -21,3 +25,15 @@ frnd_f64_knee16	1	1	4096	73.0000	73.0015
 frnd_f64_rate	1	1	4096	166.0000	166.0020
 frnd_f64_rate	4	4	4096	128.0000	512.0010
 frnd_f64_rate	8	8	4096	128.0000	1023.9410
+match_all_knee0	1	1	4096	63.0000	63.0017
+match_all_knee16	1	1	4096	63.0000	64.0012
+match_all_u64_knee0	1	1	4096	67.0000	67.0020
+match_all_u64_knee16	1	1	4096	67.0000	67.0015
+r2ur_knee0	1	1	4096	67.0000	67.0034
+r2ur_knee16	1	1	4096	69.0000	69.0034
+r2ur_pred_knee0	1	1	4096	67.0000	67.0034
+r2ur_pred_knee16	1	1	4096	69.0000	69.0032
+redux_sum_s32_knee0	1	1	4096	67.0000	67.0034
+redux_sum_s32_knee16	1	1	4096	67.0000	67.0034
+s2r_lemask_knee0	1	1	4096	52.0000	51.9998
+s2r_lemask_knee16	1	1	4096	62.0000	61.9998
