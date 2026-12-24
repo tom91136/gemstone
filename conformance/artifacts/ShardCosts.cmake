@@ -6,10 +6,10 @@
 # programs of hecbench-bounded.toml. Every other case of a route is the base cost of its backend.
 #
 # conformance_memory_<program> is the memory in megabytes of one running case of a program: the anonymous, shared and
-# swapped memory of its process tree. The entries for oneAPI, julia_tests_cuda, python_triton, cupy, numba and nvml date
-# from the earlier measure, resident memory with file pages, until a run's reports replace them. The emulated run admits
-# cases while their entries fit the memory the server and the reserve leave; a program without an entry takes an even
-# share. A case also waits for the free memory: the largest peak its program's finished cases measured, else the entry.
+# swapped memory of its process tree. The entries for oneAPI, python_triton, cupy, numba and nvml date from the earlier
+# measure, resident memory with file pages, until a run's reports replace them. The emulated run admits cases while their
+# entries fit the memory the server and the reserve leave; a program without an entry takes an even share. A case also
+# waits for the free memory: the largest peak its program's finished cases measured, else the entry.
 # DeriveShardMemory.cmake sets an entry to the worst peak a run's reports record, so no figure here is edited by hand.
 set(conformance_shard_jobs 2)
 set(conformance_shard_wall_seconds 12000)
@@ -50,7 +50,7 @@ set(conformance_memory_python_cupy 779)
 set(conformance_memory_python_amdsmi 58)
 set(conformance_memory_python_torch 6728)
 set(conformance_memory_python_torch_amd 4628)
-set(conformance_memory_julia_tests_cuda 3241)
+set(conformance_memory_julia_tests_cuda 5597)
 set(conformance_memory_julia_tests_amdgpu 5092)
 set(conformance_memory_julia_tests_oneapi 2688)
 
