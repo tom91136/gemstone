@@ -5,10 +5,11 @@
 # A program has an entry here when its cases take long enough to size a shard: the interpreter programs and the HeCBench
 # programs of hecbench-bounded.toml. Every other case of a route is the base cost of its backend.
 #
-# conformance_memory_<program> is the resident memory in megabytes of one running case of a program, summed over its process
-# tree, as the CI memory samples of a cuda shard show it. The emulated run admits cases while their needs fit the memory the
-# server and the reserve leave; a program without an entry takes an even share. DeriveShardMemory.cmake raises an entry
-# from the worst peak a run's reports record, so no figure here is edited by hand.
+# conformance_memory_<program> is the memory in megabytes of one running case of a program, summed over its process
+# tree, as the CI memory samples of a cuda shard show it. The emulated run admits cases while their needs fit the memory
+# the server and the reserve leave, and while the entries of the running cases and the next one fit the free memory; a
+# program without an entry takes an even share. DeriveShardMemory.cmake raises an entry from the worst peak a run's
+# reports record, so no figure here is edited by hand.
 set(conformance_shard_jobs 2)
 set(conformance_shard_wall_seconds 12000)
 

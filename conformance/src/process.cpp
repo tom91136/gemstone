@@ -167,7 +167,12 @@ std::string processName(int32_t pid) {
   return name;
 }
 
-std::optional<std::pair<uint64_t, int32_t>> processIdentity(int32_t pid) {
+struct ProcessStat {
+  uint64_t start = 0;
+  int32_t parent = 0, group = 0;
+};
+
+std::optional<ProcessStat> processStat(int32_t pid) {
   std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
   std::string line;
   std::getline(stat, line);
@@ -183,20 +188,24 @@ std::optional<std::pair<uint64_t, int32_t>> processIdentity(int32_t pid) {
     if (!(fields >> ignored)) return std::nullopt;
   uint64_t start = 0;
   if (!(fields >> start)) return std::nullopt;
-  return std::pair{start, group};
+  return ProcessStat{.start = start, .parent = parent, .group = group};
 }
 
-ProcessSnapshot processGroup(int32_t leader) {
-  std::vector<ProcessEntry> found;
+std::vector<int32_t> processes() {
+  std::vector<int32_t> found;
   std::error_code error;
   for (const auto &entry : std::filesystem::directory_iterator("/proc", error)) {
     const auto name = entry.path().filename().string();
     if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char character) { return std::isdigit(character); })) continue;
-    const auto pid = std::stoi(name);
-    const auto identity = processIdentity(pid);
-    if (!identity || identity->second != leader) continue;
-    found.push_back({.pid = pid, .start = identity->first});
+    found.push_back(std::stoi(name));
   }
+  return found;
+}
+
+ProcessSnapshot processGroup(int32_t leader) {
+  std::vector<ProcessEntry> found;
+  for (const auto pid : processes())
+    if (const auto stat = processStat(pid); stat && stat->group == leader) found.push_back({.pid = pid, .start = stat->start});
   std::sort(found.begin(), found.end(), [&](const ProcessEntry &left, const ProcessEntry &right) {
     if ((left.pid == leader) != (right.pid == leader)) return left.pid == leader;
     return left.pid < right.pid;
@@ -209,22 +218,45 @@ ProcessSnapshot processGroup(int32_t leader) {
 }
 
 bool processAlive(const ProcessEntry &process) {
-  const auto identity = processIdentity(process.pid);
-  return identity && identity->first == process.start;
+  const auto stat = processStat(process.pid);
+  return stat && stat->start == process.start;
 }
 
-uint64_t residentKilobytes(int32_t pid) {
-  std::ifstream statm("/proc/" + std::to_string(pid) + "/statm");
-  uint64_t pages = 0;
-  uint64_t resident = 0;
-  if (!(statm >> pages >> resident)) return 0;
-  return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE)) >> 10;
+struct MemoryKilobytes {
+  uint64_t resident = 0, swapped = 0;
+};
+
+MemoryKilobytes processMemory(int32_t pid) {
+  std::ifstream status("/proc/" + std::to_string(pid) + "/status");
+  MemoryKilobytes result;
+  for (std::string line; std::getline(status, line);) {
+    std::istringstream fields(line);
+    std::string key;
+    uint64_t kilobytes = 0;
+    if (!(fields >> key >> kilobytes)) continue;
+    if (key == "RssAnon:" || key == "RssShmem:") result.resident += kilobytes;
+    else if (key == "VmSwap:") result.swapped += kilobytes;
+  }
+  return result;
 }
 
-uint64_t processGroupResidentKilobytes(int32_t leader) {
-  uint64_t total = 0;
-  for (const auto &entry : processGroup(leader).entries)
-    total += residentKilobytes(entry.pid);
+MemoryKilobytes processTreeMemory(int32_t root) {
+  std::map<int32_t, ProcessStat> stats;
+  for (const auto pid : processes())
+    if (const auto stat = processStat(pid)) stats.emplace(pid, *stat);
+  MemoryKilobytes total;
+  for (const auto &[pid, stat] : stats) {
+    auto current = stats.find(pid);
+    for (size_t depth = 0; depth < stats.size() && current != stats.end(); ++depth) {
+      if (current->first == root || current->second.group == root) {
+        const auto memory = processMemory(pid);
+        total.resident += memory.resident;
+        total.swapped += memory.swapped;
+        break;
+      }
+      current = stats.find(current->second.parent);
+    }
+  }
   return total;
 }
 #endif
@@ -357,6 +389,53 @@ size_t captureTimeoutStacks(int32_t, std::string_view, std::ostream *, const std
 
 } // namespace
 
+std::optional<MemoryUse> memoryUse() {
+#ifdef __linux__
+  if (const auto available = availableMemoryMegabytes("/proc", "/sys/fs/cgroup"))
+    return MemoryUse{.availableMegabytes = *available, .heldMegabytes = processTreeMemory(::getpid()).resident >> 10};
+#endif
+  return std::nullopt;
+}
+
+static std::optional<uint64_t> readNumber(const std::filesystem::path &file) {
+  std::ifstream input(file);
+  uint64_t value = 0;
+  if (!(input >> value)) return std::nullopt;
+  return value;
+}
+
+static std::optional<uint64_t> field(const std::filesystem::path &file, std::string_view name) {
+  std::ifstream input(file);
+  std::string key;
+  uint64_t value = 0;
+  for (std::string line; std::getline(input, line);) {
+    std::istringstream fields(line);
+    if (fields >> key >> value && key == name) return value;
+  }
+  return std::nullopt;
+}
+
+std::optional<uint64_t> availableMemoryMegabytes(const std::filesystem::path &proc, const std::filesystem::path &cgroups) {
+  const auto machine = field(proc / "meminfo", "MemAvailable:");
+  if (!machine) return std::nullopt;
+  uint64_t available = *machine >> 10;
+  std::ifstream membership(proc / "self" / "cgroup");
+  for (std::string line; std::getline(membership, line);) {
+    if (!line.starts_with("0::")) continue;
+    for (auto group = std::filesystem::path(line.substr(3)).relative_path();; group = group.parent_path()) {
+      const auto directory = cgroups / group;
+      const auto limit = readNumber(directory / "memory.max");
+      const auto current = readNumber(directory / "memory.current");
+      if (limit && current) {
+        const auto used = *current - std::min(*current, field(directory / "memory.stat", "inactive_file").value_or(0));
+        available = std::min(available, (*limit - std::min(*limit, used)) >> 20);
+      }
+      if (group.empty()) break;
+    }
+  }
+  return available;
+}
+
 Interruption::Interruption(std::optional<std::chrono::steady_clock::time_point> deadline) {
   const std::scoped_lock lock(interruptionMutex);
   if (interruptionScopes++ == 0) {
@@ -459,7 +538,10 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
     const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
 #ifdef __linux__
-    if (memory) memory->sample(processGroupResidentKilobytes(child.id()) << 10);
+    if (memory) {
+      const auto used = processTreeMemory(child.id());
+      memory->sample((used.resident + used.swapped) << 10);
+    }
 #endif
   }
   if (expired && !Interruption::stopRequested() && captureTimeoutStacks(child.id(), stackToolName, outputLog, prefix) > 0) {
@@ -468,7 +550,10 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
       consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
 #ifdef __linux__
-      if (memory) memory->sample(processGroupResidentKilobytes(child.id()) << 10);
+      if (memory) {
+        const auto used = processTreeMemory(child.id());
+        memory->sample((used.resident + used.swapped) << 10);
+      }
 #endif
     }
   }

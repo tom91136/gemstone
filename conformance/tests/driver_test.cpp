@@ -1333,7 +1333,7 @@ TEST_CASE("cases run together only while their memory needs fit the budget", "[d
                               .memoryMegabytes = megabytes});
     return result;
   };
-  const auto peakOf = [](const std::vector<TargetExecution> &targets, uint32_t jobs, uint64_t budget) {
+  const auto peakOf = [](const std::vector<TargetExecution> &targets, uint32_t jobs, uint64_t budget, const MemoryProbe &memory = {}) {
     std::mutex mutex;
     int32_t running = 0;
     int32_t peak = 0;
@@ -1351,10 +1351,13 @@ TEST_CASE("cases run together only while their memory needs fit the budget", "[d
           }
           return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}};
         },
-        {}, budget);
+        {}, budget, memory);
     for (const auto &report : reports)
       CHECK(report.result.status == 0);
     return peak;
+  };
+  const auto machine = [](uint64_t available, uint64_t held) -> MemoryProbe {
+    return [=] { return std::optional(MemoryUse{.availableMegabytes = available, .heldMegabytes = held}); };
   };
   constexpr uint64_t budget = 8192;
   CHECK(peakOf({target("julia", 4800, 4)}, 2, budget) == 1);
@@ -1363,6 +1366,126 @@ TEST_CASE("cases run together only while their memory needs fit the budget", "[d
   CHECK(peakOf({target("unsized", 0, 4)}, 2, budget) == 2);
   CHECK(peakOf({target("oversized", 20000, 2)}, 2, budget) == 1);
   CHECK(peakOf({target("julia", 4800, 4)}, 2, 0) == 2);
+
+  CHECK(peakOf({target("small", 2048, 4)}, 2, budget, machine(4096, 0)) == 2);
+  CHECK(peakOf({target("small", 3000, 4)}, 2, budget, machine(4096, 0)) == 1);
+  CHECK(peakOf({target("small", 2048, 4)}, 2, budget, machine(2096, 2000)) == 2);
+  CHECK(peakOf({target("small", 2048, 4)}, 2, budget, machine(2000, 6000)) == 1);
+  CHECK(peakOf({target("oversized", 3000, 2)}, 2, budget, machine(10, 0)) == 1);
+  CHECK(peakOf({target("small", 2048, 4)}, 2, 0, machine(10, 0)) == 2);
+  CHECK(peakOf({target("small", 2048, 4)}, 2, budget, [] { return std::optional<MemoryUse>{}; }) == 2);
+  CHECK(peakOf({target("unsized", 0, 4)}, 2, budget, machine(6000, 0)) == 2);
+  CHECK(peakOf({target("julia", 4800, 2), target("unsized", 0, 1)}, 2, 12000, machine(4000, 0)) == 1);
+  CHECK(peakOf({target("julia", 4800, 2), target("unsized", 0, 1)}, 2, 12000, machine(5000, 0)) == 2);
+}
+
+TEST_CASE("the memory probe is sampled once per poll period, whatever the routes and workers", "[driver]") {
+  std::vector<TargetExecution> targets;
+  for (uint32_t route = 0; route < 8; ++route) {
+    TargetExecution target{.id = fmt::format("route{}", route), .config = {}, .tests = {}};
+    for (uint32_t index = 0; index < 2; ++index)
+      target.tests.push_back({.identity = fmt::format("case{}", index),
+                              .program = "fixture",
+                              .timeoutSeconds = 10,
+                              .index = index,
+                              .count = 2,
+                              .discoveryFailure = std::nullopt,
+                              .group = std::nullopt,
+                              .memoryMegabytes = 2048});
+    targets.push_back(std::move(target));
+  }
+  std::atomic<int64_t> samples = 0;
+  const auto start = std::chrono::steady_clock::now();
+  const auto reports = runCases(
+      targets, 16,
+      [](const ExecutionConfig &, const ScheduledCase &) {
+        std::this_thread::sleep_for(30ms);
+        return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}};
+      },
+      {}, 8192,
+      [&] {
+        ++samples;
+        return std::optional(MemoryUse{.availableMegabytes = 10, .heldMegabytes = 0});
+      });
+  const int64_t periods = (std::chrono::steady_clock::now() - start) / 100ms;
+  for (const auto &report : reports)
+    CHECK(report.result.status == 0);
+  const int64_t taken = samples;
+  CHECK(taken >= 1);
+  CHECK(taken <= periods + 1);
+}
+
+TEST_CASE("a finished case's peak is what the same case is charged on later routes, and no other case", "[driver]") {
+  const auto scheduled = [](std::string identity, uint32_t declared, uint32_t index, uint32_t count) {
+    return ScheduledCase{.identity = std::move(identity),
+                         .program = "fixture",
+                         .timeoutSeconds = 10,
+                         .index = index,
+                         .count = count,
+                         .discoveryFailure = std::nullopt,
+                         .group = std::nullopt,
+                         .memoryMegabytes = declared};
+  };
+  const auto peakAfterTheFirstTwo = [](const std::vector<TargetExecution> &targets) {
+    std::mutex mutex;
+    int32_t started = 0;
+    int32_t running = 0;
+    int32_t peak = 0;
+    const auto reports = runCases(
+        targets, 2,
+        [&](const ExecutionConfig &, const ScheduledCase &test) {
+          {
+            const std::scoped_lock lock(mutex);
+            ++running;
+            if (++started > 2) peak = std::max(peak, running);
+          }
+          std::this_thread::sleep_for(50ms);
+          {
+            const std::scoped_lock lock(mutex);
+            --running;
+          }
+          const uint64_t used = test.identity == "heavy" ? 7000 : 100;
+          return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}, .memoryMegabytes = used};
+        },
+        {}, 8192);
+    for (const auto &report : reports)
+      CHECK(report.result.status == 0);
+    return peak;
+  };
+  for (const uint32_t declared : {2000U, 0U}) {
+    std::vector<TargetExecution> routes;
+    for (uint32_t route = 0; route < 6; ++route)
+      routes.push_back({.id = fmt::format("route{}", route), .config = {}, .tests = {scheduled("heavy", declared, 0, 1)}});
+    CHECK(peakAfterTheFirstTwo(routes) == 1);
+
+    TargetExecution mixed{.id = "mixed", .config = {}, .tests = {scheduled("heavy", declared, 0, 8)}};
+    for (uint32_t index = 1; index < 8; ++index)
+      mixed.tests.push_back(scheduled(fmt::format("light{}", index), declared, index, 8));
+    CHECK(peakAfterTheFirstTwo({mixed}) == 2);
+  }
+}
+
+TEST_CASE("available memory is the lowest of the machine and every limited cgroup above the process", "[driver]") {
+  const TemporaryDirectory directory;
+  const auto proc = directory.path / "proc";
+  const auto cgroups = directory.path / "cgroup";
+  const auto write = [](const fs::path &path, std::string_view text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << text;
+  };
+  CHECK_FALSE(availableMemoryMegabytes(proc, cgroups).has_value());
+  write(proc / "meminfo", "MemTotal:       16367616 kB\nMemFree:          262144 kB\nMemAvailable:    8388608 kB\n");
+  CHECK(availableMemoryMegabytes(proc, cgroups) == 8192);
+  write(proc / "self" / "cgroup", "0::/outer/inner\n");
+  write(cgroups / "outer" / "memory.max", "max\n");
+  write(cgroups / "outer" / "inner" / "memory.max", "4294967296\n");
+  write(cgroups / "outer" / "inner" / "memory.current", "3221225472\n");
+  write(cgroups / "outer" / "inner" / "memory.stat", "anon 2147483648\ninactive_file 1073741824\n");
+  CHECK(availableMemoryMegabytes(proc, cgroups) == 2048);
+  write(cgroups / "outer" / "memory.max", "2147483648\n");
+  write(cgroups / "outer" / "memory.current", "1610612736\n");
+  write(cgroups / "outer" / "memory.stat", "inactive_file 0\n");
+  CHECK(availableMemoryMegabytes(proc, cgroups) == 512);
 }
 
 TEST_CASE("exclusive cases run with no other case running", "[driver]") {
@@ -2474,6 +2597,27 @@ esac
   CHECK(results[1].memoryMegabytes >= 128);
   CHECK(results[2].memoryMegabytes >= 24);
   CHECK(results[0].memoryMegabytes < 100);
+#endif
+}
+
+TEST_CASE("a case's memory includes a process it detached into its own group", "[driver][batch]") {
+#ifdef __linux__
+  const BatchProgram program(fmt::format(R"(
+case "$1" in
+  --batch)
+    while read -r name; do
+      echo "conformance-case-begin: $name"
+      setsid "{}" --allocate-megabytes 128 1000 >/dev/null &
+      wait
+      echo "conformance-case-end: 0"
+    done < "$2" ;;
+esac
+)",
+                                         CONFORMANCE_FIXTURE));
+  const auto results = program.run(BatchProgram::cases({"one", "two"}));
+  REQUIRE(results.size() == 2);
+  CHECK(results[0].memoryMegabytes >= 128);
+  CHECK(results[1].memoryMegabytes >= 128);
 #endif
 }
 

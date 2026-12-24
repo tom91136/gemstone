@@ -1550,7 +1550,7 @@ void executeBatch(const ExecutionConfig &config, std::span<const ScheduledCase> 
   }
 }
 std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, uint32_t jobs, const CaseExecutor &execute,
-                                 const BatchExecutor &executeBatch, uint64_t memoryBudgetMegabytes) {
+                                 const BatchExecutor &executeBatch, uint64_t memoryBudgetMegabytes, const MemoryProbe &memory) {
   const Interruption interruption;
   const auto total = targets ^ fold_left(size_t{0}, [](size_t sum, const TargetExecution &target) { return sum + target.tests.size(); });
   auto results = targets ^ map([](const TargetExecution &target) { return std::vector<std::optional<CaseResult>>(target.tests.size()); });
@@ -1566,12 +1566,27 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
   const auto available = [&](std::string_view device) {
     return device.empty() || (!busy.contains("unknown") && (device == "unknown" ? busy.empty() : !busy.contains(device)));
   };
+  uint64_t reservedMemory = 0;
+  uint64_t knownMemory = 0;
+  size_t activeClaims = 0;
+  std::map<std::pair<std::string_view, std::string_view>, uint64_t> observed;
+  auto use = memory ? memory() : std::nullopt;
+  auto sampleDue = std::chrono::steady_clock::now() + 100ms;
+  bool sampling = false;
+  const auto knownNeed = [&](const ScheduledCase &test) -> uint64_t {
+    return std::max<uint64_t>(test.memoryMegabytes, observed[{test.program, test.identity}]);
+  };
   // A case without a figure takes an even share, and one case always runs, so an oversized one cannot stall the run.
   const auto memoryNeed = [&](const ScheduledCase &test) -> uint64_t {
-    return test.memoryMegabytes != 0 ? test.memoryMegabytes : memoryBudgetMegabytes / std::max<uint32_t>(1, jobs);
+    const auto declared = test.memoryMegabytes != 0 ? test.memoryMegabytes : memoryBudgetMegabytes / std::max<uint32_t>(1, jobs);
+    return std::max(declared, knownNeed(test));
   };
-  uint64_t reservedMemory = 0;
-  size_t activeClaims = 0;
+  const auto fits = [&](uint64_t need, uint64_t known) {
+    if (memoryBudgetMegabytes == 0 || activeClaims == 0) return true;
+    if (reservedMemory + need > memoryBudgetMegabytes) return false;
+    if (!use) return true;
+    return known + knownMemory - std::min(knownMemory, use->heldMegabytes) <= use->availableMegabytes;
+  };
   std::vector<size_t> next(targets.size(), 0);
   size_t cursor = 0;
   size_t started = 0;
@@ -1583,7 +1598,12 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
   };
   // Interleave targets so every route makes progress from the start. A pending exclusive head holds back
   // other starts, so a stream of ordinary cases cannot starve it. A case with a group takes the rest of its group with it.
-  const auto claim = [&] -> std::optional<std::pair<size_t, std::vector<size_t>>> {
+  struct Claim {
+    size_t target;
+    std::vector<size_t> members;
+    uint64_t memory, known;
+  };
+  const auto claim = [&] -> std::optional<Claim> {
     if (exclusiveActive) return std::nullopt;
     bool exclusivePending = false;
     for (size_t index = 0; index < targets.size(); ++index)
@@ -1595,8 +1615,10 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
       const bool exclusive = exclusiveHead(index);
       if (exclusive ? started != finished : exclusivePending) continue;
       const auto need = memoryNeed(targets[index].tests[next[index]]);
-      if (memoryBudgetMegabytes != 0 && activeClaims != 0 && reservedMemory + need > memoryBudgetMegabytes) continue;
+      const auto known = knownNeed(targets[index].tests[next[index]]);
+      if (!fits(need, known)) continue;
       reservedMemory += need;
+      knownMemory += known;
       ++activeClaims;
       if (!device.empty()) busy.insert(device);
       cursor = index + 1;
@@ -1613,7 +1635,7 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
         ++next[index];
       started += members.size();
       exclusiveActive = exclusive;
-      return std::pair{index, std::move(members)};
+      return Claim{.target = index, .members = std::move(members), .memory = need, .known = known};
     }
     return std::nullopt;
   };
@@ -1628,6 +1650,8 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
     if (result.expectedFailure) message << "  expected failure: " << *result.expectedFailure << "\n";
     else if (failed(result)) message << result.output;
     message << std::flush;
+    auto &peak = observed[{test.program, test.identity}];
+    peak = std::max(peak, result.memoryMegabytes);
     results[index][position] = std::move(result);
     released.notify_all();
   };
@@ -1637,16 +1661,29 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
       workers.emplace_back([&] {
         std::unique_lock lock(mutex);
         for (;;) {
-          std::optional<std::pair<size_t, std::vector<size_t>>> taken;
+          std::optional<Claim> taken;
           // The signal handler cannot notify, so waiting polls for interruption.
-          while (started < total && !Interruption::stopRequested() && !(taken = claim()))
+          while (started < total && !Interruption::stopRequested()) {
+            if (memory && !sampling && std::chrono::steady_clock::now() >= sampleDue) {
+              sampling = true;
+              lock.unlock();
+              const auto sample = memory();
+              lock.lock();
+              use = sample;
+              sampleDue = std::chrono::steady_clock::now() + 100ms;
+              sampling = false;
+              released.notify_all();
+            }
+            if (!sampling && (taken = claim())) break;
             released.wait_for(lock, 100ms);
+          }
           if (!taken) return;
-          const auto &[index, members] = *taken;
+          const auto &[index, members, need, known] = *taken;
           const auto &target = targets[index];
           lock.unlock();
           if (executeBatch && target.tests[members.front()].group && members.size() > 1) {
             std::vector<ScheduledCase> batch;
+            batch.reserve(members.size());
             for (const auto position : members)
               batch.push_back(target.tests[position]);
             std::vector<bool> done(members.size(), false);
@@ -1676,7 +1713,8 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
             publish(index, members.front(), std::move(result));
           }
           if (const auto device = resource(target); !device.empty()) busy.erase(device);
-          reservedMemory -= memoryNeed(target.tests[members.front()]);
+          reservedMemory -= need;
+          knownMemory -= known;
           --activeClaims;
           exclusiveActive = false;
           released.notify_all();
@@ -1818,7 +1856,7 @@ int32_t run(RunOptions configuration) {
   warmUpJit(prepared, static_cast<uint32_t>(jobCount), configuration.timeoutScale, executeCase);
   const auto executed = std::chrono::steady_clock::now();
   const auto results = runCases(prepared, static_cast<uint32_t>(jobCount), executeCase, executeBatch,
-                                positiveSetting(environment::MemoryBudgetMegabytes, 0));
+                                positiveSetting(environment::MemoryBudgetMegabytes, 0), memoryUse);
   writeJunit(reports / "junit.xml", results);
   const auto total = prepared ^ fold_left(size_t{0}, [](size_t sum, const TargetExecution &target) { return sum + target.tests.size(); });
   size_t passed = 0;

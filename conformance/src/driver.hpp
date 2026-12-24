@@ -253,8 +253,15 @@ void applyDeviceProbe(ExecutionConfig &configuration, const conformance::DeviceP
 std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, const Workload &workload,
                                              const profile::ResolvedTarget &target, const std::filesystem::path &runDirectory);
 void warmUpJit(std::vector<TargetExecution> &targets, uint32_t jobs, double timeoutScale, const CaseExecutor &execute);
+struct MemoryUse {
+  uint64_t availableMegabytes, heldMegabytes;
+};
+using MemoryProbe = std::function<std::optional<MemoryUse>()>;
+std::optional<MemoryUse> memoryUse();
+std::optional<uint64_t> availableMemoryMegabytes(const std::filesystem::path &proc, const std::filesystem::path &cgroups);
 std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, uint32_t jobs, const CaseExecutor &execute,
-                                 const BatchExecutor &executeBatch = {}, uint64_t memoryBudgetMegabytes = 0);
+                                 const BatchExecutor &executeBatch = {}, uint64_t memoryBudgetMegabytes = 0,
+                                 const MemoryProbe &memory = {});
 ProcessResult runProcess(const std::vector<std::string> &command, const std::filesystem::path &directory,
                          const std::map<std::string, std::string> &environment, std::chrono::milliseconds timeout,
                          const std::string &prefix = {}, bool captureOutput = false, std::ostream *outputLog = nullptr,
