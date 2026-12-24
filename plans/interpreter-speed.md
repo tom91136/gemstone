@@ -377,3 +377,13 @@ bookkeeping once per pair but paid for the split checks at every instruction and
 inside the fused op; on this workload the two did not pay off. The plan's advice to skip C stands.
 
 
+
+Launches of very short workgroups are not worth a change. 10000 empty groups of one lane cost 194 to 795 ns per
+group with 1 worker and 416 to 671 ns with 8 (`amdgpu-launch-time`, `ptx-launch-time`, `sass-launch-time`, and
+`spirv-launch-time`, one round on an exclusive 5900X). Only SASS gains from more workers, 19%. The pacing slot that
+each group claims is the largest part with 8 workers, 220 to 390 ns; allocation is the rest, and claiming groups in
+blocks of 64 gained nothing. Six conformance programs were then timed per group in the server with 8 workers: OpenCL CTS
+`bruteforce` and `commonfns/clamp`, HeCBench `laplace` and `streamcluster`, Torch `smoke/forward_backward`, and
+Julia `core/broadcast`. None ran a group shorter than 5 us, and groups shorter than 10 us took 2.9% of the CPU time
+in `bruteforce` and none in the other five. No AMDGPU or PTX program was in that sample. If short groups start to
+matter, the first step is to let a worker keep its pacing slot over consecutive groups while pacing is not engaged.
