@@ -417,14 +417,15 @@ object TimingReplay {
     val table  = NvidiaLatency.producer(instruction.text).flatMap { producer =>
       NvidiaLatency.latency(architecture, producer).map(_.value)
     }
+    val form = architecture.formLatency(instruction.text)
     memory match {
       case Some((cycles, source)) => (cycles, Some(source))
       case None                   =>
-        val cycles = table
+        val cycles = form.map(_.value).orElse(table)
           .orElse(instruction.pipe.flatMap(pipe => architecture.pipeLatency.get(pipe)).map(_.value))
           .orElse(instruction.schedule.map(_.plannedCycles))
           .getOrElse(1)
-        (math.max(1L, cycles.toLong), None)
+        (math.max(1L, cycles.toLong), form.map(_.source))
     }
   }
 

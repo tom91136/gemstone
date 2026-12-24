@@ -64,6 +64,9 @@ object Architecture {
   /** A table value and where it comes from. */
   case class Sourced[A](value: A, source: Source) derives CanEqual
 
+  case class InstructionForm(latency: Option[Sourced[Int]] = None, rate: Option[Sourced[Double]] = None)
+      derives CanEqual
+
   /** How lane addresses to device memory become transactions. `lineBytes` and `sectorBytes` describe the first-level
     * cache that serves global loads: the vector L1 on AMD, the L1 on NVIDIA.
     */
@@ -1334,6 +1337,15 @@ object Architecture {
     "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
   )
 
+  private val rx550FmaF32 = Source.Probed(
+    "probe2.cl dependent chains and peak rate kernels (card left the 7950x on 2026-12-08, probe committed " +
+      "2026-12-14): v_fma_f32 16.99 cycles in a dependent chain and 15.8 lane results per CU per cycle at 128 " +
+      "waves, against 59.8 for v_mad_f32",
+    "AMD Radeon RX 550, gfx803, 8 compute units",
+    "amdgpu, Linux 7.3.8",
+    "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
+  )
+
   val gfx801: Architecture = gfx8("gfx801", banks = 32)
   val gfx802: Architecture = gfx8("gfx802", banks = 32)
   val gfx803: Architecture = {
@@ -1355,6 +1367,12 @@ object Architecture {
         Pipe.Fma  -> Sourced(6, rx550Chain),
         Pipe.Fp64 -> Sourced(65, rx550Chain),
         Pipe.Mufu -> Sourced(22, rx550Chain)
+      ),
+      instructionForms = Map(
+        "v_fma_f32" -> InstructionForm(
+          latency = Some(Sourced(17, rx550FmaF32)),
+          rate = Some(Sourced(15.8, rx550FmaF32))
+        )
       )
     )
   }
@@ -2172,6 +2190,11 @@ object Architecture {
   /** What profiles AMDGPU programs unless another architecture is chosen: the probed gfx1036. */
   val amdgpuDefault: Architecture = gfx1036
 
+  private[profile] def mnemonic(text: String): String = {
+    val opcode = text.trim.split("\\s+").dropWhile(_.startsWith("@")).headOption.getOrElse("")
+    opcode.takeWhile(character => character != ';' && character != '.')
+  }
+
   /** The architecture of a table name or of an LLVM processor alias, such as `tahiti` for `gfx600`. */
   def named(name: String): Option[Architecture] =
     all.find(_.name == name).orElse(aliases.get(name).flatMap(named(_)))
@@ -2188,6 +2211,7 @@ case class Architecture(
     memory: Option[Architecture.Memory] = None,
     card: Option[Architecture.Card] = None,
     pipeLatency: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,
+    instructionForms: Map[String, Architecture.InstructionForm] = Map.empty,
     sharedPipes: Map[Pipe, Architecture.Source] = Map.empty,
     waveIssueCycles: Option[Architecture.Sourced[Double]] = None,
     branchRedirect: Option[Architecture.Sourced[Int]] = None,
@@ -2268,6 +2292,9 @@ case class Architecture(
         latency.scalar.map(inherit(_))
       ),
       pipeLatency = pipeLatency.view.mapValues(inherit(_)).toMap,
+      instructionForms = instructionForms.view.mapValues(form =>
+        Architecture.InstructionForm(form.latency.map(inherit(_)), form.rate.map(inherit(_)))
+      ).toMap,
       sharedPipes = sharedPipes.view.mapValues(_ => Architecture.Source.Inherited(this.name, basis)).toMap,
       waveIssueCycles = waveIssueCycles.map(inherit(_)),
       branchRedirect = branchRedirect.map(inherit(_)),
@@ -2285,6 +2312,12 @@ case class Architecture(
       pipeQueue = pipeQueue.view.mapValues(inherit(_)).toMap
     )
   }
+
+  private def form(text: String): Option[Architecture.InstructionForm] =
+    if (instructionForms.isEmpty) None else instructionForms.get(Architecture.mnemonic(text))
+
+  def formLatency(text: String): Option[Architecture.Sourced[Int]] = form(text).flatMap(_.latency)
+  def formRate(text: String): Option[Architecture.Sourced[Double]] = form(text).flatMap(_.rate)
 
   def backEdgeRedirect(target: Long, end: Option[Long]): Option[Architecture.Sourced[Int]] =
     branchRedirect.map { crossing =>

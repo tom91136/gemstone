@@ -304,7 +304,7 @@ object ProfileReport {
         val terms = Vec(
           Some((Binding.Issue, issues / rates.issues.value, rates.issues.source)),
           instruction.pipe.flatMap { pipe =>
-            val rate = rates.rate(pipe)
+            val rate = architecture.formRate(instruction.text).getOrElse(rates.rate(pipe))
             term(Binding.Arithmetic(pipe), lanes, rate, rate.source)
           },
           term(Binding.LoadStore, sectors, rates.loadStore, sectorSource),

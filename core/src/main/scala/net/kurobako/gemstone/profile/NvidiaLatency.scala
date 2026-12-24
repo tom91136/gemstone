@@ -362,7 +362,9 @@ object NvidiaLatency {
     Architecture.Sourced(math.round(value.value).toInt, value.source)
 
   def operandRate(architecture: Architecture, text: String): Option[Architecture.Sourced[Double]] =
-    Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(
-      architecture.throughput.fp64Constant
-    ).flatten
+    architecture.formRate(text).orElse(
+      Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(
+        architecture.throughput.fp64Constant
+      ).flatten
+    )
 }

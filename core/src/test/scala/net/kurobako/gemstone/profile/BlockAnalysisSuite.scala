@@ -322,6 +322,78 @@ class BlockAnalysisSuite extends Suite {
     assert(BlockAnalysis.of(recorder.stream, Architecture.sm89).isLeft)
   }
 
+  private class WaveState(val issued: Long, val text: String) extends ArchitecturalState {
+    def begins: Boolean   = true
+    def unit: MachineUnit =
+      MachineUnit(Coordinates(1, 2, 3), issued.toInt.unsafe[Int >= 0], 64.unsafe[Int >= 0], MachineUnit.State.Running)
+    def subgroupSize: Int > 0                    = 64.unsafe[Int > 0]
+    def eachLane(each: (Int >= 0) => Unit): Unit = (0 until 64).foreach(lane => each(lane.unsafe))
+    override def schedule: Option[Schedule]      = Some(Schedule.Estimated(1.unsafe[Int >= 0]))
+    override def pipe: Option[Pipe]              = Some(Pipe.Fma)
+  }
+
+  private def blockOf(architecture: Architecture, texts: Vec[String], uses: Vec[RegisterUse]): Double = {
+    val count = texts.size
+    val start = Vec.tabulate(count)(index => 0x10L + index * 8L)
+    val graph = ControlFlowGraph(
+      Vec.tabulate(count)(index => Option.when(index + 1 < count)(Vec(index + 1))),
+      0
+    )
+    val recorder = ProfileRecorder()
+    recorder.controlFlow("k", graph, start)
+    texts.zipWithIndex.foreach { (text, index) =>
+      val state = new WaveState(index.toLong, text)
+      assertEquals(recorder.instruction(at(start(index)), state), Right(()))
+      recorder.registers(index.toLong, uses(index))
+    }
+    BlockAnalysis.of(recorder.stream, architecture).fold(fail(_), identity).regions match {
+      case Vec(region) =>
+        region.status match {
+          case BlockAnalysis.Status.Executed(timing) => timing.block.cyclesPerIteration
+          case other                                 => fail(s"the block is not executed: $other")
+        }
+      case other => fail(s"not one block: ${other.map(_.label)}")
+    }
+  }
+
+  private def blockCost(architecture: Architecture, text: String): Double =
+    blockOf(architecture, Vec.fill(32)(text), Vec.fill(32)(RegisterUse.empty))
+
+  private def chainCost(architecture: Architecture, text: String): Double =
+    blockOf(
+      architecture,
+      Vec(text, text),
+      Vec(RegisterUse(Vec.empty, Vec("r0")), RegisterUse(Vec("r0"), Vec.empty))
+    )
+
+  test("a block with v_fma_f32 on gfx803 costs four times its v_mad_f32 twin at the pipe rate") {
+    val gfx803 = Architecture.gfx803
+    val mad    = blockCost(gfx803, "v_mad_f32 v0, v0, v1, v2")
+    val fma    = blockCost(gfx803, "v_fma_f32 v0, v0, v1, v2")
+    assertEqualsDouble(fma, mad * 4.0, 0.7 * mad)
+    assertEqualsDouble(mad, 161.0, 1e-9)
+    assertEqualsDouble(fma, 544.0, 1e-9)
+    val madChain = chainCost(gfx803, "v_mad_f32 v0, v0, v1, v2")
+    val fmaChain = chainCost(gfx803, "v_fma_f32 v0, v0, v1, v2")
+    assertEqualsDouble(madChain, 12.0, 1e-9)
+    assertEqualsDouble(fmaChain, 34.0, 1e-9)
+    val rate = NvidiaLatency.operandRate(gfx803, "v_fma_f32 v0, v0, v1, v2").getOrElse(fail("no v_fma_f32 rate"))
+    assertEqualsDouble(rate.value, 15.8, 0.001)
+    assertEquals(rate.source.kind, "probed")
+    assert(rate.source.detail.contains("RX 550"), rate.source.detail)
+    assert(rate.source.detail.contains("2026-12-08"), rate.source.detail)
+    val gfx906 = Architecture.gfx906
+    val mad906 = blockCost(gfx906, "v_mad_f32 v0, v0, v1, v2")
+    val fma906 = blockCost(gfx906, "v_fma_f32 v0, v0, v1, v2")
+    assertEqualsDouble(fma906, mad906, 1e-9)
+    assertEqualsDouble(fma906, 131.0, 1e-9)
+    val mad906Chain = chainCost(gfx906, "v_mad_f32 v0, v0, v1, v2")
+    val fma906Chain = chainCost(gfx906, "v_fma_f32 v0, v0, v1, v2")
+    assertEqualsDouble(mad906Chain, 14.0, 1e-9)
+    assertEqualsDouble(fma906Chain, 14.0, 1e-9)
+    assertEquals(NvidiaLatency.operandRate(gfx906, "v_fma_f32 v0, v0, v1, v2"), None)
+  }
+
   test("a non-settling level stops an uneven region without simulating the later levels") {
     val counts  = Vec(4L, 4L, 2L, 2L, 4L, 1L)
     val members = Vec.from(counts.zipWithIndex.map((count, at) => BlockAnalysis.Member(0x10L + at * 8L, None, count)))
