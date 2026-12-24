@@ -779,7 +779,7 @@ function(hecbench_invocation_data source root directory tree output_paths output
     string(STRIP "${path}" path)
     get_filename_component(absolute "${directory}/${path}" ABSOLUTE)
     if(path MATCHES "/" AND NOT path MATCHES "^/" AND IS_DIRECTORY "${absolute}")
-      file(RELATIVE_PATH inside "${root}" "${absolute}")
+      file(RELATIVE_PATH inside "${source}" "${absolute}")
       file(RELATIVE_PATH enclosing "${absolute}" "${directory}")
       if(inside MATCHES "^[^.]" AND enclosing MATCHES "^\\.\\.")
         list(APPEND candidates "${path}")
