@@ -8,7 +8,7 @@ object NvidiaLatency {
     case Fadd32, Fmul32, Ffma32, Iadd32, Imul32, Lop32, Shl32, I2f32, F2i32, Fma64, Rcp32, Ldg32, Lds32, Isetp,
       S2rThread, S2rBlock, S2ur, LdgConstant, ShflDown, Shfl, Dmul64, Dadd64, Rcp64H, Brev, Flo, FloSh, Frnd, Popc,
       Mufu, Dsetp, Fchk, F2f, F2iWide, F2iDouble, Frnd64, FrndF16, S2rMask, Redux, R2ur, B2r, B2rPred, MatchAll,
-      MatchAll64
+      MatchAll64, Qspc, BmovClear, Movm
   }
 
   import Producer.*
@@ -93,11 +93,16 @@ object NvidiaLatency {
     "BREV"           -> Brev,
     "FLO"            -> Flo,
     "POPC"           -> Popc,
+    "QSPC.E.S"       -> Qspc,
+    "QSPC.E.L"       -> Qspc,
+    "QSPC.E.G"       -> Qspc,
     "REDUX"          -> Redux,
     "R2UR"           -> R2ur,
     "B2R.RESULT"     -> B2r,
     "MATCH.ALL"      -> MatchAll,
-    "MATCH.ALL.U64"  -> MatchAll64
+    "MATCH.ALL.U64"  -> MatchAll64,
+    "BMOV.32.CLEAR"  -> BmovClear,
+    "MOVM.16.MT88"   -> Movm
   )
 
   private val specials: Map[(String, String), Producer] = Map(
@@ -270,12 +275,15 @@ object NvidiaLatency {
     Frnd64      -> Architecture.Sourced(44.00, probedForm),
     FrndF16     -> Architecture.Sourced(17.00, probedForm),
     S2rMask     -> Architecture.Sourced(23.00, probedForm),
+    Qspc        -> Architecture.Sourced(33.00, probedForm),
     Redux       -> Architecture.Sourced(38.00, probedForm),
     R2ur        -> Architecture.Sourced(38.00, probedForm),
     B2r         -> Architecture.Sourced(25.00, probedForm),
     B2rPred     -> Architecture.Sourced(31.00, probedForm),
     MatchAll    -> Architecture.Sourced(34.00, probedForm),
-    MatchAll64  -> Architecture.Sourced(38.00, probedForm)
+    MatchAll64  -> Architecture.Sourced(38.00, probedForm),
+    BmovClear   -> Architecture.Sourced(18.00, probedForm),
+    Movm        -> Architecture.Sourced(25.00, probedForm)
   )
 
   private val probedSm86 = Architecture.Source.Probed(

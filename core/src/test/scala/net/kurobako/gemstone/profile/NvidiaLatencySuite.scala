@@ -211,6 +211,9 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("S2R R4, SR_LEMASK;"), Some(S2rMask))
     assertEquals(NvidiaLatency.producer("S2R R4, SR_LTMASK;"), Some(S2rMask))
     assertEquals(NvidiaLatency.producer("S2R R4, SR_GEMASK;"), Some(S2rMask))
+    assertEquals(NvidiaLatency.producer("QSPC.E.S P0, RZ, [R2];"), Some(Qspc))
+    assertEquals(NvidiaLatency.producer("QSPC.E.L P6, RZ, [R16];"), Some(Qspc))
+    assertEquals(NvidiaLatency.producer("QSPC.E.G P0, RZ, [R2];"), Some(Qspc))
     assertEquals(NvidiaLatency.producer("REDUX.SUM.S32 UR4, R3;"), Some(Redux))
     assertEquals(NvidiaLatency.producer("REDUX UR4, R3;"), Some(Redux))
     assertEquals(NvidiaLatency.producer("R2UR UR4, R3;"), Some(R2ur))
@@ -219,6 +222,8 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("@P0 B2R.RESULT RZ, P1;"), Some(B2rPred))
     assertEquals(NvidiaLatency.producer("MATCH.ALL P0, R4, R3;"), Some(MatchAll))
     assertEquals(NvidiaLatency.producer("MATCH.ALL.U64 P0, R4, R2;"), Some(MatchAll64))
+    assertEquals(NvidiaLatency.producer("BMOV.32.CLEAR R4, B0;"), Some(BmovClear))
+    assertEquals(NvidiaLatency.producer("MOVM.16.MT88 R4, R3;"), Some(Movm))
   }
 
   test("forms whose cost no single latency describes, or that were not probed, have no producer") {
@@ -239,12 +244,15 @@ class NvidiaLatencySuite extends Suite {
       Frnd64     -> 44.0,
       FrndF16    -> 17.0,
       S2rMask    -> 23.0,
+      Qspc       -> 33.0,
       Redux      -> 38.0,
       R2ur       -> 38.0,
       B2r        -> 25.0,
       B2rPred    -> 31.0,
       MatchAll   -> 34.0,
-      MatchAll64 -> 38.0
+      MatchAll64 -> 38.0,
+      BmovClear  -> 18.0,
+      Movm       -> 25.0
     )
     values.foreach { (producer, value) =>
       assertEquals(NvidiaLatency.measured(89, producer).map(_.value), Some(value), producer.toString)
