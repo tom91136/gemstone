@@ -94,7 +94,9 @@ __global__ void readSlices([[maybe_unused]] hipSurfaceObject_t surface, [[maybe_
 #if !__HIP_NO_IMAGE_SUPPORT
   const int i = static_cast<int>((blockIdx.x * blockDim.x) + threadIdx.x);
   if (i >= width * height * slices) return;
-  const int x = i % width, y = i / width % height, z = i / (width * height);
+  const int x = i % width;
+  const int y = i / width % height;
+  const int z = i / (width * height);
   const Int32x8 resource = descriptor(surface);
   out[i] = static_cast<uint32_t>((layered ? imageLoad2DArray(0x1, x, y, z, resource, 0, 0) : imageLoad3D(0x1, x, y, z, resource, 0, 0)).x);
 #endif
