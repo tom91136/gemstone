@@ -781,6 +781,15 @@ class ControlFlowSuite extends Suite {
     )
   }
 
+  test("a subroutine whose address is taken but never called does not reject its kernel") {
+    check(89, "MOV R5, 1; LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R5; EXIT; RET.ABS.NODEC R20, 0x0", Vec(1))
+  }
+
+  test("a subroutine return without any call traps when it runs") {
+    val returned = program(89, "RET.ABS.NODEC R20, 0x0; EXIT").run(1)(Arg.zeros(4))
+    assert(returned.left.exists { case Fault.Trap(_) => true; case _ => false }, returned)
+  }
+
   test("WARPSYNC synchronises each warp on its own member mask") {
     check(
       89,

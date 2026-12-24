@@ -504,7 +504,7 @@ private object VMControlCompiler {
       dispatch(target, returnBases.distinct.filter(addresses.contains))
     } else {
       requireModifiers(ReturnModifiers)
-      if (operands.size != 2 || returnBases.isEmpty) unsupported("unsupported return")
+      if (operands.size != 2) unsupported("unsupported return")
       val target  = binary(IntegerOperation.Add, source(operands.head), source(operands(1)))
       val targets =
         if (modifiers.contains(Modifier.REL)) returnBases else returnBases.map(_ + number(operands(1)).toInt)
