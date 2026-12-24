@@ -1,6 +1,6 @@
 # Machine identity
 
-Status: steps 1 to 6 are done. Device presets hold multiprocessor count, boost clock, bus width, and L2 size per card, and CUDA, HIP, HSA, OpenCL, Level Zero, NVML, ROCm SMI, and AMD SMI report the selected preset's identity and capacity, Vulkan reports its name, memory, memory budget, PCI bus info, and multiprocessor count through the vendor shader core properties, and all of them derive UUID, the 64-bit unique ID that HSA, ROCm SMI, and AMD SMI share, and PCI domain, bus, device, and function from the device index in `gemstone_device_presets.hpp`. Launch residency scales with the reported multiprocessor count (`multiprocessors * 32`). Native ctest cases in `native/test/tools.cpp` verify rocminfo, clinfo, sycl-ls, and vulkaninfo against preset values; `sycl-ls` comes from the pinned oneAPI toolkit in the native toolchain image. NVML provides `libnvidia-ml.so.1` with device identity, memory, PCI info, clocks, and empty process lists, verified against CUDA for every NVIDIA preset and by `nvidia-smi`, `nvidia-smi -q`, `nvidia-smi --query-gpu=... --format=csv`, and `nvtop`, which runs headless and is checked for the device name, clocks, and memory. NVML reports CUDA cores as multiprocessors times the cores per multiprocessor of the preset's compute capability. ROCm SMI and AMD SMI provide `librocm_smi64.so.1` and `libamd_smi.so` with the same identity and capacity and empty process lists, verified against HIP for every AMD preset and by `rocm-smi` and `amd-smi`. Level Zero Sysman reports the preset device properties, PCI address, one memory module, compute and copy engine groups, and empty process lists, verified by `xpu-smi` and `sycl-ls --verbose`. Device control returns not-supported. It follows `device-presets.md`, whose remaining items it takes over, and parts of `ecosystem-conformance.md` need it.
+Status: steps 1 to 7 are done. Device presets hold multiprocessor count, boost clock, bus width, and L2 size per card, and CUDA, HIP, HSA, OpenCL, Level Zero, NVML, ROCm SMI, and AMD SMI report the selected preset's identity and capacity, Vulkan reports its name, memory, memory budget, PCI bus info, and multiprocessor count through the vendor shader core properties, and all of them derive UUID, the 64-bit unique ID that HSA, ROCm SMI, and AMD SMI share, and PCI domain, bus, device, and function from the device index in `gemstone_device_presets.hpp`. Launch residency scales with the reported multiprocessor count (`multiprocessors * 32`). Native ctest cases in `native/test/tools.cpp` verify rocminfo, clinfo, sycl-ls, and vulkaninfo against preset values; `sycl-ls` comes from the pinned oneAPI toolkit in the native toolchain image. NVML provides `libnvidia-ml.so.1` with device identity, memory, PCI info, clocks, and the memory use and processes of running sessions (step 7), verified against CUDA for every NVIDIA preset and by `nvidia-smi`, `nvidia-smi -q`, `nvidia-smi --query-gpu=... --format=csv`, and `nvtop`, which runs headless and is checked for the device name, clocks, and memory. NVML reports CUDA cores as multiprocessors times the cores per multiprocessor of the preset's compute capability. ROCm SMI and AMD SMI provide `librocm_smi64.so.1` and `libamd_smi.so` with the same identity, capacity, memory use, and processes, verified against HIP for every AMD preset and by `rocm-smi` and `amd-smi`. Level Zero Sysman reports the preset device properties, PCI address, one memory module, compute and copy engine groups, and process lists, verified by `xpu-smi` and `sycl-ls --verbose`. Device control returns not-supported. It follows `device-presets.md`, whose remaining items it takes over, and parts of `ecosystem-conformance.md` need it.
 
 ## Goal
 
@@ -95,6 +95,31 @@ amd-smi list, module state present, /sys/class/kfd and /sys/class/drm masked, no
 
 With the hook the five AMD tool cases pass in that container, and `native/hsa/test/amdgpu_state_test.cpp` covers the hook directly.
 
+### 7. Memory use across processes (done)
+
+A tool sees the device memory of other processes through files under `$XDG_RUNTIME_DIR`. `native/include/gemstone/session_memory.hpp` holds the format, the writer, and the one reader that NVML, ROCm SMI, AMD SMI, and Sysman share.
+
+The process that uses the API publishes, because `cuMemGetInfo` and `hipMemGetInfo` answer from its `DeviceLedger`. The ledger writes its own totals on every change, so a published number is the runtime's number. Launches do not touch the ledger.
+
+- The folder is `$XDG_RUNTIME_DIR/gemstone-memory`, mode 0700. A folder that another user owns or can reach is not used. With `XDG_RUNTIME_DIR` unset or relative, nothing is written or read, and the tools report zero.
+- Each ledger of each process has one file, named `<pid>-<random>`, that appears with its first allocation. A process with a CUDA and an HSA ledger has two, and the reader adds them by pid.
+- The content is one record: magic, version, pid, a sequence number that is odd during a write, and a byte count for each of 16 devices. The writer stores through a mapping. The reader copies the record with `pread` and accepts it only when the sequence number is even and unchanged.
+- The writer holds an exclusive `flock`. The kernel drops it when the process exits or calls `exec`, and a `pthread_atfork` handler closes the file in a forked child. A file whose lock can be taken is ignored, and the next writer removes it.
+- The reader ignores anything that is not a regular file of the user with the exact size, magic, and version.
+
+A pid plus start time would not work: both survive `exec`, but the device memory does not. An `fcntl` record lock would not work either, because a process that also reads the folder drops its own lock when it closes the file.
+
+`nvidia-smi` does not list processes through the public NVML calls. It asks `nvmlInternalGetExportTable` for table `c4fe3e6cc98f6c4ea327ee696e12f7c4` and calls slots 213, 214, and 215 for the compute, graphics, and MPS lists. Each takes the device, a count, and an array of 4128-byte entries: pid, memory, MIG instance IDs, a protected memory count, and a 4096-byte name. NVIDIA publishes none of this. The layout was read from the pinned 580.65.06 binary, and another release can change it. The `nvidia-smi` table also needs `nvmlDeviceIsMigDeviceHandle` to succeed.
+
+Limits:
+
+- Only CUDA, HSA, and HIP count device memory, so OpenCL, Vulkan, and Level Zero allocations are not published.
+- A process is listed on a device while it holds memory there. A vendor driver also lists a process that holds only a context.
+- Tools add the use of every process on a device index, whatever preset that process selected, and never report more than the capacity of the tool's preset.
+- `cuMemGetInfo` and `hipMemGetInfo` still count only their own process, so with two sessions they report less than the tools.
+- Processes are visible within one user, one runtime directory, and one pid namespace.
+- Linux only. macOS and Windows have no `XDG_RUNTIME_DIR`, the one folder that is private and cleared with the login, so they publish nothing.
+
 ## Checks
 
 - Test first, seen failing, for behaviour changes.
@@ -103,7 +128,7 @@ With the hook the five AMD tool cases pass in that container, and `native/hsa/te
 
 ## Risks to confirm
 
-- Whether `nvidia-smi` uses only NVML or also opens `/dev/nvidiactl` or reads `/proc/driver/nvidia`. Confirmed by strace: `nvidia-smi` runs purely against `libnvidia-ml.so.1` without opening `/dev/nvidiactl` or `/proc/driver/nvidia`. It queries internal export table symbol `nvmlInternalGetExportTable` and MIG device count; returning success allows the tool to run unmodified.
+- Whether `nvidia-smi` uses only NVML or also opens `/dev/nvidiactl` or reads `/proc/driver/nvidia`. Confirmed by strace: `nvidia-smi` runs purely against `libnvidia-ml.so.1` without opening `/dev/nvidiactl` or `/proc/driver/nvidia`. It queries internal export table symbol `nvmlInternalGetExportTable` and MIG device count; returning success allows the tool to run unmodified. Its process lists come from that table (step 7).
 - Whether `rocm-smi` and `amd-smi` load their libraries through a path the conformance package can redirect, or need sysfs as well. Confirmed by strace: `rocm-smi` loads `librocm_smi64.so.1` through `ROCM_SMI_LIB_PATH` and reads `/sys/class/drm/*/power/runtime_status` only for its low-power warning; identity and capacity come from the library. `amd-smi` loads `libamd_smi.so` from its package directory and probes `/dev/dri`, `/dev/kfd`, and `/sys/module/amdgpu/initstate` while enumerating, then falls back to the library's processor handles. Both tools report the preset with no DRM or KFD nodes present, so neither needs sysfs emulation beyond the driver state described below.
 - Whether `xpu-smi` needs Intel components beyond Level Zero. Confirmed it does not: the pinned `xpu-smi` package needs the Level Zero loader, `libhwloc`, `libpciaccess`, and `libudev`, all of which the build provides. It runs against the gemstone driver without the Intel kernel driver, the `xpumd` daemon, or the optional `/usr/share/xpum` resources for `discovery`; it prints a DMI permission warning and reports sensors as N/A.
 - Licence terms for taking `nvidia-smi` from the driver utilities package into a conformance image. Resolved by not redistributing it: the build downloads the pinned, hashed package from NVIDIA's repository into the build tree, and the conformance package does not contain the tool.
@@ -116,6 +141,6 @@ With the hook the five AMD tool cases pass in that container, and `native/hsa/te
 
 ## Open decisions
 
-- How a tool in one process sees memory used by a gemstone session in another. Recommendation: each session publishes its use in a small file under `$XDG_RUNTIME_DIR`, and the management libraries read it. The first version reports only identity and capacity, with zero use and no processes.
+- How a tool in one process sees memory used by a gemstone session in another. Decided on 2026-12-24: each session publishes its use in a small file under `$XDG_RUNTIME_DIR`, and the management libraries read it (step 7).
 - Whether the AMD libraries are replaced or their sysfs inputs emulated. Decided: replace the libraries, matching how the HSA runtime is handled, and answer only the two driver-state paths the tools read themselves (step 6).
 - Where the AMD libraries get their PCI identity. Decided: each preset carries its sourced PCI ids, revision, VRAM type and PCIe link, and a value that has no source per card model (subsystem ids, VBIOS strings, VRAM vendor) is answered as not supported. The HSA ASIC revision is the silicon stepping that the kernel driver reports, a four-bit value separate from the PCI revision (a Radeon 610M has PCI revision 0xc9 and ASIC revision 1); it has no source for the presets and stays 0.
