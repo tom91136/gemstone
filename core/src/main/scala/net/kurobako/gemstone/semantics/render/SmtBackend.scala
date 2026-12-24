@@ -157,14 +157,18 @@ object SmtBackend extends Backend {
     }
   }
 
-  /** The bytes of each space's initial memory that a solver model of [[equivalence]] holds, by address. */
+  /** The bytes of each space's initial memory that a solver model of [[equivalence]] holds, by address; a constant
+    * bank's byte is at its bank above its offset.
+    */
   def seeds(model: Map[String, Long]): Map[Space, Map[Long, Byte]] = {
     val parts     = model.toList.collect { case (Seeded(space, access, part), value) => (space, access, part, value) }
     val addresses = parts.collect { case (space, access, "a", address) => (space, access) -> address }.toMap
     parts.collect {
       case (space, access, byte, value) if byte != "a" && addresses.contains((space, access)) =>
         (space, addresses((space, access)) + byte.toLong -> value.toByte)
-    }.groupMap(_._1)(_._2).flatMap((space, bytes) => Space.values.find(_.toString == space).map(_ -> bytes.toMap))
+    }.groupMap(_._1)(_._2).flatMap((space, bytes) =>
+      (if (space == Constants) Some(Space.Constant) else Space.values.find(_.toString == space)).map(_ -> bytes.toMap)
+    )
   }
 
   private def encode(definition: Definition, prefix: String): Either[String, Encoding] =
@@ -428,7 +432,11 @@ object SmtBackend extends Backend {
           b     <- expression(bank)
           a     <- expression(at)
           shape <- shapeOf(tpe)
-        } yield Bitvector(read(Constants, s"(concat ${bits(b, 32)} ${bits(a, 32)})", shape._1), shape._1, shape._2)
+        } yield {
+          val address = s"(concat ${bits(b, 32)} ${bits(a, 32)})"
+          accesses += ((Constants, address, shape._1))
+          Bitvector(read(Constants, address, shape._1), shape._1, shape._2)
+        }
       case other => Left(s"${other.show} is not supported")
     }
 

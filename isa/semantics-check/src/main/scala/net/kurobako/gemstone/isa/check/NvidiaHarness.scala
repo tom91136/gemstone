@@ -24,11 +24,6 @@ object NvidiaHarness {
   def constant(seed: Long, bank: Long, offset: Long): Byte =
     constant(seed, ((bank - InstructionSemantics.ConstantBank) << 32) + offset)
 
-  /** The `size` bytes of the constant bank at `offset`, little-endian. */
-  def constantWord(seed: Long, offset: Long, size: Int): Long = (0 until size).foldLeft(0L)((raw, index) =>
-    raw | ((constant(seed, offset + index) & 0xffL) << (8 * index))
-  )
-
   /** Whether `size` bytes from `address` reach the constant bank where the lane binds it. */
   def bound(address: Long, size: Int): Boolean = {
     val offset = address - InstructionSemantics.ConstantBase
@@ -130,6 +125,13 @@ class NvidiaHarness(val seed: Long) {
   val globalBytes: SeededMemory = SeededMemory(NvidiaHarness.global(seed, _))
   val sharedBytes: SeededMemory = SeededMemory(_ => 0, NvidiaHarness.SharedBytes)
 
+  /** The constant banks, a byte of a bank at the bank above its offset, holding [[NvidiaHarness.constant]]'s. */
+  val bankBytes: SeededMemory =
+    SeededMemory(address => NvidiaHarness.constant(seed, address >>> 32, address & 0xffffffffL))
+
+  /** The `size` bytes of constant bank `bank` at `offset`, little-endian. */
+  def bankWord(bank: Long, offset: Long, size: Int): Long = bankBytes.peek((bank << 32) + offset, size)
+
   /** `raw` as the prelude type `T`. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.asInstanceOf"))
   private def value[T](raw: Long)(using typing: Type.Reified[T]): T =
@@ -218,7 +220,7 @@ class NvidiaHarness(val seed: Long) {
         throw IllegalArgumentException(s"bank ${bank.raw} is not bound")
       val bytes = typing.tpe.bits / 8
       if (offset.raw + bytes > InstructionSemantics.ConstantBytes) throw IllegalArgumentException("past the bank")
-      value(NvidiaHarness.constantWord(seed, offset.raw, bytes))
+      value(bankWord(bank.raw, offset.raw, bytes))
     }
   }
 
@@ -240,7 +242,7 @@ class NvidiaHarness(val seed: Long) {
         val offset = address.raw - InstructionSemantics.ConstantBase
         if (offset < 0L || offset + bytes[T] > InstructionSemantics.ConstantBytes)
           throw IllegalArgumentException("past the bank")
-        value(NvidiaHarness.constantWord(seed, offset, bytes[T]))
+        value(bankWord(InstructionSemantics.ConstantBank.toLong, offset, bytes[T]))
       } else value(globalBytes.load(address.raw, bytes[T]))
 
     private def bits[T](stored: T): Long = stored match {

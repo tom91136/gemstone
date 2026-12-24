@@ -143,6 +143,17 @@ class FormProofSuite extends Suite {
     }
   }
 
+  test("a counterexample that rests on what a constant bank holds is replayed with those bytes") {
+    installed()
+    val never = nvidia("ISETP.NE.U32.AND P0, PT, RZ, RZ, PT")
+    Vec("c[0][0x160]", "c[2][0x160]").foreach { word =>
+      prove(SASSReference, nvidia(s"ISETP.EQ.U32.AND P0, PT, RZ, $word, PT"), never, "P0") match {
+        case Result.Rejected(_, Proof.Source.Solver) => ()
+        case other => fail(s"expected the solver's model of $word to replay, got $other")
+      }
+    }
+  }
+
   private val carried = Vec("v2", "v3", "vcc_lo", "vcc_hi")
 
   test("a 64-bit sum through the carry in VCC is proved equal with its low operands swapped") {

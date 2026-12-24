@@ -215,9 +215,10 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     (harness.globalBytes.writes, harness.sharedBytes.writes)
 
   override def seed(harness: NvidiaHarness, space: Space, bytes: Map[Long, Byte]): Unit = space match {
-    case Space.Global => harness.globalBytes.seed(bytes)
-    case Space.Shared => harness.sharedBytes.seed(bytes)
-    case _            => ()
+    case Space.Global   => harness.globalBytes.seed(bytes)
+    case Space.Shared   => harness.sharedBytes.seed(bytes)
+    case Space.Constant => harness.bankBytes.seed(bytes)
+    case _              => ()
   }
 
   override def loads(harness: NvidiaHarness): Map[Space, Set[(Long, Byte)]] =

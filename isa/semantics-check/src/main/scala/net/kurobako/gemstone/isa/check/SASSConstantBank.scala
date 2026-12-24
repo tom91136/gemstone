@@ -15,7 +15,7 @@ class SASSConstantBank(harness: NvidiaHarness, bank: Long, moved: Vec[(Long, Lon
   private val Region = AllocationId(1L.unsafe[Long > 0])
 
   def read(region: AllocationId, offset: Long >= 0, size: Int >= 0): Either[Fault, Vec[Byte]] =
-    Right(Vec.tabulate(size.raw)(index => NvidiaHarness.constant(harness.seed, bank, offset.raw + index)))
+    Right(Vec.tabulate(size.raw)(index => harness.bankWord(bank, offset.raw + index, 1).toByte))
 
   def write(region: AllocationId, offset: Long >= 0, bytes: Vec[Byte]): Either[Fault, Unit] =
     Left(Fault.Memory("the constant bank is read-only"))
