@@ -6,6 +6,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <aspartame/all.hpp>
 
@@ -94,14 +95,16 @@ inline std::string_view suiteCaseDeviceCount(std::string_view program, std::stri
 }
 
 // Timing-bound cases. They run with no other case on the machine.
-inline constexpr auto LevelzeroExclusivePrograms =
-    std::to_array<std::string_view>({"levelzero_cts_test_cmdqueue", "levelzero_cts_test_cmdlist", "levelzero_cts_test_event"});
-inline constexpr auto LevelzeroExclusiveCases = std::to_array<std::string_view>({"SyncTimeoutParams/*"});
+inline constexpr auto ExclusiveCases = std::to_array<std::pair<std::string_view, std::string_view>>({
+    {"levelzero_cts_test_cmdqueue", "SyncTimeoutParams/*"},
+    {"levelzero_cts_test_cmdlist", "SyncTimeoutParams/*"},
+    {"levelzero_cts_test_event", "SyncTimeoutParams/*"},
+    {"julia_tests_oneapi", "kernelabstractions"},
+});
 
 inline bool suiteExclusiveCase(std::string_view program, std::string_view identity) {
   using namespace aspartame;
-  return LevelzeroExclusivePrograms ^ contains(program)
-         && (LevelzeroExclusiveCases ^ exists([&](std::string_view pattern) { return identity ^ glob_matches(pattern); }));
+  return ExclusiveCases ^ exists([&](const auto &entry) { return entry.first == program && identity ^ glob_matches(entry.second); });
 }
 
 } // namespace conformance::driver

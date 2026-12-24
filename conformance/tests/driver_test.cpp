@@ -1560,6 +1560,16 @@ TEST_CASE("exclusive cases run with no other case running", "[driver]") {
     CHECK(report.result.status == 0);
 }
 
+TEST_CASE("only the listed cases of a program are exclusive", "[driver]") {
+  CHECK(suiteExclusiveCase("julia_tests_oneapi", "kernelabstractions"));
+  CHECK_FALSE(suiteExclusiveCase("julia_tests_oneapi", "array"));
+  CHECK_FALSE(suiteExclusiveCase("julia_tests_oneapi", "SyncTimeoutParams/case0"));
+  for (const auto *program : {"levelzero_cts_test_cmdqueue", "levelzero_cts_test_cmdlist", "levelzero_cts_test_event"}) {
+    CHECK(suiteExclusiveCase(program, "SyncTimeoutParams/case0"));
+    CHECK_FALSE(suiteExclusiveCase(program, "kernelabstractions"));
+  }
+}
+
 TEST_CASE("a hung case is killed with its process tree on timeout or interruption", "[driver][process]") {
   TemporaryDirectory directory;
   const auto artifact = directory.path / "artifacts/opencl";
