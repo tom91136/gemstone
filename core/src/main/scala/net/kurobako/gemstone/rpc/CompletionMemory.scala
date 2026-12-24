@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.rpc
 
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import net.kurobako.gemstone.PlatformConcurrency
 import net.kurobako.gemstone.binary.*
@@ -16,6 +17,13 @@ import scala.collection.mutable
 import scala.runtime.LongRef
 
 private object CompletionMemory {
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
+  private final class Runs {
+    var index: AllocationAddressIndex | Null      = null
+    var first: AllocationAddressIndex.Run | Null  = null
+    var second: AllocationAddressIndex.Run | Null = null
+  }
 
   /** Session storage seen by a dispatch. Writes record their dirty ranges against the dispatch. Entry forms take an
     * offset already inside the entry.
@@ -105,13 +113,19 @@ private class CompletionMemory(
     else entry.allocation.storage.firstUnwritten(offset, size)
   }
 
-  private final class Runs {
-    var index: AllocationAddressIndex | Null      = null
-    var first: AllocationAddressIndex.Run | Null  = null
-    var second: AllocationAddressIndex.Run | Null = null
+  private val cached = AtomicReference(List.empty[Runs])
+  private val runs   = PlatformConcurrency.threadLocal { () =>
+    val created = Runs()
+    val _       = cached.updateAndGet(created :: _)
+    created
   }
 
-  private val runs = PlatformConcurrency.threadLocal(() => Runs())
+  /** Forget the cached runs, through which a pooled thread would otherwise keep the session's storage reachable. */
+  def release(): Unit = cached.getAndSet(Nil).foreach { mine =>
+    mine.index = null
+    mine.first = null
+    mine.second = null
+  }
 
   private def fits(run: AllocationAddressIndex.Run, start: Long, size: Int): Boolean =
     java.lang.Long.compareUnsigned(start, run.low) >= 0 && java.lang.Long.compareUnsigned(start + size, run.high) <= 0

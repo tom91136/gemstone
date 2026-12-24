@@ -785,16 +785,15 @@ class ExecutionSession(
           val result =
             try
               programLifecycleLock.readLock().withLock {
-                val executed = completion.execute(
-                  TaskContext(
-                    CompletionMemory(Storage, host, completion, allocationRounding),
-                    completion.control,
-                    handleEvent(id, _),
-                    programs,
-                    schedule,
-                    layout
-                  )
-                ).flatMap(done => checks.verdict(completion.control.races, completion.control.strict).map(_ => done))
+                val memory   = CompletionMemory(Storage, host, completion, allocationRounding)
+                val context  = TaskContext(memory, completion.control, handleEvent(id, _), programs, schedule, layout)
+                val executed =
+                  try
+                    completion.execute(context)
+                      .flatMap(done =>
+                        checks.verdict(completion.control.races, completion.control.strict).map(_ => done)
+                      )
+                  finally memory.release()
                 host.retire(completion)
                 executed.left.map(failure(_))
               }
