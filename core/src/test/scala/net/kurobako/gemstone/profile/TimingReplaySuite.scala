@@ -723,9 +723,8 @@ class TimingReplaySuite extends Suite {
             PipelineSimulator.Stream.repeat(loopOps(rows))
           )
           .cyclesPerIteration
-      val redirected = cost(Architecture.gfx1036)
-      val plain      = cost(Architecture.gfx1036.copy(branchRedirect = None))
-      // Without a redirect the branch pays the one-cycle hold both models give it, so the extra is one short of it.
+      val redirected     = cost(Architecture.gfx1036)
+      val plain          = cost(Architecture.gfx1036.copy(branchRedirect = None))
       val staticRedirect = math.round(redirected - plain) + 1L
       assert(staticRedirect == expected, s"$name static redirect $staticRedirect")
       assertEquals(replayedRedirects, Vec.fill(3)(expected), s"$name replay redirects")
