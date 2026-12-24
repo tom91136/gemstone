@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import EncodingConstants.*
 import VMIR.*
 import laneRuns.*
 import net.kurobako.gemstone.collection.*
@@ -10,12 +11,15 @@ import net.kurobako.gemstone.testing.*
   * `ds_read_tr4_b64_v2i32` and `ds_read_tr6_b96_v3i32` on gfx950 and `__builtin_amdgcn_global_load_tr_b128_v8i16` and
   * `global_load_tr_b64_v2i32` on wave32 GFX12 (ROCm 7.1.1 `hipcc -O2 --offload-arch=gfx1201`: `global_load_tr_b128
   * v[1:4], v2, s[6:7]`, `global_load_tr_b64 v[5:6], v1, s[4:5]`). The expected lane maps restate CK's and Triton's for
-  * CDNA4 (`load_tile_transpose.hpp`, `TargetFeatures::queryLDSTransLoadParams`) and TensileLite's for GFX12. Bytes from
-  * LLVM 22 `llvm-mc -triple=amdgcn -mcpu=<target> -show-encoding`.
+  * CDNA4 (`load_tile_transpose.hpp`, `TargetFeatures::queryLDSTransLoadParams`) and TensileLite's for GFX12. The
+  * gfx1250 16 and 8 bit maps restate AMD's MI450 LDS blog, the 4 bit one solves CK's gfx1250 tile distributions, and
+  * the ISA guide's 11.2.4 has the DS forms ignore EXEC. Bytes from LLVM 22 and 23 `llvm-mc -triple=amdgcn
+  * -mcpu=<target> -show-encoding`.
   */
 class AMDGPUTransposeLoadSuite extends Suite {
   private val gfx950  = Target("gfx950")
   private val gfx1201 = Target("gfx1201")
+  private val gfx1250 = Target("gfx1250")
 
   /** Byte `index` lane `lane` reads. */
   private def byte(lane: Int, index: Int): Long = ((37 * lane + 11 * index + 5) & 0xff).toLong
@@ -110,6 +114,65 @@ class AMDGPUTransposeLoadSuite extends Suite {
       expected(lanes = 32, bits = 8, elements = 8)((lane, e) =>
         (group16(lane) + 8 * (e >> 2) + 4 * ((lane >> 3) & 1) + (e & 3), lane & 7)
       )
+    )
+  }
+
+  private def halves(lane: Int, e: Int): (Int, Int) = ((lane & ~7) + e, lane & 7)
+
+  private def bytePairs(lane: Int, e: Int): (Int, Int) =
+    (group16(lane) + 8 * (e >> 2) + 4 * ((lane >> 3) & 1) + (e & 3), lane & 7)
+
+  private def nibbles(lane: Int, e: Int): (Int, Int) = (16 * (e >> 3) + 8 * ((lane >> 4) & 1) + (e & 7), lane & 15)
+
+  /** The dwords from v8 each lane of a gfx1250 wave holds after it writes its 16 bytes to LDS at 16 times its index and
+    * the lanes of `exec` run `read`.
+    */
+  private def shared(read: Vec[Int], dwords: Int, exec: Long): Vec[Vec[Long]] = {
+    val inputs = Vec.tabulate(32)(lane => Vec(16L * lane, 0L) ++ Vec.tabulate(4)(dword(lane, _)))
+    val code   = program(gfx1250, octets(0x00, 0x00, 0x7c, 0xdb, 0x02, 0x04, 0x00, 0x00)) ++
+      Vec(Instruction.SMove64(Fixed.ExecLo, InstructionSource.Constant(exec))) ++ program(gfx1250, octets(read*))
+    val words = Vec.tabulate(dwords)(index =>
+      laneResults(gfx1250, inputs, code, (8 + index).unsafe[VectorRegisterIndex], groupSegmentSize = 1024)
+    )
+    Vec.tabulate(32)(lane => words.map(_(lane)))
+  }
+
+  List(0xffffffffL, 0x00000001L, 0L).foreach { exec =>
+    test(s"gfx1250 DS_LOAD_TR16_B128, TR8_B64 and TR4_B64 transpose into every lane under EXEC $exec") {
+      assertEquals(
+        shared(Vec(0x00, 0x00, 0xf0, 0xdb, 0x02, 0x00, 0x00, 0x08), 4, exec),
+        expected(lanes = 32, bits = 16, elements = 8)(halves)
+      )
+      assertEquals(
+        shared(Vec(0x00, 0x00, 0xf4, 0xdb, 0x02, 0x00, 0x00, 0x08), 2, exec),
+        expected(lanes = 32, bits = 8, elements = 8)(bytePairs)
+      )
+      assertEquals(
+        shared(Vec(0x00, 0x00, 0xe8, 0xdb, 0x02, 0x00, 0x00, 0x08), 2, exec),
+        expected(lanes = 32, bits = 4, elements = 16)(nibbles)
+      )
+    }
+  }
+
+  test("gfx1250 GLOBAL_LOAD_TR16_B128, TR8_B64 and TR4_B64 route elements as the DS forms do") {
+    def read(code: Vec[Int], dwords: Int): Vec[Vec[Long]] = {
+      val inputs = Vec.tabulate(32)(lane => Vec(0L) ++ Vec.tabulate(4)(dword(lane, _)))
+      val words  = Vec.tabulate(dwords)(index =>
+        laneResults(gfx1250, inputs, program(gfx1250, octets(code*)), (6 + index).unsafe[VectorRegisterIndex])
+      )
+      Vec.tabulate(32)(lane => words.map(_(lane)))
+    }
+    assertEquals(
+      read(Vec(0x06, 0xc0, 0x15, 0xee, 0x06, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00), 4),
+      expected(lanes = 32, bits = 16, elements = 8)(halves)
+    )
+    assertEquals(
+      read(Vec(0x06, 0x00, 0x16, 0xee, 0x06, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00), 2),
+      expected(lanes = 32, bits = 8, elements = 8)(bytePairs)
+    )
+    assertEquals(
+      read(Vec(0x06, 0xc0, 0x1c, 0xee, 0x06, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00), 2),
+      expected(lanes = 32, bits = 4, elements = 16)(nibbles)
     )
   }
 

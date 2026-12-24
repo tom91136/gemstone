@@ -4626,10 +4626,16 @@ private object VMCompiler {
           Right(Instruction.Load(dest, MemoryAddress.LaneLocal(dsOffset), 4, false, LoadPlacement.Full))
         case DsWriteAddtidB32 | DsStoreAddtidB32 =>
           Right(Instruction.Store(dataA, MemoryAddress.LaneLocal(dsOffset), 4, false))
-        case DsReadB64TrB16           => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows16))
-        case DsReadB64TrB8            => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows8))
-        case DsReadB64TrB4            => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows4))
-        case DsReadB96TrB6            => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows6))
+        case DsReadB64TrB16 => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows16))
+        case DsReadB64TrB8  => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows8))
+        case DsReadB64TrB4  => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows4))
+        case DsReadB96TrB6  => Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Rows6))
+        case DsLoadTr16B128 =>
+          Right(Instruction.LoadTranspose(dest, local, TransposeLayout.Blocks16, allLanes = true))
+        case DsLoadTr8B64 =>
+          Right(Instruction.LoadTranspose(dest, local, TransposeLayout.InterleavedBytes, allLanes = true))
+        case DsLoadTr4B64 =>
+          Right(Instruction.LoadTranspose(dest, local, TransposeLayout.InterleavedNibbles, allLanes = true))
         case DsPermuteB32             => Right(Instruction.DSPermute(dest, address, dataA, dsOffset, halves = halves))
         case DsAppend                 => Right(Instruction.LocalCounter(dest, dsOffset, decrement = false))
         case DsConsume                => Right(Instruction.LocalCounter(dest, dsOffset, decrement = true))
@@ -4845,6 +4851,8 @@ private object VMCompiler {
       bank        = machine.bank
       scaled      = scalesOffset(machine)
       at          = (bytes: Int) => indexed(address, OffsetIndex(if (scaled) bytes else 1, target.isa == ISA.CDNA5))
+      transposing = (layout: TransposeLayout) =>
+        Right(Instruction.LoadTranspose(destination, at(layout.bytes), layout))
       operation <- machine.definition match {
         case GlobalInv =>
           Right(Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
@@ -4880,14 +4888,11 @@ private object VMCompiler {
         case GlobalLoadLdsSbyte | ScratchLoadLdsSbyte   => Right(Instruction.LoadLocal(at(1), 1, true, memoryOffset))
         case GlobalLoadLdsUshort | ScratchLoadLdsUshort => Right(Instruction.LoadLocal(at(1), 2, false, memoryOffset))
         case GlobalLoadLdsSshort | ScratchLoadLdsSshort => Right(Instruction.LoadLocal(at(1), 2, true, memoryOffset))
-        case GlobalLoadTrB128                           =>
-          Right(Instruction.LoadTranspose(destination, at(TransposeLayout.Blocks16.bytes), TransposeLayout.Blocks16))
-        case GlobalLoadTrB64 => Right(Instruction.LoadTranspose(
-            destination,
-            at(TransposeLayout.InterleavedBytes.bytes),
-            TransposeLayout.InterleavedBytes
-          ))
-        case other =>
+        case GlobalLoadTrB128 | GlobalLoadTr16B128      =>
+          transposing(TransposeLayout.Blocks16)
+        case GlobalLoadTrB64 | GlobalLoadTr8B64 => transposing(TransposeLayout.InterleavedBytes)
+        case GlobalLoadTr4B64                   => transposing(TransposeLayout.InterleavedNibbles)
+        case other                              =>
           VectorMemoryAccess.of(other).toRight[NonEmpty[String]](s"$other VMEM execution is not implemented").flatMap {
             case VectorMemoryAccess.Load(bytes, signed, placement) =>
               Right(Instruction.Load(

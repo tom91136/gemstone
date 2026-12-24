@@ -1007,8 +1007,10 @@ private object VMInterpreter {
     }
 
     /** Visits the lanes EXEC enables when the loop starts, in lane order. */
-    inline def foreachActive(inline operation: Lane => Unit): Unit = {
-      var remaining = active.bits
+    inline def foreachActive(inline operation: Lane => Unit): Unit = foreachLane(active.bits)(operation)
+
+    inline def foreachLane(mask: Long)(inline operation: Lane => Unit): Unit = {
+      var remaining = mask
       while (remaining != 0L) {
         val lane = java.lang.Long.numberOfTrailingZeros(remaining)
         remaining &= remaining - 1L
@@ -1735,9 +1737,10 @@ private object VMInterpreter {
       val bytes   = layout.bytes
       val count   = lanes
       val scratch = laneScratch()
+      val taking  = if (load.allLanes) -1L >>> (64 - count) else active.bits
       var read    = 0L
       var fault   = Option.empty[Fault]
-      foreachActive { lane =>
+      foreachLane(taking) { lane =>
         val first = lane & ~layout.groupMask
         var index = first
         while (index <= (first | layout.groupMask) && index < count && fault.isEmpty) {
@@ -1768,7 +1771,7 @@ private object VMInterpreter {
         val dwords = layout.dwords
         val bits   = layout.bits
         val mask   = (1L << bits) - 1L
-        foreachActive { lane =>
+        foreachLane(taking) { lane =>
           var packedLow  = 0L
           var packedHigh = 0L
           var element    = 0

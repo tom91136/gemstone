@@ -637,15 +637,16 @@ private object VMIR {
     * DS_READ_B64_TR_B16, _B8 and _B4 follow CK's and Triton's CDNA4 lane maps (CK `load_tile_transpose.hpp`, Triton
     * `TargetFeatures::queryLDSTransLoadParams`); DS_READ_B96_TR_B6 transposes its 16 6-bit elements as _B4 does its
     * nibbles; GFX12's wave32 GLOBAL_LOAD_TR_B128 and _B64 follow the lanes hipBLASLt's TensileLite reads WMMA operands
-    * with.
+    * with. CDNA5's 16 and 8-bit DS and global forms follow the same two maps, as AMD's MI450 LDS blog draws them, and
+    * its 4-bit forms the map CK's gfx1250 tile distributions solve to.
     */
   enum TransposeLayout(
       val bits: Int in (4, 6, 8, 16),
       val elements: Int in (4, 8, 16),
-      val groupMask: Int in (7, 15),
-      val laneShift: Int in 0 ~ 3,
+      val groupMask: Int in (7, 15, 31),
+      val laneShift: Int in 0 ~ 4,
       val laneMask: Int in 0 ~ 3,
-      val laneScale: Int in 0 ~ 4,
+      val laneScale: Int in 0 ~ 8,
       val elementMask: Int in (3, 7, 15)
   ) derives CanEqual {
     case Rows16
@@ -708,6 +709,16 @@ private object VMIR {
           laneScale = 4,
           elementMask = 7
         )
+    case InterleavedNibbles
+        extends TransposeLayout(
+          bits = 4,
+          elements = 16,
+          groupMask = 31,
+          laneShift = 4,
+          laneMask = 1,
+          laneScale = 8,
+          elementMask = 15
+        )
 
     /** The bytes each lane reads. */
     def bytes: Int = bits * elements / 8
@@ -715,15 +726,16 @@ private object VMIR {
     /** The dwords each lane reads. */
     def dwords: Int = (bytes + 3) / 4
 
-    /** Whether the lane map is known for wave32 alone, as GFX12's is. */
-    def wave32: Boolean = this == Blocks16 || this == InterleavedBytes
+    /** Whether the lane map is known for wave32 alone, as GFX12's and CDNA5's are. */
+    def wave32: Boolean = this == Blocks16 || this == InterleavedBytes || this == InterleavedNibbles
 
     /** The lane, offset within its group, element `element` comes from beyond the routed lane bits. */
     def offset(element: Int): Int = this match {
-      case Rows16           => 4 * element
-      case Rows8            => 2 * element
-      case InterleavedBytes => 8 * (element >> 2) + (element & 3)
-      case _                => element
+      case Rows16             => 4 * element
+      case Rows8              => 2 * element
+      case InterleavedBytes   => 8 * (element >> 2) + (element & 3)
+      case InterleavedNibbles => 16 * (element >> 3) + (element & 7)
+      case _                  => element
     }
 
     /** The lane and element that lane `lane`'s element `element` comes from. */
@@ -1563,7 +1575,12 @@ private object VMIR {
     /** A transposing load: each lane reads `layout`'s bytes from its address, and each active lane takes the elements
       * `layout` routes to it from the lanes of its group.
       */
-    case LoadTranspose(dest: VectorRegisterIndex, address: MemoryAddress, layout: TransposeLayout)
+    case LoadTranspose(
+        dest: VectorRegisterIndex,
+        address: MemoryAddress,
+        layout: TransposeLayout,
+        allLanes: Boolean = false
+    )
 
     /** LDS read2: two elements from `address + first` and `address + second` into consecutive registers. */
     case LoadPair(

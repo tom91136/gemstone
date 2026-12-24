@@ -1523,7 +1523,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
             ))
           else Term.Steps(Term.Step("_", store(Space.Local, target, load(space, from, bytes), bytes)))
       }
-    case Instruction.LoadTranspose(dest, address, layout) =>
+    case Instruction.LoadTranspose(dest, address, layout, _) =>
       val dwords = layout.dwords
       val values = Vec.tabulate(layout.elements)(element => transposed(address, layout, element))
       Option.when(values.forall(_.nonEmpty) && (!layout.wave32 || naming.waveSize == 32))(
