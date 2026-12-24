@@ -40,7 +40,7 @@ Done.
 
 Done. `launchClient` (`native/rpc/completion.cpp`) keeps one launch connection per thread, apart from the shared client, keyed on the process, endpoint and client ID, so a forked child never uses its parent's session. `launchAndCollect` and the HSA AQL dispatch (`AqlRuntime`, which kept its own per-thread map) use it, and drop it on any failed launch. Calls made after a thread's storage is torn down, as `~AqlRuntime` during process exit, get a connection that is never closed. `rpc/test/completion.cpp` checks reuse, replacement after a dropped connection, and a fork.
 
-Before, each launch opened a connection (thread start, ~92 KB Hello), about 70 to 80 us serialised under `kernelSubmissionMutex`: 10 to 46 s per conformance shard, nearly all in `image_streams/1D` and `1Darray`. The saving is not yet measured on a conformance shard.
+Before, each launch opened a connection (a fresh client exchanging the ~92 KB Hello schema), serialised under `kernelSubmissionMutex`. The reuse commit and its parent share a conformance driver that rejects the present artifact metadata (`glibc` is an unknown key), so a scratch patch that opens a connection per launch measured the cost instead: on `sora-ci-z16` (8 CPUs, one case at a time, 3 rounds per case, wimpy OpenCL CTS defaults, node load 3.62 to 31.02 at run starts), `image_streams/1D` opened 69,505 connections each round for 7.48 to 9.97 s total (108 to 143 us each), and `image_streams/1Darray` opened 486,529 connections each round for 59.96 to 71.14 s total (123 to 146 us each).
 
 ## 4. Image programs back in `short`
 
