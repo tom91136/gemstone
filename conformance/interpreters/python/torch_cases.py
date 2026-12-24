@@ -149,14 +149,7 @@ def loaded_libraries():
     return sorted(libraries)
 
 
-def preload_runtime():
-    directory = os.environ.get("CONFORMANCE_NATIVE_DIR")
-    if not directory:
-        return
-    for name in ("libhsa-runtime64.so.1", "libamdhip64.so.7"):
-        path = os.path.join(directory, name)
-        if os.path.exists(path):
-            ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+def preload_support_blas():
     support = os.environ.get("CONFORMANCE_SUPPORT_DIR")
     if support:
         path = os.path.join(support, "lib", "librocblas.so.5")
@@ -591,7 +584,7 @@ def main():
     arguments = parser.parse_args()
     BACKEND = arguments.backend
     if BACKEND == "amd":
-        preload_runtime()
+        preload_support_blas()
     try:
         if arguments.list:
             list_cases()

@@ -247,6 +247,9 @@ object CLI {
          |if [ -n "$$${conformanceEnvironment.DeviceCount}" ]; then
          |  export ${environment.DeviceCount}="$$${conformanceEnvironment.DeviceCount}"
          |fi
+         |if [ "$$${conformanceEnvironment.TargetBackendName}" = hip ]; then
+         |  set -- --apis all "$$@"
+         |fi
          |case "$$${conformanceEnvironment.TargetBackendName}" in
          |  cuda|hip|hsa|openacc)
          |    if [ -z "$$${environment.TargetArch}" ] && [ -n "$$${conformanceEnvironment.TargetArch}" ]; then

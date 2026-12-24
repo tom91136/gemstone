@@ -28,6 +28,7 @@ class LaunchSuite extends Suite {
   test("API lists are comma-separated sets") {
     def apis(value: String) = parse("--apis", value, "--", "application").map(_.apis)
     assertEquals(apis("hip,hsa,cuda,opencl,vulkan,levelzero"), Right(selected(API.values.toSeq*)))
+    assertEquals(apis("all"), Right(selected(API.values.toSeq*)))
     assert(apis("sycl").isLeft)
     assert(apis("cuda,").isLeft)
   }

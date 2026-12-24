@@ -97,7 +97,7 @@ object CLI {
   }
 
   private def parseAPIs(value: String): Either[String, NonEmpty[Set[API]]] = {
-    val names = value.split(",", -1).toVector
+    val names = if (value == "all") API.values.toVector.map(_.id) else value.split(",", -1).toVector
     if (names.exists(_.isEmpty)) Left("--apis must be a comma-separated non-empty API list")
     else names.traverse(name => API(name)).flatMap(_.toSet.refine[NonEmpty[Set[API]]])
   }

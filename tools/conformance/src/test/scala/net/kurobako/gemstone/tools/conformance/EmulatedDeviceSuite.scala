@@ -47,11 +47,28 @@ class EmulatedDeviceSuite extends munit.FunSuite {
   }
 
   test("a HIP HeCBench case reports the card whose target matches its route") {
-    assertEquals(launched("hip", "gfx1030", "hecbench_blas-dot").take(3), Vector("--device", "Radeon RX 6800", "--"))
+    assertEquals(
+      launched("hip", "gfx1030", "hecbench_blas-dot").take(5),
+      Vector("--device", "Radeon RX 6800", "--apis", "all", "--")
+    )
   }
 
   test("a HIP case without a matching preset keeps the default") {
-    assertEquals(launched("hip", "gfx1036", "hecbench_blas-dot").take(2), Vector("--", "/artifacts/hecbench_blas-dot"))
+    assertEquals(
+      launched("hip", "gfx1036", "hecbench_blas-dot").take(4),
+      Vector("--apis", "all", "--", "/artifacts/hecbench_blas-dot")
+    )
+  }
+
+  test("a HIP route serves HIP to every process of its cases, beside the default APIs") {
+    assertEquals(
+      launched("hip", "gfx1100", "python_torch_amd").take(4),
+      Vector("--apis", "all", "--", "/artifacts/python_torch_amd")
+    )
+  }
+
+  test("a CUDA route keeps the default APIs") {
+    assert(!launched("cuda", "sm_89", "python_torch").contains("--apis"))
   }
 
   test("other programs keep the four multiprocessor default") {

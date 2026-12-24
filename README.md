@@ -84,7 +84,7 @@ sbt 'server/run shutdown --server <endpoint>'
 sbt 'server/run inspect|replay <journal>'
 ```
 
-`--apis` defaults to `hsa,cuda,opencl,vulkan,levelzero`; without `--server` the launcher owns a server. Clients read
+`--apis` defaults to `hsa,cuda,opencl,vulkan,levelzero`, and `all` adds HIP; without `--server` the launcher owns a server. Clients read
 `GEMSTONE_RPC_ENDPOINT` and `GEMSTONE_RPC_CLIENT_ID`.
 
 | Variable | Effect |
