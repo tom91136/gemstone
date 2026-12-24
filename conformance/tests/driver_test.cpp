@@ -993,6 +993,30 @@ TEST_CASE("a hecbench case without its input fails", "[driver][process]") {
   CHECK(fs::exists(artifact / "hecbench_similar.ran"));
 }
 
+TEST_CASE("hecbench programs run with the environment their manifest entry sets", "[driver][process]") {
+  const TemporaryDirectory directory;
+  const auto artifact = directory.path / "artifacts/opencl";
+  const auto data = artifact / "data/hecbench";
+  fs::create_directories(data);
+  fs::copy_file(Fixture, artifact / ("conformance-device" + Fixture.extension().string()));
+  std::ofstream(artifact / "artifact.toml") << "backend = 'opencl'\n";
+  std::ofstream(artifact / "test-programs.txt") << "hecbench_datapath\t10\thecbench\n";
+  const auto program = artifact / "hecbench_datapath";
+  std::ofstream(program) << "#!/bin/sh\nprintf '%s' \"$DATAPATH\" > \"$0.datapath\"\necho PASS\n";
+  fs::permissions(program, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  std::ofstream(data / "hecbench-environment.txt") << "hecbench_datapath|DATAPATH|../prna-cuda/data_tables\n";
+  const auto workloads = directory.path / "workloads";
+  fs::create_directories(workloads);
+  std::ofstream(workloads / "ci.toml") << "specs = ['*']\ninclude_programs = ['hecbench_*']\n";
+  auto environment = baseEnvironment();
+  environment[conformance::environment::JobCount] = "1";
+  const auto result = runProcess({Driver.string(), "run", "--direct", "--artifacts", artifact.parent_path().string(), "--output",
+                                  (directory.path / "reports").string(), "--workloads", workloads.string(), "--workload", "ci", "opencl"},
+                                 directory.path, environment, 60s, {}, true);
+  INFO(result.output);
+  CHECK(read(artifact / "hecbench_datapath.datapath") == "../prna-cuda/data_tables");
+}
+
 TEST_CASE("hecbench model artifacts resolve qualified and unqualified program arguments", "[driver][process]") {
   const TemporaryDirectory directory;
   const auto run = [&](const std::string &name, const std::string &suffix, const std::string &program, const std::string &defaults,
@@ -1212,7 +1236,8 @@ TEST_CASE("case filters keep each Catch shard on the case it reports", "[driver]
                                .programArguments = {},
                                .programSpecs = {},
                                .programDirectories = {},
-                               .programMissingInputs = {}};
+                               .programMissingInputs = {},
+                               .programEnvironment = {}};
   const auto result = executeCase(config, tests[0]);
   CHECK(result.status == SkipReturnCode);
   CHECK(result.message == "native skip fixture");
@@ -1749,7 +1774,8 @@ TEST_CASE("failed tests retain both streams in full and report only the output p
                                .programArguments = {},
                                .programSpecs = {},
                                .programDirectories = {},
-                               .programMissingInputs = {}};
+                               .programMissingInputs = {},
+                               .programEnvironment = {}};
   const auto result =
       executeCase(config, {.identity = "noisy failure", .program = Fixture.stem().string(), .timeoutSeconds = 10, .index = 0, .count = 1});
   INFO(result.output);
@@ -1781,7 +1807,8 @@ TEST_CASE("execution preserves skips environment and distinct report paths", "[d
                          .programArguments = {},
                          .programSpecs = {},
                          .programDirectories = {},
-                         .programMissingInputs = {}};
+                         .programMissingInputs = {},
+                         .programEnvironment = {}};
   config.environment["EXPECTED_ENVIRONMENT"] = "value with spaces";
   config.environment["PROPAGATED_ENVIRONMENT"] = "value with spaces";
   config.environment[conformance::environment::TargetArch] = "";
@@ -2170,7 +2197,8 @@ TEST_CASE("dEQP statuses go to the case log and failure record instead of the co
                                .programArguments = {},
                                .programSpecs = {},
                                .programDirectories = {},
-                               .programMissingInputs = {}};
+                               .programMissingInputs = {},
+                               .programEnvironment = {}};
   std::ostringstream const console;
   auto *const standard = std::cout.rdbuf(console.rdbuf());
   const auto passed =

@@ -174,6 +174,19 @@ std::map<std::string, std::vector<std::string>> readMissingInputs(const fs::path
   }
   return inputs;
 }
+std::map<std::string, std::map<std::string, std::string>> readProgramEnvironment(const fs::path &path) {
+  std::map<std::string, std::map<std::string, std::string>> environments;
+  std::ifstream stream(path);
+  for (std::string line; std::getline(stream, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) continue;
+    const auto program = line.find('|');
+    const auto name = program == std::string::npos ? program : line.find('|', program + 1);
+    if (name == std::string::npos) throw std::runtime_error("invalid program environment list: " + path.string());
+    environments[line.substr(0, program)][line.substr(program + 1, name - program - 1)] = line.substr(name + 1);
+  }
+  return environments;
+}
 bool namesPath(std::string_view output, std::string_view path) {
   const auto inName = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; };
   for (auto at = output.find(path); at != std::string_view::npos; at = output.find(path, at + 1)) {
@@ -938,6 +951,7 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
       if (fs::is_directory(directory)) programDirectories[name] = directory.string();
     }
   auto programMissingInputs = readMissingInputs(candidateSupport / "data/hecbench/hecbench-missing-data.txt");
+  auto programEnvironment = readProgramEnvironment(candidateSupport / "data/hecbench/hecbench-environment.txt");
   ExecutionConfig exec{.directory = artifact.string(),
                        .reportDirectory = reports.string(),
                        .device = {},
@@ -951,7 +965,8 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
                        .programArguments = std::move(programArgs),
                        .programSpecs = {},
                        .programDirectories = std::move(programDirectories),
-                       .programMissingInputs = std::move(programMissingInputs)};
+                       .programMissingInputs = std::move(programMissingInputs),
+                       .programEnvironment = std::move(programEnvironment)};
   applyDeviceProbe(exec, probeDevice(configuration, artifact, environment, target.id));
   // Re-probe with the exact child environment: selection must survive visibility remapping.
   const auto verified = probeDevice(configuration, artifact, exec.environment, target.id);
@@ -1121,6 +1136,9 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
   const auto report = fs::path(config.reportDirectory) / test.program / fmt::to_string(test.index);
   fs::create_directories(report);
   auto environment = config.environment;
+  if (const auto variables = config.programEnvironment ^ get_maybe(test.program))
+    for (const auto &[name, value] : *variables)
+      environment[name] = value;
   if (const auto devices = suiteCaseDeviceCount(test.program, test.identity); !devices.empty())
     environment[environment::DeviceCount] = std::string(devices);
   if (hecbench) {

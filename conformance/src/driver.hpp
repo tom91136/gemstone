@@ -129,6 +129,7 @@ struct ExecutionConfig {
   // Working directory for a program whose relative data paths need the source layout.
   std::map<std::string, std::string> programDirectories;
   std::map<std::string, std::vector<std::string>> programMissingInputs;
+  std::map<std::string, std::map<std::string, std::string>> programEnvironment;
 };
 struct DiscoveryFailure {
   std::string message, classification;
