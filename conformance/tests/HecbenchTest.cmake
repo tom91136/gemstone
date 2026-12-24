@@ -141,6 +141,27 @@ if(NOT program_argument STREQUAL "-DCONFORMANCE_HECBENCH_PROGRAMS=${CONFORMANCE_
 endif()
 unset(CONFORMANCE_HECBENCH_PROGRAMS)
 
+set(filter_candidates lsqt xlqc diamond)
+hecbench_filter_programs("${filter_candidates}" "" filtered)
+if(NOT filtered STREQUAL "lsqt;xlqc;diamond")
+  message(FATAL_ERROR "empty selection did not keep every candidate: ${filtered}")
+endif()
+hecbench_filter_programs("${filter_candidates}" "diamond;lsqt" filtered)
+if(NOT filtered STREQUAL "lsqt;diamond")
+  message(FATAL_ERROR "selection not kept in candidate order: ${filtered}")
+endif()
+
+write("${directory}/filter-unknown.cmake" [=[
+include("${HECBENCH_CMAKE}")
+hecbench_filter_programs("lsqt;xlqc" "lsqt;nope" filtered)
+]=])
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DHECBENCH_CMAKE=${CMAKE_CURRENT_LIST_DIR}/../cmake/Hecbench.cmake"
+  -P "${directory}/filter-unknown.cmake"
+  RESULT_VARIABLE unknown_result ERROR_VARIABLE unknown_error OUTPUT_QUIET)
+if(unknown_result EQUAL 0 OR NOT unknown_error MATCHES "nope")
+  message(FATAL_ERROR "unknown program name not rejected: ${unknown_result} ${unknown_error}")
+endif()
+
 write("${directory}/arguments.cmake" [=[
 foreach(index RANGE 0 ${CMAKE_ARGC})
   message("argument ${index}: [${CMAKE_ARGV${index}}]")

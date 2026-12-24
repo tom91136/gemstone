@@ -95,6 +95,8 @@ foreach(name IN LISTS candidates)
     list(APPEND selected "${name}")
   endif()
 endforeach()
+set(CONFORMANCE_HECBENCH_PROGRAMS "" CACHE STRING "HeCBench programs to build for this model, ';' separated (empty for all)")
+hecbench_filter_programs("${selected}" "${CONFORMANCE_HECBENCH_PROGRAMS}" selected)
 if(NOT CONFORMANCE_HECBENCH_FORTRAN)
   # HeCBench adds every model's directory whatever is enabled, and a benchmark whose
   # archive is unpacked enables Fortran; without a compiler that fails the configure.
