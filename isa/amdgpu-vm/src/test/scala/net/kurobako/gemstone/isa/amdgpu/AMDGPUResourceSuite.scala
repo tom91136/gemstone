@@ -264,6 +264,29 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(incremented.take(4).toSeq, ascending.take(4).map(_ + 1).toSeq)
   }
 
+  test("GCN5 unbound STRIDE 0 buffer loads read zero for offen, idxen and neither") {
+    val gfx906 = Target("gfx906")
+    val word3  = Identity | (4L << 15) | (4L << 12)
+    def loads(descriptorWord3: Long, setup: String, instruction: Vec[Byte]): Seq[Int] = {
+      val (_, out) = run(
+        gfx906,
+        64,
+        ascending,
+        program(gfx906, descriptor(0, 4096, descriptorWord3) + clear + setup, instruction)
+      )
+      (0 until 64).map(lane(out, _, 1).head)
+    }
+    val offen   = bytes(0x00, 0x10, 0x50, 0xe0, 0x01, 0x02, 0x02, 0x80)
+    val idxen   = bytes(0x00, 0x20, 0x50, 0xe0, 0x01, 0x02, 0x02, 0x80)
+    val neither = bytes(0x00, 0x00, 0x50, 0xe0, 0x01, 0x02, 0x02, 0x80)
+    assertEquals(loads(0, "v_lshlrev_b32 v1, 2, v0\n", offen), Seq.fill(64)(0))
+    assertEquals(loads(0, "v_mov_b32 v1, v0\n", idxen), Seq.fill(64)(0))
+    assertEquals(loads(0, "v_mov_b32 v1, 0\n", neither), Seq.fill(64)(0))
+    assertEquals(loads(word3, "v_lshlrev_b32 v1, 2, v0\n", offen), ascending.take(64).toSeq)
+    assertEquals(loads(word3, "v_mov_b32 v1, v0\n", idxen), Seq.fill(64)(ascending.head))
+    assertEquals(loads(word3, "v_mov_b32 v1, 0\n", neither), Seq.fill(64)(ascending.head))
+  }
+
   test("GFX8 buffers check a raw offset with the scalar offset") {
     val gfx803   = Target("gfx803")
     val word3    = Identity | (4L << 15) | (4L << 12)
