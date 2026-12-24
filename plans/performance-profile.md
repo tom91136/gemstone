@@ -156,8 +156,7 @@ Validated by timing rather than Nsight Compute: ncu 2022.1.1 on this host does n
 
 A try-wait's timeout operand is carried from the PTX form through VMIR, the machine algebra and the observation, so the replay bounds the wait and counts the timeout (`ProfileSuite`'s "a try_wait timeout bounds the replay's wait"). Scalar memory accesses are recorded as scalar in the observation and the stream, so the replay counts them against the wait counter the target uses: LGKM through RDNA 3 and KM from GFX12 (`ProfileSuite`'s "a scalar load then s_waitcnt lgkmcnt(0) blocks the replay" and "a scalar load on GFX12 blocks the replay on kmcnt"). `branchRedirect`, `waveIssueCycles` and `pipeRestart` apply from the branch outcome and target each issue records. A taken back-edge is priced by `Architecture.backEdgeRedirect`, the rule the static simulator uses, from its target and the end of the branch instruction. The replay needs the stream's control flow to know both as code addresses, so this covers AMDGPU and SASS; PTX records statement ordinals and SPIR-V op indices, and both pay `branchRedirect`.
 
-Open in this phase:
-- No architecture value comes from a probe of a taken forward branch, so the replay charges it `branchRedirect` without the fetch-line or fetch-offset rules.
+A taken forward branch on sm_89 costs the 10 cycles of `branchRedirect` from its issue, so the replay charges it without the fetch-line or fetch-offset rules (2026-12-24, driver 620.85.02). The probe is a loop whose `@P0 BRA` with stall 5 skips 0 to 6, 8, 16, 32, or 64 `IADD3`s, with the loop top at three 16-byte offsets. Taken it measures 37 cycles per trip in every case. Its twin that falls through measures 32 plus 2 per `IADD3`, and 32 with none. `NOP` fillers do not serve here: the regenerated words give them stall 0, which made the fall-through twin cost 33 cycles each and put a taken branch over two or more at 58.
 
 ### F5: more architectures and polish
 
