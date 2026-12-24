@@ -66,7 +66,7 @@ native:
 - `cuLaunchKernel` and `cuLaunchKernel_ptsz` carry different default-stream semantics. `vkBindImageMemory2` accepts a null `infos` array where the buffer form rejects it.
 - The HSA entry point preamble, the Vulkan destroy and allocate-rollback paths, `awaitCompletion`'s three range checks, and the opencl test `Session` structs (different teardown order) each need as many parameters or callbacks as they would save.
 - Code only the macOS or Windows build compiles (`readableProtection`, the FNV socket-path hash, `nativeFamily`, the Windows and macOS `nativeProtection`) needs that build before a simplify change there can be shown safe.
-- Sharing `hexAddress` (native/rpc/text.hpp) with the `0x%llx` printing in cuda, hip and hsa needs a header under native/include; it is open for a pass that owns both.
+- Sharing `hexAddress` is done: the helper lives in `native/include/gemstone/text.hpp` and hsa prints through it (`d5d065de9`).
 
 isa/sass-vm:
 - `VMTensorMemoryCompiler.fromShared` must find the first of GDESC and TMEM: products that decode both let the first decide A's source, and `named("GDESC")` failed three TensorMemorySuite cases on sm_100a.
