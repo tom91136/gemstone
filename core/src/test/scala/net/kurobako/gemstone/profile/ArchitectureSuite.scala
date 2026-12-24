@@ -265,11 +265,11 @@ class ArchitectureSuite extends Suite {
     )
     assertEquals(
       front(Architecture.gfx906),
-      (Some(64), Some(19), Some(19), Some(11), Map(Pipe.Fma -> 3), Map.empty[Pipe, Int])
+      (None, None, Some(20), Some(8), Map.empty[Pipe, Int], Map.empty[Pipe, Int])
     )
     assertEquals(
-      Architecture.gfx906.fetch.map(fetch => (fetch.block.value, fetch.entry.value, fetch.cycles.value)),
-      Some((32, 8, 4))
+      Architecture.gfx906.fetch.map(fetch => (fetch.block.value, fetch.cycles.value)),
+      Some((32, 16))
     )
     assertEquals(
       front(Architecture.gfx1012),
@@ -277,9 +277,9 @@ class ArchitectureSuite extends Suite {
     )
     Vec(Architecture.gfx906, Architecture.gfx1012).foreach { gfx =>
       val sources = gfx.fetchLine.toVector ++ gfx.lineRedirect ++ gfx.branchRedirect ++ gfx.conditionLatency ++
-        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder ++ gfx.fetch.toVector.flatMap(fetch =>
-          Vector(fetch.block, fetch.entry, fetch.cycles)
-        )
+        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder ++ gfx.vectorIssueHold ++
+        gfx.fetch.toVector
+          .flatMap(fetch => Vector(fetch.block, fetch.cycles))
       assert(sources.nonEmpty && sources.forall(_.source.kind == "probed"), gfx.name)
     }
   }
@@ -362,8 +362,14 @@ class ArchitectureSuite extends Suite {
   test("gfx906 issues a wave64 instruction over 4 cycles") {
     assertEquals(Architecture.gfx906.waveIssueCycles.map(_.value), Some(4.0))
     assertEquals(Architecture.gfx906.waveIssueCycles.map(_.source.kind), Some("probed"))
+    assertEquals(Architecture.gfx906.vectorIssueHold.map(_.value), Some(true))
+    assertEquals(Architecture.gfx906.vectorIssueHold.map(_.source.kind), Some("probed"))
     assertEquals(Architecture.gfx1036.waveIssueCycles.map(_.value), Some(1.0))
+    assertEquals(Architecture.gfx1036.vectorIssueHold, None)
     assertEquals(Architecture.sm89.waveIssueCycles, None)
+    assertEquals(Architecture.sm89.vectorIssueHold, None)
+    assertEquals(Architecture.gfx908.vectorIssueHold, None)
+    assertEquals(Architecture.gfx803.vectorIssueHold, None)
   }
 
   test("gfx90a latency is the MI210 measurement") {

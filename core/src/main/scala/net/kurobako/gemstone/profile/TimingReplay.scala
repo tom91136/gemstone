@@ -505,6 +505,52 @@ object TimingReplay {
       graph.kernel -> (offsets.toSet, offsets.zip(offsets.drop(1)).toMap)
     }.toMap
 
+    val lanesOf = mutable.HashMap.empty[Int, Int]
+    warps.foreach(warp =>
+      warp.steps.foreach { step =>
+        if (!lanesOf.contains(step.instruction)) lanesOf(step.instruction) = step.lanes
+      }
+    )
+    val baseIssue =
+      architecture.waveIssueCycles.filter(_.value > 1.0).fold(1L)(cycles => math.ceil(cycles.value).toLong)
+    def instructionCycles(index: Int): Long = {
+      val instruction = instructions(index)
+      val lanes       = lanesOf.getOrElse(index, 1)
+      instruction.pipe.flatMap { pipe =>
+        val rate   = NvidiaLatency.operandRate(architecture, instruction.text).getOrElse(rates.rate(pipe))
+        val shared = architecture.sharedPipes.contains(pipe)
+        if (rate.value <= 0.0) None
+        else Some(math.ceil(lanes.toDouble * (if (shared) 1 else partitions) / rate.value).toLong)
+      }.fold(baseIssue)(math.max(baseIssue, _))
+    }
+    val fetchCache = mutable.HashMap.empty[(String, Long, Long), Option[Architecture.Sourced[Int]]]
+    def loopBackEdge(
+        instruction: ProfileStream.Instruction,
+        target: Long,
+        end: Option[Long]
+    ): Option[Architecture.Sourced[Int]] =
+      end match {
+        case None         => architecture.backEdgeRedirect(target, None)
+        case Some(finish) =>
+          val kernel = instruction.kernel.raw
+          fetchCache.getOrElseUpdate(
+            (kernel, target, finish), {
+              val (_, ends) = extents(kernel)
+              val members   = instructions.indices.flatMap { index =>
+                val current = instructions(index)
+                current.address match {
+                  case Some(address) if current.kernel.raw == kernel && address.raw >= target && address.raw < finish =>
+                    val start = address.raw
+                    val stop  = ends.getOrElse(start, start + 4L)
+                    Some((start, stop, instructionCycles(index)))
+                  case _ => None
+                }
+              }
+              architecture.backEdgeRedirect(target, Some(finish), Vec.from(members))
+            }
+          )
+      }
+
     def loop(instruction: ProfileStream.Instruction, target: Long): Option[(Long, Option[Long])] =
       for {
         address        <- instruction.address.map(_.raw)
@@ -800,6 +846,11 @@ object TimingReplay {
       val step        = warp.current
       val instruction = instructions(step.instruction)
       val demands     = demandsOf(warp)
+      val vector      = architecture.vectorIssueHold.filter(_.value).flatMap { _ =>
+        instruction.pipe.flatMap { pipe =>
+          demands.collectFirst { case demand if demand.resource == pipe.ordinal => demand.cycles }
+        }
+      }
       var pipeStart   = t
       var memoryStart = t
       demands.foreach { demand =>
@@ -813,7 +864,8 @@ object TimingReplay {
       }
       val (table, tier) = latencyOf(architecture, instruction, step)
       tier.foreach(source => sources += source)
-      val latency = math.max(pipeStart, memoryStart) - t + table
+      val effective = vector.fold(table)(cycles => math.min(table, cycles))
+      val latency   = math.max(pipeStart, memoryStart) - t + effective
       instruction.use.writes.foreach(name => warp.ready(name) = t + latency)
       step.accesses.foreach { access =>
         counterClass(access).foreach(counter => warp.outstanding(counter.ordinal) += memoryStart + table)
@@ -855,10 +907,14 @@ object TimingReplay {
       }
       val wave = architecture.waveIssueCycles.filter(_.value > 1.0)
       wave.foreach(value => sources += value.source)
-      val hold     = math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong))
+      architecture.vectorIssueHold.filter(_ => vector.isDefined).foreach(value => sources += value.source)
+      val hold = math.max(
+        math.max(scheduled.toLong, wave.fold(1L)(cycles => math.ceil(cycles.value).toLong)),
+        vector.getOrElse(1L)
+      )
       val redirect = branch.filter(_.taken).flatMap { value =>
         loop(instructions(step.instruction), value.target) match {
-          case Some((target, end)) => architecture.backEdgeRedirect(target, end)
+          case Some((target, end)) => loopBackEdge(instructions(step.instruction), target, end)
           case None                => architecture.branchRedirect
         }
       }

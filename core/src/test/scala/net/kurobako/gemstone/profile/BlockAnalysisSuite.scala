@@ -386,11 +386,11 @@ class BlockAnalysisSuite extends Suite {
     val mad906 = blockCost(gfx906, "v_mad_f32 v0, v0, v1, v2")
     val fma906 = blockCost(gfx906, "v_fma_f32 v0, v0, v1, v2")
     assertEqualsDouble(fma906, mad906, 1e-9)
-    assertEqualsDouble(fma906, 131.0, 1e-9)
+    assertEqualsDouble(fma906, 128.0, 1e-9)
     val mad906Chain = chainCost(gfx906, "v_mad_f32 v0, v0, v1, v2")
     val fma906Chain = chainCost(gfx906, "v_fma_f32 v0, v0, v1, v2")
-    assertEqualsDouble(mad906Chain, 14.0, 1e-9)
-    assertEqualsDouble(fma906Chain, 14.0, 1e-9)
+    assertEqualsDouble(mad906Chain, 8.0, 1e-9)
+    assertEqualsDouble(fma906Chain, 8.0, 1e-9)
     assertEquals(NvidiaLatency.operandRate(gfx906, "v_fma_f32 v0, v0, v1, v2"), None)
   }
 

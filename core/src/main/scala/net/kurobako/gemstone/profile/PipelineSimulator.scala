@@ -245,26 +245,19 @@ object PipelineSimulator {
       stream: Stream,
       limit: Long
   ): Block = {
-    val rates      = architecture.throughput
-    val partitions = architecture.limits.partitions.value
-    val count      = waves.count
-    val active     = waves.active
-    val scheduled  = waves.scheduled
-    val slots      = math.max(1, (rates.issues.value / partitions).toInt)
-    val warps      = Vec.fill(count)(Warp())
-    val busyUntil  = mutable.HashMap.empty[ProfileReport.Binding, Long]
-    val queued     = mutable.HashMap.empty[ProfileReport.Binding, Vec[Long]]
-    val busyCycles = mutable.Map.empty[ProfileReport.Binding, Long]
-    val timeline   = mutable.ArrayBuffer.empty[Entry]
-    val sources    = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
-    val spans      = stream.period.fold(Vec.empty[Extent])(p => Vec.tabulate(p)(stream.op(_).flatMap(_.span)).flatten)
-    val redirect   =
-      if (spans.isEmpty) architecture.branchRedirect
-      else
-        architecture.backEdgeRedirect(
-          spans.map(_.start).min,
-          Option.when(stream.period.contains(spans.size))(spans.map(_.end).max)
-        )
+    val rates       = architecture.throughput
+    val partitions  = architecture.limits.partitions.value
+    val count       = waves.count
+    val active      = waves.active
+    val scheduled   = waves.scheduled
+    val slots       = math.max(1, (rates.issues.value / partitions).toInt)
+    val warps       = Vec.fill(count)(Warp())
+    val busyUntil   = mutable.HashMap.empty[ProfileReport.Binding, Long]
+    val queued      = mutable.HashMap.empty[ProfileReport.Binding, Vec[Long]]
+    val busyCycles  = mutable.Map.empty[ProfileReport.Binding, Long]
+    val timeline    = mutable.ArrayBuffer.empty[Entry]
+    val sources     = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
+    val spans       = stream.period.fold(Vec.empty[Extent])(p => Vec.tabulate(p)(stream.op(_).flatMap(_.span)).flatten)
     var issuedSlots = 0L
     val skew        = architecture.barrierSkew.fold(0L)(_.value.toLong)
 
@@ -320,6 +313,28 @@ object PipelineSimulator {
       found
     }
 
+    val baseIssue =
+      architecture.waveIssueCycles.filter(_.value > 1.0).fold(1L)(cycles => math.ceil(cycles.value).toLong)
+    def issueCycles(op: Op): Long = op.pipe.flatMap { pipe =>
+      claims(op).collectFirst {
+        case demand if demand.resource == ProfileReport.Binding.Arithmetic(pipe) => demand.cycles
+      }
+    }.fold(baseIssue)(math.max(baseIssue, _))
+    val instructions = stream.period.fold(Vec.empty[(Long, Long, Long)]) { period =>
+      val found = Vec.tabulate(period)(index => stream.op(index.toLong)).flatMap(_.flatMap { op =>
+        op.span.map(span => (span.start, span.end, issueCycles(op)))
+      })
+      if (found.size == period) found else Vec.empty[(Long, Long, Long)]
+    }
+    val redirect =
+      if (spans.isEmpty) architecture.branchRedirect
+      else
+        architecture.backEdgeRedirect(
+          spans.map(_.start).min,
+          Option.when(stream.period.contains(spans.size))(spans.map(_.end).max),
+          instructions
+        )
+
     def depth(resource: ProfileReport.Binding): Int = resource match {
       case ProfileReport.Binding.Arithmetic(pipe) => architecture.pipeQueue.get(pipe).fold(0)(_.value)
       case _                                      => 0
@@ -369,8 +384,16 @@ object PipelineSimulator {
                   case (ProfileReport.Binding.Arithmetic(`pipe`), start) => start
                 }
               ).getOrElse(t)
-              val extended             = barrier.zip(op.barrier).fold(0L)((block, sync) => block - sync.value)
-              val latency              = op.latency.value.toLong
+              val vectorCycles = architecture.vectorIssueHold.filter(_.value).flatMap { _ =>
+                op.pipe.flatMap { pipe =>
+                  demands.collectFirst {
+                    case demand if demand.resource == ProfileReport.Binding.Arithmetic(pipe) => demand.cycles
+                  }
+                }
+              }
+              val extended = barrier.zip(op.barrier).fold(0L)((block, sync) => block - sync.value)
+              val latency  =
+                vectorCycles.fold(op.latency.value.toLong)(cycles => math.min(op.latency.value.toLong, cycles))
               val (iteration, opIndex) = stream.period match {
                 case Some(p) => (warp.position / p, (warp.position % p).toInt)
                 case None    => (0L, warp.position.toInt)
@@ -439,10 +462,14 @@ object PipelineSimulator {
               warp.position += 1
               val issue = architecture.waveIssueCycles.filter(_.value > 1.0)
               val hold  = math.max(
-                math.max(1L, op.stall.fold(1L)(_.value.toLong)),
-                issue.fold(1L)(cycles => math.ceil(cycles.value).toLong)
+                math.max(
+                  math.max(1L, op.stall.fold(1L)(_.value.toLong)),
+                  issue.fold(1L)(cycles => math.ceil(cycles.value).toLong)
+                ),
+                vectorCycles.getOrElse(1L)
               )
               issue.foreach(cycles => sources += cycles.source)
+              architecture.vectorIssueHold.filter(_ => vectorCycles.isDefined).foreach(value => sources += value.source)
               warp.next = t + taken.fold(hold)(_.value.toLong)
               if (op.backEdge) {
                 if (count == 1)

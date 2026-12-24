@@ -666,7 +666,7 @@ class TimingReplaySuite extends Suite {
     assertEquals(seen(4) - seen(3), 23L)
   }
 
-  test("a gfx906 back-edge waits for the fetch entries before its target") {
+  test("a gfx906 back-edge pays for the 32-byte windows its loop runs past") {
     val offsets = Vec(0x40L, 0x48L, 0x58L, 0x60L, 0x64L, 0x68L, 0x6cL, 0x70L, 0x74L)
     val seen    = begins(
       Architecture.gfx906,
@@ -681,9 +681,9 @@ class TimingReplaySuite extends Suite {
         0x40L -> None
       )
     )
-    assertEquals(seen(2) - seen(1), 19L)
-    assertEquals(seen(4) - seen(3), 23L)
-    assertEquals(seen(6) - seen(5), 31L)
+    assertEquals(seen(2) - seen(1), 24L)
+    assertEquals(seen(4) - seen(3), 28L)
+    assertEquals(seen(6) - seen(5), 32L)
   }
 
   test("a taken forward branch pays the branch redirect, not the loop rule") {

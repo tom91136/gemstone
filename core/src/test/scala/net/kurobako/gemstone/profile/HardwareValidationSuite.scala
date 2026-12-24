@@ -453,6 +453,17 @@ class HardwareValidationSuite extends Suite {
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
 
+  test("gfx906 loop rows are within 2.5 cycles per trip of the model") {
+    val placement = PipelineSimulator.Placement(oneSimd.warps)
+    val failures  = HardwareLoopsAmd.gfx906Cases.toVector.sortBy(_._1).flatMap { case (name, cycles) =>
+      val modelled =
+        analysed(Architecture.gfx906, HardwareLoops.gfx906(name), 1, 0L, Some(placement)).cyclesPerIteration
+      Option.when(math.abs(modelled - cycles) > 2.5)(f"$name modelled $modelled%.2f measured $cycles%.2f")
+    }
+    assertEquals(HardwareLoopsAmd.gfx906Cases.size, 147)
+    assert(failures.isEmpty, failures.take(10).mkString("; "))
+  }
+
   test("sm89 straight-line probe rows agree with their own issue intervals") {
     val control = HardwareQueue.sm89.find(row => row.name == "ctl").get
     assertEquals(control.cycles, 31.0)

@@ -75,11 +75,30 @@ object Architecture {
   /** How shared memory or LDS serves a request: banks of `bankBytes` each, one word per bank per wavefront. */
   case class Banks(count: Sourced[Int], bankBytes: Sourced[Int]) derives CanEqual
 
-  /** What a taken branch waits for while its target is refetched: the fetch restarts at the `block`-byte aligned
-    * address below the target and fills the wave's instruction buffer in order, one `entry`-byte fetch entry every
-    * `cycles`, so a target `offset` bytes into its block is ready after `ceil(offset / entry) * cycles`.
+  /** How a taken back-edge waits for instruction fetch: the loop trip is cut into `block`-byte windows aligned to that
+    * size, and every window the trip runs past stalls `max(0, cycles - cost)` cycles, where `cost` is the sum of the
+    * issue cycles of the instructions lying wholly inside that window.
     */
-  case class Fetch(block: Sourced[Int], entry: Sourced[Int], cycles: Sourced[Int]) derives CanEqual
+  case class Fetch(block: Sourced[Int], cycles: Sourced[Int]) derives CanEqual {
+
+    /** Cycles the fetch stalls for instructions with extents `(start, end)` in bytes and issue cycles. */
+    def stall(instructions: Vec[(Long, Long, Long)]): Long =
+      if (instructions.isEmpty) 0L
+      else {
+        val size  = block.value.toLong
+        val need  = cycles.value.toLong
+        val start = instructions.map(_._1).min
+        val end   = instructions.map(_._2).max
+        val edges = Iterator.iterate((start / size + 1L) * size)(_ + size).takeWhile(_ < end)
+        edges.map { edge =>
+          val low  = edge - size
+          val cost = instructions.foldLeft(0L) { case (sum, (from, to, issue)) =>
+            if (from >= low && to <= edge) sum + issue else sum
+          }
+          math.max(0L, need - cost)
+        }.sum
+      }
+  }
 
   /** What one multiprocessor (an SM, a WGP, or a CU) serves per cycle, which turns the waste of a profile into cycles
     * the resource spends on it. `issues` counts subgroup instructions issued across its schedulers or SIMDs. The
@@ -1154,13 +1173,13 @@ object Architecture {
   )
 
   private val gfx906FrontEnd = Source.Probed(
-    "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after " +
-      "or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
-      "(1024 trips, median of 101 launches); its 2026-12-23 offset probe pads the top of 2 to 16 v_fma_f32 loops in " +
-      "4-byte steps over 64 bytes: the cost repeats every 32 bytes, is least at a 32-byte boundary and rises 4 " +
-      "cycles per 8 bytes; fitted to 67 loop rows with the 4-cycle wave issue interval: line redirect 19, branch " +
-      "redirect 19, one 8-byte fetch entry per 4 cycles, condition latency 11 and a scalar op 3 cycles after a " +
-      "v_fma (mean 3.3 percent, worst 16.7 percent)",
+    "front-end and offset probes: inline asm loops of 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 with the control " +
+      "ahead of, after or through the body, and 48 kernels of 2 to 16 v_fma_f32 padded in 4-byte steps over 64 " +
+      "bytes, timed with clock64 or s_memtime on one wave (1024 trips, median of 101 launches). On all 147 loop rows " +
+      "every instruction issues for 4 cycles, or 16 for FP64 and MUFU from the throughput table; a taken back-edge " +
+      "costs 16 cycles after the branch's own 4-cycle issue plus max(0, 16 - cost) for each 32-byte window the trip " +
+      "runs past; a branch waits 8 cycles after the op that wrote its condition. 115 rows fit within 0.2 cycles and " +
+      "32 offset-probe rows measure 2.0 to 2.1 cycles more",
     "AMD Radeon VII, gfx906",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1221,14 +1240,12 @@ object Architecture {
       Pipe.Fp64 -> Sourced(19, radeonViiChain),
       Pipe.Mufu -> Sourced(39, radeonViiChain)
     ),
-    branchRedirect = Some(Sourced(19, gfx906FrontEnd)),
+    branchRedirect = Some(Sourced(20, gfx906FrontEnd)),
     issueOrder = Some(Sourced(Architecture.IssueOrder.OldestFirst, gfx906IssueOrder)),
     waveIssueCycles = Some(Sourced(4.0, gfx906WaveIssue)),
-    fetchLine = Some(Sourced(64, gfx906FrontEnd)),
-    lineRedirect = Some(Sourced(19, gfx906FrontEnd)),
-    fetch = Some(Fetch(Sourced(32, gfx906FrontEnd), Sourced(8, gfx906FrontEnd), Sourced(4, gfx906FrontEnd))),
-    conditionLatency = Some(Sourced(11, gfx906FrontEnd)),
-    scalarAfter = Map(Pipe.Fma -> Sourced(3, gfx906FrontEnd))
+    vectorIssueHold = Some(Sourced(true, gfx906FrontEnd)),
+    fetch = Some(Fetch(Sourced(32, gfx906FrontEnd), Sourced(16, gfx906FrontEnd))),
+    conditionLatency = Some(Sourced(8, gfx906FrontEnd))
   )
 
   private val gfx6Basis = "GFX6 keeps the GCN CU of four SIMD16s; only the LDS addressing and register file differ"
@@ -2225,6 +2242,10 @@ case class Architecture(
     instructionForms: Map[String, Architecture.InstructionForm] = Map.empty,
     sharedPipes: Map[Pipe, Architecture.Source] = Map.empty,
     waveIssueCycles: Option[Architecture.Sourced[Double]] = None,
+    /** Whether a wave's next instruction waits for its previous vector instruction's issue cycles, taken from the
+      * arithmetic demand of its pipe in the throughput table, with a vector op's result ready after those cycles.
+      */
+    vectorIssueHold: Option[Architecture.Sourced[Boolean]] = None,
     branchRedirect: Option[Architecture.Sourced[Int]] = None,
     issueOrder: Option[Architecture.Sourced[Architecture.IssueOrder]] = None,
     /** The wait counter a scalar memory access increments, where it is not LGKM: GFX12's scalar memory waits on
@@ -2312,6 +2333,7 @@ case class Architecture(
       ).toMap,
       sharedPipes = sharedPipes.view.mapValues(_ => Architecture.Source.Inherited(this.name, basis)).toMap,
       waveIssueCycles = waveIssueCycles.map(inherit(_)),
+      vectorIssueHold = None,
       branchRedirect = branchRedirect.map(inherit(_)),
       barrierSync = barrierSync.map(inherit(_)),
       barrierSkew = barrierSkew.map(inherit(_)),
@@ -2322,7 +2344,7 @@ case class Architecture(
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,
       fetchLine = fetchLine.map(inherit(_)),
       lineRedirect = lineRedirect.map(inherit(_)),
-      fetch = fetch.map(value => Architecture.Fetch(inherit(value.block), inherit(value.entry), inherit(value.cycles))),
+      fetch = fetch.map(value => Architecture.Fetch(inherit(value.block), inherit(value.cycles))),
       conditionLatency = conditionLatency.map(inherit(_)),
       scalarAfter = scalarAfter.view.mapValues(inherit(_)).toMap,
       pipeQueue = pipeQueue.view.mapValues(inherit(_)).toMap
@@ -2335,7 +2357,11 @@ case class Architecture(
   def formLatency(text: String): Option[Architecture.Sourced[Int]] = form(text).flatMap(_.latency)
   def formRate(text: String): Option[Architecture.Sourced[Double]] = form(text).flatMap(_.rate)
 
-  def backEdgeRedirect(target: Long, end: Option[Long]): Option[Architecture.Sourced[Int]] =
+  def backEdgeRedirect(
+      target: Long,
+      end: Option[Long],
+      instructions: Vec[(Long, Long, Long)] = Vec.empty
+  ): Option[Architecture.Sourced[Int]] =
     branchRedirect.map { crossing =>
       val placed = for {
         line   <- fetchLine
@@ -2345,20 +2371,13 @@ case class Architecture(
         val chosen = if (target / line.value == (extent - 1) / line.value) inside else crossing
         chosen.copy(source = Architecture.Source.weakest(chosen.source, line.source))
       }
-      val base = placed.getOrElse(crossing)
-      fetch.fold(base) { fetch =>
-        val offset  = target % fetch.block.value
-        val entries = ((offset + fetch.entry.value - 1) / fetch.entry.value).toInt
-        base.copy(
-          value = base.value + entries * fetch.cycles.value,
-          source = Architecture.Source.weakest(
-            base.source,
-            fetch.block.source,
-            fetch.entry.source,
-            fetch.cycles.source
-          )
-        )
-      }
+      val base    = placed.getOrElse(crossing)
+      val extra   = fetch.fold(0L)(_.stall(instructions))
+      val sources = fetch.toVector.flatMap(value => Vector(value.block.source, value.cycles.source))
+      base.copy(
+        value = base.value + extra.toInt,
+        source = Architecture.Source.weakest(base.source, sources*)
+      )
     }
 
   private def on(

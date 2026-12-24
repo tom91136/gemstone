@@ -19,6 +19,111 @@ object HardwareLoopsAmd {
       Some(address)
     )
 
+  private def fetchLoop(top: Long, count: Int, stride: Long, mnemonic: String): Vec[Row] = {
+    val body = Vec.tabulate(count) { index =>
+      val register = index + 3
+      row(
+        top + index.toLong * stride,
+        s"$mnemonic v$register, v$register, v2",
+        "fma",
+        s"v$register v2",
+        s"v$register",
+        est(1)
+      )
+    }
+    val control = top + count.toLong * stride
+    val branch  = control + 8L
+    val offset  = -((branch + 4L - top) / 4L)
+    body ++ Vec(
+      row(control, "s_add_i32 s17, s17, -1", "-", "s17", "s17 scc", est(1)),
+      row(control + 4L, "s_cmp_lg_u32 s17, 0", "-", "s17", "scc", est(1)),
+      row(branch, s"s_cbranch_scc1 $offset", "-", "scc", "", est(1))
+    )
+  }
+
+  private val gfx906FetchRows: Map[String, Vec[Row]] = Map(
+    "layout_fetch_vop2_8_p0"   -> fetchLoop(0xc440L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p4"   -> fetchLoop(0xc544L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p8"   -> fetchLoop(0xc648L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p12"  -> fetchLoop(0xc74cL, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p16"  -> fetchLoop(0xc850L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p20"  -> fetchLoop(0xc954L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p24"  -> fetchLoop(0xca58L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p28"  -> fetchLoop(0xcb5cL, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p32"  -> fetchLoop(0xcc60L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p36"  -> fetchLoop(0xcd64L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p40"  -> fetchLoop(0xce68L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p44"  -> fetchLoop(0xcf6cL, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p48"  -> fetchLoop(0xd070L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p52"  -> fetchLoop(0xd174L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p56"  -> fetchLoop(0xd278L, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_8_p60"  -> fetchLoop(0xd37cL, 8, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p0"  -> fetchLoop(0xd440L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p4"  -> fetchLoop(0xd544L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p8"  -> fetchLoop(0xd648L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p12" -> fetchLoop(0xd74cL, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p16" -> fetchLoop(0xd850L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p20" -> fetchLoop(0xd954L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p24" -> fetchLoop(0xda58L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p28" -> fetchLoop(0xdb5cL, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p32" -> fetchLoop(0xdc60L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p36" -> fetchLoop(0xdd64L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p40" -> fetchLoop(0xde68L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p44" -> fetchLoop(0xdf6cL, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p48" -> fetchLoop(0xe070L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p52" -> fetchLoop(0xe174L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p56" -> fetchLoop(0xe278L, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_16_p60" -> fetchLoop(0xe37cL, 16, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p0"  -> fetchLoop(0xe440L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p4"  -> fetchLoop(0xe544L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p8"  -> fetchLoop(0xe648L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p12" -> fetchLoop(0xe84cL, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p16" -> fetchLoop(0xea50L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p20" -> fetchLoop(0xec54L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p24" -> fetchLoop(0xee58L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p28" -> fetchLoop(0xf05cL, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p32" -> fetchLoop(0xf260L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p36" -> fetchLoop(0xf464L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p40" -> fetchLoop(0xf668L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p44" -> fetchLoop(0xf86cL, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p48" -> fetchLoop(0xfa70L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p52" -> fetchLoop(0xfc74L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p56" -> fetchLoop(0xfe78L, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop2_32_p60" -> fetchLoop(0x1007cL, 32, 4L, "v_add_f32_e32"),
+    "layout_fetch_vop3_8_p0"   -> fetchLoop(0x10240L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p4"   -> fetchLoop(0x10344L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p8"   -> fetchLoop(0x10448L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p12"  -> fetchLoop(0x1054cL, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p16"  -> fetchLoop(0x10650L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p20"  -> fetchLoop(0x10754L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p24"  -> fetchLoop(0x10858L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p28"  -> fetchLoop(0x1095cL, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p32"  -> fetchLoop(0x10a60L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p36"  -> fetchLoop(0x10b64L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p40"  -> fetchLoop(0x10c68L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p44"  -> fetchLoop(0x10d6cL, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p48"  -> fetchLoop(0x10e70L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p52"  -> fetchLoop(0x10f74L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p56"  -> fetchLoop(0x11078L, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_8_p60"  -> fetchLoop(0x1117cL, 8, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p0"  -> fetchLoop(0x11240L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p4"  -> fetchLoop(0x11344L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p8"  -> fetchLoop(0x11448L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p12" -> fetchLoop(0x1164cL, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p16" -> fetchLoop(0x11850L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p20" -> fetchLoop(0x11a54L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p24" -> fetchLoop(0x11c58L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p28" -> fetchLoop(0x11e5cL, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p32" -> fetchLoop(0x12060L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p36" -> fetchLoop(0x12264L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p40" -> fetchLoop(0x12468L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p44" -> fetchLoop(0x1266cL, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p48" -> fetchLoop(0x12870L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p52" -> fetchLoop(0x12a74L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p56" -> fetchLoop(0x12c78L, 16, 8L, "v_add_f32_e64"),
+    "layout_fetch_vop3_16_p60" -> fetchLoop(0x12e7cL, 16, 8L, "v_add_f32_e64")
+  )
+
   val gfx906: Map[String, Vec[Row]] = Map(
     "ctl_f16_tail" -> Vec(
       row(0xf948L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
@@ -855,7 +960,7 @@ object HardwareLoopsAmd {
       row(0x30ccL, "s_cmp_lg_u32 s2, 0", "-", "s2", "scc", est(1)),
       row(0x30d0L, "s_cbranch_scc1 -19", "-", "scc", "", est(1))
     )
-  )
+  ) ++ gfx906FetchRows
 
   val gfx1012: Map[String, Vec[Row]] = Map(
     "ctl_f16_tail" -> Vec(
@@ -1343,6 +1448,89 @@ object HardwareLoopsAmd {
     )
   )
 
+  private val gfx906FetchCases: Map[String, Double] = Map(
+    "layout_fetch_vop2_8_p0"   -> 64.02,
+    "layout_fetch_vop2_8_p4"   -> 64.03,
+    "layout_fetch_vop2_8_p8"   -> 64.03,
+    "layout_fetch_vop2_8_p12"  -> 64.04,
+    "layout_fetch_vop2_8_p16"  -> 64.05,
+    "layout_fetch_vop2_8_p20"  -> 68.05,
+    "layout_fetch_vop2_8_p24"  -> 72.04,
+    "layout_fetch_vop2_8_p28"  -> 76.04,
+    "layout_fetch_vop2_8_p32"  -> 64.05,
+    "layout_fetch_vop2_8_p36"  -> 64.06,
+    "layout_fetch_vop2_8_p40"  -> 64.06,
+    "layout_fetch_vop2_8_p44"  -> 64.07,
+    "layout_fetch_vop2_8_p48"  -> 64.09,
+    "layout_fetch_vop2_8_p52"  -> 68.09,
+    "layout_fetch_vop2_8_p56"  -> 72.07,
+    "layout_fetch_vop2_8_p60"  -> 76.07,
+    "layout_fetch_vop2_16_p0"  -> 96.02,
+    "layout_fetch_vop2_16_p4"  -> 96.03,
+    "layout_fetch_vop2_16_p8"  -> 96.03,
+    "layout_fetch_vop2_16_p12" -> 96.04,
+    "layout_fetch_vop2_16_p16" -> 96.05,
+    "layout_fetch_vop2_16_p20" -> 100.05,
+    "layout_fetch_vop2_16_p24" -> 104.04,
+    "layout_fetch_vop2_16_p28" -> 108.04,
+    "layout_fetch_vop2_16_p32" -> 96.05,
+    "layout_fetch_vop2_16_p36" -> 96.06,
+    "layout_fetch_vop2_16_p40" -> 96.06,
+    "layout_fetch_vop2_16_p44" -> 96.07,
+    "layout_fetch_vop2_16_p48" -> 96.09,
+    "layout_fetch_vop2_16_p52" -> 100.09,
+    "layout_fetch_vop2_16_p56" -> 104.07,
+    "layout_fetch_vop2_16_p60" -> 108.07,
+    "layout_fetch_vop2_32_p0"  -> 160.02,
+    "layout_fetch_vop2_32_p4"  -> 160.03,
+    "layout_fetch_vop2_32_p8"  -> 160.03,
+    "layout_fetch_vop2_32_p12" -> 160.04,
+    "layout_fetch_vop2_32_p16" -> 160.05,
+    "layout_fetch_vop2_32_p20" -> 164.05,
+    "layout_fetch_vop2_32_p24" -> 168.04,
+    "layout_fetch_vop2_32_p28" -> 172.04,
+    "layout_fetch_vop2_32_p32" -> 160.05,
+    "layout_fetch_vop2_32_p36" -> 160.06,
+    "layout_fetch_vop2_32_p40" -> 160.06,
+    "layout_fetch_vop2_32_p44" -> 160.07,
+    "layout_fetch_vop2_32_p48" -> 160.09,
+    "layout_fetch_vop2_32_p52" -> 164.09,
+    "layout_fetch_vop2_32_p56" -> 168.07,
+    "layout_fetch_vop2_32_p60" -> 172.07,
+    "layout_fetch_vop3_8_p0"   -> 64.02,
+    "layout_fetch_vop3_8_p4"   -> 72.02,
+    "layout_fetch_vop3_8_p8"   -> 68.03,
+    "layout_fetch_vop3_8_p12"  -> 76.03,
+    "layout_fetch_vop3_8_p16"  -> 72.05,
+    "layout_fetch_vop3_8_p20"  -> 80.05,
+    "layout_fetch_vop3_8_p24"  -> 76.04,
+    "layout_fetch_vop3_8_p28"  -> 84.04,
+    "layout_fetch_vop3_8_p32"  -> 64.05,
+    "layout_fetch_vop3_8_p36"  -> 72.05,
+    "layout_fetch_vop3_8_p40"  -> 68.06,
+    "layout_fetch_vop3_8_p44"  -> 76.06,
+    "layout_fetch_vop3_8_p48"  -> 72.08,
+    "layout_fetch_vop3_8_p52"  -> 80.08,
+    "layout_fetch_vop3_8_p56"  -> 76.07,
+    "layout_fetch_vop3_8_p60"  -> 84.07,
+    "layout_fetch_vop3_16_p0"  -> 96.02,
+    "layout_fetch_vop3_16_p4"  -> 112.02,
+    "layout_fetch_vop3_16_p8"  -> 100.03,
+    "layout_fetch_vop3_16_p12" -> 116.03,
+    "layout_fetch_vop3_16_p16" -> 104.05,
+    "layout_fetch_vop3_16_p20" -> 120.05,
+    "layout_fetch_vop3_16_p24" -> 108.04,
+    "layout_fetch_vop3_16_p28" -> 124.04,
+    "layout_fetch_vop3_16_p32" -> 96.05,
+    "layout_fetch_vop3_16_p36" -> 112.05,
+    "layout_fetch_vop3_16_p40" -> 100.06,
+    "layout_fetch_vop3_16_p44" -> 116.06,
+    "layout_fetch_vop3_16_p48" -> 104.08,
+    "layout_fetch_vop3_16_p52" -> 120.08,
+    "layout_fetch_vop3_16_p56" -> 108.07,
+    "layout_fetch_vop3_16_p60" -> 124.07
+  )
+
   val gfx906Cases: Map[String, Double] = Map(
     "ctl_f16_tail"        -> 99.98,
     "ctl_f16_head"        -> 91.99,
@@ -1411,7 +1599,7 @@ object HardwareLoopsAmd {
     "layout_fetch_f8_p56" -> 74.07,
     "layout_fetch_f8_p60" -> 70.05,
     "layout_fetch_f8_p8"  -> 82.04
-  )
+  ) ++ gfx906FetchCases
 
   val gfx1012Cases: Map[String, Double] = Map(
     "ctl_f16_tail"        -> 49.98,
