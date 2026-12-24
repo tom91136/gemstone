@@ -329,22 +329,23 @@ std::optional<std::string> ptxTargetError(std::string_view ptx) {
          + "'\nptxas fatal   : Ptx assembly aborted due to errors\n";
 }
 
-void writeErrorLog(char *buffer, size_t capacity, const std::string &message) {
-  if (!buffer || capacity == 0) return;
+size_t writeLog(char *buffer, size_t capacity, const std::string &message) {
+  if (!buffer || capacity == 0) return 0;
   const size_t bytes = std::min(capacity - 1, message.size());
   std::memcpy(buffer, message.data(), bytes);
   buffer[bytes] = '\0';
+  return bytes;
 }
 
-void writeJitErrorLog(CUjit_option *options, void **values, unsigned count, const std::string &message) {
+void writeJitLog(CUjit_option *options, void **values, unsigned count, CUjit_option bufferOption, CUjit_option sizeOption,
+                 const std::string &message) {
+  char *buffer = nullptr;
+  void **size = nullptr;
   for (unsigned index = 0; index < count; ++index) {
-    if (options[index] != CU_JIT_ERROR_LOG_BUFFER || !values[index]) continue;
-    size_t capacity = 0;
-    for (unsigned other = 0; other < count; ++other)
-      if (options[other] == CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES) capacity = reinterpret_cast<size_t>(values[other]);
-    writeErrorLog(static_cast<char *>(values[index]), capacity, message);
-    return;
+    if (options[index] == bufferOption) buffer = static_cast<char *>(values[index]);
+    if (options[index] == sizeOption) size = &values[index];
   }
+  if (buffer && size) *size = std::bit_cast<void *>(writeLog(buffer, std::bit_cast<size_t>(*size), message));
 }
 
 std::optional<int> configuredPtxVersion() {
@@ -8119,9 +8120,10 @@ CUresult cuModuleLoadData(CUmodule *module, const void *image) { return loadModu
 
 CUresult cuModuleLoadDataEx(CUmodule *module, const void *image, unsigned count, CUjit_option *options, void **values) {
   const auto status = loadModuleImage(module, image);
-  if (status != CUDA_SUCCESS && ptxText(image)) {
-    if (const auto error = ptxTargetError(static_cast<const char *>(image))) writeJitErrorLog(options, values, count, *error);
-  }
+  std::string error;
+  if (status != CUDA_SUCCESS && ptxText(image)) error = ptxTargetError(static_cast<const char *>(image)).value_or("");
+  writeJitLog(options, values, count, CU_JIT_INFO_LOG_BUFFER, CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES, {});
+  writeJitLog(options, values, count, CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES, error);
   return status;
 }
 
@@ -8417,7 +8419,7 @@ CUresult cuLinkAddData_v2(CUlinkState state, CUjitInputType type, void *data, si
     const size_t sourceSize = end ? static_cast<size_t>(end - source) : size;
     if (sourceSize == 0) return CUDA_ERROR_INVALID_VALUE;
     if (const auto error = ptxTargetError({source, sourceSize})) {
-      writeErrorLog(link->errorLog, link->errorLogCapacity, *error);
+      writeLog(link->errorLog, link->errorLogCapacity, *error);
       return CUDA_ERROR_INVALID_PTX;
     }
     if (!linkAppend(link, source, sourceSize)) return CUDA_ERROR_UNKNOWN;

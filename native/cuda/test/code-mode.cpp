@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -299,6 +300,60 @@ TEST_CASE("CUDA SASS routes reject a PTX target above the device when adding lin
   CHECK(std::string(log.data()) == "ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n");
   CHECK(session.fixture.programLoads.load() == loads);
   CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA module loads fill both JIT logs and report their lengths", "[cuda][code-mode]") {
+  const FailureSession session;
+  const auto cubin = executableCubin();
+  struct Logs {
+    std::array<char, 64> info{};
+    std::array<char, 64> error{};
+    size_t infoSize = 0;
+    size_t errorSize = 0;
+    CUresult status = CUDA_SUCCESS;
+  };
+  const auto load = [](const void *image, size_t capacity) {
+    Logs logs;
+    logs.info.fill('x');
+    logs.error.fill('x');
+    CUjit_option options[] = {CU_JIT_INFO_LOG_BUFFER_SIZE_BYTES, CU_JIT_INFO_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER,
+                              CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
+    void *values[] = {reinterpret_cast<void *>(capacity), logs.info.data(), logs.error.data(), reinterpret_cast<void *>(capacity)};
+    CUmodule module = nullptr;
+    logs.status = cuModuleLoadDataEx(&module, image, 4, options, values);
+    logs.infoSize = reinterpret_cast<size_t>(values[0]);
+    logs.errorSize = reinterpret_cast<size_t>(values[3]);
+    if (logs.status == CUDA_SUCCESS) CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
+    return logs;
+  };
+
+  for (const void *image : {static_cast<const void *>(Ptx), static_cast<const void *>(cubin.data())}) {
+    for (const size_t capacity : {size_t{64}, size_t{1}}) {
+      const auto logs = load(image, capacity);
+      REQUIRE(logs.status == CUDA_SUCCESS);
+      CHECK(logs.info[0] == '\0');
+      CHECK(logs.info[1] == 'x');
+      CHECK(logs.error[0] == '\0');
+      CHECK(logs.error[1] == 'x');
+      CHECK(logs.infoSize == 0);
+      CHECK(logs.errorSize == 0);
+    }
+    const auto logs = load(image, 0);
+    CHECK(logs.info[0] == 'x');
+    CHECK(logs.error[0] == 'x');
+    CHECK(logs.infoSize == 0);
+    CHECK(logs.errorSize == 0);
+  }
+
+  constexpr char invalid[] = ".version 3.1\n.target sm_999\n.address_size 64";
+  for (const size_t capacity : {size_t{64}, size_t{8}}) {
+    const auto logs = load(invalid, capacity);
+    CHECK(logs.status == CUDA_ERROR_INVALID_PTX);
+    CHECK(logs.info[0] == '\0');
+    CHECK(logs.infoSize == 0);
+    CHECK(logs.errorSize == capacity - 1);
+    CHECK(logs.error[capacity - 1] == '\0');
+  }
 }
 
 TEST_CASE("CUDA SASS routes reject an invalid PTX target when adding link data", "[cuda][code-mode]") {
