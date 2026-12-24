@@ -174,6 +174,8 @@ object PipelineSimulator {
     case Free, Queued, Any
   }
 
+  private val Barrier = "barrier"
+
   // stalls leave small bubbles in a resource that still bounds the block
   private val Saturated = 0.9
 
@@ -186,7 +188,7 @@ object PipelineSimulator {
     case ProfileReport.Binding.Path             => Pipe.values.length + 4
   }
 
-  private case class Residency(count: Int, active: Int, scheduled: Architecture.IssueOrder, total: Int)
+  private case class Residency(count: Int, active: Int, scheduled: Architecture.IssueOrder, total: Int, block: Int)
 
   private def residency(architecture: Architecture, occupancy: Option[Occupancy], placement: Option[Placement]) = {
     val partitions = architecture.limits.partitions.value
@@ -197,7 +199,8 @@ object PipelineSimulator {
       resident.maxOption.getOrElse(1),
       active,
       order,
-      resident.sum
+      resident.sum,
+      occupancy.fold(1)(o => math.max(1, (o.subgroups + o.workgroups - 1) / math.max(1, o.workgroups)))
     )
   }
 
@@ -263,6 +266,7 @@ object PipelineSimulator {
           Option.when(stream.period.contains(spans.size))(spans.map(_.end).max)
         )
     var issuedSlots = 0L
+    val skew        = architecture.barrierSkew.fold(0L)(_.value.toLong)
 
     def claim(
         resource: ProfileReport.Binding,
@@ -304,7 +308,13 @@ object PipelineSimulator {
           Vec(ProfileReport.conflictSourceOf(architecture))
         ),
         rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
-        op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
+        op.barrier.map(sync =>
+          architecture.barrierBlock.fold(Claim(ProfileReport.Binding.Shared, sync.value.toLong, Vec(sync.source))) {
+            unit =>
+              val perWarp = math.max(unit.value.toDouble / waves.block, skew.toDouble)
+              Claim(ProfileReport.Binding.Shared, math.ceil(perWarp * active).toLong, Vec(unit.source))
+          }
+        )
       ).flatten
       claimCache.put(op, found)
       found
@@ -330,9 +340,11 @@ object PipelineSimulator {
             warp.done = true
             0
           case Some(op) =>
-            val cost = math.min(op.issue, slots)
+            val cost    = math.min(op.issue, slots)
+            val barrier = op.barrier.filter(_ => architecture.barrierBlock.isDefined)
+              .map(sync => sync.value.toLong + skew * (waves.block - 1L))
             val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
-              (op.backEdge && warp.wideUntil > t)
+              (op.backEdge && warp.wideUntil > t) || (barrier.isDefined && warp.ready.getOrElse(Barrier, 0L) > t)
             val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
             val reads  = op.readUnits
             val writes = op.writeUnits
@@ -357,6 +369,7 @@ object PipelineSimulator {
                   case (ProfileReport.Binding.Arithmetic(`pipe`), start) => start
                 }
               ).getOrElse(t)
+              val extended             = barrier.zip(op.barrier).fold(0L)((block, sync) => block - sync.value)
               val latency              = op.latency.value.toLong
               val (iteration, opIndex) = stream.period match {
                 case Some(p) => (warp.position / p, (warp.position % p).toInt)
@@ -370,7 +383,7 @@ object PipelineSimulator {
                 sources ++= demand.sources
               }
               writes.foreach { r =>
-                val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency)
+                val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency + extended)
                 if (!warp.ready.get(r).contains(until)) {
                   warp.ready(r) = until
                   warp.readyPending.add(r, until)
@@ -415,9 +428,13 @@ object PipelineSimulator {
               }
               timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
               op.wide.foreach { wide =>
-                val skew = op.barrier.flatMap(_ => architecture.barrierSkew)
-                  .fold(0L)(skew => skew.value.toLong * math.max(0L, waves.total.toLong - 1L))
-                warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong + skew)
+                val later = op.barrier.fold(0L)(_ => skew * math.max(0L, waves.total.toLong - 1L))
+                warp.wideUntil = math.max(warp.wideUntil, t + barrier.getOrElse(wide.value.toLong + later))
+              }
+              barrier.foreach { cycles =>
+                warp.ready(Barrier) = t + cycles
+                warp.readyPending.add(Barrier, t + cycles)
+                sources ++= architecture.barrierSkew.map(_.source) ++ op.barrier.map(_.source)
               }
               warp.position += 1
               val issue = architecture.waveIssueCycles.filter(_.value > 1.0)

@@ -41,8 +41,8 @@ class HardwareSampleSuite extends Suite {
     case other => fail(s"malformed probe row ${other.mkString("\t")}")
   }
 
-  private def rebuilt(path: String, body: String, threads: Int): HardwareSample.Probe =
-    HardwareSample.rebuild(program(path), body, threads).fold(reason => fail(s"$path: $reason"), identity)
+  private def rebuilt(path: String, body: String, threads: Int, resident: Option[Int] = None): HardwareSample.Probe =
+    HardwareSample.rebuild(program(path), body, threads, resident).fold(reason => fail(s"$path: $reason"), identity)
 
   private def tolerance(row: (String, Double, Double)): Unit = {
     val (name, predicted, measured) = row
@@ -60,9 +60,10 @@ class HardwareSampleSuite extends Suite {
   }
 
   test("every barrier and shuffle probe rebuilds to its committed prediction") {
-    assert(probes.size == 77)
+    assert(probes.size == 98)
     probes.foreach { row =>
-      val probe = rebuilt(s"probes/${row.name}.sass", "", row.blockWarps * 32)
+      val resident = Some(row.warps).filter(_ != row.blockWarps)
+      val probe    = rebuilt(s"probes/${row.name}.sass", "", row.blockWarps * 32, resident)
       assertEquals(probe.cycles, Some(row.predicted), row.name)
     }
   }
@@ -70,17 +71,28 @@ class HardwareSampleSuite extends Suite {
   test("the one-warp barrier and shuffle rate probes are within tolerance of the card") {
     def rate(name: String): Boolean =
       name.matches("bar(2|4|8)_w1") || name.matches("shfl_(ind|dep)([2-9]|1[0-6])")
-    val pure = probes.filter(row => row.blockWarps == 1 && rate(row.name))
+    val pure = probes.filter(row => row.warps == 1 && rate(row.name))
     assert(pure.size == 33)
     pure.foreach(row => tolerance((row.name, row.predicted, row.measured)))
   }
 
   test("the multi-warp barrier rows agree once the prediction is scaled to wall time") {
-    val multi = probes.filter(row => row.name.matches("bar(1|2|4|8)_w(2|4)"))
-    assert(multi.size == 8)
-    multi.foreach { row =>
-      val active = math.min(4, row.blockWarps)
-      tolerance((row.name, row.predicted * active, row.measured))
-    }
+    val multi = probes.filter(row => row.warps == row.blockWarps && row.name.matches("bar(1|2|4|8)_w([2-9]|..)"))
+    assert(multi.size == 24)
+    multi.foreach(row => tolerance((row.name, wall(row), row.measured)))
+    val severalBarriers = multi.filter(row => !row.name.startsWith("bar1_"))
+    assert(severalBarriers.size == 18)
+    severalBarriers.foreach(row => assertEqualsDouble(wall(row), row.measured, 0.01, row.name))
+  }
+
+  test("the barrier rows with several blocks on a multiprocessor are within tolerance of the card") {
+    val several = probes.filter(row => row.warps > row.blockWarps && row.name.startsWith("bar"))
+    assert(several.size == 7)
+    several.foreach(row => tolerance((s"${row.name} x${row.warps / row.blockWarps}", wall(row), row.measured)))
+  }
+
+  private def wall(row: ProbeRow): Double = {
+    val active = math.min(4, row.warps)
+    row.predicted * active * ((row.warps + active - 1) / active)
   }
 }

@@ -188,6 +188,9 @@ class ArchitectureSuite extends Suite {
     assertEquals(Architecture.sm89.barrierSkew.map(_.source.kind), Some("probed"))
     assertEquals(Architecture.sm89.barrierDrain.map(_.value), Some(5))
     assertEquals(Architecture.sm89.barrierDrain.map(_.source.kind), Some("probed"))
+    assertEquals(Architecture.sm89.barrierBlock.map(_.value), Some(7))
+    assertEquals(Architecture.sm89.barrierBlock.map(_.source.kind), Some("probed"))
+    assert(Vec(Architecture.sm86, Architecture.sm87, Architecture.sm88).forall(_.barrierBlock.isEmpty))
     assertEquals(Architecture.sm86.barrierSync.map(_.source.kind), Some("inherited"))
     assertEquals(Architecture.sm86.barrierSkew.map(_.source.kind), Some("inherited"))
   }

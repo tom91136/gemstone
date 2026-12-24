@@ -271,15 +271,19 @@ Mean error 5.9 percent, median 5.5, worst 16.3. Every loop is within the 25 perc
 
 The model's rules for a warp-wide instruction, each with the probed value it carries on the RTX 4060 Ti (driver 620.85.02):
 
-- `barrierSync` 24: a `BAR.SYNC` occupies the shared pipe for 24 cycles, flat in the barrier count (1, 2, 4 and 8 barriers cost 34, 58, 106 and 202 cycles per trip).
-- `barrierSkew` 2: the barrier completion grows by 2 cycles for each warp sharing the block beyond the first; with the per-partition prediction scaled to wall time, the 2- and 4-warp rows agree.
+- `barrierSync` 24: a `BAR.SYNC` completes 24 cycles after a one-warp block reaches it, flat in the barrier count (1, 2, 4 and 8 barriers cost 34, 58, 106 and 202 cycles per trip).
+- `barrierSkew` 2: each barrier costs every warp of the block 24 cycles plus 2 for each warp beyond the first. Loops of 2, 4 and 8 barriers measure 10 + n(24 + 2(w - 1)) cycles per trip at 1 to 9, 12, 16, 24 and 32 warps per block (2026-12-24).
+- `barrierBlock` 7: the SM spends the larger of 7 cycles and 2 per warp on each block's barrier, so resident blocks queue for it. One-warp blocks measure 7 cycles per block and barrier from 6 to 24 blocks per SM, and 16-warp blocks measure 32 at 2 and 3 blocks.
 - `barrierDrain` 5: a shared access starts no earlier than the barrier completion plus 5 cycles.
 - Warp-wide completion: a `BAR.SYNC` or `SHFL` completes a fixed number of cycles after it issues, and the back-edge waits for that completion while ALU work in between proceeds.
 - Scoreboards: an op issues only when every outstanding op on the scoreboards named in its wait mask has completed.
 
 Limits, with numbers:
 
-- 8 warps per block: 24 modelled against 48 measured for one barrier (192 against 314 for eight), so `barrierSkew` is only right up to 4 warps per block.
+- The last two rules apply to sm_89 alone. Other targets still hold the shared pipe 24 cycles for each warp's `BAR.SYNC`, which was not measured on them.
+- The earlier figure of 24 modelled against 48 measured at 8 warps came from reading a per-partition share as wall time. The old rule's error was at 12 warps and above and on loops of several barriers (1536 modelled against 698 measured for 8 barriers at 32 warps).
+- With ALU or shared-memory work between barriers, 8 and 16 warps per block are still 0 to 18 percent below the card. The worst row is two `LDS` and two barriers at 16 warps, 136 modelled against 162 measured for two barriers and 262 against 320 for four. The cause is not established.
+- One barrier in a loop measures 3 cycles more than the rule at 12 warps and above (59 against 56 at 12, 99 against 96 at 32).
 - The scoreboard rule moves four probe rows away from the card: `lds_gap0` 38 to 58 against 43 (35 percent off), `lds_gap4` 51 to 58 against 47, `chain2` 92 to 121 against 102 and `chain6` 168 to 217 against 182. The cause is not established: the release time is the instruction's table latency (24 cycles for an `LDS`, 48 for a `DADD`), which may be longer than the card's, but no probe separates that from the rest of the loop.
 - One-op loops are 10 to 16 cycles off (`shfl1` 25 against 35, `bar1_head` 24 against 40), since a loop of one op is dominated by fixed overhead.
 - `cyclesPerIteration` is per partition, since `PipelineSimulator` divides by the active partition count; for more than one warp per block it is a per-partition share while the probe table's measured values are per-warp wall time.

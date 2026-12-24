@@ -704,6 +704,15 @@ object Architecture {
     "CUDA 13.3 ptxas loop bodies, Gemstone SASS assembler, regenerated control words"
   )
 
+  private val adaBarrierBlock = Source.Probed(
+    "clock64 bracket of loops of 1, 2, 4 and 8 BAR.SYNC at 1 to 32 warps per block and 1 to 24 blocks per SM, " +
+      "4096 trips: every warp of a block waits the sync cost plus the skew once, and the SM spends the larger of " +
+      "7 cycles and the skew per warp on each block's barrier",
+    "RTX 4060 Ti, sm_89, 34 SMs",
+    "NVIDIA 620.85.02",
+    "CUDA 13.3 nvdisasm listings, Gemstone SASS assembler, regenerated control words"
+  )
+
   private val adaPersistingL2 = Source.Probed(
     "cuDeviceGetAttribute of CU_DEVICE_ATTRIBUTE_MAX_PERSISTING_L2_CACHE_SIZE, confirmed by the cuCtxSetLimit " +
       "and cuCtxGetLimit sweep of that limit on fresh contexts",
@@ -754,6 +763,7 @@ object Architecture {
     barrierSync = Some(Sourced(24, adaBarrierSync)),
     barrierSkew = Some(Sourced(2, adaBarrierSkew)),
     barrierDrain = Some(Sourced(5, adaBarrierDrain)),
+    barrierBlock = Some(Sourced(7, adaBarrierBlock)),
     pipeRestart = Map(Pipe.Fp64 -> Sourced(21, adaFp64Restart))
   ).on(
     Card("GeForce RTX 4060 Ti", 128, 32768L, Some(288.0), Some(34), Some(2535)),
@@ -794,6 +804,7 @@ object Architecture {
     .copy(
       limits = limits("8.6", 48, 16, 65536, 65536, 4, 102400, 101376, 1024, 128),
       identity = Some(chip("GA102", 0x170, 0x2)),
+      barrierBlock = None,
       branchRedirect = Some(Sourced(10, sm86FrontEnd)),
       issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, sm86IssueOrder))
     )
@@ -2237,6 +2248,10 @@ case class Architecture(
     barrierSync: Option[Architecture.Sourced[Int]] = None,
     barrierSkew: Option[Architecture.Sourced[Int]] = None,
     barrierDrain: Option[Architecture.Sourced[Int]] = None,
+    /** Cycles one block's barrier occupies the SM at the least, where a barrier costs every warp of the block the same
+      * instead of each warp holding the shared pipe for it.
+      */
+    barrierBlock: Option[Architecture.Sourced[Int]] = None,
     /** Cycles an op without a pipe waits after an op issued to the given pipe. */
     scalarAfter: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,
     /** Ops a pipe holds in its input queue besides the one it runs. A queued op starts when the pipe frees and its
@@ -2301,6 +2316,7 @@ case class Architecture(
       barrierSync = barrierSync.map(inherit(_)),
       barrierSkew = barrierSkew.map(inherit(_)),
       barrierDrain = barrierDrain.map(inherit(_)),
+      barrierBlock = barrierBlock.map(inherit(_)),
       issueOrder = issueOrder.map(inherit(_)),
       scalarCounter = scalarCounter.map(inherit(_)),
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,

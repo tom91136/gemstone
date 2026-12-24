@@ -83,8 +83,9 @@ object HardwareSample {
           .filter(line => line.nonEmpty && !line.startsWith("#"))
         val failures = rows.filter { line =>
           line.split('\t') match {
-            case Array(name, _, blockWarps, _, predicted, measured) =>
-              rebuild(Files.readString(Path.of(programs).resolve(s"$name.sass")), "", blockWarps.toInt * 32).fold(
+            case Array(name, warps, blockWarps, _, predicted, measured) =>
+              val source = Files.readString(Path.of(programs).resolve(s"$name.sass"))
+              rebuild(source, "", blockWarps.toInt * 32, Some(warps.toInt).filter(_ != blockWarps.toInt)).fold(
                 error => {
                   Console.err.println(s"$name\terror $error")
                   true
@@ -498,7 +499,12 @@ object HardwareSample {
     if (failures.isEmpty) 0 else 1
   }
 
-  private[sass] def rebuild(source: String, bodyHex: String, threads: Int = 32): Either[String, Probe] = {
+  private[sass] def rebuild(
+      source: String,
+      bodyHex: String,
+      threads: Int = 32,
+      resident: Option[Int] = None
+  ): Either[String, Probe] = {
     val name     = "sumloop".unsafe[NonEmpty[String]]
     def numbered = source.linesIterator.zipWithIndex.map((line, index) => s"${index + 1}: $line").mkString("\n")
     for {
@@ -522,7 +528,7 @@ object HardwareSample {
       replaced    <- Cubin.replaceKernel(carrierImage, name, spliced).left.map(_.raw)
       table       <- ControlWords.tables.get("sm_89").toRight("no sm_89 control-word table")
       regenerated <- RegeneratedCubin(replaced, table).left.map(_.raw)
-      regions     <- predicted(regenerated, name, threads)
+      regions     <- predicted(regenerated, name, threads, resident)
       loops = regions.filter((label, cycles, _) => label.startsWith(s"${name.raw}/") && cycles.nonEmpty)
       _ <- Either.cond(loops.size == 1, (), s"expected one loop region, found ${loops.map(_._1).mkString(",")}")
     } yield Probe(regenerated, source, bodyHex, loops.head._2, loops.head._3, "")
@@ -531,7 +537,8 @@ object HardwareSample {
   private def predicted(
       image: Vec[Byte],
       kernel: NonEmpty[String],
-      threads: Int
+      threads: Int,
+      resident: Option[Int]
   ): Either[String, Vec[(String, Option[Double], String)]] = {
     val module    = Cubin.decode(image).left.map(_.raw)
     val model     = Architecture.named("sm_89").toRight("no sm_89 architecture")
@@ -556,8 +563,9 @@ object HardwareSample {
           space = timing(index).space
         )
       }
-      stream   <- StaticProfile.stream(kernel, code._1, rows, rows.indices.toVec, resource)
-      analysis <- BlockAnalysis.of(stream, architecture)
+      stream <- StaticProfile.stream(kernel, code._1, rows, rows.indices.toVec, resource)
+      placement = resident.map(warps => PipelineSimulator.Placement.even(warps, architecture.limits.partitions.value))
+      analysis <- BlockAnalysis.of(stream, architecture, placement = placement)
     } yield analysis.regions.map { region =>
       region.status match {
         case BlockAnalysis.Status.Executed(timing) =>
