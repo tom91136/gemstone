@@ -15,13 +15,17 @@ private object native {
     )
   )
 
+  def library(api: API): Path = directory.resolve(HostPlatform.current.library(api.lib))
+
+  def executable(name: String): Path = directory.resolve(HostPlatform.current.executable(name))
+
   /** Use only the providers and optional loader layers built for these tests. */
   def providerEnvironment: Map[String, String] = Map(
     HostPlatform.current.libraryPathVariable -> directory.toString,
-    "ZE_ENABLE_ALT_DRIVERS"        -> directory.resolve(HostPlatform.current.library(API.LevelZero.lib)).toString,
-    "ZEL_LIBRARY_PATH"             -> directory.toString,
-    "ZE_ENABLE_LOADER_DEBUG_TRACE" -> "0",
-    "OCL_ICD_FILENAMES"            -> directory.resolve(HostPlatform.current.library(API.OpenCL.lib)).toString
+    "ZE_ENABLE_ALT_DRIVERS"                  -> library(API.LevelZero).toString,
+    "ZEL_LIBRARY_PATH"                       -> directory.toString,
+    "ZE_ENABLE_LOADER_DEBUG_TRACE"           -> "0",
+    "OCL_ICD_FILENAMES"                      -> library(API.OpenCL).toString
   ) ++ Seq(env.OpenclCompilerExe, env.OpenclLlvmSpirvExe, env.OpenclLlvmLinkExe)
     .flatMap(name => sys.env.get(name).map(name -> _))
 

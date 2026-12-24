@@ -9,6 +9,11 @@ enum HostPlatform derives CanEqual {
     case Windows => HostPlatform.windowsLibraries.getOrElse(name, HostPlatform.windowsLibrary(name))
   }
 
+  def executable(name: String): String = this match {
+    case Windows => s"$name.exe"
+    case _       => name
+  }
+
   def preloadVariable: Option[String] = this match {
     case Linux   => Some("LD_PRELOAD")
     case Darwin  => Some("DYLD_INSERT_LIBRARIES")

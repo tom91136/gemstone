@@ -70,7 +70,7 @@ class MemoryCoherenceSuite extends Suite {
     val ordinary    = scenario == OrdinaryHost
     val concurrent  = scenario == Concurrent
     val directory   = native.directory
-    val client      = directory.resolve(s"gemstone_memory_$api")
+    val client      = native.executable(s"gemstone_memory_$api")
     assert(Files.isExecutable(client), s"missing native memory client: $client")
     // The C++ fixture runs 32 serial RMW rounds, or 128 lanes in four groups. These independent
     // expected counts verify that every fixture operation crossed the RPC/checkpoint boundary.
@@ -81,7 +81,7 @@ class MemoryCoherenceSuite extends Suite {
       val vendors = checkpoint.directory
       val _       = Files.writeString(
         vendors.resolve("gemstone.icd"),
-        directory.resolve(HostPlatform.current.library(API.OpenCL.lib)).toString + "\n"
+        native.library(API.OpenCL).toString + "\n"
       )
       val atomicWords = mutable.ArrayBuffer.empty[(Long, Long)]
       val archive     = checkpoint.directory.resolve("rpc.msgpack")

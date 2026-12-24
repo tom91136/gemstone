@@ -25,8 +25,8 @@ class CUDACrossWorkgroupSuite extends Suite {
   for (workers <- Vec(1, 4) if provided)
     test(s"native CUDA 128-bit payload publication, compaction and atomic counts with $workers workers") {
       val directory = runtimeDirectory
-      val runtime   = directory.resolve("libcuda.so.1")
-      val client    = directory.resolve("cuda_cross_workgroup_test")
+      val runtime   = native.library(API.CUDA)
+      val client    = native.executable("cuda_cross_workgroup_test")
       assert(Files.isRegularFile(runtime), s"CUDA runtime is missing: $runtime")
       assert(Files.isExecutable(client), s"CUDA test executable is missing: $client")
       Using.resource(Server.start(
@@ -59,12 +59,12 @@ class CUDACrossWorkgroupSuite extends Suite {
     val directory = runtimeDirectory
     Using.resource(Server.start(Server.Settings(limits = TaskControl.Limits(1000000L), parallelism = 2))) { server =>
       val result = native.run(
-        Vec.nonEmpty(directory.resolve("cuda_cross_workgroup_test").toString, name),
+        Vec.nonEmpty(native.executable("cuda_cross_workgroup_test").toString, name),
         directory,
         native.serverEnvironment(
           server.endpoint,
           server.client,
-          Map(env.TestCudaLibraryFile -> directory.resolve("libcuda.so.1").toString, env.SystemPagingOn -> "1")
+          Map(env.TestCudaLibraryFile -> native.library(API.CUDA).toString, env.SystemPagingOn -> "1")
         ),
         90.seconds
       )
@@ -90,14 +90,14 @@ class CUDACrossWorkgroupSuite extends Suite {
       server =>
         val result = native.run(
           Vec.nonEmpty(
-            directory.resolve("cuda_cross_workgroup_test").toString,
+            native.executable("cuda_cross_workgroup_test").toString,
             name
           ),
           directory,
           native.serverEnvironment(
             server.endpoint,
             server.client,
-            Map(env.TestCudaLibraryFile -> directory.resolve("libcuda.so.1").toString),
+            Map(env.TestCudaLibraryFile -> native.library(API.CUDA).toString),
             Set(env.SystemPagingOn)
           ),
           30.seconds

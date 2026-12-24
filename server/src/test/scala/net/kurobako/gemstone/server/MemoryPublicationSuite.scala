@@ -21,11 +21,11 @@ class MemoryPublicationSuite extends Suite {
   }
     test(s"$api mixed memory and pointer publication unix=$unix") {
       val directory = native.directory
-      val client    = directory.resolve(s"gemstone_memory_$api")
+      val client    = native.executable(s"gemstone_memory_$api")
       assert(Files.isExecutable(client))
       files.temporary { vendors =>
         val icd = vendors.resolve("gemstone.icd")
-        val _   = Files.writeString(icd, directory.resolve("libOpenCL_gemstone.so.1").toString + "\n")
+        val _   = Files.writeString(icd, native.library(API.OpenCL).toString + "\n")
         Using.resource(Server.start(
           Server.Settings(
             limits = TaskControl.Limits(1000000000L),
@@ -62,7 +62,7 @@ class MemoryPublicationSuite extends Suite {
   for (kind <- List("shared", "host") if HostPlatform.current.providers(API.LevelZero))
     test(s"levelzero concurrent kernels add into disjoint slices of one $kind allocation") {
       val directory = native.directory
-      val client    = directory.resolve("gemstone_memory_levelzero")
+      val client    = native.executable("gemstone_memory_levelzero")
       assert(Files.isExecutable(client))
       files.temporary { vendors =>
         Using.resource(Server.start(

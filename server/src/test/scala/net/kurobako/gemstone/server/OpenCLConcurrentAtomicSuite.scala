@@ -21,7 +21,7 @@ class OpenCLConcurrentAtomicSuite extends Suite {
   )
     test(name) {
       val directory = native.directory
-      val client    = directory.resolve("gemstone_opencl_concurrent_atomics")
+      val client    = native.executable("gemstone_opencl_concurrent_atomics")
       assert(Files.isExecutable(client), s"missing native OpenCL client: $client")
       Using.resource(Server.start(Server.Settings(limits = TaskControl.Limits(100000000L), parallelism = 2))) {
         server =>
