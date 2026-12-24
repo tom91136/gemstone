@@ -252,6 +252,106 @@ class LinkageSuite extends Suite {
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(1L, 1L, 0L, 0L))
   }
 
+  test("a linked kernel saturates through the llvm.sat imports") {
+    val user = spv"""
+      OpCapability GenericPointer
+      $openCL
+      OpCapability Linkage
+      OpCapability Int16
+      OpEntryPoint Kernel %main "saturate"
+      OpDecorate %usub LinkageAttributes "llvm.usub.sat.i16" Import
+      OpDecorate %uadd LinkageAttributes "llvm.uadd.sat.i16" Import
+      OpDecorate %ssub LinkageAttributes "llvm.ssub.sat.i16" Import
+      OpDecorate %sadd LinkageAttributes "llvm.sadd.sat.i16" Import
+      OpDecorate %usub2 LinkageAttributes "llvm.usub.sat.v2i16" Import
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ushort = OpTypeInt 16 0
+      %ushort2 = OpTypeVector %ushort 2
+      %ptr = OpTypePointer CrossWorkgroup %uint
+      %main_fn = OpTypeFunction %void %ptr
+      %scalar_fn = OpTypeFunction %ushort %ushort %ushort
+      %vector_fn = OpTypeFunction %ushort2 %ushort2 %ushort2
+      %one = OpConstant %ushort 1
+      %two = OpConstant %ushort 2
+      %three = OpConstant %ushort 3
+      %five = OpConstant %ushort 5
+      %seven = OpConstant %ushort 7
+      %nine = OpConstant %ushort 9
+      %top = OpConstant %ushort 32767
+      %bottom = OpConstant %ushort 32768
+      %all = OpConstant %ushort 65535
+      %left = OpConstantComposite %ushort2 %seven %one
+      %right = OpConstantComposite %ushort2 %two %nine
+      %i0 = OpConstant %uint 0
+      %i1 = OpConstant %uint 1
+      %i2 = OpConstant %uint 2
+      %i3 = OpConstant %uint 3
+      %i4 = OpConstant %uint 4
+      %i5 = OpConstant %uint 5
+      %i6 = OpConstant %uint 6
+      %usub = OpFunction %ushort None %scalar_fn
+      %usub_a = OpFunctionParameter %ushort
+      %usub_b = OpFunctionParameter %ushort
+      OpFunctionEnd
+      %uadd = OpFunction %ushort None %scalar_fn
+      %uadd_a = OpFunctionParameter %ushort
+      %uadd_b = OpFunctionParameter %ushort
+      OpFunctionEnd
+      %ssub = OpFunction %ushort None %scalar_fn
+      %ssub_a = OpFunctionParameter %ushort
+      %ssub_b = OpFunctionParameter %ushort
+      OpFunctionEnd
+      %sadd = OpFunction %ushort None %scalar_fn
+      %sadd_a = OpFunctionParameter %ushort
+      %sadd_b = OpFunctionParameter %ushort
+      OpFunctionEnd
+      %usub2 = OpFunction %ushort2 None %vector_fn
+      %usub2_a = OpFunctionParameter %ushort2
+      %usub2_b = OpFunctionParameter %ushort2
+      OpFunctionEnd
+      %main = OpFunction %void None %main_fn
+      %out = OpFunctionParameter %ptr
+      %entry = OpLabel
+      %below = OpFunctionCall %ushort %usub %three %five
+      %above = OpFunctionCall %ushort %usub %five %three
+      %high = OpFunctionCall %ushort %uadd %all %five
+      %low_signed = OpFunctionCall %ushort %ssub %bottom %one
+      %high_signed = OpFunctionCall %ushort %sadd %top %one
+      %pair = OpFunctionCall %ushort2 %usub2 %left %right
+      %pair0 = OpCompositeExtract %ushort %pair 0
+      %pair1 = OpCompositeExtract %ushort %pair 1
+      %w0 = OpUConvert %uint %below
+      %p0 = OpPtrAccessChain %ptr %out %i0
+      OpStore %p0 %w0
+      %w1 = OpUConvert %uint %above
+      %p1 = OpPtrAccessChain %ptr %out %i1
+      OpStore %p1 %w1
+      %w2 = OpUConvert %uint %high
+      %p2 = OpPtrAccessChain %ptr %out %i2
+      OpStore %p2 %w2
+      %w3 = OpUConvert %uint %low_signed
+      %p3 = OpPtrAccessChain %ptr %out %i3
+      OpStore %p3 %w3
+      %w4 = OpUConvert %uint %high_signed
+      %p4 = OpPtrAccessChain %ptr %out %i4
+      OpStore %p4 %w4
+      %w5 = OpUConvert %uint %pair0
+      %p5 = OpPtrAccessChain %ptr %out %i5
+      OpStore %p5 %w5
+      %w6 = OpUConvert %uint %pair1
+      %p6 = OpPtrAccessChain %ptr %out %i6
+      OpStore %p6 %w6
+      OpReturn
+      OpFunctionEnd
+    """
+    val linked = link(user, provider).value
+    val memory = RegionMemory()
+    val out    = memory.allocate(28L)
+    assertEquals(run(linked, "saturate", memory, Vec(buffer(out))), Right(()))
+    assertEquals(words(memory, out, offset = 0, count = 7), Vec(0L, 2L, 65535L, 32768L, 32767L, 5L, 0L))
+  }
+
   test("a linked kernel runs past the sub_group_barrier import") {
     val user = spv"""
       OpCapability GenericPointer

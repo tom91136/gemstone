@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.spirv
 
+import ExtendedInstruction.OpenClStd as OpenCL
 import Op.*
 import VMCollectives.Kind as CollectiveKind
 import VMCollectives.Payload as CollectivePayload
@@ -14,8 +15,8 @@ import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.vm.*
 
-/** OpenCL C builtins that compilers leave as calls to mangled, bodiless functions. They resolve when the call site
-  * lowers.
+/** OpenCL C builtins and LLVM intrinsics that compilers leave as calls to bodiless functions. They resolve when the
+  * call site lowers.
   */
 private object OpenCLBuiltins {
   def broadcastScope(name: String): Option[Int] =
@@ -66,6 +67,8 @@ private object OpenCLBuiltins {
 
   private val ConvertDoubleName = """_Z[0-9]+convert_double(?:([ijlmf])|[0-9]+Dv[0-9]+_([ijlmf]))""".r
 
+  private val SaturatingName = """llvm\.([su])(add|sub)\.sat\.(?:v[0-9]+)?i[0-9]+""".r
+
   private enum ConvertSource derives CanEqual {
     case Signed32
     case Unsigned32
@@ -94,6 +97,7 @@ private object OpenCLBuiltins {
     case GetFence
     case IsNaN
     case IsFpClass
+    case Saturating(opcode: Int)
     case ChannelOrder
     case Atomic(operation: AtomicOperation, signed: Boolean)
     case ConvertDouble(source: ConvertSource)
@@ -116,8 +120,15 @@ private object OpenCLBuiltins {
         case "_Z9get_fencePU3AS4Kv"                                          => Some(Builtin.GetFence)
         case "_Z5isnanf"                                                     => Some(Builtin.IsNaN)
         case "llvm.is.fpclass.f32"                                           => Some(Builtin.IsFpClass)
-        case order if order.startsWith("_Z23get_image_channel_order")        => Some(Builtin.ChannelOrder)
-        case ConvertDoubleName(single, vector)                               =>
+        case SaturatingName(sign, operation)                                 =>
+          Some(Builtin.Saturating((sign, operation) match {
+            case ("s", "add") => OpenCL.SAddSat
+            case ("u", "add") => OpenCL.UAddSat
+            case ("s", _)     => OpenCL.SSubSat
+            case _            => OpenCL.USubSat
+          }))
+        case order if order.startsWith("_Z23get_image_channel_order") => Some(Builtin.ChannelOrder)
+        case ConvertDoubleName(single, vector)                        =>
           Some(Builtin.ConvertDouble(Option(single).orElse(Option(vector)).getOrElse("f") match {
             case "i" => ConvertSource.Signed32
             case "j" => ConvertSource.Unsigned32
@@ -411,6 +422,15 @@ private object OpenCLBuiltins {
             case _                   =>
               Left(Fault.InvalidRequest("llvm.is.fpclass.f32 requires a float scalar and a boolean scalar result"))
           }
+        }
+      case Builtin.Saturating(opcode) =>
+        def shape(value: Int) = program.integerShape(program.valueType(value))
+        program.integerShape(resultType) match {
+          case Some((width, lanes)) if arguments.size == 2 && arguments.forall(shape(_).contains((width, lanes))) =>
+            OpenCLSemantics.integerBinary(Execute, OpBuilder(site, name), opcode, width, width)(
+              OperandIds(resultType, dest, arguments)
+            )(Fail(Fault.Backend(s"$name has no semantics")))
+          case _ => Fail(Fault.InvalidRequest(s"$name requires integer operands matching its result"))
         }
       case Builtin.ChannelOrder => Dynamic { (execution, _) =>
           ImageOps.channelQuery(execution, ids.resultType, ids.dest, arguments.head, "order")(channels =>
