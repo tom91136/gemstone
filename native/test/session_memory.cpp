@@ -47,7 +47,6 @@ using session_memory::Usage;
 
 constexpr uint64_t Held = uint64_t{64} << 20;
 constexpr const char *RuntimeDirectory = "XDG_RUNTIME_DIR";
-constexpr const char *HeldDevice = "GEMSTONE_TEST_HELD_DEVICE";
 
 gemstone_test::RpcFixture fixture;
 gemstone_test::RpcEnvironment rpc(fixture);
@@ -180,8 +179,6 @@ template <class Field> std::vector<char> altered(std::vector<char> bytes, size_t
 
 std::string executable() { return gemstone::platform::executablePath(); }
 
-int heldDevice() { return static_cast<int>(gemstone::environment::unsignedValue(HeldDevice, 1)) - 1; }
-
 uint64_t cudaUsed() {
   size_t free = 0;
   size_t total = 0;
@@ -266,12 +263,10 @@ Listing sysmanProcesses(uint32_t index) {
   return result;
 }
 
-} // namespace
-
-TEST_CASE("hold CUDA memory", "[.hold-cuda]") {
+void holdCuda(int ordinal) {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUdevice device = 0;
-  REQUIRE(cuDeviceGet(&device, heldDevice()) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGet(&device, ordinal) == CUDA_SUCCESS);
   CUcontext context = nullptr;
   REQUIRE(cuDevicePrimaryCtxRetain(&context, device) == CUDA_SUCCESS);
   REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
@@ -280,8 +275,13 @@ TEST_CASE("hold CUDA memory", "[.hold-cuda]") {
   gemstone_test::holdUntilReleased(cudaUsed());
 }
 
+} // namespace
+
+TEST_CASE("hold CUDA memory", "[.hold-cuda]") { holdCuda(0); }
+TEST_CASE("hold CUDA memory on the second device", "[.hold-cuda]") { holdCuda(1); }
+
 TEST_CASE("hold HIP memory", "[.hold-hip]") {
-  REQUIRE(hipSetDevice(heldDevice()) == hipSuccess);
+  REQUIRE(hipSetDevice(0) == hipSuccess);
   void *memory = nullptr;
   REQUIRE(hipMalloc(&memory, Held) == hipSuccess);
   gemstone_test::holdUntilReleased(hipUsed());
@@ -463,8 +463,7 @@ TEST_CASE("NVML and Level Zero Sysman report what other processes allocate with 
     CHECK(nvmlDeviceGetGraphicsRunningProcesses_v3(nvmlDevice(0), &graphics, nullptr) == NVML_SUCCESS);
     CHECK(graphics == 0);
 
-    const gemstone_test::Environment onSecond(HeldDevice, "2");
-    const gemstone_test::Holder second(executable(), "hold CUDA memory");
+    const gemstone_test::Holder second(executable(), "hold CUDA memory on the second device");
     CHECK(nvmlUsed(0) == first.held());
     CHECK(nvmlUsed(1) == second.held());
     CHECK(nvmlProcesses(1) == Listing{{second.pid(), second.held()}});
