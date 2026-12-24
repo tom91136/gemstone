@@ -218,6 +218,7 @@ private object RegisterUses {
         Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 | Instruction.CompareSwap |
         Instruction.AtomicExtended | Instruction.LocalCounter | Instruction.ExchangePair | Instruction.GlobalWaveSync |
         Instruction.LoadTranspose | Instruction.LoadPair | Instruction.StorePair | Instruction.FormatLoad |
+        Instruction.LoadBlock | Instruction.StoreBlock |
         Instruction.FormatStore | Instruction.LoadLocal | Instruction.StoreLocal | Instruction.SBufferLoad |
         Instruction.Image | Instruction.WithStatus | Instruction.DSPermute | Instruction.DSBPermute |
         Instruction.DSSwizzle | Instruction.SStore | Instruction.SAtomic | Instruction.SCompareSwap
@@ -510,6 +511,13 @@ private object RegisterUses {
       case i: Instruction.LoadTranspose  =>
         val where = address(i.address)
         access(where, where, vector(i.dest, i.layout.dwords))
+      case i: Instruction.LoadBlock =>
+        val where  = spans(i.loads.map(load => address(load.address))*) ++ m0Read
+        val loaded = spans(i.loads.map(load => vector(load.dest))*)
+        access(where, where ++ loaded, loaded)
+      case i: Instruction.StoreBlock =>
+        val where = spans(i.stores.map(store => address(store.address))*) ++ m0Read
+        access(where, where ++ spans(i.stores.map(store => vector(store.src))*), Unused)
       case i: Instruction.LoadPair =>
         val where = vector(i.address)
         access(where, where, vector(i.dest, 2 * words(i.bytes), i.bank))

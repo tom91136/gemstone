@@ -483,10 +483,6 @@ class ModelSuite extends Suite {
       ("gfx906", "s_scratch_load_dword", "SMEM"),
       ("gfx906", "s_scratch_store_dwordx4", "SMEM"),
       ("gfx1010", "s_scratch_load_dwordx2", "SMEM"),
-      ("gfx1201", "global_load_block", "VGLOBAL"),
-      ("gfx1201", "global_store_block", "VGLOBAL"),
-      ("gfx1201", "scratch_load_block", "VSCRATCH"),
-      ("gfx1201", "scratch_store_block", "VSCRATCH"),
       ("gfx1201", "global_atomic_ordered_add_b64", "VGLOBAL")
     )
     // aco_opcodes.py (Mesa 26.2) lists both, ACO selects neither and LLVM 23 defines neither

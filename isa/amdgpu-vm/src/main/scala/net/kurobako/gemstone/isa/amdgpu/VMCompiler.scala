@@ -1870,6 +1870,14 @@ private object VMCompiler {
     case other                                                   => other
   }
 
+  private inline val BlockDwords = 32
+
+  private def displaced(address: MemoryAddress, by: Int): MemoryAddress = address match {
+    case global: MemoryAddress.Global   => global.copy(offset = global.offset + by)
+    case scratch: MemoryAddress.Scratch => scratch.copy(offset = scratch.offset + by)
+    case other                          => other
+  }
+
   private def decodeSMEM(machine: InstructionDecoder.Decoded, target: Target): Either[NonEmpty[String], Instruction] = {
     val opcode    = machine.definition
     val immediate = !machine.contains(EncodingField.IMM) || machine.isSet(EncodingField.IMM)
@@ -4888,7 +4896,39 @@ private object VMCompiler {
         case GlobalLoadLdsSbyte | ScratchLoadLdsSbyte   => Right(Instruction.LoadLocal(at(1), 1, true, memoryOffset))
         case GlobalLoadLdsUshort | ScratchLoadLdsUshort => Right(Instruction.LoadLocal(at(1), 2, false, memoryOffset))
         case GlobalLoadLdsSshort | ScratchLoadLdsSshort => Right(Instruction.LoadLocal(at(1), 2, true, memoryOffset))
-        case GlobalLoadTrB128 | GlobalLoadTr16B128      =>
+        case GlobalLoadBlock | ScratchLoadBlock | GlobalStoreBlock | ScratchStoreBlock if scaled =>
+          Left[NonEmpty[String], Instruction](
+            s"${machine.definition} with SCALE_OFFSET is not implemented: no public source gives the size it scales by"
+          )
+        case GlobalLoadBlock | ScratchLoadBlock =>
+          Right(Instruction.LoadBlock(Vec.from(
+            (0 until BlockDwords).flatMap(index =>
+              (destination + index).refine[VectorRegisterIndex].toOption
+            ).zipWithIndex
+              .map((register, index) =>
+                Instruction.Load(
+                  register,
+                  displaced(at(4), 4 * index),
+                  4,
+                  false,
+                  LoadPlacement.Full,
+                  bank,
+                  if (ordered) MemoryOrder.strong(scope) else MemoryOrder.None
+                )
+              )
+          )))
+        case GlobalStoreBlock | ScratchStoreBlock =>
+          Right(Instruction.StoreBlock(Vec.tabulate(BlockDwords)(index =>
+            Instruction.Store(
+              (dataRegister + index).refine[VectorRegisterIndex].getOrElse(0: VectorRegisterIndex),
+              displaced(at(4), 4 * index),
+              4,
+              false,
+              bank,
+              storeOrder
+            )
+          )))
+        case GlobalLoadTrB128 | GlobalLoadTr16B128 =>
           transposing(TransposeLayout.Blocks16)
         case GlobalLoadTrB64 | GlobalLoadTr8B64 => transposing(TransposeLayout.InterleavedBytes)
         case GlobalLoadTr4B64                   => transposing(TransposeLayout.InterleavedNibbles)

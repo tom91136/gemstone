@@ -369,8 +369,6 @@ object AMDGPUModel extends Model {
 
   private val NumberedPrefixes = Vec("s", "v", "ttmp")
 
-  private val VgprBlocks = Set("global_load_block", "global_store_block", "scratch_load_block", "scratch_store_block")
-
   /** Why the VM leaves out a mnemonic the hardware executes, where nothing in a compute dispatch gives it a meaning or
     * no toolchain writes it: the graphics pipeline's fixed-function state, and opcodes only an opcode table lists.
     */
@@ -419,11 +417,6 @@ object AMDGPUModel extends Model {
       Some(
         "It reaches the wave's scratch through the scalar scratch aperture, which LLVM defines but never selects. No " +
           "public source gives the address it forms within the wave's scratch, which the VM keeps per lane."
-      )
-    case block if VgprBlocks(block) =>
-      Some(
-        "It moves 32 consecutive VGPRs as a block and reads M0; LLVM saves and restores callee-saved VGPRs with the " +
-          "scratch forms. No public source gives the block's layout in memory or what M0 selects."
       )
     case "global_atomic_ordered_add_b64" =>
       Some(

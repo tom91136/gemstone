@@ -118,6 +118,8 @@ private object VMRegisterBounds {
         address(i.address) && span(i.dest, VMResourceDecoder.registers(i.components, i.packing))
       case i: Instruction.FormatStore =>
         address(i.address) && span(i.src, VMResourceDecoder.registers(i.components, i.packing))
+      case i: Instruction.LoadBlock   => i.loads.forall(validate(_, waveSize).isRight)
+      case i: Instruction.StoreBlock  => i.stores.forall(validate(_, waveSize).isRight)
       case i: Instruction.LoadLocal   => address(i.address)
       case i: Instruction.StoreLocal  => address(i.address)
       case i: Instruction.SBufferLoad => scalarSpan(i.dest, i.count) && scalarSpan(i.resource, 4)

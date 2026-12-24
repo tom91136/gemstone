@@ -1968,10 +1968,22 @@ private object VMInterpreter {
           writeLDS(lds, secondAddress, vectorBytes(file, srcB, lane, bytes.widen))
           null
         }
+      case Instruction.LoadBlock(loads) =>
+        block(loads.size)(index => foreachActiveUntilFault(loadLane(loads(index), vector, _)))
+      case Instruction.StoreBlock(stores) =>
+        block(stores.size)(index => foreachActiveUntilFault(storeLane(stores(index), vector, _)))
       case Instruction.CacheWritebackInvalidate(order) =>
         ordered(acquire = true, release = true, MemoryOrder.scope(order))
         ScalarControl.writebackInvalidate(this)
       case other => Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
+    }
+
+    /** The accesses of a block whose M0 bit is set, in order. */
+    private def block(accesses: Int)(transfer: Int => Either[Fault, Int]): Either[Fault, Int] = {
+      val selected = scalar(m0)
+      (0 until accesses).foldLeft[Either[Fault, Int]](NextStep)((done, index) =>
+        if ((selected & (1L << index)) == 0L) done else done.flatMap(_ => transfer(index))
+      )
     }
 
     /** Buffer formats, buffer loads into LDS, scalar buffer loads, images and TFE status. */
@@ -2682,22 +2694,23 @@ private object VMInterpreter {
           _: Instruction.SReadWaveId | _: Instruction.SReadClock | _: Instruction.Halt | Instruction.Hostcall |
           _: Instruction.CacheInvalidate) =>
         stepState(state)
-      case Instruction.SSetPc(src)                     => ScalarControl.setPc(this)(src)
-      case Instruction.AddPc(src, size)                => ScalarControl.addPc(Execute, this)(src, size)
-      case Instruction.SSwapPc(dest, src)              => ScalarControl.swapPc(Execute, this)(dest, src)
-      case load: Instruction.Load                      => stepMemory(load)
-      case store: Instruction.Store                    => stepMemory(store)
-      case atomic: Instruction.Atomic                  => updatedAtomically(atomic)
-      case update: Instruction.LocalSource2            => updatedFromSource2(update)
-      case exchange: Instruction.CompareSwap           => AtomicStaged.compareSwap(Execute, exchange)(this)
-      case extended: Instruction.AtomicExtended        => AtomicStaged.extendedAtomic(Execute, extended)(this)
-      case counter: Instruction.LocalCounter           => counted(counter)
-      case moved: Instruction.SMoveRelative            => movedRelative(moved)
-      case sync: Instruction.GlobalWaveSync            => ScalarControl.globalWaveSync(this)(sync)
-      case pair: Instruction.LoadPair                  => stepMemory(pair)
-      case pair: Instruction.StorePair                 => stepMemory(pair)
-      case transposed: Instruction.LoadTranspose       => transposedLoad(transposed)
-      case order: Instruction.CacheWritebackInvalidate => stepMemory(order)
+      case Instruction.SSetPc(src)               => ScalarControl.setPc(this)(src)
+      case Instruction.AddPc(src, size)          => ScalarControl.addPc(Execute, this)(src, size)
+      case Instruction.SSwapPc(dest, src)        => ScalarControl.swapPc(Execute, this)(dest, src)
+      case load: Instruction.Load                => stepMemory(load)
+      case store: Instruction.Store              => stepMemory(store)
+      case atomic: Instruction.Atomic            => updatedAtomically(atomic)
+      case update: Instruction.LocalSource2      => updatedFromSource2(update)
+      case exchange: Instruction.CompareSwap     => AtomicStaged.compareSwap(Execute, exchange)(this)
+      case extended: Instruction.AtomicExtended  => AtomicStaged.extendedAtomic(Execute, extended)(this)
+      case counter: Instruction.LocalCounter     => counted(counter)
+      case moved: Instruction.SMoveRelative      => movedRelative(moved)
+      case sync: Instruction.GlobalWaveSync      => ScalarControl.globalWaveSync(this)(sync)
+      case pair: Instruction.LoadPair            => stepMemory(pair)
+      case pair: Instruction.StorePair           => stepMemory(pair)
+      case transposed: Instruction.LoadTranspose => transposedLoad(transposed)
+      case access @ (_: Instruction.LoadBlock | _: Instruction.StoreBlock) => stepMemory(access)
+      case order: Instruction.CacheWritebackInvalidate                     => stepMemory(order)
       case resource @ (_: Instruction.FormatLoad | _: Instruction.FormatStore | _: Instruction.LoadLocal |
           _: Instruction.StoreLocal | _: Instruction.SBufferLoad | _: Instruction.Image | _: Instruction.WithStatus) =>
         stepResource(resource)

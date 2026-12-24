@@ -39,7 +39,8 @@ private object laneRuns extends munit.Assertions {
       computePgmRsrc1: Int = CodeObjectKernel.DefaultComputePgmRsrc1,
       first: VectorRegisterIndex = 2,
       offset: VectorRegisterIndex = 1,
-      base: ScalarRegisterIndex = 6
+      base: ScalarRegisterIndex = 6,
+      privateSegmentSize: Int >= 0 = 0
   )(using munit.Location): Vec[Vec[Long]] = {
     val count      = inputs.size
     val memory     = RegionMemory()
@@ -76,6 +77,7 @@ private object laneRuns extends munit.Assertions {
     val source = codeKernel(
       target = target,
       groupSegmentSize = groupSegmentSize,
+      privateSegmentSize = privateSegmentSize,
       computePgmRsrc1 = computePgmRsrc1,
       kernelCodeProperties = if (waves) KernelCodeProperty.ENABLE_WAVEFRONT_SIZE32 else 0
     )

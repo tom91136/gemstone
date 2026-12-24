@@ -483,7 +483,6 @@ AMDGPU	.*	(cluster_load_b64|flat_load_monitor_b128|flat_load_monitor_b32|flat_lo
 AMDGPU	.*	(ds_atomic_async_barrier_arrive_b64|ds_atomic_barrier_arrive_rtn_b64|ds_load_tr6_b96)	.*	NotImplemented	DS execution is not implemented
 AMDGPU	.*	global_atomic_ordered_add_b64	.*	NotImplemented	it increments the value of an (ID, value) pair in memory where the ID matches the shader's, and LLVM selects it for llvm.amdgcn.global.atomic.ordered.add.b64
 AMDGPU	.*	(global_load_async_to_lds_b64|global_load_async_to_lds_b8|global_load_monitor_b128|global_load_monitor_b32|global_load_monitor_b64)	.*	NotImplemented	VMEM execution is not implemented
-AMDGPU	.*	(global_load_block|global_store_block|scratch_load_block|scratch_store_block)	.*	NotImplemented	it moves 32 consecutive VGPRs as a block and reads M0
 AMDGPU	.*	(global_load_tr6_b96|global_prefetch_b8|global_store_async_from_lds_b128|global_store_async_from_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	.*	(global_store_async_from_lds_b64|global_store_async_from_lds_b8|tensor_save|tensor_stop)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	s_get_barrier_state	.*	NotImplemented	it is not implemented: no public document lays out the barrier state it returns
@@ -505,6 +504,7 @@ AMDGPU	(gfx1250|gfx1251)	(v_permlane_bcast_b32|v_permlane_down_b32|v_permlane_id
 AMDGPU	(gfx1250|gfx1251)	(v_perm_pk16_b4_u4|v_perm_pk16_b6_u4|v_perm_pk16_b8_u4)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 pseudocode, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_pk_add_bf16|v_pk_fma_bf16|v_pk_max_num_bf16|v_pk_min_num_bf16|v_pk_mul_bf16)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 expressions, LLVM 23.1 VOP3PInstructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(ds_load_tr16_b128|ds_load_tr4_b64|ds_load_tr8_b64|global_load_tr16_b128|global_load_tr4_b64|global_load_tr8_b64)	.*	Unverified	AMD ROCm blog on MI450 LDS transposed loads, CK load_tile_transpose.hpp, AMD CDNA5 ISA Reference Guide 10.9 and 11.2.4; no gfx1250 hardware
+AMDGPU	.*	(global_load_block|global_store_block|scratch_load_block|scratch_store_block)	.*	Unverified	AMD CDNA5 ISA Reference Guide 10.6, LLVM 23.1 SIFrameLowering.cpp; no hardware evidence
 AMDGPU	(gfx1250|gfx1251)	(v_div_fixup_f64|v_div_fmas_f64)	CDNA5\ VOP3_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	v_div_scale_f64	CDNA5\ VOP3_SDST_ENC_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	(v_fma_mix_f32_bf16|v_fma_mixhi_bf16|v_fma_mixlo_bf16)	(CDNA5\ VOP3P_VOP_DPP16|CDNA5\ VOP3P_VOP_DPP8)	NotImplemented	DPP execution is not implemented

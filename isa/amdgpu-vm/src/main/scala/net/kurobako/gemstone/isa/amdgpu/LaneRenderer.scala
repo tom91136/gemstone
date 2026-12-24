@@ -1327,6 +1327,9 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
         lane(bank(registers, dest.offsetBy(1)), Render.shiftRightLogical(value, Literal(32L)))
       )
 
+  private def selected(bit: Int): Term =
+    Render.notEqual(Render.and(Render.shiftRightLogical(naming.m0, Literal(bit.toLong)), Literal(1L)), Literal(0L))
+
   private def based(base: Term, vector: Term, offset: Int, index: OffsetIndex): Term =
     if (index == OffsetIndex.Bytes) Render.offsetAddress(base, vector, Literal(offset.toLong))
     else
@@ -1523,6 +1526,23 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
             ))
           else Term.Steps(Term.Step("_", store(Space.Local, target, load(space, from, bytes), bytes)))
       }
+    case Instruction.LoadBlock(loads) =>
+      val steps = loads.zipWithIndex.flatMap { (access, index) =>
+        located(access.address).map { (space, at) =>
+          val kept  = naming.vector(access.dest)
+          val value = Render.truncate(Render.loaded(load(space, at, 4), 32, false), 32)
+          lane(kept, Select(selected(index), value, kept))
+        }
+      }
+      Option.when(steps.size == loads.size)(Term.Steps(steps))
+    case Instruction.StoreBlock(stores) =>
+      val steps = stores.zipWithIndex.flatMap { (access, index) =>
+        located(access.address).map { (space, at) =>
+          val value = Render.truncate(naming.vector(access.src), 32)
+          Term.Step("_", Term.When(selected(index), Vec(Term.Step("", store(space, at, value, 4)))))
+        }
+      }
+      Option.when(steps.size == stores.size)(Term.Steps(steps))
     case Instruction.LoadTranspose(dest, address, layout, _) =>
       val dwords = layout.dwords
       val values = Vec.tabulate(layout.elements)(element => transposed(address, layout, element))

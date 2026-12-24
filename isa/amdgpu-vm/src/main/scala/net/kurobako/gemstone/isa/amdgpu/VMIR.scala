@@ -1575,6 +1575,10 @@ private object VMIR {
     /** A transposing load: each lane reads `layout`'s bytes from its address, and each active lane takes the elements
       * `layout` routes to it from the lanes of its group.
       */
+    /** A block transfer: the access at position `n` runs where bit `n` of M0 is set. */
+    case LoadBlock(loads: Vec[Load])
+    case StoreBlock(stores: Vec[Store])
+
     case LoadTranspose(
         dest: VectorRegisterIndex,
         address: MemoryAddress,
