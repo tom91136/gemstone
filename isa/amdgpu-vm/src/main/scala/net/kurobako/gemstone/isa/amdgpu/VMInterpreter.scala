@@ -4624,7 +4624,9 @@ private object VMInterpreter {
         foreachActive { lane =>
           val from = origin(lane.toLong)
           registers(lane) =
-            if (from >= 0L && from < WaveRun.this.lanes.toLong) kernel(sources(from.toInt)) else 0L
+            if (from >= 0L && from < WaveRun.this.lanes.toLong && ((active.bits >>> from) & 1L) != 0L)
+              kernel(sources(from.toInt))
+            else 0L
         }
         NextStep
       }

@@ -1299,10 +1299,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
     lane(
       bank(registers, dest),
       Select(
-        Render.and(
-          Render.lessOrEqual(Literal(0L), Variable("from"), signed = true),
-          Render.lessThan(Variable("from"), lanes, signed = true)
-        ),
+        readable(Variable("from"), fetchInactive = false),
         kernel(read(naming.vector(src), Variable("from"))),
         Literal(0L)
       )
