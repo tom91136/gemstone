@@ -581,6 +581,7 @@ TEST_CASE("Intel USM queries preserve allocation kind and interior identity", "[
   REQUIRE((foreign && error == CL_SUCCESS));
   for (cl_unified_shared_memory_type_intel const kind : {CL_MEM_TYPE_HOST_INTEL, CL_MEM_TYPE_DEVICE_INTEL, CL_MEM_TYPE_SHARED_INTEL}) {
     CAPTURE(kind);
+    error = CL_OUT_OF_HOST_MEMORY;
     auto *base = allocateUnified(context, device, kind, 64, &error);
     REQUIRE((base && error == CL_SUCCESS));
     for (size_t const offset : {size_t{0}, size_t{13}, size_t{63}}) {

@@ -4717,7 +4717,7 @@ void *allocateUSM(cl_context contextValue, cl_device_id deviceValue, cl_unified_
     allocation->usmType = type;
     allocation->device = deviceValue;
   }
-  return !allocation ? nullptr : allocation->data();
+  return !allocation ? nullptr : succeed(error, allocation->data());
 }
 } // namespace
 extern "C" {
