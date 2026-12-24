@@ -131,6 +131,215 @@ class WorkerPoolSuite extends Suite {
     }
   }
 
+  private def launching(pool: WorkerPool, count: Long >= 0)(
+      task: Long >= 0 => Either[Fault, Unit]
+  ): java.util.concurrent.FutureTask[Either[Fault, Unit]] = {
+    val launch = java.util.concurrent.FutureTask[Either[Fault, Unit]](() => pool.parallelFor(count)(task))
+    val caller = Thread(launch)
+    caller.setDaemon(true)
+    caller.start()
+    val deadline = platform.monotonicNanos + TimeUnit.SECONDS.toNanos(5L)
+    while (caller.getState != Thread.State.WAITING && !launch.isDone && platform.monotonicNanos < deadline)
+      Thread.`yield`()
+    launch
+  }
+
+  test("a worker keeps claiming from one launch while no new work waits") {
+    val release = CountDownLatch(1)
+    val order   = java.util.concurrent.ConcurrentLinkedQueue[Int]()
+    Using.resource(WorkerPool(1)) { pool =>
+      val launches = Vector.tabulate(2)(launch =>
+        launching(pool, 512L) { index =>
+          if (launch == 0 && index == 0L) assertEquals(release.await(5L, TimeUnit.SECONDS), true)
+          val _ = order.add(launch)
+          Right(())
+        }
+      )
+      release.countDown()
+      launches.foreach(launch => assertEquals(launch.get(20L, TimeUnit.SECONDS), Right(())))
+    }
+    val seen     = order.asScala.toVector
+    val switches = seen.zip(seen.drop(1)).count(_ != _)
+    assertEquals(seen.size, 1024)
+    assert(switches < 256, s"the worker changed launch $switches times over ${seen.size} groups")
+  }
+
+  test("work submitted while a launch runs starts at the next group boundary") {
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val visited = AtomicInteger()
+    Using.resource(WorkerPool(1)) { pool =>
+      val large = launching(pool, 4096L) { index =>
+        if (index == 0L) { entered.countDown(); assertEquals(release.await(5L, TimeUnit.SECONDS), true) }
+        val _ = visited.incrementAndGet()
+        Right(())
+      }
+      assertEquals(entered.await(5L, TimeUnit.SECONDS), true)
+      val short = java.util.concurrent.FutureTask[Int](() => visited.get())
+      pool.execute(short)
+      release.countDown()
+      val preceding = short.get(5L, TimeUnit.SECONDS)
+      assert(preceding <= 2, s"new work waited for $preceding groups")
+      assertEquals(large.get(20L, TimeUnit.SECONDS), Right(()))
+    }
+  }
+
+  test("work that arrives sends every worker back to the queue at its next group boundary") {
+    val step    = java.util.concurrent.Semaphore(0, true)
+    val entered = java.util.concurrent.Semaphore(0)
+    val stopped = java.util.concurrent.atomic.AtomicBoolean()
+    val pool    = new WorkerPool(4, minGroups = 1, minWorkItems = 1) {
+      override protected def slice: Long = TimeUnit.HOURS.toNanos(1L)
+    }
+    Using.resource(pool) { pool =>
+      val long = launching(pool, 1000000L) { _ =>
+        entered.release()
+        step.acquire()
+        if (stopped.get()) Left(Fault.Backend("stopped")) else Right(())
+      }
+      try {
+        assertEquals(entered.tryAcquire(4, 5L, TimeUnit.SECONDS), true)
+        val both  = CountDownLatch(2)
+        val short = launching(pool, 2L) { _ =>
+          entered.release()
+          both.countDown()
+          if (both.await(5L, TimeUnit.SECONDS)) Right(()) else Left(Fault.Backend("no second worker"))
+        }
+        (1 to 4).foreach { _ =>
+          step.release()
+          assertEquals(entered.tryAcquire(5L, TimeUnit.SECONDS), true)
+        }
+        assertEquals(short.get(10L, TimeUnit.SECONDS), Right(()): Either[Fault, Unit])
+      } finally {
+        stopped.set(true)
+        step.release(1000000)
+      }
+      assertEquals(long.get(20L, TimeUnit.SECONDS), Left(Fault.Backend("stopped")): Either[Fault, Unit])
+    }
+  }
+
+  test("a launch from inside a group gets further workers while another launch holds them") {
+    val occupied = CountDownLatch(4)
+    val finished = java.util.concurrent.atomic.AtomicBoolean()
+    Using.resource(WorkerPool(4, minGroups = 1, minWorkItems = 1)) { pool =>
+      val long = launching(pool, 1000000L) { _ =>
+        occupied.countDown()
+        if (!finished.get()) Thread.sleep(1L)
+        Right(())
+      }
+      assertEquals(occupied.await(5L, TimeUnit.SECONDS), true)
+      val together = CountDownLatch(3)
+      val nested   = java.util.concurrent.FutureTask[Either[Fault, Unit]](() =>
+        pool.parallelFor(3L) { _ =>
+          together.countDown()
+          assertEquals(together.await(5L, TimeUnit.SECONDS), true)
+          Right(())
+        }
+      )
+      pool.execute(nested)
+      try assertEquals(nested.get(10L, TimeUnit.SECONDS), Right(()))
+      finally finished.set(true)
+      assertEquals(long.get(20L, TimeUnit.SECONDS), Right(()))
+    }
+  }
+
+  test("launches that share one worker all advance before any of them ends") {
+    val counts = AtomicIntegerArray(3)
+    val others = java.util.concurrent.atomic.AtomicInteger(Int.MaxValue)
+    Using.resource(WorkerPool(1)) { pool =>
+      val launches = Vector.tabulate(3)(launch =>
+        launching(pool, 2000L) { index =>
+          val until = platform.monotonicNanos + 20000L
+          while (platform.monotonicNanos < until) {}
+          val _ = counts.incrementAndGet(launch)
+          if (index == 1999L) {
+            val _ = others.accumulateAndGet((0 until 3).map(counts.get).min, math.min)
+          }
+          Right(())
+        }
+      )
+      launches.foreach(launch => assertEquals(launch.get(30L, TimeUnit.SECONDS), Right(())))
+    }
+    assert(others.get() > 1000, s"a launch had run ${others.get()} groups when another ended")
+  }
+
+  test("groups that wait on a lower index finish while launches outnumber the workers") {
+    for (workers <- Seq(2, 3, 8))
+      Using.resource(WorkerPool(workers.unsafe[Int > 0], minGroups = 1, minWorkItems = 1)) { pool =>
+        val launches = Vector.fill(2 * workers + 1) {
+          val done = AtomicIntegerArray(400)
+          launching(pool, 400L) { index =>
+            val deadline = platform.monotonicNanos + TimeUnit.SECONDS.toNanos(10L)
+            while (index > 0L && done.get(index.toInt - 1) == 0 && platform.monotonicNanos < deadline) Thread.`yield`()
+            assert(index == 0L || done.get(index.toInt - 1) == 1, s"group $index waited on a group nobody ran")
+            done.set(index.toInt, 1)
+            Right(())
+          }
+        }
+        launches.foreach(launch => assertEquals(launch.get(30L, TimeUnit.SECONDS), Right(())))
+      }
+  }
+
+  test("every group of competing launches runs exactly once") {
+    Using.resource(WorkerPool(3, minGroups = 1, minWorkItems = 1)) { pool =>
+      val visits   = Vector.tabulate(12)(launch => AtomicIntegerArray(1 + launch * launch * 37))
+      val launches = visits.map { visited =>
+        java.util.concurrent.FutureTask[Either[Fault, Unit]](() =>
+          pool.parallelFor(visited.length().toLong.unsafe[Long >= 0]) { index =>
+            val _ = visited.incrementAndGet(index.toInt)
+            Right(())
+          }
+        )
+      }
+      launches.foreach(pool.execute(_))
+      launches.foreach(launch => assertEquals(launch.get(20L, TimeUnit.SECONDS), Right(())))
+      visits.foreach(visited =>
+        assertEquals((0 until visited.length()).filter(visited.get(_) != 1), Seq.empty[Int])
+      )
+    }
+  }
+
+  test("a failed group stops its launch and leaves a competing launch whole") {
+    val failed = java.util.concurrent.atomic.AtomicBoolean()
+    val late   = AtomicInteger()
+    val other  = AtomicInteger()
+    Using.resource(WorkerPool(4, minGroups = 1, minWorkItems = 1)) { pool =>
+      val visited = AtomicIntegerArray(20000)
+      val failing = launching(pool, 20000L) { index =>
+        if (failed.get()) { val _ = late.incrementAndGet() }
+        val _ = visited.incrementAndGet(index.toInt)
+        if (index == 100L) { failed.set(true); Left(Fault.Cancelled) }
+        else { Thread.sleep(1L); Right(()) }
+      }
+      val whole = launching(pool, 200L) { _ =>
+        val _ = other.incrementAndGet()
+        Right(())
+      }
+      assertEquals(failing.get(20L, TimeUnit.SECONDS), Left(Fault.Cancelled))
+      assertEquals(whole.get(20L, TimeUnit.SECONDS), Right(()))
+      assertEquals((0 until 20000).filter(visited.get(_) > 1), Seq.empty[Int])
+      assert(late.get() < 100, s"${late.get()} groups started after the failure")
+      assertEquals(other.get(), 200)
+    }
+  }
+
+  test("closing the pool stops a running launch without repeating a group") {
+    val running = CountDownLatch(2)
+    val visited = AtomicIntegerArray(100000)
+    val pool    = WorkerPool(2, minGroups = 1, minWorkItems = 1)
+    val launch  = launching(pool, 100000L) { index =>
+      val _ = visited.incrementAndGet(index.toInt)
+      running.countDown()
+      try Thread.sleep(1L)
+      catch { case _: InterruptedException => Thread.currentThread().interrupt() }
+      Right(())
+    }
+    try assertEquals(running.await(5L, TimeUnit.SECONDS), true)
+    finally pool.close()
+    assert(launch.get(10L, TimeUnit.SECONDS).isLeft)
+    assertEquals((0 until 100000).filter(visited.get(_) > 1), Seq.empty[Int])
+  }
+
   test("bounded workgroups visit each task index exactly once") {
     Using.resource(WorkerPool(2, minGroups = 1, minWorkItems = 1)) { workgroups =>
       val visited = AtomicIntegerArray(32)
