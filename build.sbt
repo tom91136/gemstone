@@ -1331,7 +1331,8 @@ lazy val conformance = project.in(file("conformance"))
             profile
           ) ++ (if (conformanceJfr.value) Seq("--jfr", s"${conformanceDirectory.value / "jfr"}") else Seq.empty) ++
             remaining
-        }
+        },
+        shrinkHeap = true
       )
     }.evaluated,
     cleanFiles := Seq(conformanceDirectory.value.toFile)

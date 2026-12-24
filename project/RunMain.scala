@@ -1,3 +1,5 @@
+import com.sun.management.HotSpotDiagnosticMXBean
+import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -11,11 +13,13 @@ object RunMain {
   def main(
       project: ProjectReference,
       mainClass: String,
-      arguments: Def.Initialize[Task[Seq[String]]]
+      arguments: Def.Initialize[Task[Seq[String]]],
+      shrinkHeap: Boolean = false
   ): Def.Initialize[Task[Unit]] = Def.task {
     Def.uncached {
       val converter = fileConverter.value
       val classpath = (project / Compile / fullClasspath).value.map(entry => converter.toPath(entry.data))
+      if (shrinkHeap) returnFreeHeap()
       (project / Compile / run / runner).value.run(mainClass, classpath, arguments.value, streams.value.log).get
     }
   }
@@ -44,6 +48,13 @@ object RunMain {
         val _ = Files.writeString(stamp, key)
       }
     }
+  }
+
+  private def returnFreeHeap(): Unit = {
+    val options = ManagementFactory.getPlatformMXBean(classOf[HotSpotDiagnosticMXBean])
+    options.setVMOption("MinHeapFreeRatio", "5")
+    options.setVMOption("MaxHeapFreeRatio", "10")
+    System.gc()
   }
 
   private def fingerprint(classpath: Seq[Path], arguments: Seq[String]): String = {
