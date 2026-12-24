@@ -94,4 +94,40 @@ class PipelineSimulatorSettleSuite extends Suite {
       assertEquals(line(one), expected)
     }
   }
+
+  private val StarvedLimit = 100000L
+
+  private def starved(sectors: Int => Double): PipelineSimulator.Block = {
+    val ops = Vec.tabulate(150000) { at =>
+      PipelineSimulator.Op(
+        pipe = None,
+        lanes = 32,
+        reads = Vec.empty,
+        writes = Vec.empty,
+        latency = Architecture.Sourced(1, source),
+        issue = 1,
+        traffic = PipelineSimulator.Traffic(sectors = sectors(at))
+      )
+    }
+    PipelineSimulator.simulate(
+      Architecture.gfx1036,
+      None,
+      PipelineSimulator.Stream.repeat(ops),
+      Some(PipelineSimulator.Placement(Vec(16, 0, 0, 0))),
+      StarvedLimit
+    )
+  }
+
+  test("a starved schedule with a settled total rate gives that rate and says so") {
+    val block = starved(_ => 0.0)
+    assertEquals(block.cyclesPerIteration, 150000.0)
+    assertEquals(block.starved, 15)
+    assert(BlockAnalysisReport.bottleneck(block).contains("a rate"), BlockAnalysisReport.bottleneck(block))
+  }
+
+  test("a starved schedule whose total rate still drifts stays withheld") {
+    val rate  = Architecture.gfx1036.throughput.loadStore.value
+    val block = starved(at => rate * (2 + at / 2000))
+    assert(block.cyclesPerIteration.isNaN, block.cyclesPerIteration)
+  }
 }

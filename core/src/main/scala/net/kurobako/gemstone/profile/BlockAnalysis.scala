@@ -342,7 +342,7 @@ object BlockAnalysis {
     else
       Either.cond(
         cycles.isFinite && cycles > 0.0,
-        runs.last.copy(cyclesPerIteration = cycles),
+        runs.last.copy(cyclesPerIteration = cycles, starved = runs.map(_.starved).max),
         "no finite positive cycle count"
       )
   }

@@ -30,9 +30,12 @@ object BlockAnalysisReport {
   def bottleneck(block: PipelineSimulator.Block): String = {
     val (busiest, peak) = block.pressure.maxBy(_._2)
     val peakText        = f"$peak%.2f"
-    if (block.binding == ProfileReport.Binding.Path)
-      s"path, no resource saturated, busiest is ${bindingName(busiest)} at $peakText"
-    else s"${bindingName(block.binding)} at $peakText"
+    val found           =
+      if (block.binding == ProfileReport.Binding.Path)
+        s"path, no resource saturated, busiest is ${bindingName(busiest)} at $peakText"
+      else s"${bindingName(block.binding)} at $peakText"
+    if (block.starved == 0) found
+    else s"$found; a rate only, ${block.starved} waves are starved and the schedule does not repeat"
   }
 
   def unknownPipeLine(timing: Timing): Option[String] =
@@ -117,6 +120,7 @@ object BlockAnalysisReport {
     val block = timing.block
     obj("cyclesPerIteration") = ujson.Num(block.cyclesPerIteration)
     obj("binding") = bindingName(block.binding)
+    if (block.starved > 0) obj("starvedWaves") = ujson.Num(block.starved.toDouble)
     obj("source") = ujson.Obj("kind" -> block.source.kind, "detail" -> block.source.detail)
     obj("pressure") = ujson.Arr.from(block.pressure.map { case (binding, pressure) =>
       ujson.Obj("resource" -> bindingName(binding), "pressure" -> ujson.Num(pressure))

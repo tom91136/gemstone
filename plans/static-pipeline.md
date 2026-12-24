@@ -43,6 +43,7 @@ PTX and SPIR-V are out of scope. They carry no schedule, and the instructions th
 - Tests:
   - hand-built sequences with known answers: a dependency chain, a pipe-bound stream, and an issue-bound stream;
   - cross-checks with `ProfileReport.costs`: on a block executed once, the throughput bound must agree.
+- A loop's cost is read when the simulator state repeats. Oldest-first order (every GCN target from gfx600 to gfx950, gfx1012, and gfx1036) can starve the younger waves, and then no state repeats while the total rate holds. After 1,200,000 cycles without a repeat, the analysis gives the total rate of the second half as the cost if some wave issued nothing in that half and each of its quarters is within 1 percent of the whole. The report calls it a rate and counts the starved waves. A rate that still drifts stays withheld. The card does not starve waves as the model does: with 16 waves of the `global_load_dword` loop on one SIMD, the wave32 waves finish after 585 to 1088 cycles per trip and the wave64 waves after 1000 to 2129 (2026-12-24). The total rate agrees, the order of the individual waves does not.
 
 ### 3. NVIDIA instruction latency
 
@@ -154,7 +155,9 @@ Calibration rows. A row is calibration when a model constant was derived from th
 
 The sm_89 MUFU rate and the gfx1036 FP64 and MUFU rates name probes or estimates that are not suite rows, so no row calibrates them. The `ctl_*` rows other than `ctl_f16_head` and `ctl_f16_head1` are independent checks.
 
-Red cases in `core`: none. Seven rows were red on the 0.9 rule alone and pass once the suite matches the highest-pressure resource. Derived again on 2026-12-24 with the present model, each names the resource its test expects, three now saturate and four stay under 0.9:
+Red cases in `core`: the `ds_read_b32` loop with two waves of wave32 is modelled at 91.8 cycles per wave trip against 65.0 measured. Its cause is not diagnosed.
+
+Seven rows were red on the 0.9 rule alone and pass once the suite matches the highest-pressure resource. Derived again on 2026-12-24 with the present model, each names the resource its test expects, three now saturate and four stay under 0.9:
 
 - sm_89 `stream_mufu_4` with one warp: MUFU is 0.889 busy, 32 of the 36.01 measured cycles per trip, just under the 0.9 threshold. The binding rule does not name MUFU for this row, and the suite passes it by matching the highest-pressure resource. The 4-chain point is the one that sits 5 cycles under the throughput line. An 8.25-cycle interval would lift the pressure to 0.916 and bind, but the fit behind it does not hold across the chain sweep. The committed 16.0 rate and the simulator unit tests that pin 8.0 cycles for one warp-MUFU stay.
 - sm_89 `chain_ffma` with 16 warps: issue pressure is 0.880 over a 50-cycle window. The measurement implies 48.3 cycles, so the compiled path's holds on IADD3 and ISETP and the four warps' back-edge redirects overlap slightly more than the round-robin model gives.

@@ -87,7 +87,8 @@ object PipelineSimulator {
       pressure: Vec[(ProfileReport.Binding, Double)],
       source: Architecture.Source,
       steady: Boolean,
-      noise: Double
+      noise: Double,
+      starved: Int = 0
   )
 
   object Placement {
@@ -163,10 +164,11 @@ object PipelineSimulator {
 
   private case class Window(
       length: Long,
-      passes: Long,
+      passes: Double,
       busy: Map[ProfileReport.Binding, Long],
       issued: Long,
-      from: Long
+      from: Long,
+      starved: Int = 0
   )
 
   private case class Claim(resource: ProfileReport.Binding, cycles: Long, sources: Vec[Architecture.Source])
@@ -207,9 +209,12 @@ object PipelineSimulator {
   }
 
   /** Cycles of one settle before it gives up: a stream whose state has not repeated by then has no steady state to
-    * report, and its marks would grow without bound.
+    * report, and its marks would grow without bound. A rate that `RateTolerance` accepts is reported instead for a
+    * schedule that starves waves.
     */
   val SettleLimit: Long = 1200000L
+
+  private val RateTolerance = 0.01
 
   /** The cycles per iteration of a stream that waves run once. Waves in lockstep through one pipe finish in an order
     * that one more instruction can change, so with several of them the cost is the steady state of waves that follow
@@ -720,7 +725,7 @@ object PipelineSimulator {
     def windowOf(mark: Machine, t: Long, period: Long): Window =
       Window(
         length = t - mark.time,
-        passes = warps.zip(mark.warps).map((warp, before) => (warp.position - before.position) / period).sum,
+        passes = warps.zip(mark.warps).map((warp, before) => warp.position - before.position).sum / period.toDouble,
         busy =
           busyCycles.toMap.map((resource, cycles) => resource -> (cycles - mark.busyCycles.getOrElse(resource, 0L))),
         issued = issuedSlots - mark.issued,
@@ -728,6 +733,25 @@ object PipelineSimulator {
       )
 
     val Checkpoint = 8192L
+
+    /** Oldest-first can starve waves, so that no state repeats while the total rate holds. The rate of the second half
+      * of such a run is its cost.
+      */
+    def rateOf(checkpoints: Vec[Machine], t: Long, period: Long): Option[Window] = {
+      val half     = checkpoints.filter(_.time >= t / 2)
+      val quarter  = half.size / 4
+      val position = (mark: Machine) => mark.warps.map(_.position).sum.toDouble
+      Option.when(scheduled == Architecture.IssueOrder.OldestFirst && quarter > 0) {
+        val end   = machine(t, 0)
+        val marks = Vec.tabulate(4)(k => half(k * quarter)) :+ end
+        val rates = marks.zip(marks.tail).map((from, to) => (position(to) - position(from)) / (to.time - from.time))
+        val total = (position(end) - position(marks.head)) / (end.time - marks.head.time)
+        val idle  = warps.zip(marks.head.warps).count((warp, before) => warp.position == before.position)
+        Option.when(idle > 0 && rates.forall(rate => math.abs(rate - total) <= RateTolerance * total))(
+          windowOf(marks.head, t, period).copy(starved = idle)
+        )
+      }.flatten
+    }
 
     /** Whether any warp or resource still has a deadline after `t` that could release an issue. */
     def pending(t: Long): Boolean =
@@ -750,11 +774,11 @@ object PipelineSimulator {
           t += 1
           start = if (scheduled == Architecture.IssueOrder.OldestFirst && !fair) 0 else next
         }
-        if (stuck) Window(0L, 0L, Map.empty, 0L, -1L)
+        if (stuck) Window(0L, 0.0, Map.empty, 0L, -1L)
         else
           Window(
             length = (timeline.map(_.retire) ++ busyUntil.values).maxOption.getOrElse(0L),
-            passes = count.toLong,
+            passes = count.toDouble,
             busy = busyCycles.toMap,
             issued = issuedSlots,
             from = -1L
@@ -799,7 +823,7 @@ object PipelineSimulator {
             start = if (scheduled == Architecture.IssueOrder.OldestFirst && !fair) 0 else next
           }
         }
-        found.getOrElse(Window(0L, 0L, Map.empty, 0L, -1L))
+        found.orElse(rateOf(Vec.from(checkpoints), t, p)).getOrElse(Window(0L, 0.0, Map.empty, 0L, -1L))
     }
 
     val window    = settle(0L, 0)
@@ -839,7 +863,8 @@ object PipelineSimulator {
       pressure = pressure,
       source = sources.max,
       steady = stream.period.isDefined,
-      noise = noise
+      noise = noise,
+      starved = window.starved
     )
   }
 }
