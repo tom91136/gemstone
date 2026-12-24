@@ -102,6 +102,11 @@ if(BUILD_TESTING)
   gemstone_opencl_test(gemstone_opencl_multi_device test/multi_device.cpp)
   gemstone_discover_tests(gemstone_opencl_multi_device TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 60 LABELS opencl-compiler ${gemstone_opencl_test_environment})
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    gemstone_opencl_test(gemstone_opencl_accounting test/accounting.cpp gemstone_execution_client)
+    gemstone_discover_tests(gemstone_opencl_accounting TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 60)
+  endif()
+
   gemstone_opencl_test(gemstone_opencl_partition test/partition.cpp)
   gemstone_discover_tests(gemstone_opencl_partition TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 60 ${gemstone_opencl_test_environment})
 

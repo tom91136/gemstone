@@ -104,6 +104,7 @@ std::mutex kernelSubmissionMutex;
 std::mutex allocationsMutex;
 std::mutex eventsMutex;
 std::condition_variable eventsCondition;
+gemstone::DeviceLedger deviceLedger;
 std::map<uintptr_t, std::shared_ptr<Allocation>> allocations;
 std::map<uintptr_t, std::shared_ptr<BufferMapping>> svmMappings;
 std::once_flag dispatchInitialised;
@@ -506,6 +507,7 @@ std::shared_ptr<Allocation> allocate(size_t size, cl_int *error, size_t requeste
 cl_int releaseAllocation(const std::shared_ptr<Allocation> &allocation, bool releaseRuntimeBase = false) {
   if (!allocation) return CL_SUCCESS;
   if (allocation->released.exchange(true, std::memory_order_acq_rel)) return CL_SUCCESS;
+  allocation->charge.release();
   {
     std::scoped_lock const lock(allocationsMutex);
     const auto entry = allocations.find(reinterpret_cast<uintptr_t>(allocation->data()));
@@ -619,6 +621,10 @@ bool validDevice(cl_device_id value) { return checked(value) != nullptr; }
 uint32_t deviceOrdinal(cl_device_id value) { return value->ordinal; }
 
 uint32_t contextDevices(const _cl_context *value) { return gemstone::deviceMask(value->devices, deviceOrdinal); }
+
+void holdMemory(const _cl_context *context, Allocation &allocation) {
+  allocation.charge = deviceLedger.hold(deviceOrdinal(context->devices.front()), allocation.size);
+}
 
 bool coveredBy(const _cl_device_id *device, cl_uint count, const cl_device_id *devices) {
   if (count == 0) return true;
@@ -1819,6 +1825,7 @@ CL_API_ENTRY cl_int CL_API_CALL clGetCommandQueueInfo(cl_command_queue value, cl
 CL_API_ENTRY cl_mem CL_API_CALL clCreateBuffer(cl_context value, cl_mem_flags flags, size_t size, void *host, cl_int *error) {
   auto *context = checked(value);
   if (!context || size == 0) return fail(error, context ? CL_INVALID_BUFFER_SIZE : CL_INVALID_CONTEXT);
+  if (size > globalMemSize()) return fail(error, CL_INVALID_BUFFER_SIZE);
   constexpr cl_mem_flags accessFlags = CL_MEM_READ_WRITE | CL_MEM_READ_ONLY | CL_MEM_WRITE_ONLY;
   if (immutableFlags(flags) != CL_SUCCESS) return fail(error, CL_INVALID_VALUE);
   if ((flags & accessFlags) == 0) flags |= flags & CL_MEM_IMMUTABLE_EXT ? CL_MEM_READ_ONLY : CL_MEM_READ_WRITE;
@@ -1830,6 +1837,7 @@ CL_API_ENTRY cl_mem CL_API_CALL clCreateBuffer(cl_context value, cl_mem_flags fl
   if (!aliasesRuntimeAllocation) {
     hostOffset = 0;
     allocation = allocate(size, error, 128, false, contextDevices(context));
+    if (allocation) holdMemory(context, *allocation);
   }
   if (!allocation) return nullptr;
   if (!aliasesRuntimeAllocation && host && (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_COPY_HOST_PTR)))
@@ -1881,6 +1889,7 @@ CL_API_ENTRY cl_mem CL_API_CALL clCreatePipe(cl_context value, cl_mem_flags flag
   cl_int status = CL_SUCCESS;
   auto allocation = allocate(bytes, &status, 128, false, contextDevices(context));
   if (!allocation) return fail(error, status);
+  holdMemory(context, *allocation);
   const std::array<uint32_t, 4> header{0, 0, packets, packetSize};
   if (writeAllocation(allocation, pipe::ReadIndex, header.data(), sizeof(header)) != CL_SUCCESS) {
     releaseAllocation(allocation);
@@ -2156,6 +2165,7 @@ cl_mem createImage(_cl_context *context, cl_mem_flags flags, const cl_image_form
     cl_int status = CL_SUCCESS;
     texels = allocate(bytes, &status, 128, false, contextDevices(context));
     if (!texels) return fail(error, status);
+    holdMemory(context, *texels);
     if (host) {
       auto *packed = static_cast<uint8_t *>(texels->data());
       const auto *source = static_cast<const uint8_t *>(host);
@@ -2583,6 +2593,7 @@ cl_int bindProgramGlobals(ProgramBuild &build, const std::vector<GlobalSymbol> &
     cl_int error = CL_SUCCESS;
     const auto allocation = allocate(bytes, &error, 128, false, uint32_t{1} << build.device->ordinal);
     if (!allocation) return error;
+    allocation->charge = deviceLedger.hold(build.device->ordinal, bytes);
     build.globals.push_back(allocation);
     build.globalBytes += bytes;
     std::scoped_lock const lock(remoteMutex);
@@ -4491,6 +4502,7 @@ CL_API_ENTRY void *CL_API_CALL clSVMAlloc(cl_context contextValue, cl_svm_mem_fl
   cl_int error = CL_SUCCESS;
   const auto allocation = allocate(size, &error, alignment, true, contextDevices(context));
   if (allocation) {
+    holdMemory(context, *allocation);
     allocation->runtimeOwnsBase = true;
     allocation->svmContextIdentity = context->identity;
   }
@@ -4712,6 +4724,8 @@ void *allocateUSM(cl_context contextValue, cl_device_id deviceValue, cl_unified_
     return fail(error, CL_INVALID_DEVICE);
   const auto allocation = allocate(size, error, alignment, type != CL_MEM_TYPE_DEVICE_INTEL, contextDevices(context));
   if (allocation) {
+    if (type != CL_MEM_TYPE_HOST_INTEL)
+      allocation->charge = deviceLedger.hold(deviceOrdinal(deviceValue ? deviceValue : context->devices.front()), size);
     allocation->runtimeOwnsBase = true;
     allocation->svmContextIdentity = context->identity;
     allocation->usmType = type;

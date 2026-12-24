@@ -19,6 +19,7 @@
 #include <CL/cl_icd.h>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/devices.hpp>
 #include <gemstone/kernel_metadata.hpp>
 
 #include "compiler.hpp"
@@ -96,6 +97,7 @@ struct Allocation {
   uint64_t svmContextIdentity = 0;
   cl_unified_shared_memory_type_intel usmType = CL_MEM_TYPE_UNKNOWN_INTEL;
   _cl_device_id *device = nullptr;
+  gemstone::DeviceLedger::Charge charge;
 };
 
 // One lease per enqueued command, released on both execution and dependency failure.
