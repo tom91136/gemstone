@@ -215,6 +215,7 @@ hecbench_zeropoint = ['1562', '1']                                              
 hecbench_zoom = ['1', '3', '16', '16', '1']                                            # 108.5 s, was 1 3 2160 4096 1000
 
 # Model-qualified overrides where the shared value uses a path or flag the model rejects.
+hecbench_attention_omp = ['8192', '8192', '5']                                         # same as cuda without the implementation selector
 hecbench_graphB__hip = ['../graphB+-cuda/graph.csv', '1', 'output']                    # same as cuda, sibling graph path
 hecbench_graphB__sycl = ['../graphB+-cuda/graph.csv', '1', 'output']                   # same as cuda, sibling graph path
 hecbench_gibbs_hip = ['../gibbs-cuda/data.csv', '1']                                   # same as cuda, sibling data path
@@ -222,6 +223,8 @@ hecbench_gibbs_sycl = ['../gibbs-cuda/data.csv', '1']                           
 hecbench_hogbom_hip = ['../hogbom-cuda/data/dirty_4096.img', '../hogbom-cuda/data/psf_4096.img', '1'] # same as cuda, sibling data paths
 hecbench_hogbom_sycl = ['../hogbom-cuda/data/dirty_4096.img', '../hogbom-cuda/data/psf_4096.img', '1'] # same as cuda, sibling data paths
 hecbench_hogbom_omp = ['../hogbom-cuda/data/dirty_4096.img', '../hogbom-cuda/data/psf_4096.img', '1'] # same as cuda, sibling data paths
+hecbench_logic-rewrite_hip = ['-c', 'read ../logic-rewrite-cuda/benchmarks/arithmetic/hyp.aig; resyn2; write hyp_resyn2.aig'] # same command as the Makefile run target
+hecbench_logic-rewrite_sycl = ['-c', 'read ../logic-rewrite-cuda/benchmarks/arithmetic/hyp.aig; resyn2; write hyp_resyn2.aig'] # same command as the Makefile run target
 hecbench_myocyte_omp = ['-time', '16']                                                 # same as cuda, OpenMP -time option
 hecbench_nms_hip = ['../nms-cuda/detections.txt', 'output.txt', '1']                   # same as cuda, sibling input path
 hecbench_nms_sycl = ['../nms-cuda/detections.txt', 'output.txt', '1']                  # same as cuda, sibling input path
@@ -231,6 +234,7 @@ hecbench_seam-carving_sycl = ['../seam-carving-cuda/Broadway_tower.jpg', '16', '
 hecbench_snake_hip = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.txt', '468', '1'] # same as cuda, sibling dataset path
 hecbench_snake_sycl = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.txt', '468', '1'] # same as cuda, sibling dataset path
 hecbench_snake_omp = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.txt', '468', '1'] # same as cuda, sibling dataset path
+hecbench_softmax_omp = ['1562', '16', '1']                                             # same as cuda without the implementation selector
 hecbench_swiglu-oai_omp = ['64', '64', '1']                                            # OpenMP takes three numeric arguments
 
 hecbench_blas-gemmEx2_sycl = ['720', '720', '720', '1']                                # 253.5 s completion, was 8192 8192 8192 100
