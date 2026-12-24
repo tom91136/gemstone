@@ -7,8 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include <elf.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 
@@ -16,6 +14,7 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "cupti/gemstone_cupti_callbacks.hpp"
+#include "tools-helpers.hpp"
 #include <environment_keys.hpp>
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
@@ -25,20 +24,16 @@ extern "C" CUresult cuMemcpyHtoDAsync_v2_ptsz(CUdeviceptr, const void *, size_t,
 
 namespace {
 
+using namespace gemstone_cuda_test;
+
 gemstone_test::RpcFixture fixture;
 const std::string Endpoint = fixture.endpoint();
 const gemstone_test::Environment RpcEndpoint(gemstone::environment::RpcEndpoint, Endpoint.c_str());
 const gemstone_test::Environment RpcClient(gemstone::environment::RpcClientId, "42");
 const gemstone_test::Environment Target(gemstone::environment::TargetArch, "sm_89");
 
-using ExportId = std::array<unsigned char, 16>;
-
-constexpr ExportId SubscriberId{0x2c, 0x8e, 0x0a, 0xd8, 0x07, 0x10, 0xab, 0x4e, 0x90, 0xdd, 0x54, 0x71, 0x9f, 0xe5, 0xf7, 0x4b};
 constexpr ExportId ProfilingId{0x7c, 0xb6, 0x3f, 0x9b, 0x9c, 0xa4, 0x8e, 0x42, 0xa4, 0x84, 0xbe, 0xb6, 0x6e, 0x6a, 0xed, 0x7f};
 
-constexpr size_t SubscriberReleaseSlot = 4;
-constexpr size_t SubscriberEnableSlot = 6;
-constexpr size_t SubscriberRegisterSlot = 11;
 constexpr size_t ProfilingTeardownSlot = 68;
 constexpr uint32_t DriverApiDomain = 6;
 constexpr uint32_t CuCtxSynchronizeCallback = 17;
@@ -140,81 +135,11 @@ void record(void *argument, uint32_t domain, uint32_t callback, const void *para
   static_cast<std::vector<Delivery> *>(argument)->push_back(std::move(delivery));
 }
 
-template <class Function> Function slot(const ExportId &id, size_t index) {
-  const void *table = nullptr;
-  REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(id.data())) == CUDA_SUCCESS);
-  return reinterpret_cast<Function>(reinterpret_cast<uintptr_t>(static_cast<const void *const *>(table)[index]));
-}
-
-using DriverCallback = void (*)(void *, uint32_t, uint32_t, const void *);
-using SubscriberRegister = CUresult (*)(uint32_t *, DriverCallback, void *);
-using SubscriberRelease = CUresult (*)(uint32_t);
-using SubscriberEnable = CUresult (*)(int, uint32_t, uint32_t, uint32_t);
-
-class Subscriber {
-  uint32_t id = 0;
-
-public:
-  mutable std::vector<Delivery> deliveries;
-
-  Subscriber() { REQUIRE(slot<SubscriberRegister>(SubscriberId, SubscriberRegisterSlot)(&id, record, &deliveries) == CUDA_SUCCESS); }
-  Subscriber(const Subscriber &) = delete;
-  Subscriber &operator=(const Subscriber &) = delete;
-  ~Subscriber() { release(); }
-
-  void enable(uint32_t domain, uint32_t callback, bool on = true) const {
-    REQUIRE(slot<SubscriberEnable>(SubscriberId, SubscriberEnableSlot)(on ? 1 : 0, id, domain, callback) == CUDA_SUCCESS);
-  }
-
-  void release() {
-    if (id != 0) CHECK(slot<SubscriberRelease>(SubscriberId, SubscriberReleaseSlot)(id) == CUDA_SUCCESS);
-    id = 0;
-  }
-};
-
 CUcontext createContext() {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUcontext context = nullptr;
   REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
   return context;
-}
-
-std::vector<unsigned char> cubinOf(const std::string &function) {
-  const std::string strings = std::string(1, '\0') + function + std::string(1, '\0');
-  const Elf64_Sym symbols[2]{
-      {}, {.st_name = 1, .st_info = ELF64_ST_INFO(STB_LOCAL, STT_FUNC), .st_other = 0, .st_shndx = 0, .st_value = 0, .st_size = 0}};
-  const auto stringsOffset = sizeof(Elf64_Ehdr);
-  const auto symbolsOffset = (stringsOffset + strings.size() + 7) & ~size_t{7};
-  const auto sectionsOffset = symbolsOffset + sizeof(symbols);
-  Elf64_Shdr sections[3]{};
-  Elf64_Shdr &symbolTable = sections[1];
-  symbolTable.sh_type = SHT_SYMTAB;
-  symbolTable.sh_offset = symbolsOffset;
-  symbolTable.sh_size = sizeof(symbols);
-  symbolTable.sh_link = 2;
-  symbolTable.sh_entsize = sizeof(Elf64_Sym);
-  Elf64_Shdr &stringTable = sections[2];
-  stringTable.sh_type = SHT_STRTAB;
-  stringTable.sh_offset = stringsOffset;
-  stringTable.sh_size = strings.size();
-  Elf64_Ehdr header{};
-  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
-  header.e_ident[EI_CLASS] = ELFCLASS64;
-  header.e_ident[EI_DATA] = ELFDATA2LSB;
-  header.e_ident[EI_VERSION] = EV_CURRENT;
-  header.e_type = ET_REL;
-  header.e_machine = EM_CUDA;
-  header.e_version = EV_CURRENT;
-  header.e_shoff = sectionsOffset;
-  header.e_ehsize = sizeof(Elf64_Ehdr);
-  header.e_shentsize = sizeof(Elf64_Shdr);
-  header.e_shnum = 3;
-  std::vector<unsigned char> image(sectionsOffset + sizeof(sections));
-  std::memcpy(image.data(), &header, sizeof(header));
-  std::memcpy(image.data() + stringsOffset, strings.data(), strings.size());
-  std::memcpy(image.data() + symbolsOffset, symbols, sizeof(symbols));
-  std::memcpy(image.data() + sectionsOffset, sections, sizeof(sections));
-  return image;
 }
 
 std::vector<std::string> split(const std::string &line) {
@@ -280,7 +205,7 @@ TEST_CASE("CUDA driver tools subscriber reports the words the real driver record
   auto *const second = createContext();
   REQUIRE(first != second);
 
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuCtxSynchronizeCallback);
   subscriber.enable(DriverApiDomain, CuLaunchKernelCallback);
   REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
@@ -316,7 +241,7 @@ TEST_CASE("CUDA driver tools subscriber reports the words the real driver record
 
 TEST_CASE("CUDA driver tools subscriber hears both phases of a driver API call", "[cuda][tools-driver-api]") {
   auto *const context = createContext();
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuCtxSynchronizeCallback);
 
   REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
@@ -350,7 +275,7 @@ TEST_CASE("CUDA driver tools subscriber reports the arguments of a kernel launch
   CUdeviceptr allocation = 0;
   REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
 
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuLaunchKernelCallback);
   uint32_t seed = 0;
   void *arguments[]{&allocation, &seed};
@@ -386,7 +311,7 @@ TEST_CASE("CUDA driver tools subscriber reports the arguments of a kernel launch
 
 TEST_CASE("CUDA driver tools subscriber only hears the callbacks it enabled", "[cuda][tools-driver-api]") {
   auto *const context = createContext();
-  const Subscriber subscriber;
+  const Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuLaunchKernelCallback);
 
   CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
@@ -405,7 +330,7 @@ TEST_CASE("CUDA driver tools subscriber only hears the callbacks it enabled", "[
 
 TEST_CASE("CUDA driver tools subscriber hears aliased entry points under their own ids", "[cuda][tools-driver-api]") {
   auto *const context = createContext();
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuCtxSynchronizeV2Callback);
 
   REQUIRE(cuCtxSynchronize_v2(context) == CUDA_SUCCESS);
@@ -446,7 +371,7 @@ TEST_CASE("CUDA driver tools subscriber hears aliased entry points under their o
 
 TEST_CASE("CUDA driver tools subscriber hears the generated wrappers of driver entry points", "[cuda][tools-driver-api]") {
   auto *const context = createContext();
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
 
   subscriber.enable(DriverApiDomain, CuCtxGetCurrentCallback);
   CUcontext current = nullptr;
@@ -505,7 +430,7 @@ TEST_CASE("CUDA driver tools subscriber hears the generated wrappers of driver e
 
 TEST_CASE("CUDA driver tools subscriber hears an aliased entry point under its own generated id", "[cuda][tools-driver-api]") {
   auto *const context = createContext();
-  Subscriber subscriber;
+  Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, CuMemcpyHtoDAsyncV2PtszCallback);
 
   CUdeviceptr allocation = 0;
@@ -540,7 +465,7 @@ TEST_CASE("CUDA driver tools subscriber names callbacks only within the header's
   CHECK(std::string(driverCallbackName(876)).empty());
 
   auto *const context = createContext();
-  const Subscriber subscriber;
+  const Subscriber<Delivery> subscriber(record);
   subscriber.enable(DriverApiDomain, 876);
   CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
   CHECK(subscriber.deliveries.empty());

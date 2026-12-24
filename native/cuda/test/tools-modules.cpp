@@ -15,11 +15,24 @@
 #include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
+#include "tools-helpers.hpp"
 #include <environment_keys.hpp>
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
 
 namespace {
+
+using gemstone_cuda_test::cubinOf;
+using gemstone_cuda_test::DriverCallback;
+using gemstone_cuda_test::ExportId;
+using gemstone_cuda_test::slot;
+using gemstone_cuda_test::SubscriberEnable;
+using gemstone_cuda_test::SubscriberEnableSlot;
+using gemstone_cuda_test::SubscriberId;
+using gemstone_cuda_test::SubscriberRegister;
+using gemstone_cuda_test::SubscriberRegisterSlot;
+using gemstone_cuda_test::SubscriberRelease;
+using gemstone_cuda_test::SubscriberReleaseSlot;
 
 gemstone_test::RpcFixture fixture;
 const std::string Endpoint = fixture.endpoint();
@@ -42,8 +55,6 @@ constexpr char Image[] = R"PTX(.version 8.4
 }
 )PTX";
 
-using ExportId = std::array<unsigned char, 16>;
-
 constexpr ExportId ModulesId{0x6e, 0x16, 0x3f, 0xbe, 0xb9, 0x58, 0x44, 0x4d, 0x83, 0x5c, 0xe1, 0x82, 0xaf, 0xf1, 0x99, 0x1e};
 constexpr ExportId ContextId{0x21, 0x31, 0x8c, 0x60, 0x97, 0x14, 0x32, 0x48, 0x8c, 0xa6, 0x41, 0xff, 0x73, 0x24, 0xc8, 0xf2};
 
@@ -57,11 +68,8 @@ constexpr size_t ContextModulesSlot = 35;
 constexpr size_t ModuleImageSlot = 62;
 constexpr size_t FunctionNameSlot = 5;
 constexpr size_t FunctionSymbolSlot = 55;
-constexpr size_t SubscriberReleaseSlot = 4;
-constexpr size_t SubscriberEnableSlot = 6;
 constexpr size_t SubscriberEnableDomainSlot = 7;
 constexpr size_t SubscriberEnableAllSlot = 8;
-constexpr size_t SubscriberRegisterSlot = 11;
 constexpr uint32_t DriverDomain = 2;
 constexpr uint32_t ModuleLoadedEvent = 17;
 constexpr uint32_t ModuleUnloadingEvent = 18;
@@ -93,16 +101,10 @@ struct ModuleVisit {
 
 using ContextModules = CUresult (*)(ModuleVisit *);
 using ModuleImage = CUresult (*)(CUmodule, const void **, size_t *);
-using DriverCallback = void (*)(void *, uint32_t, uint32_t, const void *);
-using SubscriberRegister = CUresult (*)(uint32_t *, DriverCallback, void *);
-using SubscriberRelease = CUresult (*)(uint32_t);
-using SubscriberEnable = CUresult (*)(int, uint32_t, uint32_t, uint32_t);
 using SubscriberEnableDomain = CUresult (*)(int, uint32_t, uint32_t);
 using SubscriberEnableAll = CUresult (*)(int, uint32_t);
 using FunctionName = CUresult (*)(CUcontext, CUfunction, const char **);
 using FunctionSymbol = CUresult (*)(CUfunction, uint64_t *);
-
-constexpr ExportId SubscriberId{0x2c, 0x8e, 0x0a, 0xd8, 0x07, 0x10, 0xab, 0x4e, 0x90, 0xdd, 0x54, 0x71, 0x9f, 0xe5, 0xf7, 0x4b};
 
 struct ModuleEvent {
   uint32_t size;
@@ -174,12 +176,6 @@ void record(void *argument, uint32_t domain, uint32_t callback, const void *para
   static_cast<std::vector<Delivery> *>(argument)->push_back({.domain = domain, .callback = callback, .bytes = {bytes, bytes + size}});
 }
 
-template <class Function> Function slot(const ExportId &id, size_t index) {
-  const void *table = nullptr;
-  REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(id.data())) == CUDA_SUCCESS);
-  return reinterpret_cast<Function>(reinterpret_cast<uintptr_t>(static_cast<const void *const *>(table)[index]));
-}
-
 CUcontext createContext() {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUcontext context = nullptr;
@@ -204,44 +200,6 @@ uint32_t moduleWord(size_t index, CUmodule module) {
   uint32_t value = 0xa5a5a5a5;
   REQUIRE(slot<ModuleWord>(ModulesId, index)(module, &value) == CUDA_SUCCESS);
   return value;
-}
-
-std::vector<unsigned char> cubinOf(const std::string &function) {
-  const std::string strings = std::string(1, '\0') + function + std::string(1, '\0');
-  const Elf64_Sym symbols[2]{
-      {}, {.st_name = 1, .st_info = ELF64_ST_INFO(STB_LOCAL, STT_FUNC), .st_other = 0, .st_shndx = 0, .st_value = 0, .st_size = 0}};
-  const auto stringsOffset = sizeof(Elf64_Ehdr);
-  const auto symbolsOffset = (stringsOffset + strings.size() + 7) & ~size_t{7};
-  const auto sectionsOffset = symbolsOffset + sizeof(symbols);
-  Elf64_Shdr sections[3]{};
-  Elf64_Shdr &symbolTable = sections[1];
-  symbolTable.sh_type = SHT_SYMTAB;
-  symbolTable.sh_offset = symbolsOffset;
-  symbolTable.sh_size = sizeof(symbols);
-  symbolTable.sh_link = 2;
-  symbolTable.sh_entsize = sizeof(Elf64_Sym);
-  Elf64_Shdr &stringTable = sections[2];
-  stringTable.sh_type = SHT_STRTAB;
-  stringTable.sh_offset = stringsOffset;
-  stringTable.sh_size = strings.size();
-  Elf64_Ehdr header{};
-  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
-  header.e_ident[EI_CLASS] = ELFCLASS64;
-  header.e_ident[EI_DATA] = ELFDATA2LSB;
-  header.e_ident[EI_VERSION] = EV_CURRENT;
-  header.e_type = ET_REL;
-  header.e_machine = EM_CUDA;
-  header.e_version = EV_CURRENT;
-  header.e_shoff = sectionsOffset;
-  header.e_ehsize = sizeof(Elf64_Ehdr);
-  header.e_shentsize = sizeof(Elf64_Shdr);
-  header.e_shnum = 3;
-  std::vector<unsigned char> image(sectionsOffset + sizeof(sections));
-  std::memcpy(image.data(), &header, sizeof(header));
-  std::memcpy(image.data() + stringsOffset, strings.data(), strings.size());
-  std::memcpy(image.data() + symbolsOffset, symbols, sizeof(symbols));
-  std::memcpy(image.data() + sectionsOffset, sections, sizeof(sections));
-  return image;
 }
 
 constexpr ExportId RuntimeId{0x6b, 0xd5, 0xfb, 0x6c, 0x5b, 0xf4, 0xe7, 0x4a, 0x89, 0x87, 0xd9, 0x39, 0x12, 0xfd, 0x9d, 0xf9};
