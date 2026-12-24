@@ -294,8 +294,9 @@ object BlockAnalysis {
     for {
       _     <- lowered.collectFirst { case Left(reason) => reason }.toLeft(())
       block <- simulated(profile, kind, members, lowered.collect { case Right(op) => op }, placement)
+      floor = members.iterator.flatMap(_.text).flatMap(NvidiaLatency.floor(profile.architecture, _)).nextOption()
     } yield Timing(
-      block,
+      floor.fold(block)(source => block.copy(source = source)),
       slots.zip(lowered).collect { case ((address, _, _), Right(op)) if op.pipe.isEmpty => address }
     )
   }
@@ -493,11 +494,14 @@ object BlockAnalysis {
       schedule: Schedule,
       footprint: Long
   ): Either[String, Architecture.Sourced[Int]] = tableLatency(architecture, instruction, counters, footprint) match {
-    case Some(latency)                     => Right(latency)
-    case None if variableLatency(schedule) => Left(s"variable latency at ${hex(address)} has no table latency")
-    case None                              =>
-      val source = Architecture.Source.Estimate("no table latency; the planned issue cycles as a floor")
-      Right(Architecture.Sourced(schedule.plannedCycles, source))
+    case Some(latency) => Right(latency)
+    case None          =>
+      val planned = Option.unless(variableLatency(schedule))(
+        Architecture.Source.Estimate("no table latency; the planned issue cycles as a floor")
+      )
+      NvidiaLatency.floor(architecture, instruction.text).orElse(planned)
+        .map(Architecture.Sourced(schedule.plannedCycles, _))
+        .toRight(s"variable latency at ${hex(address)} has no table latency")
   }
 
   private def variableLatency(schedule: Schedule): Boolean = schedule match {

@@ -122,9 +122,18 @@ object NvidiaLatency {
 
   private val predicateResult = """,\s*U?P\d""".r
 
+  private def opcode(text: String): String =
+    text.trim.split("\\s+").dropWhile(_.startsWith("@")).headOption.getOrElse("").stripSuffix(";")
+
+  private val commitFloor = Architecture.Source.Estimate(
+    "a lower bound: an asynchronous copy commit costs its planned issue cycles and the wait for its copies is not counted"
+  )
+
+  def floor(architecture: Architecture, text: String): Option[Architecture.Source] =
+    Option.when(sm(architecture).contains(89) && opcode(text) == "LDGDEPBAR")(commitFloor)
+
   def producer(text: String): Option[Producer] = {
-    val opcode = text.trim.split("\\s+").dropWhile(_.startsWith("@")).headOption.getOrElse("")
-    val parts  = opcode.stripSuffix(";").split('.')
+    val parts = opcode(text).split('.')
     specialRegister.findFirstIn(text).flatMap(register => specials.get(parts.head -> register))
       .orElse(mnemonics.get(parts.take(3).mkString(".")))
       .orElse(mnemonics.get(parts.take(2).mkString(".")))

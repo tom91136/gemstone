@@ -265,6 +265,33 @@ class BlockAnalysisSuite extends Suite {
     assertEquals(withheld, Vec.empty[String])
   }
 
+  test("a region holding an asynchronous copy commit is costed as a lower bound on sm_89 alone") {
+    val texts     = Vec("FFMA R4, R5, R6, R4;", "LDGDEPBAR;", "DEPBAR.LE SB0, 0x0;")
+    val cfg       = ControlFlowGraph(Vec(Some(Vec(1)), Some(Vec(2)), None), 0)
+    val addresses = Vec[Long](0x10L, 0x20L, 0x30L)
+    val recorder  = ProfileRecorder()
+    recorder.controlFlow("k", cfg, addresses)
+    texts.zipWithIndex.foreach { (text, index) =>
+      val barrier = Option.when(text.startsWith("LDGDEPBAR"))(0.unsafe[Int in 0 ~ 5])
+      val state   = State(index.toLong, text, Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = barrier)))
+      assertEquals(recorder.instruction(at(addresses(index)), state), Right(()))
+      recorder.registers(index.toLong, RegisterUse(Vec.empty, Vec.empty))
+    }
+    def statuses(architecture: Architecture) =
+      BlockAnalysis.of(recorder.stream, architecture).fold(fail(_), _.regions.map(_.status))
+    statuses(Architecture.sm89) match {
+      case Vec(BlockAnalysis.Status.Executed(timing)) =>
+        assertEquals(timing.block.source.kind, "estimate")
+        assert(timing.block.source.detail.startsWith("a lower bound"), timing.block.source)
+      case other => fail(other.toString)
+    }
+    statuses(Architecture.sm86) match {
+      case Vec(BlockAnalysis.Status.Withheld(reason)) =>
+        assertEquals(reason, "variable latency at 0x20 has no table latency")
+      case other => fail(other.toString)
+    }
+  }
+
   test("an irreducible graph is analysed with each cyclic component as one loop") {
     val cfg       = ControlFlowGraph(Vec(Some(Vec(1, 2)), Some(Vec(2, 3)), Some(Vec(1, 3)), None), 0)
     val addresses = Vec[Long](0x10L, 0x18L, 0x20L, 0x28L)
