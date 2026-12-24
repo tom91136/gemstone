@@ -241,11 +241,11 @@ hipHostUnregister	boundary
 hipImportExternalMemory	boundary
 hipImportExternalSemaphore	boundary
 hipInit	boundary
-hipIpcCloseMemHandle	stub
+hipIpcCloseMemHandle	boundary
 hipIpcGetEventHandle	stub
 hipIpcGetMemHandle	boundary
 hipIpcOpenEventHandle	stub
-hipIpcOpenMemHandle	stub
+hipIpcOpenMemHandle	boundary
 hipKernelGetLibrary	stub
 hipKernelGetName	stub
 hipKernelNameRef	stub

@@ -98,6 +98,15 @@ hipError_t importPool(hipMemPool_t *pool, int descriptor) {
   return hipMemPoolImportFromShareableHandle(pool, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), FileDescriptor, 0);
 }
 
+struct IpcHandles {
+  hipIpcMemHandle_t base;
+  hipIpcMemHandle_t interior;
+};
+
+hipError_t openIpc(void **address, const hipIpcMemHandle_t &handle) {
+  return hipIpcOpenMemHandle(address, handle, hipIpcMemLazyEnablePeerAccess);
+}
+
 } // namespace
 
 TEST_CASE("HIP peer imports a shared memory pool", "[.peer]") {
@@ -123,6 +132,7 @@ TEST_CASE("HIP peer imports a shared memory pool", "[.peer]") {
   REQUIRE((hipMemPoolImportPointer(&same, pool, &data) == hipSuccess));
   CHECK((same == address));
   CHECK((word(static_cast<uint32_t *>(address)) == 0xaaaa0001));
+  CHECK((hipIpcCloseMemHandle(address) == hipErrorInvalidValue));
   REQUIRE((hipFree(address) == hipSuccess));
   CHECK((word(static_cast<uint32_t *>(address)) == 0xaaaa0001));
   CHECK((hipMemPoolDestroy(pool) == hipErrorInvalidValue));
@@ -316,5 +326,67 @@ TEST_CASE("HIP refuses shareable handles that cannot be exported or imported", "
   REQUIRE((hipMemRelease(imported) == hipSuccess));
   REQUIRE((hipMemRelease(handle) == hipSuccess));
   REQUIRE((hipMemRelease(plain) == hipSuccess));
+}
+
+TEST_CASE("HIP peer opens IPC memory handles", "[.peer]") {
+  const auto peer = gemstone_test::connectPeer();
+  REQUIRE((hipInit(0) == hipSuccess));
+  const auto handles = peer.receive<IpcHandles>();
+
+  void *view = nullptr;
+  CHECK((openIpc(nullptr, handles.base) == hipErrorInvalidValue));
+  CHECK((hipIpcOpenMemHandle(&view, handles.base, 0) == hipErrorInvalidValue));
+  CHECK((openIpc(&view, hipIpcMemHandle_t{}) == hipErrorInvalidValue));
+  CHECK((view == nullptr));
+
+  void *again = nullptr;
+  void *inner = nullptr;
+  REQUIRE((openIpc(&view, handles.base) == hipSuccess));
+  REQUIRE((openIpc(&again, handles.base) == hipSuccess));
+  REQUIRE((openIpc(&inner, handles.interior) == hipSuccess));
+  CHECK((again == view));
+  CHECK((inner == static_cast<uint32_t *>(view) + 1));
+  CHECK((word(static_cast<uint32_t *>(view)) == 0xaaaa0001));
+  CHECK((word(static_cast<uint32_t *>(inner)) == 0xaaaa0002));
+
+  hipIpcMemHandle_t foreign{};
+  CHECK((hipIpcGetMemHandle(&foreign, view) == hipErrorInvalidValue));
+  CHECK((hipFree(view) == hipErrorInvalidValue));
+  REQUIRE((hipIpcCloseMemHandle(inner) == hipSuccess));
+  REQUIRE((hipIpcCloseMemHandle(again) == hipSuccess));
+  CHECK((word(static_cast<uint32_t *>(view)) == 0xaaaa0001));
+  REQUIRE((hipIpcCloseMemHandle(view) == hipSuccess));
+  CHECK((hipIpcCloseMemHandle(view) == hipErrorInvalidValue));
+  CHECK((hipIpcCloseMemHandle(nullptr) == hipErrorInvalidValue));
+
+  REQUIRE((openIpc(&view, handles.base) == hipSuccess));
+  peer.send('o');
+  (void)peer.receive<char>();
+  CHECK((hipIpcCloseMemHandle(view) == hipSuccess));
+  CHECK((openIpc(&view, handles.base) == hipErrorInvalidDevicePointer));
+}
+
+TEST_CASE("HIP shares an allocation with a second process through IPC handles", "[hip][sharing]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  void *allocation = nullptr;
+  REQUIRE((hipMalloc(&allocation, Block) == hipSuccess));
+  auto *const address = static_cast<uint32_t *>(allocation);
+  setWord(address, 0xaaaa0001);
+  setWord(address + 1, 0xaaaa0002);
+  IpcHandles handles{};
+  REQUIRE((hipIpcGetMemHandle(&handles.base, address) == hipSuccess));
+  REQUIRE((hipIpcGetMemHandle(&handles.interior, address + 1) == hipSuccess));
+  void *own = nullptr;
+  CHECK((openIpc(&own, handles.base) == hipErrorInvalidContext));
+  CHECK((hipIpcCloseMemHandle(address) == hipErrorInvalidValue));
+
+  gemstone_test::ChildPeer peer("HIP peer opens IPC memory handles");
+  peer.send(handles);
+  (void)peer.receive<char>();
+  REQUIRE((hipFree(address) == hipSuccess));
+  peer.send('f');
+  peer.finish();
 }
 #endif

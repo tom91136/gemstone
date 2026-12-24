@@ -120,7 +120,9 @@ hipError_t gemstone_boundary_hipHostUnregister(void *) noexcept __asm__(GEMSTONE
 hipError_t gemstone_boundary_hipImportExternalMemory(hipExternalMemory_t *, const hipExternalMemoryHandleDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipImportExternalMemory") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipImportExternalSemaphore") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipInit(unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipInit") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipIpcCloseMemHandle(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcCloseMemHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcGetMemHandle") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipIpcOpenMemHandle(void **, hipIpcMemHandle_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcOpenMemHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchCooperativeKernel(const void *, dim3, dim3, void **, unsigned int, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchCooperativeKernel") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchHostFunc(hipStream_t, hipHostFn_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchHostFunc") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchKernel(const void *, dim3, dim3, void **, size_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchKernel") GEMSTONE_PUBLIC_API;

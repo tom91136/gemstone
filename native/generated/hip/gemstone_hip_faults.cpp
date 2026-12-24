@@ -240,8 +240,12 @@ hipError_t gemstone_fault_hipImportExternalSemaphore(hipExternalSemaphore_t *, c
 hipError_t gemstone_fault_hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipInit(unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipInit");
 hipError_t gemstone_fault_hipInit(unsigned int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipIpcCloseMemHandle(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipIpcCloseMemHandle");
+hipError_t gemstone_fault_hipIpcCloseMemHandle(void *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipIpcGetMemHandle");
 hipError_t gemstone_fault_hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipIpcOpenMemHandle(void **, hipIpcMemHandle_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipIpcOpenMemHandle");
+hipError_t gemstone_fault_hipIpcOpenMemHandle(void **, hipIpcMemHandle_t, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipLaunchCooperativeKernel(const void *, dim3, dim3, void **, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipLaunchCooperativeKernel");
 hipError_t gemstone_fault_hipLaunchCooperativeKernel(const void *, dim3, dim3, void **, unsigned int, hipStream_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipLaunchHostFunc(hipStream_t, hipHostFn_t, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipLaunchHostFunc");

@@ -343,6 +343,14 @@ struct MemoryPool {
 constexpr size_t PoolExportKeyBytes = sizeof(hsa_amd_ipc_memory_t::handle);
 using PoolExportKey = std::array<uint8_t, PoolExportKeyBytes>;
 
+struct IpcMemHandle {
+  hsa_amd_ipc_memory_t memory{};
+  uint64_t size = 0;
+  uint64_t offset = 0;
+  uint64_t process = 0;
+};
+static_assert(sizeof(IpcMemHandle) <= sizeof(hipIpcMemHandle_t));
+
 struct ImportedBlock {
   hipMemPool_t pool = nullptr;
   PoolExportKey key{};
@@ -2047,6 +2055,29 @@ extern "C" hipError_t hipMemPoolExportPointer(hipMemPoolPtrExportData *data, voi
   return remember(hipSuccess);
 }
 
+static hsa_status_t attachBlock(hipMemPool_t pool, const PoolExportKey &key, size_t size, int device, void **pointer) {
+  auto &runtime = state();
+  {
+    std::scoped_lock const guard(runtime.lock);
+    for (auto &[address, block] : runtime.importedBlocks)
+      if (block.pool == pool && block.key == key) {
+        ++block.references;
+        *pointer = address;
+        return HSA_STATUS_SUCCESS;
+      }
+  }
+  hsa_amd_ipc_memory_t exported{};
+  std::memcpy(exported.handle, key.data(), key.size());
+  const hsa_agent_t agent = gpuAgent(device);
+  void *attached = nullptr;
+  if (const auto status = hsa_amd_ipc_memory_attach(&exported, size, 1, &agent, &attached); status != HSA_STATUS_SUCCESS) return status;
+  std::scoped_lock const guard(runtime.lock);
+  runtime.deviceAllocations.emplace(attached, DeviceAllocation{.size = size, .device = device, .pool = pool, .graphOwner = {}});
+  runtime.importedBlocks.emplace(attached, ImportedBlock{.pool = pool, .key = key, .references = 1});
+  *pointer = attached;
+  return HSA_STATUS_SUCCESS;
+}
+
 extern "C" hipError_t hipMemPoolImportPointer(void **pointer, hipMemPool_t pool, hipMemPoolPtrExportData *data) {
   if (!pointer || !pool || !data) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
@@ -2056,31 +2087,16 @@ extern "C" hipError_t hipMemPoolImportPointer(void **pointer, hipMemPool_t pool,
   std::memcpy(key.data(), data->reserved, key.size());
   std::memcpy(&identity, data->reserved + PoolExportKeyBytes, sizeof(identity));
   std::memcpy(&size, data->reserved + PoolExportKeyBytes + sizeof(identity), sizeof(size));
-  auto &runtime = state();
   int device = 0;
   {
+    auto &runtime = state();
     std::scoped_lock const guard(runtime.lock);
     const auto *found = memoryPool(runtime, pool);
     if (!found || found->imports == 0 || found->identity != identity) return remember(hipErrorInvalidValue);
     device = found->device;
-    for (auto &[address, block] : runtime.importedBlocks)
-      if (block.pool == pool && block.key == key) {
-        ++block.references;
-        *pointer = address;
-        return remember(hipSuccess);
-      }
   }
-  hsa_amd_ipc_memory_t exported{};
-  std::memcpy(exported.handle, key.data(), key.size());
-  const hsa_agent_t agent = gpuAgent(device);
-  void *attached = nullptr;
-  if (const auto status = hsa_amd_ipc_memory_attach(&exported, size, 1, &agent, &attached); status != HSA_STATUS_SUCCESS)
-    return remember(status == HSA_STATUS_ERROR_INVALID_ARGUMENT ? hipErrorInvalidValue : mapHsa(status));
-  std::scoped_lock const guard(runtime.lock);
-  runtime.deviceAllocations.emplace(attached, DeviceAllocation{.size = size, .device = device, .pool = pool, .graphOwner = {}});
-  runtime.importedBlocks.emplace(attached, ImportedBlock{.pool = pool, .key = key, .references = 1});
-  *pointer = attached;
-  return remember(hipSuccess);
+  const auto status = attachBlock(pool, key, size, device, pointer);
+  return remember(status == HSA_STATUS_ERROR_INVALID_ARGUMENT ? hipErrorInvalidValue : mapHsa(status));
 }
 
 extern "C" hipError_t hipMemPoolGetAttribute(hipMemPool_t pool, hipMemPoolAttr attribute, void *value) {
@@ -2483,12 +2499,13 @@ extern "C" hipError_t hipFree(void *pointer) {
   return releaseDeviceMemory(pointer);
 }
 
-static std::optional<hipError_t> releaseImportedBlock(void *pointer) {
+static std::optional<hipError_t> releaseImportedBlock(void *pointer, bool ipc) {
   auto &runtime = state();
   {
     std::scoped_lock const guard(runtime.lock);
     const auto found = runtime.importedBlocks.find(pointer);
     if (found == runtime.importedBlocks.end()) return std::nullopt;
+    if ((found->second.pool == nullptr) != ipc) return hipErrorInvalidValue;
     if (found->second.references > 1) {
       --found->second.references;
       return hipSuccess;
@@ -2510,7 +2527,7 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
     const auto found = runtime.deviceAllocations.find(pointer);
     if (found == runtime.deviceAllocations.end() || found->second.graphSerial != graphSerial) return remember(hipSuccess);
   }
-  if (const auto imported = releaseImportedBlock(pointer)) return remember(*imported);
+  if (const auto imported = releaseImportedBlock(pointer, false)) return remember(*imported);
   if (const auto external = releaseExternalBuffer(pointer)) return remember(*external);
   const hsa_status_t status = hsa_memory_free(pointer);
   if (status == HSA_STATUS_SUCCESS) {
@@ -2527,17 +2544,64 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
   return remember(mapHsa(status));
 }
 
+static uint64_t ipcProcess() {
+  static const uint64_t identity = std::random_device{}();
+  return identity;
+}
+
+template <class Allocations> static auto containingAllocation(Allocations &allocations, const void *pointer) {
+  const auto address = reinterpret_cast<uintptr_t>(pointer);
+  return std::find_if(allocations.begin(), allocations.end(),
+                      [address](const auto &entry) { return address - reinterpret_cast<uintptr_t>(entry.first) < entry.second.size; });
+}
+
 extern "C" hipError_t hipIpcGetMemHandle(hipIpcMemHandle_t *handle, void *pointer) {
   if (!handle || !pointer) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
-  const auto found = runtime.deviceAllocations.find(pointer);
-  if (found == runtime.deviceAllocations.end()) return remember(hipErrorInvalidValue);
+  IpcMemHandle exported{.process = ipcProcess()};
+  void *base = nullptr;
+  {
+    auto &runtime = state();
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = containingAllocation(runtime.deviceAllocations, pointer);
+    if (found == runtime.deviceAllocations.end()) return remember(hipErrorInvalidValue);
+    base = found->first;
+    exported.size = found->second.size;
+  }
+  exported.offset = static_cast<uint64_t>(static_cast<uint8_t *>(pointer) - static_cast<uint8_t *>(base));
+  if (const auto status = hsa_amd_ipc_memory_create(base, exported.size, &exported.memory); status != HSA_STATUS_SUCCESS)
+    return remember(mapHsa(status));
   std::memset(handle, 0, sizeof(*handle));
-  std::memcpy(handle->reserved, &pointer, sizeof(pointer));
-  std::memcpy(handle->reserved + sizeof(pointer), &found->second.size, sizeof(size_t));
+  std::memcpy(handle->reserved, &exported, sizeof(exported));
   return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipIpcOpenMemHandle(void **pointer, hipIpcMemHandle_t handle, unsigned int flags) {
+  if (!pointer || flags != hipIpcMemLazyEnablePeerAccess) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  IpcMemHandle exported;
+  std::memcpy(&exported, handle.reserved, sizeof(exported));
+  if (exported.offset >= exported.size) return remember(hipErrorInvalidValue);
+  if (exported.process == ipcProcess()) return remember(hipErrorInvalidContext);
+  PoolExportKey key;
+  std::memcpy(key.data(), exported.memory.handle, key.size());
+  void *base = nullptr;
+  if (attachBlock(nullptr, key, exported.size, currentDevice, &base) != HSA_STATUS_SUCCESS) return remember(hipErrorInvalidDevicePointer);
+  *pointer = static_cast<uint8_t *>(base) + exported.offset;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipIpcCloseMemHandle(void *pointer) {
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  void *base = nullptr;
+  {
+    auto &runtime = state();
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = containingAllocation(runtime.deviceAllocations, pointer);
+    if (found != runtime.deviceAllocations.end()) base = found->first;
+  }
+  return remember(releaseImportedBlock(base, true).value_or(hipErrorInvalidValue));
 }
 
 extern "C" hipError_t hipMemcpy(void *destination, const void *source, size_t size, hipMemcpyKind kind) {
