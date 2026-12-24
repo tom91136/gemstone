@@ -15,7 +15,7 @@ import scala.util.Using
 class LaunchSuite extends Suite {
   private val endpoint = Endpoint.Tcp("127.0.0.1", Port(43123))
   private val client   = ClientId(7L)
-  private val root     = Path.of("/opt/gemstone")
+  private val root     = Path.of("/opt/gemstone").toAbsolutePath.normalize()
   private val hosts    = HostPlatform.values.toVector
 
   private def parse(arguments: String*): Either[String, Launch.Options] =
