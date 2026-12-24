@@ -186,6 +186,12 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ArtifactWork.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ComponentNotices.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/Floor.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/Hecbench.cmake")
+
+hecbench_model_script_arguments(hecbench_model_arguments)
+if(NOT hecbench_model_arguments STREQUAL "")
+  list(APPEND backend_cmake_arguments "${hecbench_model_arguments}")
+endif()
 
 set(work "${CONFORMANCE_WORK_DIRECTORY}")
 file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/../dependencies.cmake" dependencies_digest)
