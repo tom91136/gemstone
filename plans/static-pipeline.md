@@ -230,18 +230,18 @@ Which rows constrain what on sm_86: the four loop lengths with the branch redire
 
 ## Open: issue from more than one wave (gfx1036)
 
-The card issues from two waves in one cycle and the model issues one instruction per partition per cycle, apart from an LDS read beside a scalar instruction. Cycles per trip of each wave on one SIMD, with 64 body and 3 control instructions (Ryzen 9 7950X integrated GPU, ROCm 7.1.1, 2026-12-24, median of 201 launches):
+The model issues one instruction per partition per cycle, apart from an LDS read beside a scalar instruction, and the card does more. Two fits of a front end for several waves were tried on 2026-12-24 and each missed a measured row, so the model is unchanged and this section records where the next attempt starts. All card values are from the Ryzen 9 7950X integrated GPU (ROCm 7.1.1, 2026-12-24, median of 201 launches of 1024 trips), with the waves on one SIMD unless stated.
+
+Cycles per trip of each wave, with 64 body and 3 control instructions:
 
 | stream | 1 wave | 2 waves | 4 waves | 8 waves |
 |---|---|---|---|---|
 | `v_fma_f32` | 96 | 98, 146 | 101 to 277 | 101 to 534 |
-| `s_add_i32` | 96 | 96, 160 | 96 to 294 | 96 to 562 |
+| `s_add_u32` | 96 | 96, 160 | 96 to 294 | 96 to 562 |
 | both, 32 each, alternating | 96 | 98, 98 | 100 to 168 | 100 to 310 |
-| `v_fma_f32` reading two SGPRs | 102 | 160, 160 | all 288 | 542 to 544 |
+| `v_fma_f32` reading `s47, s48` | 102 | 160, 160 | all 288 | 542 to 544 |
 
-One kind of instruction passes at one per cycle, and the mixed stream passes 134 instructions in 98 cycles. One wave alone does not issue two at once. Oldest-first holds in these streams and in a latency-limited chain, so the order does not rotate; `v_fma_f32` reading two SGPRs is shared evenly, for a reason not known.
-
-A separate vector slot and scalar slot, tried in the simulator, moves these rows the wrong way:
+One kind of instruction passes at one per cycle. The mixed stream passes 134 instructions in 98 cycles, so a vector instruction of one wave issues beside a scalar instruction of another. One wave alone does not issue two at once. A separate vector slot and scalar slot on their own move four committed rows the wrong way:
 
 | row | measured | one slot | two slots |
 |---|---|---|---|
@@ -250,9 +250,47 @@ A separate vector slot and scalar slot, tried in the simulator, moves these rows
 | `stream_ffma`, 16 warps | 5.16 | 5.31 | 4.00 |
 | `stream_ffma_8_wide`, 8 waves on one SIMD | 10.35 | 11.00 | 8.00 |
 
-The front-end constants delay the wave that pays them, and none says what a short loop costs the other waves of its SIMD; the single slot stands in for that cost. On the card, 8 waves of a loop of 8 `v_fma_f32` take 72 to 83 cycles per trip against 64 for vector issue alone, and 4 waves of the `stream_ffma_8` body take 64 against 46 for 1 wave. Neither cost is isolated. A refit needs a probe over body length, branch, and SGPR operands at 4 and 8 waves, then a joint fit with the front-end constants.
+A short loop costs the other waves of its SIMD the fetch of its lines. A loop inside one 64-byte line leaves the oldest of 8 waves at its lone rate: 3 control instructions take 21 to 24 cycles, 4 `v_fma_f32` 25 to 48, and 8 `v_add_f32` of 4 bytes 29 to 75. A loop that crosses a line slows every wave, and with two lines it takes about the same time whatever its body:
 
-`scalarAfter` of 3 for `Fma` is also not general: the alternating `v_fma_f32` and `s_add_i32` loop takes 96 cycles with 1 wave and the model gives 163.
+| loop, top offset in the line | lines | 1 wave | 8 waves |
+|---|---|---|---|
+| 3 control instructions, 56 | 2 | 34.0 | 79.4 to 79.6 |
+| 4 `v_fma_f32`, 32 | 2 | 37.2 | 75.9 to 78.5 |
+| 4 `v_fma_f32`, 48 | 2 | 37.9 | 79.2 to 80.2 |
+| 8 `v_fma_f32`, 0 | 2 | 40.0 | 72.3 to 83.4 |
+| 8 `v_fma_f32`, 56 | 3 | 42.5 | 95.7 to 96.3 |
+
+With 8 waves on each of the 4 SIMDs, the first and fourth loops take 125 to 130 cycles. The figures fit about 5 cycles per line per wave on a SIMD and 2 per line across the WGP. The evidence for a line-fetch limit is direct for one committed row, `stream_ffma_8` at 16 warps. That loop on all 4 SIMDs takes 124.6 to 130.5 cycles, as the loop of 3 control instructions does, and the row's 4.11 over 32 waves is 131.5. For every other committed row it is an inference.
+
+A `v_fma_f32` loop shares its waves evenly when it reads an SGPR in the bank of the loop counter, taking the bank as (register / 2) mod 8, and in age order otherwise. With the counter in `s0`, the pairs `s1, s2` and `s47, s48` are shared evenly, and `s27, s28` and `s8, s10` are age ordered. Five further loops with the counter in `s10`, `s12`, `s16`, or `s20` behaved as this rule predicts. With 64 FMAs, 2 waves take 160 and 160 cycles when shared evenly and 102 and 152 in age order. Two SGPRs of one bank (`s2, s3` or `s8, s9`) cost one wave 158 cycles against 100. The mechanism behind the rule is not known. The `stream_ffma_8` loop reads `s1, s2` beside a counter in `s0`.
+
+`scalarAfter` of 3 for `Fma` is not general. After a `v_fma_f32` of VGPR operands an `s_add_u32` does not wait: 32 of each, alternating, take 96 cycles for one wave and the model gives 163. After a `v_fma_f32` that reads SGPRs an `s_add_u32` or `s_cmp` does wait, about 5.6 cycles each in a loop of 16 pairs, and an `s_nop` does not. In the other order the wait is about 1.1 cycles.
+
+The probe loops the current model meets are golden rows in `HardwareValidationSuite`. It misses these, in cycles per trip over the resident waves:
+
+| loop | waves | measured | modelled |
+|---|---|---|---|
+| 3 control instructions at offset 56 | 8 on one SIMD | 9.95 | 4.54 (-54%) |
+| 3 control instructions at offset 56 | 8 on each SIMD | 4.04 | 1.31 (-68%) |
+| 4 `v_fma_f32` at offset 32 | 8 on one SIMD | 9.81 | 7.18 (-27%) |
+| 32 `v_fma_f32` of VGPRs alternating with 32 `s_add_u32` | 1 | 96.01 | 163.00 (+70%) |
+| the same | 2 on one SIMD | 49.04 | 82.88 (+69%) |
+| the same | 8 on one SIMD | 38.74 | does not settle |
+
+Fit 1 issued a scalar instruction beside a vector instruction of another wave. It added a first-come fetch queue at the back-edge of a loop that crosses a line, at 5 cycles per line and at least 2 per line per active SIMD, and it applied `scalarAfter` only after a vector op that reads an SGPR. The two fetch costs came from the loop of 3 control instructions with 8 waves on one SIMD and the loop of 8 `v_fma_f32` with 8 waves on each SIMD, and the other probe loops were held out. Fit 2 added that a branch takes both slots.
+
+| row | measured | current | fit 1 | fit 2 |
+|---|---|---|---|---|
+| 4 `v_fma_f32` in one line, 8 waves | 5.95 | 7.03 | 4.00 (-33%, fails) | 5.23 |
+| `ds_read_b32` wave32, 2 waves | 65.03 | 76.50 | 76.50 | 85.00 (+31%, fails) |
+| `ds_read_b32` wave32, 8 waves | 65.13 | 64.00 | 64.00 | does not settle (fails) |
+| 32 `v_fma_f32` and 32 `s_add_u32`, 2 waves | 49.04 | 82.88 | 52.00 | 62.00 (+26%, fails) |
+| 64 `v_fma_f32`, 8 waves | 66.72 | 67.00 | 64.00 | does not settle (fails) |
+| `chain_ffma`, 16 warps | 3.98 | 3.22 | 4.00 | 4.00 |
+| `stream_ffma_8`, 16 warps | 4.11 | 3.31 | 4.00 | 4.00 |
+| `stream_ffma`, 16 warps | 5.16 | 5.31 | 6.00 | 6.00 |
+
+Fit 1 kept every other committed cycle count within 25 percent. The closest were the loop of 8 `v_fma_f32` at offset 56 with 8 waves (+25%, just inside), and `global_load_dword` at wave32 with 4 waves and wave64 with 2 waves (-20%). It also reported line fetch as the limit of `stream_ffma` and `mixed_ldg` at 16 warps and `stream_ffma_8` at 8 and 16 warps, where the committed rows expect issue. In the one-line loop that it misses, five of the 8 waves run at the lone 25 cycles per trip and the other three at 34, 39, and 48.
 
 The model misses the finish order of `stream_ffma_8_wide`: the youngest of 4 and 8 waves ends 1.627 and 2.773 times after the oldest, against 1.004 and 1.452 on the card, and no test asserts it. Cycles per trip from the first wave's start to each wave's end, oldest first:
 

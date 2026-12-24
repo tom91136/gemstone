@@ -53,6 +53,10 @@ import net.kurobako.gemstone.vm.*
   * 0.33 cycles. The committed rows are its calibration and hold-out points. The 8-FMA and 4-DFMA register-operand loops
   * (`layout_f8_*`, `layout_d4v_*`) were held out of the front-end fit.
   *
+  * The `probe_*` rows are inline asm loops from the 2026-12-24 wave probes on the Ryzen 9 7950X integrated GPU (ROCm
+  * 7.1.1, median of 201 launches), 1 to 8 waves on one SIMD or 8 waves on each of 4; an `_a<offset>` suffix is the loop
+  * top's place in its 64-byte line. `plans/static-pipeline.md` lists the probe measurements the model misses.
+  *
   * The expected binding is the partition-local resource, the issue slots or a non-shared pipe, when the placement
   * leaves one wave set on a partition, or one wave on each active partition, and the case saturates it. A spread
   * placement with several waves per partition is `Path` when the case runs over 25 percent above the smallest cycles
@@ -313,7 +317,21 @@ class HardwareValidationSuite extends Suite {
     Measured("layout_d4v_head_a24", 1, 63.91, None, Some(oneSimd)),
     Measured("layout_d4v_tail_a8", 1, 67.01, None, Some(oneSimd)),
     Measured("layout_f16_tail_a60", 1, 55.47, Some(Binding.Path), Some(oneSimd)),
-    Measured("layout_m8_tail_a40", 1, 62.00, None, Some(oneSimd))
+    Measured("layout_m8_tail_a40", 1, 62.00, None, Some(oneSimd)),
+    Measured("probe_branch_a56", 1, 34.03, None, Some(oneSimd)),
+    Measured("probe_ffma4_a0", 1, 25.03, None, Some(oneSimd)),
+    Measured("probe_ffma4_a0", 8, 5.95, None, Some(sameSimd8)),
+    Measured("probe_ffma4_a32", 1, 37.19, None, Some(oneSimd)),
+    Measured("probe_ffma8_a0", 1, 40.01, None, Some(oneSimd)),
+    Measured("probe_ffma8_a0", 8, 10.42, None, Some(sameSimd8)),
+    Measured("probe_ffma8_a0", 32, 4.06, None, Some(eachSimd8)),
+    Measured("probe_ffma8_a56", 1, 42.53, None, Some(oneSimd)),
+    Measured("probe_ffma8_a56", 8, 12.03, None, Some(sameSimd8)),
+    Measured("probe_ffma64", 1, 96.01, None, Some(oneSimd)),
+    Measured("probe_ffma64", 2, 72.79, None, Some(sameSimd2)),
+    Measured("probe_ffma64", 8, 66.72, None, Some(sameSimd8)),
+    Measured("probe_chain", 1, 108.01, None, Some(oneSimd)),
+    Measured("probe_chain", 4, 27.04, None, Some(sameSimd4))
   )
 
   private val gfx1036LoadLoopCycles: Vec[(String, Int, Vec[(Int, Double)])] = Vec(
