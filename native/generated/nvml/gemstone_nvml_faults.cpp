@@ -103,6 +103,8 @@ nvmlReturn_t gemstone_fault_nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtil
 nvmlReturn_t gemstone_fault_nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t *) { gemstone::fault::raise(); }
 nvmlReturn_t gemstone_fault_nvmlDeviceGetVbiosVersion(nvmlDevice_t, char *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "nvmlDeviceGetVbiosVersion");
 nvmlReturn_t gemstone_fault_nvmlDeviceGetVbiosVersion(nvmlDevice_t, char *, unsigned int) { gemstone::fault::raise(); }
+nvmlReturn_t gemstone_fault_nvmlDeviceIsMigDeviceHandle(nvmlDevice_t, unsigned int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "nvmlDeviceIsMigDeviceHandle");
+nvmlReturn_t gemstone_fault_nvmlDeviceIsMigDeviceHandle(nvmlDevice_t, unsigned int *) { gemstone::fault::raise(); }
 nvmlReturn_t gemstone_fault_nvmlDeviceRegisterEvents(nvmlDevice_t, unsigned long long, nvmlEventSet_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "nvmlDeviceRegisterEvents");
 nvmlReturn_t gemstone_fault_nvmlDeviceRegisterEvents(nvmlDevice_t, unsigned long long, nvmlEventSet_t) { gemstone::fault::raise(); }
 const char *gemstone_fault_nvmlErrorString(nvmlReturn_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "nvmlErrorString");

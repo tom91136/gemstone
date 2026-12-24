@@ -375,6 +375,46 @@ TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools]
 }
 
 #ifdef __linux__
+TEST_CASE("nvidia-smi lists the process that holds device memory", "[tools][nvidia-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_NVIDIA_SMI);
+  const auto preset = nvidiaPreset();
+  const ToolEnvironment environment(preset);
+  const std::vector<std::string> used{"--query-gpu=memory.used", "--format=csv,noheader,nounits"};
+  const std::vector<std::string> apps{"--query-compute-apps=pid,used_memory,name", "--format=csv,noheader"};
+  {
+    const gemstone_test::Holder holder(GEMSTONE_SESSION_HOLDER, "hold CUDA memory");
+    const auto megabytes = std::to_string(holder.held() >> 20);
+    const auto pid = std::to_string(holder.pid());
+    const auto table = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {});
+    INFO(table.output);
+    REQUIRE(table.status == 0);
+    REQUIRE_THAT(table.output, ContainsSubstring(" " + megabytes + "MiB /"));
+    REQUIRE_THAT(table.output, ContainsSubstring(" " + memoryMegabytes(preset) + "MiB"));
+    REQUIRE_THAT(table.output, ContainsSubstring(" " + pid + " "));
+    const auto listed = runTool(GEMSTONE_TOOL_NVIDIA_SMI, apps);
+    INFO(listed.output);
+    REQUIRE(listed.status == 0);
+    REQUIRE_THAT(listed.output, ContainsSubstring(std::string(pid).append(", ").append(megabytes).append(" MiB, ")));
+    REQUIRE_THAT(listed.output, ContainsSubstring("gemstone_session_memory_test"));
+    const auto detailed = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {"-q", "-d", "PIDS"});
+    INFO(detailed.output);
+    REQUIRE(detailed.status == 0);
+    REQUIRE_THAT(detailed.output, ContainsSubstring("Process ID                        : " + pid));
+    REQUIRE_THAT(detailed.output, ContainsSubstring("Used GPU Memory               : " + megabytes + " MiB"));
+  }
+  const auto empty = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {});
+  INFO(empty.output);
+  REQUIRE_THAT(empty.output, ContainsSubstring("No running processes found"));
+  const auto idle = runTool(GEMSTONE_TOOL_NVIDIA_SMI, used);
+  INFO(idle.output);
+  REQUIRE(idle.status == 0);
+  REQUIRE(idle.output == "0\n");
+  const auto listed = runTool(GEMSTONE_TOOL_NVIDIA_SMI, apps);
+  INFO(listed.output);
+  REQUIRE(listed.status == 0);
+  REQUIRE(listed.output.empty());
+}
+
 TEST_CASE("rocm-smi lists the process that holds device memory", "[tools][rocm-smi]") {
   requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
   const auto preset = radeon();

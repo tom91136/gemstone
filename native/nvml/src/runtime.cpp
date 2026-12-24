@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -48,6 +49,54 @@ template <class Info> nvmlReturn_t computeProcesses(nvmlDevice_t device, unsigne
   }
   return NVML_SUCCESS;
 }
+
+struct ProcessDetail {
+  uint32_t pid;
+  uint32_t reserved;
+  uint64_t usedGpuMemory;
+  uint32_t gpuInstanceId;
+  uint32_t computeInstanceId;
+  uint64_t protectedMemory;
+  char name[4096];
+};
+static_assert(sizeof(ProcessDetail) == 4128);
+
+nvmlReturn_t computeProcessDetails(nvmlDevice_t device, unsigned int *count, ProcessDetail *entries) {
+  if (!count || !entries || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
+  const auto processes = gemstone::session_memory::deviceProcesses(deviceOrdinal(device));
+  const auto capacity = *count;
+  *count = static_cast<unsigned int>(processes.size());
+  if (capacity < processes.size()) return NVML_ERROR_INSUFFICIENT_SIZE;
+  for (size_t index = 0; index < processes.size(); ++index) {
+    auto &entry = entries[index];
+    entry = {};
+    entry.pid = processes[index].pid;
+    entry.usedGpuMemory = processes[index].bytes;
+    entry.gpuInstanceId = std::numeric_limits<unsigned int>::max();
+    entry.computeInstanceId = std::numeric_limits<unsigned int>::max();
+    if (const auto program = gemstone::session_memory::processName(entry.pid))
+      std::snprintf(entry.name, sizeof(entry.name), "%s", program->c_str());
+  }
+  return NVML_SUCCESS;
+}
+
+nvmlReturn_t noProcessDetails(nvmlDevice_t device, unsigned int *count, ProcessDetail *) {
+  if (!count || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
+  *count = 0;
+  return NVML_SUCCESS;
+}
+
+struct ProcessTable {
+  static constexpr size_t Compute = 213, Graphics = 214, Mps = 215, Size = Mps + 1;
+  std::array<const void *, Size> entries{};
+
+  ProcessTable() {
+    entries[0] = reinterpret_cast<const void *>(sizeof(entries));
+    entries[Compute] = reinterpret_cast<const void *>(&computeProcessDetails);
+    entries[Graphics] = reinterpret_cast<const void *>(&noProcessDetails);
+    entries[Mps] = reinterpret_cast<const void *>(&noProcessDetails);
+  }
+};
 
 nvmlReturn_t copyString(char *destination, unsigned int length, std::string_view source) noexcept {
   if (!destination || length == 0) return NVML_ERROR_INVALID_ARGUMENT;
@@ -195,6 +244,12 @@ nvmlReturn_t nvmlDeviceGetPciInfoExt(nvmlDevice_t device, nvmlPciInfoExt_t *pci)
   return NVML_SUCCESS;
 }
 
+nvmlReturn_t nvmlDeviceIsMigDeviceHandle(nvmlDevice_t device, unsigned int *isMigDevice) {
+  if (!isMigDevice || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
+  *isMigDevice = 0;
+  return NVML_SUCCESS;
+}
+
 nvmlReturn_t nvmlDeviceGetMaxMigDeviceCount(nvmlDevice_t device, unsigned int *count) {
   if (!validDevice(device) || !count) return NVML_ERROR_INVALID_ARGUMENT;
   *count = 0;
@@ -207,8 +262,12 @@ nvmlReturn_t nvmlDeviceGetPciInfo(nvmlDevice_t device, nvmlPciInfo_t *pci) { ret
 
 extern "C" GEMSTONE_PUBLIC_API nvmlReturn_t nvmlInternalGetExportTable(const void **table, const void *id) {
   if (!table || !id) return NVML_ERROR_INVALID_ARGUMENT;
-  static constexpr uint64_t exportTable[1] = {sizeof(exportTable)};
-  *table = exportTable;
+  static constexpr std::array<uint8_t, 16> processTableId{0xc4, 0xfe, 0x3e, 0x6c, 0xc9, 0x8f, 0x6c, 0x4e,
+                                                          0xa3, 0x27, 0xee, 0x69, 0x6e, 0x12, 0xf7, 0xc4};
+  static const ProcessTable processTable;
+  static constexpr uint64_t emptyTable[1] = {sizeof(emptyTable)};
+  const bool processes = std::memcmp(id, processTableId.data(), processTableId.size()) == 0;
+  *table = processes ? static_cast<const void *>(processTable.entries.data()) : emptyTable;
   return NVML_SUCCESS;
 }
 

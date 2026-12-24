@@ -54,6 +54,7 @@ nvmlReturn_t nvmlDeviceGetSupportedEventTypes(nvmlDevice_t, unsigned long long *
 nvmlReturn_t nvmlDeviceGetUUID(nvmlDevice_t, char *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlDeviceGetUUID");
 nvmlReturn_t nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlDeviceGetUtilizationRates");
 nvmlReturn_t nvmlDeviceGetVbiosVersion(nvmlDevice_t, char *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlDeviceGetVbiosVersion");
+nvmlReturn_t nvmlDeviceIsMigDeviceHandle(nvmlDevice_t, unsigned int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlDeviceIsMigDeviceHandle");
 nvmlReturn_t nvmlDeviceRegisterEvents(nvmlDevice_t, unsigned long long, nvmlEventSet_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlDeviceRegisterEvents");
 const char *nvmlErrorString(nvmlReturn_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlErrorString");
 nvmlReturn_t nvmlEventSetCreate(nvmlEventSet_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_nvmlEventSetCreate");

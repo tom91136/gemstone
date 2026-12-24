@@ -636,6 +636,7 @@ nvmlDeviceGetSupportedEventTypes
 nvmlDeviceGetUUID
 nvmlDeviceGetUtilizationRates
 nvmlDeviceGetVbiosVersion
+nvmlDeviceIsMigDeviceHandle
 nvmlDeviceRegisterEvents
 nvmlErrorString
 nvmlEventSetCreate

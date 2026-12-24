@@ -235,7 +235,7 @@ nvmlDeviceGetVgpuTypeSupportedPlacements	stub
 nvmlDeviceGetVgpuUtilization	stub
 nvmlDeviceGetViolationStatus	stub
 nvmlDeviceGetVirtualizationMode	stub
-nvmlDeviceIsMigDeviceHandle	stub
+nvmlDeviceIsMigDeviceHandle	boundary
 nvmlDeviceModifyDrainState	stub
 nvmlDeviceOnSameBoard	stub
 nvmlDevicePowerSmoothingActivatePresetProfile	stub

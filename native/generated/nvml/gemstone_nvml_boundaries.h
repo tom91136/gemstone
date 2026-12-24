@@ -53,6 +53,7 @@ nvmlReturn_t gemstone_boundary_nvmlDeviceGetSupportedEventTypes(nvmlDevice_t, un
 nvmlReturn_t gemstone_boundary_nvmlDeviceGetUUID(nvmlDevice_t, char *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlDeviceGetUUID") GEMSTONE_PUBLIC_API;
 nvmlReturn_t gemstone_boundary_nvmlDeviceGetUtilizationRates(nvmlDevice_t, nvmlUtilization_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlDeviceGetUtilizationRates") GEMSTONE_PUBLIC_API;
 nvmlReturn_t gemstone_boundary_nvmlDeviceGetVbiosVersion(nvmlDevice_t, char *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlDeviceGetVbiosVersion") GEMSTONE_PUBLIC_API;
+nvmlReturn_t gemstone_boundary_nvmlDeviceIsMigDeviceHandle(nvmlDevice_t, unsigned int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlDeviceIsMigDeviceHandle") GEMSTONE_PUBLIC_API;
 nvmlReturn_t gemstone_boundary_nvmlDeviceRegisterEvents(nvmlDevice_t, unsigned long long, nvmlEventSet_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlDeviceRegisterEvents") GEMSTONE_PUBLIC_API;
 const char *gemstone_boundary_nvmlErrorString(nvmlReturn_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlErrorString") GEMSTONE_PUBLIC_API;
 nvmlReturn_t gemstone_boundary_nvmlEventSetCreate(nvmlEventSet_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "nvmlEventSetCreate") GEMSTONE_PUBLIC_API;

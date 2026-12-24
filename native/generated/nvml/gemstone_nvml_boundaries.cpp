@@ -192,6 +192,10 @@ nvmlReturn_t gemstone_boundary_nvmlDeviceGetVbiosVersion(nvmlDevice_t p0, char *
   try { return nvmlDeviceGetVbiosVersion(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<nvmlReturn_t>(NVML_ERROR_MEMORY, NVML_ERROR_UNKNOWN); }
 }
 
+nvmlReturn_t gemstone_boundary_nvmlDeviceIsMigDeviceHandle(nvmlDevice_t p0, unsigned int * p1) noexcept {
+  try { return nvmlDeviceIsMigDeviceHandle(p0, p1); } catch (...) { return gemstone::boundary::failure<nvmlReturn_t>(NVML_ERROR_MEMORY, NVML_ERROR_UNKNOWN); }
+}
+
 nvmlReturn_t gemstone_boundary_nvmlDeviceRegisterEvents(nvmlDevice_t p0, unsigned long long p1, nvmlEventSet_t p2) noexcept {
   try { return nvmlDeviceRegisterEvents(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<nvmlReturn_t>(NVML_ERROR_MEMORY, NVML_ERROR_UNKNOWN); }
 }

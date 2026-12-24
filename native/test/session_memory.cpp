@@ -456,6 +456,9 @@ TEST_CASE("NVML and Level Zero Sysman report what other processes allocate with 
     char name[256]{};
     REQUIRE(nvmlSystemGetProcessName(first.pid(), name, sizeof(name)) == NVML_SUCCESS);
     CHECK_THAT(name, ContainsSubstring("gemstone_session_memory_test"));
+    unsigned int isMig = 1;
+    CHECK(nvmlDeviceIsMigDeviceHandle(nvmlDevice(0), &isMig) == NVML_SUCCESS);
+    CHECK(isMig == 0);
     unsigned int graphics = 0;
     CHECK(nvmlDeviceGetGraphicsRunningProcesses_v3(nvmlDevice(0), &graphics, nullptr) == NVML_SUCCESS);
     CHECK(graphics == 0);
