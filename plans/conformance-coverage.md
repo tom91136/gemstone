@@ -1,6 +1,6 @@
 # Conformance Coverage Follow-up
 
-Status: open. Items deferred from the vendor-suite and coverage expansion of the conformance project (tiers `short`, `long`, `xlong`, `all`; vendor test suites; PTX-only CUDA artifacts; device printf; AMD image sampling; cross-program calls; RPC heartbeats). Everything this work needs to know is in this file.
+Status: partly done. The code items and the release verification are done; items deferred from the vendor-suite and coverage expansion of the conformance project (tiers `short`, `long`, `xlong`, `all`; vendor test suites; PTX-only CUDA artifacts; device printf; AMD image sampling; cross-program calls; RPC heartbeats) remain open. Everything this work needs to know is in this file.
 
 ## Standing rules
 
@@ -52,7 +52,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 19 | Julia oneMKL trmm!/trsm! mismatches | `isa/spirv-vm`, `native/levelzero` | M | done 2026-12-15: oneMKL's own fallback path, reproduced on the forced A750; no Gemstone defect |
 | 21 | Lanes in step for a fixed subgroup size | `isa/spirv-vm` | M | done; models instructions, not hardware timing |
 | 22 | OpenCL CTS bruteforce and select | `conformance/cts/opencl`, `native/opencl`, `isa/spirv-asm` | L | done 2026-12-15: both pass the driver's default sweep; non-wimpy sweep open |
-| 23 | Julia AMDGPU cases on `hip/gfx803` | `isa/amdgpu-vm`, `native/hip`, `core/.../rpc` | S | measured 2026-12-16: one LLVM code-object defect, one server-heap limit; no Gemstone defect |
+| 23 | Julia AMDGPU cases on `hip/gfx803` | `isa/amdgpu-vm`, `native/hip`, `core/.../rpc` | S | measured 2026-12-16; updated 2026-12-22: one LLVM code-object defect; hip_rocarray/blas passes at 5 GiB; no Gemstone defect |
 | 24 | Vulkan sparse resources | `native/vulkan`, `isa/spirv-vm` `ImageOps` | M | done 2026-12-17 |
 | 25 | Wrong f16 matrix products on `hip/gfx906` | `isa/amdgpu-vm` | S | done 2026-12-23; one f16 case per target proposed for CI |
 
@@ -173,7 +173,7 @@ Measured on the real Arc A750: the onemkl suite passes, 1379 passed, 24 broken, 
 
 ## 20. gfx803 unified BLAS gemm wrong results
 
-The six gfx803 unified BLAS gemm cases (`gemm`, `gemm_nt`, `gemm_tn`, `gemm_strided_batched`, `beta_zero_gemm`, `padded_gemm`) ran old r9nano Tensile assembly kernels that lose their tile and unroll offsets: the workgroup-mapping block multiplies through VGPR temporaries on gfx8 because the target has no `s_mul_hi_u32`, and it reuses the very registers that `GLOBAL_OFFSET_A/B` later read, so A and B are addressed from a magic number and the result collapses to `beta*C` (1x1x1 gave -0.15625 instead of -0.34375). `conformance/patches/tensile-init-code-opt-wgm.patch` disables the init-code optimisation when the target lacks `s_mul_hi_u32` and `WorkGroupMapping > 1`, which emits the tile assignment after the mapping block, and with it the hip/gfx803 unified route passes 16 of 16 cases. The five Julia gemm cases are expected to follow, since they fail in rocBLAS gemm numerics and CI shows the same kernels, but they were not rerun; no gfx803 card could be used to confirm the wrong results of the unpatched kernels, as the RX 550 on sora-ci-6700k cannot initialise HSA.
+The six gfx803 unified BLAS gemm cases (`gemm`, `gemm_nt`, `gemm_tn`, `gemm_strided_batched`, `beta_zero_gemm`, `padded_gemm`) ran old r9nano Tensile assembly kernels that lose their tile and unroll offsets: the workgroup-mapping block multiplies through VGPR temporaries on gfx8 because the target has no `s_mul_hi_u32`, and it reuses the very registers that `GLOBAL_OFFSET_A/B` later read, so A and B are addressed from a magic number and the result collapses to `beta*C` (1x1x1 gave -0.15625 instead of -0.34375). `conformance/patches/tensile-init-code-opt-wgm.patch` disables the init-code optimisation when the target lacks `s_mul_hi_u32` and `WorkGroupMapping > 1`, which emits the tile assignment after the mapping block, and with it the hip/gfx803 unified route passes 16 of 16 cases. The five Julia gemm cases pass: a 2026-12-22 run at main `24fb7ed8f` of all 94 `julia_tests_amdgpu` cases on `hip/gfx803` passed 93 of 94 in each of three runs, with only `device/exceptions` failing. No gfx803 card confirmed the unpatched kernels; the RX 550 on sora-ci-6700k cannot initialise HSA.
 
 
 ## 21. Lanes in step for a fixed subgroup size
@@ -213,7 +213,7 @@ The element count argument was fixed on 2026-12-15 (2d9a9d4af): the adapter deri
 ## 23. Julia AMDGPU cases on `hip/gfx803`
 
 - `julia_tests_amdgpu/device/exceptions` on `hip/gfx803` stays red. LLVM 23.1.3 lowers the COV5 aperture load in a non-entry function to the absolute address `0xc0`, an inline constant that no runtime input can change, and the same code object would fault on real gfx803 hardware, which has no aperture registers. The kernel descriptor asks only for the private segment buffer and the kernarg segment pointer, and the VM supplies both; the kernel's own read of the private base at kernarg + 0x128 returns the correct value.
-- `julia_tests_amdgpu/hip_rocarray/blas`: the 701 launches are kernel builds failing on server heap exhaustion with a 4 GiB heap, and the case passes with a large one. The failing launches ask for 256 work-items and no shared memory, so no gfx803 workgroup, LDS, register or occupancy limit rejects them.
+- `julia_tests_amdgpu/hip_rocarray/blas`: the case passes at the current 5 GiB server heap (`ServerHeapMegabytes = 5120L` in `tools/conformance/.../CLI.scala:56`). A 2026-12-22 run at main `24fb7ed8f` of all 94 `julia_tests_amdgpu` cases on `hip/gfx803` passed 93 of 94 in each of three runs, failed only `device/exceptions`, and had no heap exhaustion. The earlier 701 launches failed on server heap exhaustion with a 4 GiB heap; they asked for 256 work-items and no shared memory, so no gfx803 workgroup, LDS, register or occupancy limit rejected them.
 
 ## 24. Vulkan sparse resources
 
