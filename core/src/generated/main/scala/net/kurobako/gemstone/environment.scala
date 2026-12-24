@@ -53,6 +53,7 @@ object environment {
   val TestMemoryProbeList: String = "GEMSTONE_TEST_MEMORY_PROBE_LIST"
   val TestPacingStressSeconds: String = "GEMSTONE_TEST_PACING_STRESS_SECONDS"
   val TestPacingStressSecondsDefault: Long > 0 = 2L
+  val TestPeerSocket: String = "GEMSTONE_TEST_PEER_SOCKET"
   val ThreadCount: String = "GEMSTONE_THREAD_COUNT"
   val TimeoutScale: String = "GEMSTONE_TIMEOUT_SCALE"
   val TimeoutScaleDefault: Long > 0 = 1L

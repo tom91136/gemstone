@@ -16,12 +16,11 @@
 
   #include <gemstone/child_test.hpp>
 
+  #include <environment_keys.hpp>
   #include <sys/socket.h>
   #include <sys/un.h>
 
 namespace gemstone_test {
-
-inline constexpr char PeerSocketVariable[] = "GEMSTONE_TEST_PEER_SOCKET";
 
 inline sockaddr_un peerAddress(const std::string &path) {
   sockaddr_un address{};
@@ -99,7 +98,7 @@ public:
 };
 
 inline Peer connectPeer() {
-  const auto path = gemstone::environment::text(PeerSocketVariable);
+  const auto path = gemstone::environment::text(gemstone::environment::TestPeerSocket);
   REQUIRE(path.has_value());
   const auto address = peerAddress(path.value_or(std::string{}));
   const int socket = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
@@ -119,7 +118,7 @@ class ChildPeer {
 public:
   explicit ChildPeer(std::string_view test)
       : directory(gemstone::platform::createTemporaryDirectory("gsp-XXXXXX")), path(directory + "/peer"),
-        published(PeerSocketVariable, path.c_str()) {
+        published(gemstone::environment::TestPeerSocket, path.c_str()) {
     const auto address = peerAddress(path);
     const int listener = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     REQUIRE(listener >= 0);

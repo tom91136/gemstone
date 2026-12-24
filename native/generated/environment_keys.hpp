@@ -53,6 +53,7 @@ inline constexpr char TestMemoryConcurrencyDir[] = "GEMSTONE_TEST_MEMORY_CONCURR
 inline constexpr char TestMemoryProbeList[] = "GEMSTONE_TEST_MEMORY_PROBE_LIST";
 inline constexpr char TestPacingStressSeconds[] = "GEMSTONE_TEST_PACING_STRESS_SECONDS";
 inline constexpr uint64_t TestPacingStressSecondsDefault = 2;
+inline constexpr char TestPeerSocket[] = "GEMSTONE_TEST_PEER_SOCKET";
 inline constexpr char ThreadCount[] = "GEMSTONE_THREAD_COUNT";
 inline constexpr char TimeoutScale[] = "GEMSTONE_TIMEOUT_SCALE";
 inline constexpr uint64_t TimeoutScaleDefault = 1;
