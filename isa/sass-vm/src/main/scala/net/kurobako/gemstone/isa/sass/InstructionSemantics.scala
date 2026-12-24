@@ -28,6 +28,9 @@ object InstructionSemantics {
   /** The bytes of the constant bank. */
   private[isa] val ConstantBytes: Int >= 0 = 0x10000
 
+  /** The address the first byte of a thread's local window has among the local addresses definitions compute. */
+  private[isa] def localOrigin(sm: Int): Long = VMConstantBank.localWindow(sm)
+
   /** The steps an instruction lowers to after the kernel's `prologue`, each under its predicate, and the register and
     * predicate slots each name stands for: one slot, or the low then the high register of a pair. `rendered` is the
     * steps with each such pair joined into one value, and `naming` names and types what they use.

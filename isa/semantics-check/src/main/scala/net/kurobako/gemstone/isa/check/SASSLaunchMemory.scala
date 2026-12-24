@@ -11,7 +11,9 @@ private[check] object SASSLaunchMemory {
 
   private type Touch = (address: Value, bytes: Int, loads: Boolean, space: MemoryAccess)
 
-  /** The address, bytes, direction and space of the shared or local access `instruction` makes, if it makes one. */
+  /** The address, bytes, direction and space of the shared, local or generic load, or shared or local store,
+    * `instruction` makes, if it makes one.
+    */
   def touched(instruction: Instruction): Option[Touch] = (instruction match {
     case Instruction.Load(_, address, width, _, space)                  => Some((address, width.raw / 8, true, space))
     case Instruction.LoadVector(destinations, address, width, _, space) =>
@@ -23,21 +25,22 @@ private[check] object SASSLaunchMemory {
   }).filter(touch =>
     touch._4 match {
       case MemoryAccess.Shared | MemoryAccess.Local => true
+      case MemoryAccess.Generic(_)                  => touch._3
       case _                                        => false
     }
   )
 }
 
 /** The shared and local memory a lowered SASS instruction reads and writes, which the VM holds itself and so starts
-  * empty and does not give back. Before a run it takes the bytes `shared` and `local` hold, `steps` record the address
-  * of each such access and whether it executed, and after it each store's bytes are read back, as a launch's registers
-  * are. [[settle]] then loads and stores them in `shared` and `local` as the definition does.
+  * empty and does not give back. Before a run it takes the bytes `harness` holds of each, `steps` record the address of
+  * each such access and whether it executed, and after it each store's bytes are read back, as a launch's registers
+  * are. [[settle]] then loads and stores them in `harness` as the definition does, those of a generic address where it
+  * reaches a window.
   */
 private[check] final class SASSLaunchMemory(
     steps: Vec[VMIR.PredicatedInstruction],
     registerCount: Int >= 0,
-    shared: SeededMemory,
-    local: SeededMemory
+    harness: NvidiaHarness
 ) {
   import VMIR.*
 
@@ -59,14 +62,22 @@ private[check] final class SASSLaunchMemory(
 
   /** The bytes of `space` and the address its offset 0 has on the VM. */
   private def held(space: MemoryAccess): (memory: SeededMemory, base: Long) = space match {
-    case MemoryAccess.Shared => (shared, VMAddressSpace.SharedBase)
-    case _                   => (local, 0L)
+    case MemoryAccess.Shared => (harness.sharedBytes, VMAddressSpace.SharedBase)
+    case _                   => (harness.localBytes, 0L)
+  }
+
+  /** The bytes an access of `space` at `address` reaches and the address there, none for global memory. */
+  private def reached(space: MemoryAccess, address: Long): Option[(memory: SeededMemory, address: Long)] = space match {
+    case MemoryAccess.Generic(_) => harness.windowed(address)
+    case _                       =>
+      val (memory, base) = held(space)
+      Some((memory, address - base))
   }
 
   /** The registers the instrumented steps use beyond the lowering's. */
   val registers: Int = accesses.lastOption.fold(0)(_.end - registerCount.raw)
 
-  /** The stores that put the bytes `shared` and `local` hold in the VM's memory of each. */
+  /** The stores that put the bytes `harness` holds of shared and local memory in the VM's memory of each. */
   val preload: Vec[Instruction] = Vec(MemoryAccess.Shared, MemoryAccess.Local).flatMap { space =>
     val (memory, base) = held(space)
     memory.held.toVec.sortBy(_._1).map((address, byte) =>
@@ -81,8 +92,8 @@ private[check] final class SASSLaunchMemory(
     out.result()
   }
 
-  /** `steps`, each shared or local access preceded by a record of its address and followed by a record that it
-    * executed, and the reads of what each store wrote.
+  /** `steps`, each access [[SASSLaunchMemory.touched]] names preceded by a record of its address and followed by a
+    * record that it executed, and the reads of what each store wrote.
     */
   val instrumented: Vec[PredicatedInstruction] = {
     val bare = (instruction: Instruction) => PredicatedInstruction(instruction, None)
@@ -117,15 +128,17 @@ private[check] final class SASSLaunchMemory(
       (NvidiaReference.Slot.Registers(Vec(slot(registerCount.raw + index))), Type.unsigned(64))
     )
 
-  /** Loads and stores in `shared` and `local` what the accesses that executed did, from the values of [[outputs]]. */
+  /** Loads and stores in `harness` what the accesses that executed did, from the values of [[outputs]]. */
   def settle(read: Vec[Long]): Unit = accesses.foreach { access =>
     val at = access.address - registerCount.raw
-    if (read(access.executed - registerCount.raw) == 1L) {
-      val (memory, base) = held(access.space)
-      val offset         = read(at) - base
-      if (access.loads) (0 until access.bytes).foreach(index => memory.load(offset + index, 1))
-      else
-        memory.write(offset, Vec.tabulate(access.bytes)(index => read(access.first - registerCount.raw + index).toByte))
-    }
+    if (read(access.executed - registerCount.raw) == 1L)
+      reached(access.space, read(at)).foreach { found =>
+        if (access.loads) (0 until access.bytes).foreach(index => found.memory.load(found.address + index, 1))
+        else
+          found.memory.write(
+            found.address,
+            Vec.tabulate(access.bytes)(index => read(access.first - registerCount.raw + index).toByte)
+          )
+      }
   }
 }

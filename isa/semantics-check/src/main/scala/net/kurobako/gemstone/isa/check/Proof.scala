@@ -5,6 +5,9 @@ import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.isa.amdgpu.LaneMasks
 import net.kurobako.gemstone.isa.check.Equivalence.*
 import net.kurobako.gemstone.isa.check.Equivalence.Verdict
+import net.kurobako.gemstone.isa.nvidia.VMAddressSpace
+import net.kurobako.gemstone.isa.sass.InstructionSemantics
+import net.kurobako.gemstone.isa.sass.Target
 import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.semantics.render.*
 import net.kurobako.gemstone.semantics.render.Verdict as Solved
@@ -96,18 +99,26 @@ object Proof {
                         l.parameters.exists(_.name == LaneMasks.Lane) || r.parameters.exists(_.name == LaneMasks.Lane),
                         filtered
                       )
-                      replayed(description) match {
-                        // a model whose accesses fault on both sequences shows nothing; one that aligns them may run
-                        case undecided: Result.Undecided if touchesMemory(l, r) =>
-                          solver(aligned(l), aligned(r), liveOut.memory) match {
-                            case Solved.Different(other) =>
-                              replayed(other) match {
-                                case rejected: Result.Rejected => rejected
-                                case _                         => undecided
+                      val origin = (left ++ right).find(step => GlobalAccess.splits(step.kase.definition))
+                        .flatMap(localOrigin(_))
+                      val (a, b) = origin.fold((l, r))(at => (onVM(l, at), onVM(r, at)))
+                      origin.fold(Solved.Different(description))(_ => solver(a, b, liveOut.memory)) match {
+                        case Solved.Different(found) =>
+                          replayed(found) match {
+                            // a model whose accesses fault on both sequences shows nothing; one that aligns them may run
+                            case undecided: Result.Undecided if touchesMemory(a, b) =>
+                              solver(aligned(a), aligned(b), liveOut.memory) match {
+                                case Solved.Different(other) =>
+                                  replayed(other) match {
+                                    case rejected: Result.Rejected => rejected
+                                    case _                         => undecided
+                                  }
+                                case _ => undecided
                               }
-                            case _ => undecided
+                            case result => result
                           }
-                        case result => result
+                        case _ =>
+                          Result.Undecided("no model that tells the sequences apart has the VM's windows", filtered)
                       }
                   }
               }
@@ -156,6 +167,7 @@ object Proof {
 
     steps.foreach { step =>
       val definition = step.kase.definition
+      val origin     = localOrigin(step).map(address => GlobalAccess.LocalOrigin -> Term.Literal(address))
       val operands   = definition.parameters.map { parameter =>
         parameter.name ->
           (step.parameters(parameter.name) match {
@@ -163,7 +175,7 @@ object Proof {
             case Operand.Immediate(value)   => typed(Term.Literal(value), parameter.tpe)
             case Operand.Joined(locations)  => typed(joined(locations.map(read(_))), parameter.tpe)
           })
-      }.toMap
+      }.toMap ++ origin
       val scope = definition.body.foldLeft(operands) { (scope, statement) =>
         val term = rewrite(LaneMasks.plain(statement.term), scope, fresh(_))
         statement.target match {
@@ -203,16 +215,66 @@ object Proof {
     val results = liveOut.locations.map(location => (location, types(location), read(location)))
     val lane    = Term.Binary("<", Term.Variable(LaneMasks.Lane), Term.Literal(LaneMasks.Lanes.toLong))
     val shares  = steps.exists(step => GlobalAccess.shares(step.kase.definition))
+    val windows =
+      if (steps.exists(step => GlobalAccess.splits(step.kase.definition)))
+        Vec(GlobalAccess.SharedWindow, GlobalAccess.LocalWindow)
+      else Vec.empty[String]
     Definition(
       "sequence",
       inputs.toVec.map(location => (location, types(location))) ++
         (if (lanes) Vec((LaneMasks.Lane, LaneMasks.LaneType)) else Vec.empty[(String, Type)]) ++
-        (if (shares) Vec((SmtBackend.SharedSize, Form.Pair)) else Vec.empty),
+        (if (shares) Vec((SmtBackend.SharedSize, Form.Pair)) else Vec.empty[(String, Type)]) ++
+        windows.map(window => (window, Form.Pair: Type)),
       contexts.toVec,
-      required.result() ++ (if (lanes) Vec(lane) else Vec.empty),
+      required.result() ++ (if (lanes) Vec(lane) else Vec.empty[Term]) ++ bases(windows),
       body.result(),
       results
     )
+  }
+
+  private def localOrigin(step: Step): Option[Long] =
+    step.kase.target.flatMap(Target.parse(_).toOption).map(target => InstructionSemantics.localOrigin(target.sm))
+
+  /** What a proof assumes of the windows' bases: each is a multiple of the window size, and they differ. */
+  private def bases(windows: Vec[String]): Vec[Term] = windows.map(window =>
+    equal(Term.Binary("&", Term.Variable(window), Term.Literal(GlobalAccess.WindowBytes - 1)), 0L)
+  ) ++ Option.when(windows.nonEmpty)(
+    Term.Binary("!=", Term.Variable(GlobalAccess.SharedWindow), Term.Variable(GlobalAccess.LocalWindow))
+  )
+
+  private def equal(term: Term, value: Long): Term = Term.Binary("==", term, Term.Literal(value))
+
+  /** `definition` over the inputs where the windows lie where the VM places them, its local window at `origin`, and
+    * each generic address is one the VM routes as the windows do: in either window, null, or at or past 4 GiB and
+    * outside the VM's cluster window.
+    */
+  private def onVM(definition: Definition, origin: Long): Definition = {
+    def above(address: Term) =
+      Term.Binary("!=", Term.Binary("&", address, Term.Literal(-VMAddressSpace.LocalLimit)), Term.Literal(0L))
+    def within(address: Term, base: Long) = equal(
+      Term.Binary("&", Term.Binary("-", address, Term.Literal(base)), Term.Literal(-GlobalAccess.WindowBytes)),
+      0L
+    )
+    val routed = GlobalAccess.generics(definition).map(address =>
+      Vec(
+        within(address, VMAddressSpace.SharedBase),
+        within(address, origin),
+        equal(address, 0L),
+        Term.Binary(
+          "&&",
+          above(address),
+          above(Term.Binary("-", address, Term.Literal(VMAddressSpace.SharedWindowBase)))
+        )
+      ).reduceLeft(Term.Binary("||", _, _))
+    )
+    if (!definition.parameters.exists(_.name == GlobalAccess.SharedWindow)) definition
+    else
+      definition.copy(requirements =
+        definition.requirements ++ Vec(
+          equal(Term.Variable(GlobalAccess.SharedWindow), VMAddressSpace.SharedBase),
+          equal(Term.Variable(GlobalAccess.LocalWindow), origin)
+        ) ++ routed
+      )
   }
 
   /** `definition` over the inputs where each load and store of its statements is aligned to its width. */

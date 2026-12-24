@@ -12,10 +12,12 @@ import net.kurobako.gemstone.semantics.render.*
 /** Each ISA's loads and stores of global memory as the machine's plain accesses of [[Space.Global]]: whole bytes by
   * 64-bit address, little-endian, which [[Rejection]] admits and a solver encodes as one array both sequences of a
   * proof share. AMDGPU LDS and SASS shared memory are the same as [[Space.Shared]], by 32-bit offset within an
-  * allocation, and SASS local memory is [[Space.Local]], by the address the definition computes. Every other access of
-  * memory stays as its ISA renders it, and so stays refused, as does a definition that both loads and stores, an update
-  * in place that other lanes may race with, and a SASS definition of more than one access, which execution aligns as
-  * one where the definition renders one per element.
+  * allocation, and SASS local memory is [[Space.Local]], by the address the definition computes. A SASS generic load
+  * reaches one of the three by its address: the shared window, the lane's local window, or else global memory, where
+  * the two windows are 16 MiB from the bases [[SharedWindow]] and [[LocalWindow]] name. Every other access of memory
+  * stays as its ISA renders it, and so stays refused, as does a definition that both loads and stores, an update in
+  * place that other lanes may race with, and a SASS definition of more than one access, which execution aligns as one
+  * where the definition renders one per element.
   */
 object GlobalAccess {
   private val amdgpu  = classOf[GlobalMemory].getName
@@ -26,6 +28,37 @@ object GlobalAccess {
   private val global  = RenderMachine.space(Space.Global)
   private val shared  = RenderMachine.space(Space.Shared)
   private val local   = RenderMachine.space(Space.Local)
+
+  /** The generic addresses of the shared and local windows' first bytes, multiples of [[WindowBytes]]. */
+  val SharedWindow = "shared_window"
+  val LocalWindow  = "local_window"
+
+  /** The address the local window's first byte has among those local definitions compute, which the target fixes. */
+  val LocalOrigin = "local_origin"
+
+  val WindowBytes: Long = 1L << 24
+
+  private def displaced(address: Term, window: String): Term = Term.Binary("-", address, Term.Variable(window))
+
+  private def within(address: Term, window: String): Term = Term.Binary(
+    "==",
+    Term.Binary("&", displaced(address, window), Term.Literal(-WindowBytes)),
+    Term.Literal(0L)
+  )
+
+  private def offset(address: Term, window: String): Term =
+    Term.Binary("&", displaced(address, window), Term.Literal(WindowBytes - 1))
+
+  /** `access` of the space and address there that generic `address` reaches, in each case of its window tests. */
+  private def split(address: Term)(access: (Term, Term) => Term)(choose: (Term, Term, Term) => Term): Term = choose(
+    within(address, SharedWindow),
+    access(shared, offset(address, SharedWindow)),
+    choose(
+      within(address, LocalWindow),
+      access(local, Term.Binary("+", Term.Variable(LocalOrigin), offset(address, LocalWindow))),
+      access(global, address)
+    )
+  )
 
   private def bytes(tpe: Type): Boolean = tpe match {
     case Type.Integer(width, false) => width % 8 == 0
@@ -58,7 +91,26 @@ object GlobalAccess {
     case other                                        => other
   }
 
+  private def aligned(check: String, space: Term, address: Term, bytes: Term): Term = Term.context(
+    RenderMachine.Machine,
+    MachineCall(check, Vec.empty, Vec((space, None), (plain(address), Some(RenderMachine.Word)), (width(bytes), None))),
+    None,
+    effect = true
+  )
+
+  private def guarded(condition: Term, taken: Term, otherwise: Term): Term = Term.When(
+    Term.Literal(1L),
+    Vec(
+      Term.Step("", Term.When(condition, Vec(Term.Step("", taken)))),
+      Term.Step("", Term.When(Term.Unary("!", condition), Vec(Term.Step("", otherwise))))
+    )
+  )
+
   private def plain(term: Term): Term = term match {
+    case Term.Context(contextType = `nvidia`, method = "load", typeArguments = Vec(tpe), arguments = Vec(address))
+        if bytes(tpe) => split(address)(load(_, tpe, _))(Term.Select(_, _, _))
+    case Term.Context(contextType = `nvidia`, method = "alignLoad", arguments = Vec(address, bytes)) =>
+      split(address)(aligned("alignLoad", _, _, bytes))(guarded)
     case Term.Context(
           contextType = owner @ (`amdgpu` | `lds`),
           method = Sized("load", width),
@@ -100,16 +152,7 @@ object GlobalAccess {
         case "Local"  => (local, address)
         case _        => (global, address)
       }
-      Term.context(
-        RenderMachine.Machine,
-        MachineCall(
-          check,
-          Vec.empty,
-          Vec((memory, None), (plain(offset), Some(RenderMachine.Word)), (width(bytes), None))
-        ),
-        None,
-        effect = true
-      )
+      aligned(check, memory, offset, bytes)
     case other => other.mapChildren(plain(_))
   }
 
@@ -151,6 +194,14 @@ object GlobalAccess {
       owner == RenderMachine.Machine.contextType && arguments.headOption.contains(shared)
     case _ => false
   }
+
+  /** Whether `definition` accesses memory by generic address. */
+  def splits(definition: Definition): Boolean = generics(definition).nonEmpty
+
+  /** The generic addresses `definition` tests against the windows. */
+  def generics(definition: Definition): Vec[Term] = terms(definition).collect {
+    case Term.Binary("==", Term.Binary("&", Term.Binary("-", address, Term.Variable(`SharedWindow`)), _), _) => address
+  }.distinct
 
   /** Whether `definition` loads memory. */
   def loads(definition: Definition): Boolean = terms(definition).exists(machine("load"))

@@ -6,6 +6,7 @@ import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
 import net.kurobako.gemstone.isa.catalogue.*
+import net.kurobako.gemstone.isa.nvidia.*
 import net.kurobako.gemstone.isa.sass.*
 import net.kurobako.gemstone.isa.sass.asm.*
 import net.kurobako.gemstone.semantics.Space
@@ -73,25 +74,40 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
 
   def harness(seed: Long, @unused lane: Option[Int]): NvidiaHarness = NvidiaHarness(seed)
 
-  /** The parameters an instance of a shared or local access addresses with: the registers its bracketed operand names.
+  /** The parameters an instance of a shared, local or generic access addresses with, the registers its bracketed
+    * operand names, and for a generic one the bases of the windows of its target.
     */
   private def addressing(
       target: Option[String],
       instance: String,
       lookup: Lookup.Sass
-  ): Set[String] = (for {
+  ): Option[(names: Set[String], windows: Vec[Long])] = for {
     selected <- target.flatMap(Target.parse(_).toOption)
     found    <- lowering(selected, instance, lookup)
-    if found.lowering.steps.exists(step => SASSLaunchMemory.touched(step.instruction).nonEmpty)
+    touched = found.lowering.steps.flatMap(step => SASSLaunchMemory.touched(step.instruction))
+    if touched.nonEmpty
     spans = BracketedOperand.findAllMatchIn(instance).map(_.group(1)).toVec
-  } yield lookup.operands.collect {
-    case (spelling, binding) if spans.exists(_.matches(raw".*\b${Pattern.quote(spelling)}\b.*")) => binding
-  }.toSet).getOrElse(Set.empty)
+  } yield (
+    lookup.operands.collect {
+      case (spelling, binding) if spans.exists(_.matches(raw".*\b${Pattern.quote(spelling)}\b.*")) => binding
+    }.toSet,
+    if (
+      touched.exists(touch =>
+        touch.space match {
+          case VMIR.MemoryAccess.Generic(_) => true
+          case _                            => false
+        }
+      )
+    ) Vec(VMAddressSpace.SharedBase, InstructionSemantics.localOrigin(selected.sm))
+    else Vec.empty
+  )
 
   /** The offsets sampled for a constant operand, all but one in eight moved to a multiple of the stride its field
     * encodes; the rest check that execution and the definition both reject an offset the field cannot hold. The
     * register a shared or local access addresses with is sampled below the most shared memory a workgroup allocates, in
-    * the same proportion, at a multiple of the widest access.
+    * the same proportion, at a multiple of the widest access. A generic access takes such an offset into the shared or
+    * the local window, or, where a 64-bit register addresses it, past 4 GiB: execution routes a whole access by its
+    * first address, and so a null one unlike the elements a definition routes apart.
     */
   // the operands of one instruction
   @SuppressWarnings(Array("bonsai:keyed-lookup-in-loop"))
@@ -103,8 +119,14 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       sampled: Vec[Long],
       random: Random
   ): Vec[Long] = {
-    val addresses = addressing(target, instance, lookup)
-    val values    = Vec.newBuilder[Long]
+    val addressed = addressing(target, instance, lookup)
+    val addresses = addressed.fold(Set.empty[String])(_.names)
+    val based  = parameters.collect { case (name, tpe) if addresses(name) => (name, tpe.bits) }.sortBy(-_._2).headOption
+    val window = addressed.map(_.windows).filter(_.nonEmpty).map { windows =>
+      val regions = if (based.exists(_._2 == 64)) windows :+ (1L << 40) else windows
+      regions(random.nextInt(regions.size))
+    }
+    val values = Vec.newBuilder[Long]
     parameters.zip(sampled).foreach {
       case ((name, Type.Ranged(_, intervals)), value)
           if lookup.constants.exists(_.binding == name) && random.nextInt(8) != 0 =>
@@ -112,7 +134,11 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
         val floor  = value - Math.floorMod(value, stride)
         values += Vec(floor, floor + stride)
           .find(aligned => intervals.exists((low, high) => aligned >= low && aligned <= high)).getOrElse(value)
-      case ((name, _), _) if addresses(name) && random.nextInt(8) != 0 =>
+      case ((name, _), _) if addresses(name) && window.nonEmpty =>
+        val offset = random.nextInt(NvidiaHarness.SharedBytes / 16).toLong * 16
+        values += window.filter(_ => based.exists(_._1 == name)).fold(0L)(_ + offset)
+      case ((name, _), _)
+          if addresses(name) && addressed.exists(_.windows.isEmpty) && random.nextInt(8) != 0 =>
         values += random.nextInt(NvidiaHarness.SharedBytes / 16).toLong * 16
       case (_, value) => values += value
     }
@@ -186,8 +212,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       bank: SASSConstantBank,
       harness: NvidiaHarness
   ): Either[String, Vec[Long]] = {
-    val memory =
-      SASSLaunchMemory(lowering.steps, lowering.registerCount, harness.sharedBytes, harness.localBytes)
+    val memory = SASSLaunchMemory(lowering.steps, lowering.registerCount, harness)
     val locate = (name: String) =>
       lowering.registers.get(name).map(NvidiaReference.Slot.Registers(_))
         .orElse(lowering.predicates.get(name).map(NvidiaReference.Slot.Predicate(_)))

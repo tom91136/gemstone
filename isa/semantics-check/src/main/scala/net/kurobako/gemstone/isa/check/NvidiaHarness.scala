@@ -130,6 +130,14 @@ class NvidiaHarness(val seed: Long) {
   val bankBytes: SeededMemory =
     SeededMemory(address => NvidiaHarness.constant(seed, address >>> 32, address & 0xffffffffL))
 
+  /** The shared or local memory generic `address` reaches as the VM routes it, and the address there; none for one of
+    * global memory.
+    */
+  def windowed(address: Long): Option[(memory: SeededMemory, address: Long)] =
+    if (VMAddressSpace.isShared(address) && VMAddressSpace.clusterRank(address) <= 0)
+      Some((sharedBytes, VMAddressSpace.sharedAddress(address) - VMAddressSpace.SharedBase))
+    else Option.when(VMAddressSpace.isLocal(address))((localBytes, address))
+
   /** The `size` bytes of constant bank `bank` at `offset`, little-endian. */
   def bankWord(bank: Long, offset: Long, size: Int): Long = bankBytes.peek((bank << 32) + offset, size)
 
@@ -225,7 +233,9 @@ class NvidiaHarness(val seed: Long) {
     }
   }
 
-  /** Global, shared and local memory by address; the other spaces are never staged into a checked definition. */
+  /** Global, shared and local memory by address, and generic addresses routed to them; the other spaces are never
+    * staged into a checked definition.
+    */
   private class Global extends Memory {
     private def unstaged(what: String): Nothing = throw UnsupportedOperationException(what)
 
@@ -279,12 +289,14 @@ class NvidiaHarness(val seed: Long) {
     private def wide(address: UInt[64], bytes: UInt[64]): Unit =
       if ((address.raw & ((bytes.raw & -bytes.raw) - 1)) != 0L) throw IllegalArgumentException("misaligned")
 
-    def alignLoad(address: UInt[64], bytes: UInt[64]): Unit  = unstaged("alignLoad")
+    def load[T](address: UInt[64])(using Type.Reified[T]): T =
+      windowed(aligned(address)).fold(loadGlobal(address))(at => value(at.memory.load(at.address, bytes[T])))
+
+    def alignLoad(address: UInt[64], bytes: UInt[64]): Unit  = wide(address, bytes)
     def alignStore(address: UInt[64], bytes: UInt[64]): Unit = unstaged("alignStore")
 
     def localBase(): UInt[64]                                              = unstaged("localBase")
     def sharedWindow(): UInt[64]                                           = unstaged("sharedWindow")
-    def load[T](address: UInt[64])(using Type.Reified[T]): T               = unstaged("load")
     def store[T](address: UInt[64], value: T)(using Type.Reified[T]): Unit = unstaged("store")
 
     def reduceGlobal(
