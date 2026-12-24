@@ -14,6 +14,10 @@
 
 #include <unistd.h>
 
+#ifdef __SANITIZE_ADDRESS__
+  #include <sanitizer/allocator_interface.h>
+#endif
+
 #ifdef __APPLE__
   #include <malloc/malloc.h>
 #endif
@@ -92,6 +96,20 @@ uint64_t poolUsage(CUmemoryPool pool, CUmemPool_attribute attribute) {
   REQUIRE(cuMemPoolGetAttribute(pool, attribute, &bytes) == CUDA_SUCCESS);
   return bytes;
 }
+
+#ifdef __linux__
+uint64_t residentBytes() {
+  #ifdef __SANITIZE_ADDRESS__
+  __sanitizer_purge_allocator();
+  #endif
+  std::ifstream statm("/proc/self/statm");
+  uint64_t pages = 0;
+  uint64_t resident = 0;
+  statm >> pages >> resident;
+  REQUIRE(statm.good());
+  return resident * static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+}
+#endif
 
 void CUDA_CB delayStream(void *flag) {
   std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -1676,3 +1694,152 @@ TEST_CASE("cuMemFreeAsync frees a mirrored allocation", "[cuda][stream]") {
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("cuMemAdvise rejects memory pool blocks", "[cuda][memory][managed][memory-pool]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUmemPoolProps managedProps{};
+  managedProps.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  managedProps.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  managedProps.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  managedProps.location.id = 0;
+  CUmemPoolProps pinnedProps{};
+  pinnedProps.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  pinnedProps.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  pinnedProps.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  pinnedProps.location.id = 0;
+  CUmemoryPool managedPool = nullptr;
+  CUmemoryPool pinnedPool = nullptr;
+  REQUIRE(cuMemPoolCreate(&managedPool, &managedProps) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolCreate(&pinnedPool, &pinnedProps) == CUDA_SUCCESS);
+  constexpr size_t bytes = 4096;
+  CUdeviceptr managedBlock = 0;
+  CUdeviceptr pinnedBlock = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&managedBlock, bytes, managedPool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemAllocFromPoolAsync(&pinnedBlock, bytes, pinnedPool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CUdeviceptr managed = 0;
+  REQUIRE(cuMemAllocManaged(&managed, bytes, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+
+  for (int raw = 1; raw <= 6; ++raw) {
+    const auto advice = static_cast<CUmem_advise>(raw);
+    for (const CUdevice target : {CUdevice{0}, CU_DEVICE_CPU}) {
+      CHECK(cuMemAdvise(managedBlock, bytes, advice, target) == CUDA_ERROR_NOT_SUPPORTED);
+      CHECK(cuMemAdvise(pinnedBlock, bytes, advice, target) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuMemAdvise(managed, bytes, advice, target) == CUDA_SUCCESS);
+    }
+  }
+
+  REQUIRE(cuMemFreeAsync(managedBlock, stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(pinnedBlock, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(managedPool) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pinnedPool) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cuMemFree_v2 frees a pool block outside the pool accounting", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  constexpr size_t bytes = 4096;
+  constexpr uint64_t reservedQuantum = uint64_t{32} * 1024 * 1024;
+  for (int kind = 0; kind < 3; ++kind) {
+    CUmemoryPool pool = nullptr;
+    if (kind == 0) {
+      CUmemPoolProps props{};
+      props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+      props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+      props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+      props.location.id = 0;
+      REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+    } else if (kind == 1) {
+      CUmemPoolProps props{};
+      props.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+      props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+      props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+      props.location.id = 0;
+      REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+    } else {
+      REQUIRE(cuDeviceGetDefaultMemPool(&pool, 0) == CUDA_SUCCESS);
+    }
+    REQUIRE(pool != nullptr);
+    REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 0);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == 0);
+
+    CUdeviceptr pointer = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&pointer, bytes, pool, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == bytes);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == reservedQuantum);
+
+    REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == bytes);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == 0);
+    CHECK(cuMemFree_v2(pointer) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemFreeAsync(pointer, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+    CUdeviceptr next = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&next, bytes, pool, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(next == pointer);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 2 * bytes);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == reservedQuantum);
+
+    REQUIRE(cuMemFreeAsync(next, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    if (kind < 2) REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+#ifdef __linux__
+TEST_CASE("managed memory pool frees bound ghosts and release host pages", "[cuda][memory-pool][managed]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  constexpr size_t blockCount = 1000;
+  constexpr size_t baseSize = size_t{64} * 1024;
+  constexpr size_t sizeStep = size_t{4} * 1024;
+  const auto before = residentBytes();
+  CUdeviceptr last = 0;
+  size_t lastSize = 0;
+  for (size_t index = 0; index < blockCount; ++index) {
+    const size_t size = baseSize + (index * sizeStep);
+    CUdeviceptr pointer = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&pointer, size, pool, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    std::memset(reinterpret_cast<void *>(pointer), 0x5A, baseSize); // NOLINT(clang-analyzer-core.NonNullParamChecker)
+    REQUIRE(cuMemFreeAsync(pointer, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    if (index + 1 == blockCount) {
+      last = pointer;
+      lastSize = size;
+    }
+  }
+  const auto after = residentBytes();
+  CHECK(after <= before + (uint64_t{8} * lastSize));
+  CUdeviceptr reused = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&reused, lastSize, pool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(reused == last);
+  REQUIRE(cuMemFreeAsync(reused, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+#endif

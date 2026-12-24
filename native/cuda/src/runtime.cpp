@@ -1158,6 +1158,17 @@ CUresult reserveDeviceAddress(size_t bytes, CUdeviceptr *address, uint64_t *span
   return CUDA_SUCCESS;
 }
 
+CUresult bindDeviceMemory(CUdeviceptr address, size_t bytes, const void *module) {
+  const uint64_t span = (static_cast<uint64_t>(bytes) + 255) & ~uint64_t{255};
+  gemstone::execution::Error failure;
+  auto id = bindAllocation(span, address, false, AllocationKind::Device, &failure);
+  if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device, &failure);
+  if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
+  const auto status = trackPointer(address, bytes, *id, module, AllocationKind::Device);
+  if (status != CUDA_SUCCESS) (void)releaseAllocation(*id);
+  return status;
+}
+
 CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
   if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
@@ -1166,16 +1177,8 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
   const auto owner = physicalDevice(std::max(activeDevice(), 0));
   if (!deviceLedger.fits(owner, bytes, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
   CUdeviceptr address = 0;
-  uint64_t span = 0;
-  if (const auto status = reserveDeviceAddress(bytes, &address, &span); status != CUDA_SUCCESS) return status;
-  gemstone::execution::Error failure;
-  auto id = bindAllocation(span, address, false, AllocationKind::Device, &failure);
-  if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device, &failure);
-  if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
-  if (const auto status = trackPointer(address, bytes, *id, module, AllocationKind::Device); status != CUDA_SUCCESS) {
-    (void)releaseAllocation(*id);
-    return status;
-  }
+  if (const auto status = reserveDeviceAddress(bytes, &address, nullptr); status != CUDA_SUCCESS) return status;
+  if (const auto status = bindDeviceMemory(address, bytes, module); status != CUDA_SUCCESS) return status;
   *pointer = address;
   return CUDA_SUCCESS;
 }
@@ -4871,6 +4874,12 @@ struct PoolBlock {
   size_t size;
 };
 
+struct PoolGhost {
+  CUdeviceptr pointer;
+  size_t size;
+  uint64_t flags;
+};
+
 struct MemoryPool {
   int device = -1;
   CUmemAllocationType allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
@@ -4878,11 +4887,14 @@ struct MemoryPool {
   int locationId = 0;
   uint64_t reservedCurrent = 0;
   uint64_t reservedHigh = 0;
+  uint64_t liveBytes = 0;
+  uint64_t idleBytes = 0;
   uint64_t usedCurrent = 0;
   uint64_t usedHigh = 0;
   uint64_t releaseThreshold = 0;
   bool destroyed = false;
   std::vector<PoolBlock> idle;
+  std::vector<PoolGhost> ghosts;
   std::map<int, CUmemAccess_flags> access;
   [[nodiscard]] bool managed() const { return allocType == CU_MEM_ALLOCATION_TYPE_MANAGED; }
 };
@@ -4898,6 +4910,27 @@ std::map<CUdeviceptr, PoolAllocation> poolAllocations;
 uintptr_t nextMemoryPool = DefaultMemoryPool + 0x10;
 std::vector<uintptr_t> currentMemoryPools(gemstone::MaximumDeviceCount, DefaultMemoryPool);
 
+constexpr uint64_t PoolReservationQuantum = uint64_t{32} << 20;
+constexpr size_t MaximumPoolGhosts = 64;
+
+uint64_t poolReservationFor(uint64_t bytes) {
+  if (bytes == 0) return 0;
+  return ((bytes + PoolReservationQuantum - 1) / PoolReservationQuantum) * PoolReservationQuantum;
+}
+
+size_t poolMappingLength(size_t size) {
+  const auto granularity = gemstone::platform::allocationGranularity();
+  const auto bytes = size == 0 ? size_t{1} : size;
+  return (bytes + granularity - 1) & ~(granularity - 1);
+}
+
+void setPoolReserved(MemoryPool &pool, uint64_t bytes) {
+  pool.reservedCurrent = bytes;
+  pool.reservedHigh = std::max(pool.reservedHigh, bytes);
+}
+
+void refreshPoolReservation(MemoryPool &pool) { setPoolReserved(pool, poolReservationFor(pool.liveBytes + pool.idleBytes)); }
+
 void releasePoolBlock(const MemoryPool &pool, CUdeviceptr pointer) {
   if (pool.managed()) {
     (void)freeMirror(pointer);
@@ -4906,13 +4939,48 @@ void releasePoolBlock(const MemoryPool &pool, CUdeviceptr pointer) {
   (void)releaseDeviceMemory(pointer);
 }
 
+CUresult detachPoolMirror(CUdeviceptr pointer, uint64_t *flags);
+
+void discardPoolGhost(const MemoryPool &pool, const PoolGhost &ghost) {
+  if (!pool.managed()) return;
+  std::scoped_lock const lock{mirrorMutex};
+  mirrorStorage.erase(ghost.pointer);
+}
+
+void addPoolGhost(MemoryPool &pool, PoolGhost ghost) {
+  if (pool.managed()
+      && !gemstone::platform::replaceRange(ghost.pointer, poolMappingLength(ghost.size), gemstone::platform::Protection::None)) {
+    std::scoped_lock const lock{mirrorMutex};
+    mirrorStorage.erase(ghost.pointer);
+    return;
+  }
+  if (pool.ghosts.size() >= MaximumPoolGhosts) {
+    discardPoolGhost(pool, pool.ghosts.front());
+    pool.ghosts.erase(pool.ghosts.begin());
+  }
+  pool.ghosts.push_back(ghost);
+}
+
 void trimPool(MemoryPool &pool, uint64_t keep) {
-  while (pool.reservedCurrent > keep && !pool.idle.empty()) {
+  while (!pool.idle.empty()) {
+    const auto current = poolReservationFor(pool.liveBytes + pool.idleBytes);
+    if (current <= keep || poolReservationFor(pool.liveBytes) == current) {
+      setPoolReserved(pool, current);
+      return;
+    }
     const auto block = pool.idle.back();
     pool.idle.pop_back();
-    releasePoolBlock(pool, block.pointer);
-    pool.reservedCurrent -= block.size;
+    pool.idleBytes -= block.size;
+    uint64_t flags = 0;
+    if (pool.managed()) {
+      (void)detachPoolMirror(block.pointer, &flags);
+    } else {
+      (void)releaseDeviceMemory(block.pointer);
+    }
+    addPoolGhost(pool, PoolGhost{.pointer = block.pointer, .size = block.size, .flags = flags});
+    setPoolReserved(pool, poolReservationFor(pool.liveBytes + pool.idleBytes));
   }
+  setPoolReserved(pool, poolReservationFor(pool.liveBytes));
 }
 
 auto livePool(uintptr_t handle) -> std::map<uintptr_t, MemoryPool>::iterator {
@@ -4920,17 +4988,17 @@ auto livePool(uintptr_t handle) -> std::map<uintptr_t, MemoryPool>::iterator {
   return found == memoryPools.end() || found->second.destroyed ? memoryPools.end() : found;
 }
 
-bool poolHasAllocations(uintptr_t handle) {
-  return std::any_of(poolAllocations.begin(), poolAllocations.end(), [handle](const auto &entry) { return entry.second.pool == handle; });
-}
-
 void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
   auto &pool = found->second;
   for (const auto &block : pool.idle)
     releasePoolBlock(pool, block.pointer);
   pool.idle.clear();
+  pool.idleBytes = 0;
+  for (const auto &ghost : pool.ghosts)
+    discardPoolGhost(pool, ghost);
+  pool.ghosts.clear();
   pool.reservedCurrent = 0;
-  if (!poolHasAllocations(found->first)) memoryPools.erase(found);
+  if (pool.liveBytes == 0) memoryPools.erase(found);
 }
 
 CUresult rebindPoolBlock(CUdeviceptr pointer) {
@@ -4969,6 +5037,44 @@ CUresult rebindPoolBlock(CUdeviceptr pointer) {
   return CUDA_SUCCESS;
 }
 
+CUresult detachPoolMirror(CUdeviceptr pointer, uint64_t *flags) {
+  uint64_t kept = 0;
+  {
+    std::scoped_lock const lock{mirrorMutex};
+    const auto *view = mirrors.exact(pointer);
+    if (!view || view->ownership != gemstone::MemoryOwnership::Owned) return CUDA_ERROR_INVALID_VALUE;
+    kept = view->flags;
+    if (const auto status = unregisterMirror(pointer); status != CUDA_SUCCESS) return status;
+    mirrors.remove(pointer, gemstone::MemoryOwnership::Owned);
+  }
+  untrackDevice(pointer);
+  *flags = kept;
+  return CUDA_SUCCESS;
+}
+
+CUresult reattachPoolMirror(CUdeviceptr pointer, size_t size, uint64_t flags) {
+  if (!gemstone::platform::commitRange(pointer, poolMappingLength(size), gemstone::platform::Protection::ReadWrite))
+    return CUDA_ERROR_UNKNOWN;
+  if (const auto status = registerMirror(pointer, size, false); status != CUDA_SUCCESS) return status;
+  bool added = false;
+  {
+    std::scoped_lock const lock{mirrorMutex};
+    added = mirrors.add({.base = pointer, .size = size}, gemstone::MemoryOwnership::Owned, flags);
+  }
+  if (added) return CUDA_SUCCESS;
+  if (const auto status = unregisterMirror(pointer); status != CUDA_SUCCESS) return status;
+  untrackDevice(pointer);
+  return CUDA_ERROR_INVALID_VALUE;
+}
+
+CUresult allocateDeviceAt(CUdeviceptr pointer, size_t size) {
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  if (!deviceLedger.fits(physicalDevice(std::max(activeDevice(), 0)), size, deviceSpec().totalGlobalMemoryBytes))
+    return CUDA_ERROR_OUT_OF_MEMORY;
+  return bindDeviceMemory(pointer, size, nullptr);
+}
+
 CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{poolMutex};
@@ -4984,21 +5090,32 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
     if (!pool.managed())
       if (const auto status = rebindPoolBlock(address); status != CUDA_SUCCESS) return status;
     pool.idle.erase(reusable);
+    pool.idleBytes -= size;
   } else {
-    if (pool.managed()) {
-      void *host = nullptr;
-      const auto status = mirroredAllocate(&host, size, false);
+    auto ghost = pool.ghosts.begin();
+    while (ghost != pool.ghosts.end() && ghost->size != size)
+      ++ghost;
+    if (ghost != pool.ghosts.end()) {
+      address = ghost->pointer;
+      const auto status = pool.managed() ? reattachPoolMirror(address, size, ghost->flags) : allocateDeviceAt(address, size);
       if (status != CUDA_SUCCESS) return status;
-      address = reinterpret_cast<CUdeviceptr>(host);
-    } else if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) {
-      return status;
+      pool.ghosts.erase(ghost);
+    } else {
+      if (pool.managed()) {
+        void *host = nullptr;
+        const auto status = mirroredAllocate(&host, size, false);
+        if (status != CUDA_SUCCESS) return status;
+        address = reinterpret_cast<CUdeviceptr>(host);
+      } else if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) {
+        return status;
+      }
     }
-    pool.reservedCurrent += size;
-    pool.reservedHigh = std::max(pool.reservedHigh, pool.reservedCurrent);
   }
+  pool.liveBytes += size;
   pool.usedCurrent += size;
   pool.usedHigh = std::max(pool.usedHigh, pool.usedCurrent);
   poolAllocations.emplace(address, PoolAllocation{.pool = handle, .size = size});
+  refreshPoolReservation(pool);
   *pointer = address;
   return CUDA_SUCCESS;
 }
@@ -5012,15 +5129,70 @@ bool releaseToPool(CUdeviceptr pointer) {
   const auto found = memoryPools.find(handle);
   auto &pool = found->second;
   pool.usedCurrent -= size;
+  pool.liveBytes -= size;
   poolAllocations.erase(allocation);
   if (pool.destroyed) {
     releasePoolBlock(pool, pointer);
     reclaimPool(found);
   } else {
     pool.idle.push_back(PoolBlock{.pointer = pointer, .size = size});
+    pool.idleBytes += size;
+    refreshPoolReservation(pool);
     trimPool(pool, pool.releaseThreshold);
   }
   return true;
+}
+
+std::optional<CUresult> legacyFreePoolBlock(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  const auto allocation = poolAllocations.find(pointer);
+  if (allocation == poolAllocations.end()) return std::nullopt;
+  const auto handle = allocation->second.pool;
+  const auto size = allocation->second.size;
+  const auto found = memoryPools.find(handle);
+  if (found == memoryPools.end()) return CUDA_ERROR_INVALID_VALUE;
+  auto &pool = found->second;
+  uint64_t flags = 0;
+  if (pool.managed()) {
+    if (const auto status = detachPoolMirror(pointer, &flags); status != CUDA_SUCCESS) return status;
+  } else if (const auto status = releaseDeviceMemory(pointer); status != CUDA_SUCCESS) {
+    return status;
+  }
+  poolAllocations.erase(allocation);
+  pool.liveBytes -= size;
+  if (pool.destroyed) {
+    const PoolGhost ghost{.pointer = pointer, .size = size, .flags = flags};
+    discardPoolGhost(pool, ghost);
+    reclaimPool(found);
+  } else {
+    addPoolGhost(pool, PoolGhost{.pointer = pointer, .size = size, .flags = flags});
+    refreshPoolReservation(pool);
+  }
+  return CUDA_SUCCESS;
+}
+
+bool poolFreedByLegacyFree(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  for (const auto &[handle, pool] : memoryPools)
+    for (const auto &ghost : pool.ghosts)
+      if (ghost.pointer == pointer) return true;
+  return false;
+}
+
+std::optional<bool> poolBlockManaged(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  const auto allocation = poolAllocations.find(pointer);
+  if (allocation == poolAllocations.end()) return std::nullopt;
+  const auto found = memoryPools.find(allocation->second.pool);
+  if (found == memoryPools.end()) return std::nullopt;
+  return found->second.managed();
+}
+
+CUresult poolAdviceStatus(CUdeviceptr pointer, bool managed) {
+  const auto poolBlock = poolBlockManaged(pointer);
+  if (poolBlock && *poolBlock) return CUDA_ERROR_NOT_SUPPORTED;
+  if (managed) return CUDA_SUCCESS;
+  return CUDA_ERROR_INVALID_VALUE;
 }
 
 bool poolOwns(CUdeviceptr pointer) {
@@ -5771,7 +5943,7 @@ CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (pointer == 0) return CUDA_SUCCESS;
-  if (poolOwns(pointer)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto pool = legacyFreePoolBlock(pointer)) return *pool;
   if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (const auto graph = graphMemoryFree(pointer)) return *graph;
   return releaseDeviceMemory(pointer);
@@ -5788,15 +5960,16 @@ CUresult cuMemAllocManaged(CUdeviceptr *pointer, size_t size, unsigned) {
 CUresult cuMemAdvise(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUdevice device) {
   const auto found = pointerMetadata(devPtr);
   if (!found) return CUDA_ERROR_INVALID_VALUE;
+  const auto supported = [&] { return poolAdviceStatus(devPtr, found->managed()); };
   switch (advice) {
     case CU_MEM_ADVISE_SET_READ_MOSTLY:
     case CU_MEM_ADVISE_UNSET_READ_MOSTLY:
-    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return supported();
     case CU_MEM_ADVISE_SET_PREFERRED_LOCATION:
     case CU_MEM_ADVISE_SET_ACCESSED_BY:
     case CU_MEM_ADVISE_UNSET_ACCESSED_BY:
       if (device != CU_DEVICE_CPU && !validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
-      return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+      return supported();
     default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
@@ -5810,15 +5983,16 @@ CUresult cuMemAdvise_v2(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUmemLo
     return advice == CU_MEM_ADVISE_SET_ACCESSED_BY || advice == CU_MEM_ADVISE_UNSET_ACCESSED_BY ? CUDA_ERROR_INVALID_VALUE : CUDA_SUCCESS;
   const auto found = pointerMetadata(devPtr);
   if (!found) return CUDA_ERROR_INVALID_VALUE;
+  const auto supported = [&] { return poolAdviceStatus(devPtr, found->managed()); };
   switch (advice) {
     case CU_MEM_ADVISE_SET_READ_MOSTLY:
     case CU_MEM_ADVISE_UNSET_READ_MOSTLY:
-    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return supported();
     case CU_MEM_ADVISE_SET_PREFERRED_LOCATION:
     case CU_MEM_ADVISE_SET_ACCESSED_BY:
     case CU_MEM_ADVISE_UNSET_ACCESSED_BY:
       if (location.type == CU_MEM_LOCATION_TYPE_DEVICE && !validDevice(location.id)) return CUDA_ERROR_INVALID_VALUE;
-      return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+      return supported();
     default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
@@ -6388,6 +6562,7 @@ CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool
 
 CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
   if (pointer == 0) return CUDA_SUCCESS;
+  if (poolFreedByLegacyFree(pointer)) return CUDA_ERROR_INVALID_VALUE;
   std::shared_ptr<MemAllocNodeParameters> allocated;
   if (const auto capture = captures.info(stream))
     for (const auto &node : capture->graph->nodes) {
