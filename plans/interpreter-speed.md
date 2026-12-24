@@ -2,9 +2,10 @@
 
 Status: closed as bounded. B1 (incremental mirror censuses) is built and measured faster and is kept; B2
 (optimistic reads), A's first step (a scalar load path) and C's first step (fused op pairs) were built,
-measured even, and reverted, with their numbers in Results. The oneDNN programs stay at the 600 s case
-limit: no combination of the three options reaches the 7 times `mlp` needs, and compiling SPIR-V to host
-machine code, the one lever past it, is a separate design that is not planned. The profile is the earlier one (`workload-corpus.md`, the oneDNN
+measured even, and reverted, with their numbers in Results. The 600 s case limit stays: no combination of the three options reaches the 7 times `mlp` needs, and
+compiling SPIR-V to host machine code, the one lever past it, is a separate design that is not planned.
+The oneDNN programs get smaller documented problem sizes that finish within the limit where such sizes
+exist; that work is not done yet. The profile is the earlier one (`workload-corpus.md`, the oneDNN
 interpreter bullets); the required speed-up is measured below on `mlp`. The three options are designed from
 both and from the code as it is at this commit.
 
@@ -87,8 +88,9 @@ settle are 22.6%, the completion path plus the layout walk and index are about 3
 8.4%.
 
 k = 7.0 is above that ceiling. No combination of the three options reaches 600 s for `mlp`, and the
-heavier programs are further away. The options below are still worth designing and building - they are
-the available speed - but the note's answer to "which combination can reach that" is: none.
+heavier programs are further away; the note's answer to "which combination can reach that" is: none.
+The bounded close stands, and smaller documented problem sizes for the oneDNN programs are not done
+yet.
 
 ## How a guest access runs today
 
@@ -313,14 +315,9 @@ allocation sites. Skip C: its bound is the smallest and its surface the largest.
 machine code rather than interpreting it, or keeping the limit for this corpus - and that is a separate
 design.
 
-## Open decisions
+## Decisions
 
-- Whether the target stays the 600 s case limit for the full oneDNN corpus, or becomes a documented
-  smaller size for these programs.
-- Whether a native-code compiler for SPIR-V (beyond a dispatch change) is on the table, since it is the
-  only lever with a plausible path past 7 times.
-- Which programs matter: `mlp` is the smallest and needs 7 times; `heun` and the `blas-*` ones need far
-  more, so a plan that reaches `mlp` may still leave seven red.
+- Decided 2026-12-24: the 600 s case limit stays for the full oneDNN corpus, and a SPIR-V to host machine code compiler is not planned. The oneDNN programs get smaller documented problem sizes that finish within the limit where such sizes exist; that work is not done yet. `mlp` is the smallest and needs 7 times, while `heun` and the `blas-*` programs need far more, so a plan that reaches `mlp` may still leave seven red.
 
 ## Results
 

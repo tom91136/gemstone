@@ -1,6 +1,6 @@
 # Work Plan
 
-Small and medium items, in priority order. Larger efforts have their own plans, listed as rows 9 and 10. The performance profile (`performance-profile.md`) is done to F2; F3 and F4 are not scheduled.
+Small and medium items, in priority order. Larger efforts have their own plans, listed as rows 9 and 10. The performance profile (`performance-profile.md`) is done through F4; F5 is partly done.
 
 | # | Item | Why | Where | Size | Depends on | Status |
 |---|---|---|---|---|---|---|
@@ -16,7 +16,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 10 | SPIR-V validation | Done to V9: the rule coverage check and the operand rule transcription behind its reasons; the reasons left are for sentences that state no machine-checkable rule | `spirv-validation.md` | L | | done |
 | 11 | Cooperative-groups syscalls beyond sm_89 and PTX mode | `CGS_sync` and `CGS_get_intrinsic_handle` are linked and run from the SASS path; the wrapper ABI was read from sm_80 and sm_89 only, and PTX mode rejects `cudaCG*` calls | `isa/sass-asm/.../Cubin.scala`, `isa/ptx-vm/.../VMInstructionCompiler.scala` | M | | done |
 | 12 | OpenCL CTS time | Conversions are 83 percent of the bounded OpenCL run's case time and five image cases hit the per-case limit; profiling shows the emulated server, not the CTS host code, is the cost | `isa/spirv-vm` | M | | done |
-| 13 | SPIR-V interpreter speed | The oneDNN HeCBench programs need 7 times the interpreter throughput on `mlp` (more at the shipped thread share), and the three structural options together are bounded by about 4.8 times. Built and measured on `heun`: B1 incremental mirror censuses is kept at 1.061 times wall (95% [1.034, 1.087] over 20 pairs); B2 optimistic mirror reads (1.012 [0.980, 1.045]) and A's first scalar load step (1.002 [0.961, 1.044]) measured even and were reverted. The oneDNN programs stay at the 600 s case limit. C's first step (fusing access-chain+load and compare+branch pairs) measured 0.987 times the base wall time on `heun` (95% [0.971, 1.003]) and was reverted. Closed as bounded: the oneDNN programs stay at the 600 s case limit, and only a SPIR-V to host machine code compiler has a plausible path past 7 times | `interpreter-speed.md` | L | | done |
+| 13 | SPIR-V interpreter speed | The oneDNN HeCBench programs need 7 times the interpreter throughput on `mlp` (more at the shipped thread share), and the three structural options together are bounded by about 4.8 times. Built and measured on `heun`: B1 incremental mirror censuses is kept at 1.061 times wall (95% [1.034, 1.087] over 20 pairs); B2 optimistic mirror reads (1.012 [0.980, 1.045]) and A's first scalar load step (1.002 [0.961, 1.044]) measured even and were reverted. The oneDNN programs stay at the 600 s case limit. C's first step (fusing access-chain+load and compare+branch pairs) measured 0.987 times the base wall time on `heun` (95% [0.971, 1.003]) and was reverted. Decided 2026-12-24: the 600 s case limit stays and a SPIR-V to host machine code compiler is not planned; the oneDNN programs get smaller documented problem sizes that finish within the limit where such sizes exist. Only the smaller oneDNN problem sizes remain open. | `interpreter-speed.md` | L | | partly done |
 | 14 | SASS NotImplemented forms | 17 SASS policy rows were NotImplemented with no recorded cause; each now runs or has its toolchain evidence recorded | `explorer/src/test/resources/coverage/policy.tsv`, `isa/sass-vm` | L | | done |
 
 ## 1. Render-cycle refactor benchmark
@@ -106,7 +106,7 @@ PTX mode lowers `cudaCGGetIntrinsicHandle` to `Builtin.GridHandle` and `cudaCGSy
 
 ## 12. OpenCL CTS time
 
-Open. In one shard of the bounded OpenCL run the case times summed to 37646 s, of which the conversions program was 31227 s. Within conversions, 99.1 percent of the time is in cases whose source type is 4 or 8 bytes: the CTS sets `lastCase` to 2^32 elements for those and to 2^8 or 2^16 for 1- and 2-byte sources (`basic_test_conversions.cpp:696`), and with `--wimpy` a wide case still runs 33.5M elements through each of 7 call styles.
+Done. In one shard of the bounded OpenCL run the case times summed to 37646 s, of which the conversions program was 31227 s. Within conversions, 99.1 percent of the time is in cases whose source type is 4 or 8 bytes: the CTS sets `lastCase` to 2^32 elements for those and to 2^8 or 2^16 for 1- and 2-byte sources (`basic_test_conversions.cpp:696`), and with `--wimpy` a wide case still runs 33.5M elements through each of 7 call styles.
 
 Profiling the emulator on a cluster node (server JFR plus 1 Hz `ps` sampling of the process tree) puts the CTS host code at 0.3 percent of the CPU: 24 CPU s for all four CTS client processes against 9192 CPU s in the server JVM over 1206 s. The cost is the SPIR-V interpreter running the kernels the CTS asks for.
 
@@ -122,7 +122,7 @@ The five image cases that hit the per-case limit no longer do: on the final head
 
 ## 13. SPIR-V interpreter speed
 
-Open. The eight oneDNN HeCBench SYCL programs that reach the 600 s case limit need about 7 times the
+Closed as bounded; smaller documented problem sizes are not done yet. The eight oneDNN HeCBench SYCL programs that reach the 600 s case limit need about 7 times the
 interpreter throughput on `mlp`, measured at 8 threads (the 300 warm-up forwards of the shipped case
 take 3146 s, so its 400 forwards need about 4195 s), and more at the shipped run's one-thread-per-case
 share; `heun` and the `blas-*` programs need far more. The three structural options - an allocation-free
@@ -136,8 +136,9 @@ ending at the program's own device-lost failure rather than a fixed budget (deta
 `interpreter-speed.md`): B1, maintaining each mirror census where its set changes instead of re-deriving five
 of them on every unlock, is kept at 1.061 times wall time (95% [1.034, 1.087] over 20 pairs in two runs). B2, optimistic mirror reads behind a per-shard
 seqlock and a published page directory, was 1.012 ([0.980, 1.045]) and reverted. A's first step, a direct
-scalar load path in the SPIR-V machine, was 1.002 ([0.961, 1.044]) and reverted. The oneDNN programs stay
-at the 600 s case limit.
+scalar load path in the SPIR-V machine, was 1.002 ([0.961, 1.044]) and reverted. The 600 s case limit stays;
+the oneDNN programs get smaller documented problem sizes that finish within it where such sizes exist,
+which is not done yet.
 
 
 ## 14. SASS NotImplemented forms
