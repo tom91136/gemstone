@@ -32,6 +32,7 @@ env:
   # a runner that runs out of memory is shut down without a trace, so long steps sample it into the log as they run
   MEMORY_SAMPLE: >-
     echo "::group::memory $(date -u +%T)"; free -m; cat /proc/pressure/memory 2>/dev/null;
+    echo "load $(cut -d' ' -f1-3 /proc/loadavg), work disk free $(df -h --output=avail . | tail -n 1 | tr -d ' ')";
     ps -eo rss=,args= --sort=-rss | head -5 | cut -c1-200; echo "::endgroup::"
 jobs:
   build:
