@@ -315,6 +315,16 @@ class InstructionSemanticsSuite extends Suite {
     })
   }
 
+  test("GCN image accesses define whether their address carries an array index") {
+    def texel(text: String): Option[String] =
+      InstructionSemantics.describe(Target("gfx906"), text, Map.empty[String, String], Vec.empty).toOption
+        .map(ScalaBackend.show(_)).flatMap(_.linesIterator.find(_.contains("images.texel(")))
+    val plain    = texel("image_load v[0:3], v[4:7], s[0:7] dmask:0xf unorm")
+    val declared = texel("image_load v[0:3], v[4:7], s[0:7] dmask:0xf unorm da")
+    assert(plain.exists(_.endsWith("dimension = None, mip = false, arrayIndex = false)")), plain)
+    assert(declared.exists(_.endsWith("dimension = None, mip = false)")), declared)
+  }
+
   test("buffer accesses address through their descriptor operands, out of range reading zero and writing nothing") {
     def describe(target: Target, text: String, operands: (String, String)*): Option[String] =
       InstructionSemantics.describe(

@@ -144,7 +144,8 @@ private[isa] object ImageResource {
   }
 
   /** The address of the texel an image address names, or -1 outside `resource`: its coordinates from `c0`, as many as
-    * the instruction's `dimension` takes or else the descriptor's type, then the level when `mip`.
+    * the instruction's `dimension` takes or else the descriptor's type, then the level when `mip`. Without an
+    * `arrayIndex`, an array's address names no layer and reads the first.
     */
   @SuppressWarnings(Array("scalafix:PublicSignatures.primitive-run"))
   def locate(
@@ -155,12 +156,13 @@ private[isa] object ImageResource {
       c1: Long,
       c2: Long,
       c3: Long,
-      c4: Long
+      c4: Long,
+      arrayIndex: Boolean
   ): Long = {
     val level =
       if (!mip) 0
       else
-        dimension.fold(resource.coordinates)(coordinates(_)) match {
+        dimension.fold(resource.coordinates(arrayIndex))(coordinates(_)) match {
           case 1 => c1.toInt
           case 2 => c2.toInt
           case 3 => c3.toInt
@@ -168,8 +170,9 @@ private[isa] object ImageResource {
         }
     resource.kind match {
       case Line    => resource.texel(level, c0, 0L, 0L)
-      case Array1D => resource.texel(level, c0, 0L, c1)
+      case Array1D => resource.texel(level, c0, 0L, if (arrayIndex) c1 else 0L)
       case Plane   => resource.texel(level, c0, c1, 0L)
+      case Array2D => resource.texel(level, c0, c1, if (arrayIndex) c2 else 0L)
       case _       => resource.texel(level, c0, c1, c2)
     }
   }
@@ -349,10 +352,14 @@ private[isa] case class ImageResource(
     }
   }
 
-  /** The coordinates an address names for this kind of image, before any mip level. */
-  def coordinates: Int = kind match {
-    case Line            => 1
-    case Plane | Array1D => 2
-    case _               => 3
+  /** The coordinates an address names for this kind of image, before any mip level: a cube's face is one even without
+    * an `arrayIndex`.
+    */
+  def coordinates(arrayIndex: Boolean): Int = kind match {
+    case Line    => 1
+    case Plane   => 2
+    case Array1D => if (arrayIndex) 2 else 1
+    case Array2D => if (arrayIndex) 3 else 2
+    case _       => 3
   }
 }

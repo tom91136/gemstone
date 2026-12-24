@@ -318,8 +318,9 @@ private object VMResourceDecoder {
       packing =
         if (!machine.isSet(EncodingField.D16)) Packing.Dword
         else halves(target, high = false)
-      address = ImageAddress(words, resource, dimension, metadata.lodOrClampOrMip, a16)
-      bank    = machine.bank
+      arrayIndex = dimension.isDefined || machine.isSet(EncodingField.DA)
+      address    = ImageAddress(words, resource, dimension, arrayIndex, metadata.lodOrClampOrMip, a16)
+      bank       = machine.bank
       access <-
         if (name.startsWith("atomic_"))
           imageAtomic(

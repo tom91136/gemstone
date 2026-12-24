@@ -1234,7 +1234,8 @@ private object VMInterpreter {
       c1 = imageCoordinate(image, lane, 1),
       c2 = imageCoordinate(image, lane, 2),
       c3 = imageCoordinate(image, lane, 3),
-      c4 = imageCoordinate(image, lane, 4)
+      c4 = imageCoordinate(image, lane, 4),
+      arrayIndex = image.arrayIndex
     )
 
     /** Coordinate `index` of an image address, zero past its words. */
@@ -1321,8 +1322,9 @@ private object VMInterpreter {
       val form    = sample.form
       val request = sampleRequest
       val axes    = imageSampling.axes(resource.kind)
-      val layered = resource.layered
-      val count   = image.dimension.fold(resource.coordinates)(ImageResource.coordinates(_))
+      val named   = resource.coordinates(image.arrayIndex)
+      val layered = resource.layered && named > axes
+      val count   = image.dimension.fold(named)(ImageResource.coordinates(_))
       var cursor  = 0
       request.level = form.level
       request.compare = form.compare

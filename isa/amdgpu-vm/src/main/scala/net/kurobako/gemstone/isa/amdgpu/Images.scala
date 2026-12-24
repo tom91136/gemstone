@@ -28,7 +28,8 @@ private[isa] trait Images {
       c3: UInt[32],
       c4: UInt[32],
       dimension: Option[ImageDimension],
-      mip: Bool
+      mip: Bool,
+      arrayIndex: Bool = true
   ): UInt[64]
 
   /** What GET_RESINFO returns for `component` of `level`: the width, height, depth or layers, or the level count. */

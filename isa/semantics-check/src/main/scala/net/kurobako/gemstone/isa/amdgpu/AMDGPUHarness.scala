@@ -106,7 +106,8 @@ private[isa] object AMDGPUHarness {
         c3: UInt[32],
         c4: UInt[32],
         dimension: Option[ImageDimension],
-        mip: Bool
+        mip: Bool,
+        arrayIndex: Bool
     ): UInt[64] =
       fromRaw[UInt[64]](
         ImageResource.locate(
@@ -117,7 +118,8 @@ private[isa] object AMDGPUHarness {
           c1 = c1.raw,
           c2 = c2.raw,
           c3 = c3.raw,
-          c4 = c4.raw
+          c4 = c4.raw,
+          arrayIndex = arrayIndex
         )
       )
 

@@ -293,7 +293,8 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
           Vec.empty,
           Vec((Architecture, None)) ++ descriptor(address.resource, 8).map(word => (word, Some(Dword))) ++
             Vec.tabulate(5)(index => (coordinate(address, index), Some(Dword))) ++
-            Vec((Constant(s"dimension = $dimension"), None), (Constant(s"mip = ${address.mip}"), None))
+            Vec((Constant(s"dimension = $dimension"), None), (Constant(s"mip = ${address.mip}"), None)) ++
+            Option.unless(address.arrayIndex)((Constant("arrayIndex = false"), None))
         ),
         Some(Pair)
       )

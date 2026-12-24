@@ -219,12 +219,13 @@ private object VMIR {
 
   /** The texel coordinates of an image access: the address words, consecutive or as the instruction lists them, two
     * 16-bit coordinates to a word under `a16`. The coordinates the dimension takes come first, then the mip level. GFX8
-    * and GFX9 name no dimension, so the descriptor's type does.
+    * and GFX9 name no dimension, so the descriptor's type does, and their instructions without DA send no array index.
     */
   case class ImageAddress(
       words: Vec[VectorRegisterIndex],
       resource: ScalarRegisterIndex,
       dimension: Option[ImageDimension],
+      arrayIndex: Boolean,
       mip: Boolean,
       a16: Boolean
   )

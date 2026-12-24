@@ -610,6 +610,111 @@ class AMDGPUResourceSuite extends Suite {
   }
 
   /** Moves of a linear 2D image descriptor of the input, `width` by `height` texels, into s[16:23]. */
+  private val gcnTargets = Seq(Target("gfx803"), Target("gfx906"))
+
+  /** A 32_UINT array resource, 64 texels wide, PITCH 64, four layers unless `depth` says otherwise. */
+  private def arrayed(
+      target: Target,
+      kind: Long,
+      height: Long = 3,
+      depth: Long = 3,
+      baseArray: Long = 0,
+      lastLevel: Long = 0
+  ): Seq[Long] = {
+    val base = address(1L) >>> 8
+    val gfx8 = target.isa == ISA.GFX8
+    Seq(
+      base & 0xffffffffL,
+      (base >>> 32) | (4L << 20) | (4L << 26),
+      63L | (height << 14),
+      Identity | (lastLevel << 16) | (if (gfx8) 8L << 20 else 0L) | (kind << 28),
+      depth | (63L << 13),
+      baseArray | (if (gfx8) depth << 13 else 0L),
+      0L,
+      0L
+    )
+  }
+
+  // nearest texel, unnormalised coordinates, clamped to the last texel
+  private val nearest = Seq(0x8092L, 0xfff000L, 0L, 0L)
+
+  /** `instruction` over `words` and `sampler`, v0 onwards holding `coordinates`, each input dword its own index. */
+  private def addressed(
+      target: Target,
+      words: Seq[Long],
+      coordinates: Seq[Int],
+      instruction: Vec[Byte],
+      sampler: Seq[Long] = nearest
+  )(using munit.Location): (Vec[Int], Vec[Int]) = {
+    val address = coordinates.zipWithIndex.map((value, index) => s"v_mov_b32 v$index, $value\n").mkString
+    val before  = image(words ++ sampler) + descriptorOutput + clear + "v_mov_b32 v9, 5\n" + address
+    run(target, 1, Seq.tabulate(1024)(identity), imageProgram(target, before, instruction))
+  }
+
+  private def splat(value: Int): Vec[Int] = Vec.fill(4)(value)
+
+  test("GCN image loads without DA read layer zero of an array, as a Radeon VII does") {
+    gcnTargets.foreach { target =>
+      // image_load v[2:5], v[0:3], s[16:23] dmask:0xf unorm, without and with da
+      val plain    = bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)
+      val declared = bytes(0x00, 0x5f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)
+      def read(words: Seq[Long], coordinates: Seq[Int], instruction: Vec[Byte]) =
+        addressed(target, words, coordinates, instruction)._2.take(4)
+      assertEquals(read(arrayed(target, 13), Seq(1, 2, 2), plain), splat(0x81))
+      assertEquals(read(arrayed(target, 13), Seq(1, 2, 2), declared), splat(0x281))
+      assertEquals(read(arrayed(target, 13, baseArray = 1), Seq(1, 2, 2), plain), splat(0x181))
+      assertEquals(read(arrayed(target, 12, height = 0), Seq(1, 2, 0), plain), splat(0x01))
+      assertEquals(read(arrayed(target, 12, height = 0), Seq(1, 2, 0), declared), splat(0x81))
+      // a cube's face is addressed either way
+      assertEquals(read(arrayed(target, 11, depth = 5), Seq(1, 2, 2), plain), splat(0x281))
+    }
+  }
+
+  test("GCN image stores and atomics without DA reach layer zero of an array") {
+    gcnTargets.foreach { target =>
+      // image_store v9 and image_atomic_add v9, v[0:3], s[16:23] dmask:0x1 unorm (glc)
+      val store           = bytes(0x00, 0x11, 0x20, 0xf0, 0x00, 0x09, 0x04, 0x00)
+      val add             = bytes(0x00, 0x31, 0x48, 0xf0, 0x00, 0x09, 0x04, 0x00)
+      val words           = arrayed(target, 13)
+      val (stored, _)     = addressed(target, words, Seq(1, 2, 2), store)
+      val (added, result) = addressed(target, words, Seq(1, 2, 2), add ++ assemble(target, "v_mov_b32 v2, v9\n"))
+      assertEquals((stored(0x81), stored(0x281)), (5, 0x281))
+      assertEquals((added(0x81), added(0x281), result(0)), (0x86, 0x281, 0x81))
+    }
+  }
+
+  test("GCN image samples and gathers without DA take layer zero of an array") {
+    gcnTargets.foreach { target =>
+      // image_sample_lz and image_gather4_lz v[2:5], v[0:3], s[16:23], s[24:27], without and with da
+      val plain    = bytes(0x00, 0x0f, 0x9c, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+      val declared = bytes(0x00, 0x4f, 0x9c, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+      val gather   = bytes(0x00, 0x01, 0x1c, 0xf1, 0x00, 0x02, 0xc4, 0x00)
+      val point    = Seq(float(1.5f), float(2.5f), float(2.0f))
+      def read(words: Seq[Long], coordinates: Seq[Int], instruction: Vec[Byte]) =
+        addressed(target, words, coordinates, instruction)._2.take(4)
+      assertEquals(read(arrayed(target, 13), point, plain), splat(0x81))
+      assertEquals(read(arrayed(target, 13), point, declared), splat(0x281))
+      assertEquals(read(arrayed(target, 13, baseArray = 1), point, plain), splat(0x181))
+      assertEquals(read(arrayed(target, 12, height = 0), Seq(float(1.5f), float(2.0f)), plain), splat(0x01))
+      assertEquals(read(arrayed(target, 13), point, gather), Vec(0xc1, 0xc2, 0x82, 0x81))
+    }
+  }
+
+  test("GCN image instructions without DA take the level and LOD right after the coordinates") {
+    gcnTargets.foreach { target =>
+      val words = arrayed(target, 13, lastLevel = 1)
+      // image_load_mip v[2:5], v[0:3], s[16:23] dmask:0xf unorm: level 0, then level 2, past the last
+      val load = bytes(0x00, 0x1f, 0x04, 0xf0, 0x00, 0x02, 0x04, 0x00)
+      assertEquals(addressed(target, words, Seq(1, 1, 0, 1), load)._2.take(4), splat(0x41))
+      assertEquals(addressed(target, words, Seq(1, 1, 2, 1), load)._2.take(4), splat(0))
+      // image_sample_l, normalised with point mip filtering: LOD 0
+      val sample = bytes(0x00, 0x0f, 0x90, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+      val point  = Seq(float(1.5f / 64), float(1.5f / 4), float(0.0f), float(1.0f))
+      val mipped = Seq(0x92L, 0xfff000L, 1L << 26, 0L)
+      assertEquals(addressed(target, words, point, sample, mipped)._2.take(4), splat(0x41))
+    }
+  }
+
   private def image(words: Seq[Long]): String =
     words.zipWithIndex.map((word, index) => f"s_mov_b32 s${16 + index}, 0x$word%x").mkString("", "\n", "\n")
 
