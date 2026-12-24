@@ -1415,53 +1415,82 @@ TEST_CASE("the memory probe is sampled once per poll period, whatever the routes
   CHECK(taken <= periods + 1);
 }
 
-TEST_CASE("a finished case's peak is what the same case is charged on later routes, and no other case", "[driver]") {
-  const auto scheduled = [](std::string identity, uint32_t declared, uint32_t index, uint32_t count) {
-    return ScheduledCase{.identity = std::move(identity),
-                         .program = "fixture",
-                         .timeoutSeconds = 10,
-                         .index = index,
-                         .count = count,
-                         .discoveryFailure = std::nullopt,
-                         .group = std::nullopt,
-                         .memoryMegabytes = declared};
+TEST_CASE("the free memory check charges what a program's finished cases measured, and its declared figure before", "[driver]") {
+  using Route = std::vector<std::pair<std::string, uint64_t>>;
+  struct Peaks {
+    size_t casesBeforeAnyFinished = 0;
+    size_t cases = 0;
+    std::map<std::string, size_t> copies;
   };
-  const auto peakAfterTheFirstTwo = [](const std::vector<TargetExecution> &targets) {
+  static constexpr uint64_t freeMegabytes = 7000;
+  const auto peaksOf = [](uint32_t declared, const std::vector<Route> &routes, bool batched = false) {
+    std::vector<TargetExecution> targets;
+    std::map<std::string, uint64_t> footprints;
+    for (const auto &route : routes) {
+      TargetExecution target{.id = fmt::format("route{}", targets.size()), .config = {}, .tests = {}};
+      for (const auto &[identity, megabytes] : route) {
+        footprints.emplace(identity, megabytes);
+        target.tests.push_back({.identity = identity,
+                                .program = "fixture",
+                                .timeoutSeconds = 10,
+                                .index = static_cast<uint32_t>(target.tests.size()),
+                                .count = static_cast<uint32_t>(route.size()),
+                                .discoveryFailure = std::nullopt,
+                                .group = batched ? std::optional<std::string>("group") : std::nullopt,
+                                .memoryMegabytes = declared});
+      }
+      targets.push_back(std::move(target));
+    }
     std::mutex mutex;
-    int32_t started = 0;
-    int32_t running = 0;
-    int32_t peak = 0;
-    const auto reports = runCases(
-        targets, 2,
-        [&](const ExecutionConfig &, const ScheduledCase &test) {
-          {
-            const std::scoped_lock lock(mutex);
-            ++running;
-            if (++started > 2) peak = std::max(peak, running);
-          }
-          std::this_thread::sleep_for(50ms);
-          {
-            const std::scoped_lock lock(mutex);
-            --running;
-          }
-          const uint64_t used = test.identity == "heavy" ? 7000 : 100;
-          return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}, .memoryMegabytes = used};
-        },
-        {}, 8192);
+    std::map<std::string, size_t> running;
+    size_t count = 0;
+    uint64_t held = 0;
+    bool finished = false;
+    Peaks peaks;
+    const auto execute = [&](const ExecutionConfig &, const ScheduledCase &test) {
+      const auto footprint = footprints.at(test.identity);
+      {
+        const std::scoped_lock lock(mutex);
+        held += footprint;
+        peaks.cases = std::max(peaks.cases, ++count);
+        peaks.copies[test.identity] = std::max(peaks.copies[test.identity], ++running[test.identity]);
+        if (!finished) peaks.casesBeforeAnyFinished = std::max(peaks.casesBeforeAnyFinished, count);
+      }
+      std::this_thread::sleep_for(test.identity == "small" ? 100ms : 600ms);
+      {
+        const std::scoped_lock lock(mutex);
+        held -= footprint;
+        --count;
+        --running[test.identity];
+        finished = true;
+      }
+      return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}, .memoryMegabytes = footprint};
+    };
+    const auto executeBatch = [&](const ExecutionConfig &config, std::span<const ScheduledCase> batch, const CaseSink &sink) {
+      for (size_t position = 0; position < batch.size(); ++position)
+        sink(position, execute(config, batch[position]));
+    };
+    const auto reports = runCases(targets, 2, execute, batched ? BatchExecutor(executeBatch) : BatchExecutor(), 10499, [&] {
+      const std::scoped_lock lock(mutex);
+      return std::optional(MemoryUse{.availableMegabytes = freeMegabytes - std::min(freeMegabytes, held), .heldMegabytes = held});
+    });
     for (const auto &report : reports)
       CHECK(report.result.status == 0);
-    return peak;
+    return peaks;
   };
-  for (const uint32_t declared : {2000U, 0U}) {
-    std::vector<TargetExecution> routes;
-    for (uint32_t route = 0; route < 6; ++route)
-      routes.push_back({.id = fmt::format("route{}", route), .config = {}, .tests = {scheduled("heavy", declared, 0, 1)}});
-    CHECK(peakAfterTheFirstTwo(routes) == 1);
+  const auto twice = [](uint64_t megabytes) { return std::vector<Route>(2, Route{{"a", megabytes}, {"b", megabytes}, {"c", megabytes}}); };
 
-    TargetExecution mixed{.id = "mixed", .config = {}, .tests = {scheduled("heavy", declared, 0, 8)}};
-    for (uint32_t index = 1; index < 8; ++index)
-      mixed.tests.push_back(scheduled(fmt::format("light{}", index), declared, index, 8));
-    CHECK(peakAfterTheFirstTwo({mixed}) == 2);
+  const auto fitting = peaksOf(4800, twice(3000));
+  CHECK(fitting.casesBeforeAnyFinished == 1);
+  CHECK(fitting.cases == 2);
+  CHECK(peaksOf(4800, twice(3600)).cases == 1);
+  CHECK(peaksOf(4800, twice(0)).cases == 1);
+
+  for (const bool batched : {false, true}) {
+    CAPTURE(batched);
+    const Route first{{"small", 2000}, {"elementwise", 4600}};
+    CHECK(peaksOf(4628, {first, {{"elementwise", 4600}}}, batched).copies.at("elementwise") == 1);
+    CHECK(peaksOf(4628, {first, {{"reduction", 4600}}}, batched).cases == 2);
   }
 }
 
