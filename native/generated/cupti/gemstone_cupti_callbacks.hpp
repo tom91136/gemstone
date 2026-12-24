@@ -2813,6 +2813,18 @@ struct cuMemPoolDestroy_params {
   CUmemoryPool pool;
 };
 
+struct cuMemPoolExportPointer_params {
+  CUmemPoolPtrExportData *shareData_out;
+  CUdeviceptr ptr;
+};
+
+struct cuMemPoolExportToShareableHandle_params {
+  void *handle_out;
+  CUmemoryPool pool;
+  CUmemAllocationHandleType handleType;
+  unsigned long long flags;
+};
+
 struct cuMemPoolGetAccess_params {
   CUmemAccess_flags *flags;
   CUmemoryPool memPool;
@@ -2823,6 +2835,19 @@ struct cuMemPoolGetAttribute_params {
   CUmemoryPool pool;
   CUmemPool_attribute attr;
   void *value;
+};
+
+struct cuMemPoolImportFromShareableHandle_params {
+  CUmemoryPool *pool_out;
+  void *handle;
+  CUmemAllocationHandleType handleType;
+  unsigned long long flags;
+};
+
+struct cuMemPoolImportPointer_params {
+  CUdeviceptr *ptr_out;
+  CUmemoryPool pool;
+  CUmemPoolPtrExportData *shareData;
 };
 
 struct cuMemPoolSetAccess_params {

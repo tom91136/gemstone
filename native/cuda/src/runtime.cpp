@@ -33,6 +33,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <string_view>
@@ -4894,6 +4895,9 @@ struct MemoryPool {
   uint64_t usedHigh = 0;
   uint64_t releaseThreshold = 0;
   bool destroyed = false;
+  CUmemAllocationHandleType handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  uint64_t identity = 0; // set once the pool is exported or imported
+  unsigned imports = 0;  // non-zero for an imported pool
   std::vector<PoolBlock> idle;
   std::vector<PoolGhost> ghosts;
   std::map<int, CUmemAccess_flags> access;
@@ -4905,8 +4909,18 @@ struct PoolAllocation {
   size_t size;
 };
 
+constexpr size_t PoolExportKeyBytes = 32;
+using PoolExportKey = std::array<uint8_t, PoolExportKeyBytes>;
+
+struct ImportedBlock {
+  uintptr_t pool;
+  PoolExportKey key;
+  unsigned references;
+};
+
 std::mutex poolMutex;
 std::map<uintptr_t, MemoryPool> memoryPools{{DefaultMemoryPool, MemoryPool{}}};
+std::map<CUdeviceptr, ImportedBlock> importedBlocks;
 std::map<CUdeviceptr, PoolAllocation> poolAllocations;
 uintptr_t nextMemoryPool = DefaultMemoryPool + 0x10;
 std::vector<uintptr_t> currentMemoryPools(gemstone::MaximumDeviceCount, DefaultMemoryPool);
@@ -5082,6 +5096,7 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   const auto found = livePool(handle);
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
   auto &pool = found->second;
+  if (pool.imports != 0) return CUDA_ERROR_INVALID_VALUE;
   CUdeviceptr address = 0;
   auto reusable = pool.idle.begin();
   while (reusable != pool.idle.end() && reusable->size != size)
@@ -5203,8 +5218,45 @@ bool poolOwns(CUdeviceptr pointer) {
 
 CUmemoryPool poolHandleOf(CUdeviceptr pointer) {
   std::scoped_lock const lock{poolMutex};
+  if (const auto imported = importedBlocks.find(pointer); imported != importedBlocks.end())
+    return reinterpret_cast<CUmemoryPool>(imported->second.pool);
   const auto found = poolAllocations.find(pointer);
   return found == poolAllocations.end() ? nullptr : reinterpret_cast<CUmemoryPool>(found->second.pool);
+}
+
+CUmemAllocationHandleType poolHandleTypes(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  const auto found = poolAllocations.find(pointer);
+  return found == poolAllocations.end() ? CU_MEM_HANDLE_TYPE_NONE : memoryPools.at(found->second.pool).handleTypes;
+}
+
+// destroying a context untracks its imports without passing through here
+void pruneImportedBlocks() {
+  std::erase_if(importedBlocks, [](const auto &entry) {
+    const auto metadata = pointerMetadata(entry.first);
+    return !metadata || metadata->base != entry.first || !metadata->imported();
+  });
+}
+
+bool importedFromPool(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  return importedBlocks.contains(pointer);
+}
+
+std::optional<CUresult> releaseImportedBlock(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  pruneImportedBlocks();
+  const auto found = importedBlocks.find(pointer);
+  if (found == importedBlocks.end()) return std::nullopt;
+  if (found->second.references > 1) {
+    --found->second.references;
+    return CUDA_SUCCESS;
+  }
+  const auto allocation = pointerMetadata(pointer);
+  if (!client->call(CloseImportedAllocation{AllocationId{static_cast<int64_t>(allocation->id)}})) return CUDA_ERROR_UNKNOWN;
+  untrackDevice(pointer);
+  importedBlocks.erase(found);
+  return CUDA_SUCCESS;
 }
 } // namespace
 
@@ -5445,6 +5497,7 @@ CUresult cuDeviceSetMemPool(CUdevice device, CUmemoryPool pool) {
   const auto handle = reinterpret_cast<uintptr_t>(pool);
   std::scoped_lock const lock{poolMutex};
   if (handle != DefaultMemoryPool && !memoryPools.contains(handle)) return CUDA_ERROR_INVALID_HANDLE;
+  if (handle != DefaultMemoryPool && memoryPools.at(handle).imports != 0) return CUDA_ERROR_INVALID_VALUE;
   currentMemoryPools[device] = handle;
   return CUDA_SUCCESS;
 }
@@ -5944,6 +5997,7 @@ CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (pointer == 0) return CUDA_SUCCESS;
+  if (const auto imported = releaseImportedBlock(pointer)) return *imported;
   if (const auto pool = legacyFreePoolBlock(pointer)) return *pool;
   if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (const auto graph = graphMemoryFree(pointer)) return *graph;
@@ -6531,22 +6585,8 @@ CUresult cuMemGetAddressRange_v2(CUdeviceptr *base, size_t *size, CUdeviceptr po
   return CUDA_SUCCESS;
 }
 
-CUresult cuIpcGetMemHandle(CUipcMemHandle *handle, CUdeviceptr pointer) {
-  if (!handle) return CUDA_ERROR_INVALID_VALUE;
-  const auto allocation = pointerMetadata(pointer);
-  if (!allocation || allocation->base != pointer || allocation->host() || allocation->managed() || allocation->imported())
-    return CUDA_ERROR_INVALID_VALUE;
-  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
-  const auto exported = client->call(ExportAllocation{AllocationId{static_cast<int64_t>(allocation->id)}});
-  if (!exported || exported.value().size() != sizeof(handle->reserved)) return CUDA_ERROR_INVALID_VALUE;
-  std::memcpy(handle->reserved, exported.value().data(), sizeof(handle->reserved));
-  return CUDA_SUCCESS;
-}
-
-CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pointer, CUipcMemHandle handle, unsigned flags) {
-  if (!pointer || flags != CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
-  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
-  const auto imported = client->call(ImportAllocation{std::vector<uint8_t>(handle.reserved, handle.reserved + sizeof(handle.reserved))});
+CUresult openImportedAllocation(CUdeviceptr *pointer, std::vector<uint8_t> handle) {
+  const auto imported = client->call(ImportAllocation{std::move(handle)});
   if (!imported) return CUDA_ERROR_INVALID_VALUE;
   const auto id = static_cast<uint64_t>(imported.value().allocation.value);
   const auto bytes = static_cast<uint64_t>(imported.value().size.value);
@@ -6569,9 +6609,27 @@ CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pointer, CUipcMemHandle handle, unsi
   return CUDA_SUCCESS;
 }
 
+CUresult cuIpcGetMemHandle(CUipcMemHandle *handle, CUdeviceptr pointer) {
+  if (!handle) return CUDA_ERROR_INVALID_VALUE;
+  const auto allocation = pointerMetadata(pointer);
+  if (!allocation || allocation->base != pointer || allocation->host() || allocation->managed() || allocation->imported())
+    return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  const auto exported = client->call(ExportAllocation{AllocationId{static_cast<int64_t>(allocation->id)}});
+  if (!exported || exported.value().size() != sizeof(handle->reserved)) return CUDA_ERROR_INVALID_VALUE;
+  std::memcpy(handle->reserved, exported.value().data(), sizeof(handle->reserved));
+  return CUDA_SUCCESS;
+}
+
+CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pointer, CUipcMemHandle handle, unsigned flags) {
+  if (!pointer || flags != CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  return openImportedAllocation(pointer, {handle.reserved, handle.reserved + sizeof(handle.reserved)});
+}
+
 CUresult cuIpcCloseMemHandle(CUdeviceptr pointer) {
   const auto allocation = pointerMetadata(pointer);
-  if (!allocation || allocation->base != pointer || !allocation->imported()) return CUDA_ERROR_INVALID_VALUE;
+  if (!allocation || allocation->base != pointer || !allocation->imported() || importedFromPool(pointer)) return CUDA_ERROR_INVALID_VALUE;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (!client->call(CloseImportedAllocation{AllocationId{static_cast<int64_t>(allocation->id)}})) return CUDA_ERROR_UNKNOWN;
   untrackDevice(pointer);
@@ -6633,6 +6691,7 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
   }
   return enqueueCommand(stream, Kind::Work, [=] {
     if (releaseToPool(pointer)) return CUDA_SUCCESS;
+    if (const auto imported = releaseImportedBlock(pointer)) return *imported;
     if (const auto mirrored = freeMirror(pointer)) return *mirrored;
     if (const auto graph = graphMemoryFree(pointer)) return *graph;
     return releaseDeviceMemory(pointer);
@@ -6643,10 +6702,18 @@ CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
   if (!pool) return CUDA_ERROR_INVALID_VALUE;
   if (properties && properties->allocType != CU_MEM_ALLOCATION_TYPE_PINNED && properties->allocType != CU_MEM_ALLOCATION_TYPE_MANAGED)
     return CUDA_ERROR_INVALID_VALUE;
+  const auto handleTypes = properties ? properties->handleTypes : CU_MEM_HANDLE_TYPE_NONE;
+  if (handleTypes != CU_MEM_HANDLE_TYPE_NONE) {
+    if (handleTypes != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR || properties->allocType != CU_MEM_ALLOCATION_TYPE_PINNED
+        || properties->location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(properties->location.id))
+      return CUDA_ERROR_INVALID_VALUE;
+    if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  }
   std::scoped_lock const lock{poolMutex};
   const auto handle = nextMemoryPool;
   nextMemoryPool += 0x10;
   MemoryPool created;
+  created.handleTypes = handleTypes;
   if (properties) {
     created.allocType = properties->allocType;
     created.locationType = properties->location.type;
@@ -6658,12 +6725,115 @@ CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
   return CUDA_SUCCESS;
 }
 
+CUresult cuMemPoolExportToShareableHandle(void *shareableHandle, CUmemoryPool pool, CUmemAllocationHandleType handleType,
+                                          unsigned long long flags) {
+  if (!shareableHandle || flags != 0 || handleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  std::scoped_lock const lock{poolMutex};
+  const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
+  if (found == memoryPools.end() || found->second.handleTypes != handleType || found->second.imports != 0) return CUDA_ERROR_INVALID_VALUE;
+  auto &identity = found->second.identity;
+  if (identity == 0) {
+    std::random_device random;
+    identity = (static_cast<uint64_t>(random()) << 32) | random() | 1;
+  }
+  const auto descriptor = gemstone::shared::create("gemstone-cuda-pool", gemstone::shared::Kind::MemoryPool,
+                                                   static_cast<int32_t>(physicalDevice(found->second.device)), 0, identity);
+  if (descriptor == gemstone::platform::InvalidSharedMemory) return CUDA_ERROR_OPERATING_SYSTEM;
+  *static_cast<int *>(shareableHandle) = static_cast<int>(descriptor);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemPoolImportFromShareableHandle(CUmemoryPool *pool, void *handle, CUmemAllocationHandleType handleType,
+                                            unsigned long long flags) {
+  if (!pool || flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (handleType == CU_MEM_HANDLE_TYPE_WIN32 || handleType == CU_MEM_HANDLE_TYPE_WIN32_KMT) return CUDA_ERROR_NOT_SUPPORTED;
+  if (handleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR || !handle) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  const auto source = static_cast<gemstone::platform::SharedMemory>(reinterpret_cast<intptr_t>(handle));
+  const auto header = gemstone::shared::inspect(source);
+  if (!header) return CUDA_ERROR_UNKNOWN;
+  if (header->kind != gemstone::shared::Kind::MemoryPool) return CUDA_ERROR_NOT_SUPPORTED;
+  const auto visible = visibleDevices();
+  const auto ordinal = std::find(visible.begin(), visible.end(), static_cast<uint32_t>(header->device));
+  if (ordinal == visible.end()) return CUDA_ERROR_INVALID_DEVICE;
+  std::scoped_lock const lock{poolMutex};
+  for (auto &[existing, memoryPool] : memoryPools)
+    if (memoryPool.imports != 0 && memoryPool.identity == header->identity) {
+      ++memoryPool.imports;
+      *pool = reinterpret_cast<CUmemoryPool>(existing);
+      return CUDA_SUCCESS;
+    }
+  const auto created = nextMemoryPool;
+  nextMemoryPool += 0x10;
+  MemoryPool imported;
+  imported.device = imported.locationId = static_cast<int>(ordinal - visible.begin());
+  imported.handleTypes = handleType;
+  imported.identity = header->identity;
+  imported.imports = 1;
+  memoryPools.emplace(created, std::move(imported));
+  *pool = reinterpret_cast<CUmemoryPool>(created);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemPoolExportPointer(CUmemPoolPtrExportData *data, CUdeviceptr pointer) {
+  if (!data) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  std::scoped_lock const lock{poolMutex};
+  const auto allocation = poolAllocations.find(pointer);
+  if (allocation == poolAllocations.end()) return CUDA_ERROR_INVALID_VALUE;
+  const auto identity = memoryPools.at(allocation->second.pool).identity;
+  const auto metadata = pointerMetadata(pointer);
+  if (identity == 0 || !metadata) return CUDA_ERROR_INVALID_VALUE;
+  const auto exported = client->call(ExportAllocation{AllocationId{static_cast<int64_t>(metadata->id)}});
+  if (!exported || exported.value().size() != sizeof(data->reserved)) return CUDA_ERROR_INVALID_VALUE;
+  // the server ignores the second half of its handle, which carries the pool
+  std::memcpy(data->reserved, exported.value().data(), sizeof(data->reserved));
+  std::memcpy(data->reserved + PoolExportKeyBytes, &identity, sizeof(identity));
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemPoolImportPointer(CUdeviceptr *pointer, CUmemoryPool pool, CUmemPoolPtrExportData *data) {
+  if (!pointer || !data || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  const auto handle = reinterpret_cast<uintptr_t>(pool);
+  std::scoped_lock const lock{poolMutex};
+  const auto found = livePool(handle);
+  if (found == memoryPools.end() || found->second.imports == 0) return CUDA_ERROR_INVALID_VALUE;
+  uint64_t identity = 0;
+  std::memcpy(&identity, data->reserved + PoolExportKeyBytes, sizeof(identity));
+  if (identity != found->second.identity) return CUDA_ERROR_INVALID_VALUE;
+  PoolExportKey key;
+  std::memcpy(key.data(), data->reserved, key.size());
+  pruneImportedBlocks();
+  for (auto &[address, block] : importedBlocks)
+    if (block.pool == handle && block.key == key) {
+      ++block.references;
+      *pointer = address;
+      return CUDA_SUCCESS;
+    }
+  std::vector<uint8_t> exported(data->reserved, data->reserved + sizeof(data->reserved));
+  std::fill_n(exported.begin() + PoolExportKeyBytes, sizeof(identity), uint8_t{0});
+  CUdeviceptr address = 0;
+  if (const auto status = openImportedAllocation(&address, std::move(exported)); status != CUDA_SUCCESS) return status;
+  importedBlocks.emplace(address, ImportedBlock{.pool = handle, .key = key, .references = 1});
+  *pointer = address;
+  return CUDA_SUCCESS;
+}
+
 CUresult cuMemPoolDestroy(CUmemoryPool pool) {
   const auto handle = reinterpret_cast<uintptr_t>(pool);
   std::scoped_lock const lock{poolMutex};
   if (handle == DefaultMemoryPool) return CUDA_ERROR_INVALID_VALUE;
   const auto found = livePool(handle);
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (auto &imports = found->second.imports; imports != 0) {
+    pruneImportedBlocks();
+    const auto live = [handle](const auto &entry) { return entry.second.pool == handle; };
+    if (imports == 1 && std::any_of(importedBlocks.begin(), importedBlocks.end(), live)) return CUDA_ERROR_INVALID_VALUE;
+    if (--imports == 0) memoryPools.erase(found);
+    return CUDA_SUCCESS;
+  }
   found->second.destroyed = true;
   reclaimPool(found);
   for (auto &current : currentMemoryPools)
@@ -6676,6 +6846,7 @@ CUresult cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
   std::scoped_lock const lock{poolMutex};
   const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (found->second.imports != 0) return CUDA_ERROR_INVALID_VALUE;
   const auto &memoryPool = found->second;
   switch (attribute) {
     case CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: *static_cast<cuuint64_t *>(value) = memoryPool.releaseThreshold; return CUDA_SUCCESS;
@@ -6687,7 +6858,7 @@ CUresult cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
     case CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC:
     case CU_MEMPOOL_ATTR_REUSE_ALLOW_INTERNAL_DEPENDENCIES: *static_cast<int *>(value) = 1; return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_ALLOCATION_TYPE: *static_cast<int *>(value) = static_cast<int>(memoryPool.allocType); return CUDA_SUCCESS;
-    case CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES: *static_cast<int *>(value) = CU_MEM_HANDLE_TYPE_NONE; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES: *static_cast<int *>(value) = memoryPool.handleTypes; return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_LOCATION_ID:
       *static_cast<int *>(value) = memoryPool.locationType == CU_MEM_LOCATION_TYPE_DEVICE && memoryPool.device < 0
                                        ? std::max(activeDevice(), 0)
@@ -6705,6 +6876,7 @@ CUresult cuMemPoolSetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
   std::scoped_lock const lock{poolMutex};
   const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (found->second.imports != 0) return CUDA_ERROR_INVALID_VALUE;
   switch (attribute) {
     case CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: found->second.releaseThreshold = *static_cast<const cuuint64_t *>(value); return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES:
@@ -6728,6 +6900,7 @@ CUresult cuMemPoolTrimTo(CUmemoryPool pool, size_t keep) {
   std::scoped_lock const lock{poolMutex};
   const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (found->second.imports != 0) return CUDA_ERROR_INVALID_VALUE;
   trimPool(found->second, keep);
   return CUDA_SUCCESS;
 }
@@ -6825,8 +6998,10 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
       *static_cast<CUdeviceptr *>(data) = pointer;
       return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: *static_cast<int *>(data) = metadata.device; return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS:
     case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES:
+      *static_cast<unsigned *>(data) = static_cast<unsigned>(poolHandleTypes(metadata.base));
+      return CUDA_SUCCESS;
+    case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS:
     case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: *static_cast<unsigned *>(data) = 0; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_MAPPED: *static_cast<unsigned *>(data) = 1; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_IS_MANAGED: *static_cast<unsigned *>(data) = metadata.managed(); return CUDA_SUCCESS;
@@ -10083,6 +10258,9 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
     case cudaDevAttrMaxPersistingL2CacheSize: *value = targetMemory().persistingL2Bytes.value_or(MaxPersistingL2CacheSize); break;
     case cudaDevAttrMaxAccessPolicyWindowSize: *value = MaxAccessPolicyWindowSize; break;
     case cudaDevAttrMemoryPoolsSupported: *value = 1; break;
+    case cudaDevAttrMemoryPoolSupportedHandleTypes:
+      *value = gemstone::platform::shareableSharedMemory() ? cudaMemHandleTypePosixFileDescriptor : 0;
+      break;
     case cudaDevAttrMaxBlocksPerMultiprocessor: *value = activeTargetLimits().maxBlocksPerMultiprocessor; break;
     case cudaDevAttrReservedSharedMemoryPerBlock: *value = activeTargetLimits().reservedSharedMemoryPerBlock; break;
     case cudaDevAttrClusterLaunch: *value = activeTargetLimits().clusterLaunch ? 1 : 0; break;
@@ -10370,6 +10548,57 @@ cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
 
 cudaError_t cudaFreeAsync(void *pointer, cudaStream_t stream) {
   return runtimeStatus(cuMemFreeAsync(reinterpret_cast<uintptr_t>(pointer), stream));
+}
+
+cudaError_t cudaMallocFromPoolAsync(void **pointer, size_t size, cudaMemPool_t pool, cudaStream_t stream) {
+  if (!pointer) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUdeviceptr device = 0;
+  const auto status = cuMemAllocFromPoolAsync(&device, size, reinterpret_cast<CUmemoryPool>(pool), stream);
+  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolCreate(cudaMemPool_t *pool, const cudaMemPoolProps *properties) {
+  if (!properties) return cudaErrorInvalidValue;
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS
+                           ? cuMemPoolCreate(reinterpret_cast<CUmemoryPool *>(pool), reinterpret_cast<const CUmemPoolProps *>(properties))
+                           : status);
+}
+
+cudaError_t cudaMemPoolDestroy(cudaMemPool_t pool) {
+  const auto status = cuMemPoolDestroy(reinterpret_cast<CUmemoryPool>(pool));
+  return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolExportToShareableHandle(void *shareableHandle, cudaMemPool_t pool, cudaMemAllocationHandleType handleType,
+                                               unsigned flags) {
+  return runtimeStatus(cuMemPoolExportToShareableHandle(shareableHandle, reinterpret_cast<CUmemoryPool>(pool),
+                                                        static_cast<CUmemAllocationHandleType>(handleType), flags));
+}
+
+cudaError_t cudaMemPoolImportFromShareableHandle(cudaMemPool_t *pool, void *shareableHandle, cudaMemAllocationHandleType handleType,
+                                                 unsigned flags) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS
+                           ? cuMemPoolImportFromShareableHandle(reinterpret_cast<CUmemoryPool *>(pool), shareableHandle,
+                                                                static_cast<CUmemAllocationHandleType>(handleType), flags)
+                           : status);
+}
+
+cudaError_t cudaMemPoolExportPointer(cudaMemPoolPtrExportData *data, void *pointer) {
+  return runtimeStatus(cuMemPoolExportPointer(reinterpret_cast<CUmemPoolPtrExportData *>(data), reinterpret_cast<uintptr_t>(pointer)));
+}
+
+cudaError_t cudaMemPoolImportPointer(void **pointer, cudaMemPool_t pool, cudaMemPoolPtrExportData *data) {
+  if (!pointer) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUdeviceptr device = 0;
+  const auto status =
+      cuMemPoolImportPointer(&device, reinterpret_cast<CUmemoryPool>(pool), reinterpret_cast<CUmemPoolPtrExportData *>(data));
+  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  return runtimeStatus(status);
 }
 
 cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t *pool, int device) {

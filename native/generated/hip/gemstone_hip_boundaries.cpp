@@ -544,12 +544,28 @@ hipError_t gemstone_boundary_hipMemPoolDestroy(hipMemPool_t p0) noexcept {
   try { return hipMemPoolDestroy(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipMemPoolExportPointer(hipMemPoolPtrExportData * p0, void * p1) noexcept {
+  try { return hipMemPoolExportPointer(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipMemPoolExportToShareableHandle(void * p0, hipMemPool_t p1, hipMemAllocationHandleType p2, unsigned int p3) noexcept {
+  try { return hipMemPoolExportToShareableHandle(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipMemPoolGetAccess(hipMemAccessFlags * p0, hipMemPool_t p1, hipMemLocation * p2) noexcept {
   try { return hipMemPoolGetAccess(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipMemPoolGetAttribute(hipMemPool_t p0, hipMemPoolAttr p1, void * p2) noexcept {
   try { return hipMemPoolGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipMemPoolImportFromShareableHandle(hipMemPool_t * p0, void * p1, hipMemAllocationHandleType p2, unsigned int p3) noexcept {
+  try { return hipMemPoolImportFromShareableHandle(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipMemPoolImportPointer(void ** p0, hipMemPool_t p1, hipMemPoolPtrExportData * p2) noexcept {
+  try { return hipMemPoolImportPointer(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipMemPoolSetAccess(hipMemPool_t p0, const hipMemAccessDesc * p1, size_t p2) noexcept {

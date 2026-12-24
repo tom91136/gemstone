@@ -44,6 +44,12 @@ hsa_status_t gemstone_fault_hsa_amd_agent_memory_pool_get_info(hsa_agent_t, hsa_
 hsa_status_t gemstone_fault_hsa_amd_agent_memory_pool_get_info(hsa_agent_t, hsa_amd_memory_pool_t, hsa_amd_agent_memory_pool_info_t, void *) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_amd_agents_allow_access(uint32_t, const hsa_agent_t *, const uint32_t *, const void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_agents_allow_access");
 hsa_status_t gemstone_fault_hsa_amd_agents_allow_access(uint32_t, const hsa_agent_t *, const uint32_t *, const void *) { gemstone::fault::raise(); }
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_attach(const hsa_amd_ipc_memory_t *, size_t, uint32_t, const hsa_agent_t *, void **) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_ipc_memory_attach");
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_attach(const hsa_amd_ipc_memory_t *, size_t, uint32_t, const hsa_agent_t *, void **) { gemstone::fault::raise(); }
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_create(void *, size_t, hsa_amd_ipc_memory_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_ipc_memory_create");
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_create(void *, size_t, hsa_amd_ipc_memory_t *) { gemstone::fault::raise(); }
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_detach(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_ipc_memory_detach");
+hsa_status_t gemstone_fault_hsa_amd_ipc_memory_detach(void *) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_amd_memory_async_copy(void *, hsa_agent_t, const void *, hsa_agent_t, size_t, uint32_t, const hsa_signal_t *, hsa_signal_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_memory_async_copy");
 hsa_status_t gemstone_fault_hsa_amd_memory_async_copy(void *, hsa_agent_t, const void *, hsa_agent_t, size_t, uint32_t, const hsa_signal_t *, hsa_signal_t) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_amd_memory_async_copy_on_engine(void *, hsa_agent_t, const void *, hsa_agent_t, size_t, uint32_t, const hsa_signal_t *, hsa_signal_t, hsa_amd_sdma_engine_id_t, bool) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_amd_memory_async_copy_on_engine");

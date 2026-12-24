@@ -114,6 +114,7 @@ struct Allocation {
   uint64_t id = 0;
   uint64_t pool = 0;
   bool owned = false;
+  bool imported = false;
   uint32_t device = 0;
   uint64_t charged = 0;
   uint32_t accessMask = 0;
@@ -839,23 +840,11 @@ bool awaitQueuedDispatches(RuntimeState &runtime) {
          });
 }
 
-/** Registers a remote allocation for `[base, base + size)`, handed out at `start`, rolling back the registration and
- * running `release` on failure.
+/** Admits the registered remote allocation `id` for `[base, base + size)`, handed out at `start`, running `releaseRemote`
+ * on failure.
  */
-hsa_status_t registerRemoteAllocation(RuntimeState &runtime, void *base, size_t size, void *start, uint64_t pool, bool owned,
-                                      bool hostBacked, uint32_t device, uint64_t charged, const std::function<void()> &release) {
-  const uint32_t devices = pool == CpuPool ? gemstone::execution::AllDevices : uint32_t{1} << device;
-  const auto registered = registerAllocation(*runtime.client, size, base, hostBacked, devices);
-  if (!registered) {
-    release();
-    return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
-  }
-  const auto id = static_cast<uint64_t>(registered->value);
-  const auto releaseRemote = [&] {
-    if (traceMemory()) std::fprintf(stderr, "Gemstone HSA release request allocation=%llu\n", static_cast<unsigned long long>(id));
-    (void)runtime.client->call(ReleaseAllocation{*registered});
-    release();
-  };
+hsa_status_t admitAllocation(RuntimeState &runtime, void *base, size_t size, void *start, uint64_t id, uint64_t pool, bool owned,
+                             bool imported, uint32_t device, uint64_t charged, const std::function<void()> &releaseRemote) {
   if (!runtime.aql->registerAllocation(reinterpret_cast<uint64_t>(base), size, id)) {
     releaseRemote();
     return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
@@ -863,6 +852,7 @@ hsa_status_t registerRemoteAllocation(RuntimeState &runtime, void *base, size_t 
   const bool admitted = [&] {
     try {
       auto allocation = std::make_shared<Allocation>(base, size, start, id, pool, owned, device, charged);
+      allocation->imported = imported;
       std::scoped_lock const guard(runtime.lock);
       runtime.allocations.emplace(start, allocation);
       runtime.allocationIds.emplace(id, allocation);
@@ -880,22 +870,47 @@ hsa_status_t registerRemoteAllocation(RuntimeState &runtime, void *base, size_t 
   return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
 }
 
+/** Registers a remote allocation for `[base, base + size)`, handed out at `start`, rolling back the registration and
+ * running `release` on failure.
+ */
+hsa_status_t registerRemoteAllocation(RuntimeState &runtime, void *base, size_t size, void *start, uint64_t pool, bool owned,
+                                      bool hostBacked, uint32_t device, uint64_t charged, const std::function<void()> &release) {
+  const uint32_t devices = pool == CpuPool ? gemstone::execution::AllDevices : uint32_t{1} << device;
+  const auto registered = registerAllocation(*runtime.client, size, base, hostBacked, devices);
+  if (!registered) {
+    release();
+    return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+  }
+  const auto id = static_cast<uint64_t>(registered->value);
+  return admitAllocation(runtime, base, size, start, id, pool, owned, false, device, charged, [&] {
+    if (traceMemory()) std::fprintf(stderr, "Gemstone HSA release request allocation=%llu\n", static_cast<unsigned long long>(id));
+    (void)runtime.client->call(ReleaseAllocation{*registered});
+    release();
+  });
+}
+
+// ROCr allocations are page-granular and several vendor kernels use the
+// following granule for private algorithmic scratch even when the logical
+// user range ends exactly at the previous page boundary.
+// Keep two trailing granules. Vendor algorithm kernels commonly perform a
+// masked vector load at the first address beyond a logical allocation; the
+// hardware allocator's page-granular mapping makes that harmless, while
+// the emulator's checked view needs the same padding explicitly. A leading
+// granule does the same for Tensile's GEMMs, which shift a matrix's buffer
+// base back by a vector and read the bytes before it.
+std::optional<size_t> guardedSize(size_t requested) {
+  if (requested > std::numeric_limits<size_t>::max() - (AllocationGranule - 1U)) return std::nullopt;
+  const size_t rounded = (requested + AllocationGranule - 1U) & ~(static_cast<size_t>(AllocationGranule) - 1U);
+  if (rounded > std::numeric_limits<size_t>::max() - (size_t{3} * AllocationGranule)) return std::nullopt;
+  return AllocationGranule + rounded + (size_t{2} * AllocationGranule);
+}
+
 hsa_status_t allocate(RuntimeState &runtime, uint64_t pool, size_t requested, void **result, bool owned, uint32_t device = 0) {
   if (!result || requested == 0) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   if (owned && pool == GpuPool && !runtime.ledger.fits(device, requested, deviceMemoryBytes())) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
-  if (requested > std::numeric_limits<size_t>::max() - (AllocationGranule - 1U)) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
-  const size_t rounded = (requested + AllocationGranule - 1U) & ~(static_cast<size_t>(AllocationGranule) - 1U);
-  // ROCr allocations are page-granular and several vendor kernels use the
-  // following granule for private algorithmic scratch even when the logical
-  // user range ends exactly at the previous page boundary.
-  if (rounded > std::numeric_limits<size_t>::max() - (size_t{3} * AllocationGranule)) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
-  // Keep two trailing granules. Vendor algorithm kernels commonly perform a
-  // masked vector load at the first address beyond a logical allocation; the
-  // hardware allocator's page-granular mapping makes that harmless, while
-  // the emulator's checked view needs the same padding explicitly. A leading
-  // granule does the same for Tensile's GEMMs, which shift a matrix's buffer
-  // base back by a vector and read the bytes before it.
-  const size_t size = AllocationGranule + rounded + (size_t{2} * AllocationGranule);
+  const auto guarded = guardedSize(requested);
+  if (!guarded) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+  const size_t size = *guarded;
   void *memory = nullptr;
   memory = gemstone::platform::alignedAllocate(AllocationGranule, size);
   if (!memory) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
@@ -940,7 +955,8 @@ hsa_status_t freeAllocation(RuntimeState &runtime, void *pointer, bool requireOw
   {
     std::scoped_lock const guard(runtime.lock);
     const auto found = runtime.allocations.find(pointer);
-    if (found == runtime.allocations.end() || (requireOwned && !found->second->owned)) return HSA_STATUS_ERROR_INVALID_ALLOCATION;
+    if (found == runtime.allocations.end() || (requireOwned && (!found->second->owned || found->second->imported)))
+      return HSA_STATUS_ERROR_INVALID_ALLOCATION;
     allocation = found->second;
     if (runtime.globalStorage.contains(allocation->id)) return HSA_STATUS_ERROR_INVALID_ALLOCATION;
   }
@@ -952,7 +968,9 @@ hsa_status_t freeAllocation(RuntimeState &runtime, void *pointer, bool requireOw
   // mirror-back needs transferLock to finish, so wait for it without holding the lock
   const auto waitStart = std::chrono::steady_clock::now();
   for (;;) {
-    const auto released = runtime.client->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(allocation->id)}});
+    const AllocationId id{static_cast<int64_t>(allocation->id)};
+    const auto released =
+        allocation->imported ? runtime.client->call(CloseImportedAllocation{id}) : runtime.client->call(ReleaseAllocation{id});
     if (released) break;
     if (!released.error().detail.contains("retained by completion") || silentPastWindow(waitStart)) {
       std::scoped_lock const transfer(allocation->transferLock);
@@ -2818,6 +2836,71 @@ extern "C" hsa_status_t hsa_amd_memory_pool_free(void *ptr) {
   return freeAllocation(runtime, ptr, true);
 }
 
+extern "C" hsa_status_t hsa_amd_ipc_memory_create(void *ptr, size_t len, hsa_amd_ipc_memory_t *handle) {
+  auto &runtime = state();
+  if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
+  if (!ptr || !handle || len == 0) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  AllocationRef allocation;
+  {
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = runtime.allocations.find(ptr);
+    if (found == runtime.allocations.end() || !found->second->owned || found->second->imported || found->second->pool != GpuPool)
+      return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    allocation = found->second;
+  }
+  if (guardedSize(len) != allocation->size) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  const auto exported = runtime.client->call(ExportAllocation{AllocationId{static_cast<int64_t>(allocation->id)}});
+  if (!exported || exported.value().size() < sizeof(handle->handle)) return HSA_STATUS_ERROR;
+  std::memcpy(handle->handle, exported.value().data(), sizeof(handle->handle));
+  return HSA_STATUS_SUCCESS;
+}
+
+extern "C" hsa_status_t hsa_amd_ipc_memory_attach(const hsa_amd_ipc_memory_t *handle, size_t len, uint32_t numAgents,
+                                                  const hsa_agent_t *mappingAgents, void **mapped) {
+  auto &runtime = state();
+  if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
+  if (!handle || !mapped || len == 0 || (numAgents != 0 && !mappingAgents)) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  for (uint32_t index = 0; index < numAgents; ++index)
+    if (!validAgent(mappingAgents[index])) return HSA_STATUS_ERROR_INVALID_AGENT;
+  // the server takes the first half of its own 64 byte handle
+  std::vector<uint8_t> exported(2 * sizeof(handle->handle));
+  std::memcpy(exported.data(), handle->handle, sizeof(handle->handle));
+  const auto imported = runtime.client->call(ImportAllocation{std::move(exported)});
+  if (!imported) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  const auto allocation = imported.value().allocation;
+  const auto size = static_cast<size_t>(imported.value().size.value);
+  const auto close = [&] { (void)runtime.client->call(CloseImportedAllocation{allocation}); };
+  if (guardedSize(len) != size) return close(), HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  void *const memory = gemstone::platform::alignedAllocate(AllocationGranule, size);
+  if (!memory) return close(), HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+  std::memset(memory, 0, size);
+  void *const start = static_cast<uint8_t *>(memory) + AllocationGranule;
+  const auto release = [&] {
+    close();
+    gemstone::platform::alignedFree(memory);
+  };
+  if (!runtime.client->call(RegisterAllocationAddress{.allocation = allocation,
+                                                      .nativeBase = {static_cast<int64_t>(reinterpret_cast<uintptr_t>(memory))},
+                                                      .hostBacked = false,
+                                                      .devices = static_cast<int32_t>(gemstone::execution::AllDevices)}))
+    return release(), HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+  const auto status =
+      admitAllocation(runtime, memory, size, start, static_cast<uint64_t>(allocation.value), GpuPool, true, true, 0, 0, release);
+  if (status == HSA_STATUS_SUCCESS) *mapped = start;
+  return status;
+}
+
+extern "C" hsa_status_t hsa_amd_ipc_memory_detach(void *mapped) {
+  auto &runtime = state();
+  if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
+  {
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = runtime.allocations.find(mapped);
+    if (found == runtime.allocations.end() || !found->second->imported) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  }
+  return freeAllocation(runtime, mapped, false);
+}
+
 extern "C" hsa_status_t hsa_amd_agents_allow_access(uint32_t count, const hsa_agent_t *agents, const uint32_t *flags, const void *ptr) {
   auto &runtime = state();
   if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
@@ -2985,7 +3068,7 @@ extern "C" hsa_status_t hsa_amd_pointer_info(const void *ptr, hsa_amd_pointer_in
     info->type = HSA_EXT_POINTER_TYPE_UNKNOWN;
     return HSA_STATUS_SUCCESS;
   }
-  info->type = allocation->owned ? HSA_EXT_POINTER_TYPE_HSA : HSA_EXT_POINTER_TYPE_LOCKED;
+  info->type = allocation->imported ? HSA_EXT_POINTER_TYPE_IPC : allocation->owned ? HSA_EXT_POINTER_TYPE_HSA : HSA_EXT_POINTER_TYPE_LOCKED;
   info->agentBaseAddress = view ? reinterpret_cast<void *>(view->range.base) : allocation->start;
   info->hostBaseAddress = info->agentBaseAddress;
   info->sizeInBytes =

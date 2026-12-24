@@ -21,6 +21,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <random>
 #include <set>
 #include <source_location>
 #include <string>
@@ -329,6 +330,18 @@ struct MemoryPool {
   bool opportunistic = true;
   bool internalDependencies = true;
   std::map<int, hipMemAccessFlags> access;
+  hipMemAllocationHandleType handleTypes = hipMemHandleTypeNone;
+  uint64_t identity = 0; // set once the pool is exported or imported
+  unsigned imports = 0;  // non-zero for an imported pool
+};
+
+constexpr size_t PoolExportKeyBytes = sizeof(hsa_amd_ipc_memory_t::handle);
+using PoolExportKey = std::array<uint8_t, PoolExportKeyBytes>;
+
+struct ImportedBlock {
+  hipMemPool_t pool = nullptr;
+  PoolExportKey key{};
+  unsigned references = 0;
 };
 
 struct State {
@@ -354,6 +367,7 @@ struct State {
   gemstone::MemoryRegistrations hostRegistrations;
   std::unordered_map<void *, size_t> managedAllocations;
   std::unordered_map<void *, DeviceAllocation> deviceAllocations;
+  std::unordered_map<void *, ImportedBlock> importedBlocks;
   // MGSyncInfo records of completed cooperative launches, for the next to reuse
   std::array<std::vector<void *>, gemstone::MaximumDeviceCount> syncRecords;
 };
@@ -1649,6 +1663,7 @@ extern "C" hipError_t hipDeviceReset() {
   for (const auto &[pointer, _] : runtime.deviceAllocations)
     (void)hsa_memory_free(pointer);
   runtime.deviceAllocations.clear();
+  runtime.importedBlocks.clear();
   runtime.managedAllocations.clear();
   runtime.peers.clear(static_cast<uint32_t>(currentDevice));
   for (auto &records : runtime.syncRecords) {
@@ -1727,7 +1742,7 @@ extern "C" hipError_t hipDeviceSetMemPool(int device, hipMemPool_t pool) {
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
   const auto *value = memoryPool(runtime, pool);
-  if (!value) return remember(hipErrorInvalidValue);
+  if (!value || value->imports != 0) return remember(hipErrorInvalidValue);
   if (value->device != device) return remember(hipErrorInvalidDevice);
   runtime.currentPools[static_cast<size_t>(device)] = pool;
   return remember(hipSuccess);
@@ -1737,8 +1752,13 @@ extern "C" hipError_t hipMemPoolCreate(hipMemPool_t *pool, const hipMemPoolProps
   if (!pool || !properties) return remember(hipErrorInvalidValue);
   if (properties->allocType != hipMemAllocationTypePinned) return remember(hipErrorInvalidValue);
   if (properties->location.type != hipMemLocationTypeDevice || !validDevice(properties->location.id)) return remember(hipErrorInvalidValue);
+  if (properties->handleTypes != hipMemHandleTypeNone) {
+    if (properties->handleTypes != hipMemHandleTypePosixFileDescriptor) return remember(hipErrorInvalidValue);
+    if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  }
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   auto value = std::make_unique<MemoryPool>();
+  value->handleTypes = properties->handleTypes;
   value->device = properties->location.id;
   value->releaseThreshold = 0;
   *pool = reinterpret_cast<hipMemPool_t>(value.get());
@@ -1755,6 +1775,13 @@ extern "C" hipError_t hipMemPoolDestroy(hipMemPool_t pool) {
   std::scoped_lock const guard(runtime.lock);
   const auto found = runtime.pools.find(pool);
   if (found == runtime.pools.end()) return remember(hipErrorInvalidValue);
+  if (auto &imports = found->second->imports; imports != 0) {
+    const auto live = [pool](const auto &entry) { return entry.second.pool == pool; };
+    if (imports == 1 && std::any_of(runtime.importedBlocks.begin(), runtime.importedBlocks.end(), live))
+      return remember(hipErrorInvalidValue);
+    if (--imports == 0) runtime.pools.erase(found);
+    return remember(hipSuccess);
+  }
   for (auto &current : runtime.currentPools)
     if (current == pool) current = nullptr;
   for (auto &[_, allocation] : runtime.deviceAllocations)
@@ -1762,12 +1789,124 @@ extern "C" hipError_t hipMemPoolDestroy(hipMemPool_t pool) {
   runtime.pools.erase(found);
   return remember(hipSuccess);
 }
+extern "C" hipError_t hipMemPoolExportToShareableHandle(void *shareableHandle, hipMemPool_t pool, hipMemAllocationHandleType handleType,
+                                                        unsigned int flags) {
+  if (!shareableHandle || !pool || flags != 0 || handleType != hipMemHandleTypePosixFileDescriptor) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  auto *found = memoryPool(runtime, pool);
+  if (!found || found->handleTypes != handleType || found->imports != 0) return remember(hipErrorInvalidValue);
+  if (found->identity == 0) {
+    std::random_device random;
+    found->identity = (static_cast<uint64_t>(random()) << 32) | random() | 1;
+  }
+  const auto descriptor =
+      gemstone::shared::create("gemstone-hip-pool", gemstone::shared::Kind::MemoryPool, found->device, 0, found->identity);
+  if (descriptor == gemstone::platform::InvalidSharedMemory) return remember(hipErrorOperatingSystem);
+  *static_cast<int *>(shareableHandle) = static_cast<int>(descriptor);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemPoolImportFromShareableHandle(hipMemPool_t *pool, void *handle, hipMemAllocationHandleType handleType,
+                                                          unsigned int flags) {
+  if (!pool || flags != 0) return remember(hipErrorInvalidValue);
+  if (handleType == hipMemHandleTypeWin32 || handleType == hipMemHandleTypeWin32Kmt) return remember(hipErrorNotSupported);
+  if (handleType != hipMemHandleTypePosixFileDescriptor || !handle) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto source = static_cast<gemstone::platform::SharedMemory>(reinterpret_cast<intptr_t>(handle));
+  const auto header = gemstone::shared::inspect(source);
+  if (!header) return remember(hipErrorUnknown);
+  if (header->kind != gemstone::shared::Kind::MemoryPool) return remember(hipErrorNotSupported);
+  if (!validDevice(header->device)) return remember(hipErrorInvalidDevice);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  for (auto &[existing, value] : runtime.pools)
+    if (value->imports != 0 && value->identity == header->identity) {
+      ++value->imports;
+      *pool = existing;
+      return remember(hipSuccess);
+    }
+  auto value = std::make_unique<MemoryPool>();
+  value->device = header->device;
+  value->handleTypes = handleType;
+  value->identity = header->identity;
+  value->imports = 1;
+  *pool = reinterpret_cast<hipMemPool_t>(value.get());
+  runtime.pools.emplace(*pool, std::move(value));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemPoolExportPointer(hipMemPoolPtrExportData *data, void *pointer) {
+  if (!data || !pointer) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  uint64_t identity = 0;
+  uint64_t size = 0;
+  {
+    auto &runtime = state();
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = runtime.deviceAllocations.find(pointer);
+    if (found == runtime.deviceAllocations.end() || !found->second.pool || runtime.importedBlocks.contains(pointer))
+      return remember(hipErrorInvalidValue);
+    const auto *pool = memoryPool(runtime, found->second.pool);
+    if (!pool || pool->identity == 0) return remember(hipErrorInvalidValue);
+    identity = pool->identity;
+    size = found->second.size;
+  }
+  hsa_amd_ipc_memory_t exported{};
+  if (const auto status = hsa_amd_ipc_memory_create(pointer, size, &exported); status != HSA_STATUS_SUCCESS)
+    return remember(mapHsa(status));
+  std::memset(data, 0, sizeof(*data));
+  std::memcpy(data->reserved, exported.handle, PoolExportKeyBytes);
+  std::memcpy(data->reserved + PoolExportKeyBytes, &identity, sizeof(identity));
+  std::memcpy(data->reserved + PoolExportKeyBytes + sizeof(identity), &size, sizeof(size));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemPoolImportPointer(void **pointer, hipMemPool_t pool, hipMemPoolPtrExportData *data) {
+  if (!pointer || !pool || !data) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  uint64_t identity = 0;
+  uint64_t size = 0;
+  PoolExportKey key;
+  std::memcpy(key.data(), data->reserved, key.size());
+  std::memcpy(&identity, data->reserved + PoolExportKeyBytes, sizeof(identity));
+  std::memcpy(&size, data->reserved + PoolExportKeyBytes + sizeof(identity), sizeof(size));
+  auto &runtime = state();
+  int device = 0;
+  {
+    std::scoped_lock const guard(runtime.lock);
+    const auto *found = memoryPool(runtime, pool);
+    if (!found || found->imports == 0 || found->identity != identity) return remember(hipErrorInvalidValue);
+    device = found->device;
+    for (auto &[address, block] : runtime.importedBlocks)
+      if (block.pool == pool && block.key == key) {
+        ++block.references;
+        *pointer = address;
+        return remember(hipSuccess);
+      }
+  }
+  hsa_amd_ipc_memory_t exported{};
+  std::memcpy(exported.handle, key.data(), key.size());
+  const hsa_agent_t agent = gpuAgent(device);
+  void *attached = nullptr;
+  if (const auto status = hsa_amd_ipc_memory_attach(&exported, size, 1, &agent, &attached); status != HSA_STATUS_SUCCESS)
+    return remember(status == HSA_STATUS_ERROR_INVALID_ARGUMENT ? hipErrorInvalidValue : mapHsa(status));
+  std::scoped_lock const guard(runtime.lock);
+  runtime.deviceAllocations.emplace(attached, DeviceAllocation{.size = size, .device = device, .pool = pool, .graphOwner = {}});
+  runtime.importedBlocks.emplace(attached, ImportedBlock{.pool = pool, .key = key, .references = 1});
+  *pointer = attached;
+  return remember(hipSuccess);
+}
+
 extern "C" hipError_t hipMemPoolGetAttribute(hipMemPool_t pool, hipMemPoolAttr attribute, void *value) {
   if (!pool || !value) return remember(hipErrorInvalidValue);
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
   const auto *found = memoryPool(runtime, pool);
-  if (!found) return remember(hipErrorInvalidValue);
+  if (!found || found->imports != 0) return remember(hipErrorInvalidValue);
   switch (attribute) {
     case hipMemPoolReuseFollowEventDependencies: *static_cast<int *>(value) = found->eventDependencies ? 1 : 0; break;
     case hipMemPoolReuseAllowOpportunistic: *static_cast<int *>(value) = found->opportunistic ? 1 : 0; break;
@@ -1787,7 +1926,7 @@ extern "C" hipError_t hipMemPoolSetAttribute(hipMemPool_t pool, hipMemPoolAttr a
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
   auto *found = memoryPool(runtime, pool);
-  if (!found) return remember(hipErrorInvalidValue);
+  if (!found || found->imports != 0) return remember(hipErrorInvalidValue);
   switch (attribute) {
     case hipMemPoolReuseFollowEventDependencies: found->eventDependencies = *static_cast<int *>(value) != 0; break;
     case hipMemPoolReuseAllowOpportunistic: found->opportunistic = *static_cast<int *>(value) != 0; break;
@@ -1845,7 +1984,7 @@ extern "C" hipError_t hipMallocFromPoolAsync(void **pointer, size_t size, hipMem
   {
     std::scoped_lock const guard(runtime.lock);
     const auto *found = memoryPool(runtime, pool);
-    if (!found) return remember(hipErrorInvalidValue);
+    if (!found || found->imports != 0) return remember(hipErrorInvalidValue);
     device = found->device;
   }
   return allocateStreamMemory(pointer, size, device, pool, stream);
@@ -1872,7 +2011,7 @@ extern "C" hipError_t hipMemPoolTrimTo(hipMemPool_t pool, size_t minBytesToKeep)
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
   auto *found = memoryPool(runtime, pool);
-  if (!found) return remember(hipErrorInvalidValue);
+  if (!found || found->imports != 0) return remember(hipErrorInvalidValue);
   found->reserved = std::min<uint64_t>(found->reserved, std::max<uint64_t>(found->used, minBytesToKeep));
   return remember(hipSuccess);
 }
@@ -1956,6 +2095,9 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
       *value = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;
       break;
     case hipDeviceAttributeMemoryBusWidth: *value = model.busWidthBits; break;
+    case hipDeviceAttributeMemoryPoolSupportedHandleTypes:
+      *value = gemstone::platform::shareableSharedMemory() ? hipMemHandleTypePosixFileDescriptor : 0;
+      break;
     case hipDeviceAttributeL2CacheSize: *value = model.l2Bytes; break;
     default: *value = 0; break;
   }
@@ -2159,6 +2301,24 @@ extern "C" hipError_t hipFree(void *pointer) {
   return releaseDeviceMemory(pointer);
 }
 
+static std::optional<hipError_t> releaseImportedBlock(void *pointer) {
+  auto &runtime = state();
+  {
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = runtime.importedBlocks.find(pointer);
+    if (found == runtime.importedBlocks.end()) return std::nullopt;
+    if (found->second.references > 1) {
+      --found->second.references;
+      return hipSuccess;
+    }
+  }
+  if (const auto status = hsa_amd_ipc_memory_detach(pointer); status != HSA_STATUS_SUCCESS) return mapHsa(status);
+  std::scoped_lock const guard(runtime.lock);
+  runtime.importedBlocks.erase(pointer);
+  runtime.deviceAllocations.erase(pointer);
+  return hipSuccess;
+}
+
 static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
   if (!pointer) return remember(hipSuccess);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
@@ -2168,6 +2328,7 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
     const auto found = runtime.deviceAllocations.find(pointer);
     if (found == runtime.deviceAllocations.end() || found->second.graphSerial != graphSerial) return remember(hipSuccess);
   }
+  if (const auto imported = releaseImportedBlock(pointer)) return remember(*imported);
   const hsa_status_t status = hsa_memory_free(pointer);
   if (status == HSA_STATUS_SUCCESS) {
     auto &runtime = state();

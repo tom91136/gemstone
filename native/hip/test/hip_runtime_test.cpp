@@ -1969,7 +1969,7 @@ TEST_CASE("HIP memory pools account for stream-ordered allocations", "[hip]") {
   const gemstone_test::RpcEnvironment environment(fixture);
   hipMemPoolProps props{};
   props.allocType = hipMemAllocationTypePinned;
-  props.handleTypes = hipMemHandleTypePosixFileDescriptor;
+  props.handleTypes = gemstone::platform::shareableSharedMemory() ? hipMemHandleTypePosixFileDescriptor : hipMemHandleTypeNone;
   props.location.type = hipMemLocationTypeDevice;
   props.location.id = 0;
   hipMemPool_t pool = nullptr;

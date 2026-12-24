@@ -71,7 +71,168 @@ hipError_t import(hipMemGenericAllocationHandle_t *handle, int descriptor, hipMe
   return hipMemImportFromShareableHandle(handle, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), type);
 }
 
+constexpr size_t Block = size_t{64} << 10;
+
+hipMemPool_t createPool(hipMemAllocationHandleType handles = FileDescriptor) {
+  hipMemPoolProps properties{};
+  properties.allocType = hipMemAllocationTypePinned;
+  properties.handleTypes = handles;
+  properties.location.type = hipMemLocationTypeDevice;
+  properties.location.id = 0;
+  hipMemPool_t pool = nullptr;
+  REQUIRE((hipMemPoolCreate(&pool, &properties) == hipSuccess));
+  return pool;
+}
+
+uint32_t *poolBlock(hipMemPool_t pool) {
+  void *address = nullptr;
+  REQUIRE((hipMallocFromPoolAsync(&address, Block, pool, nullptr) == hipSuccess));
+  return static_cast<uint32_t *>(address);
+}
+
+int exported(hipMemPool_t pool) {
+  int descriptor = -1;
+  REQUIRE((hipMemPoolExportToShareableHandle(&descriptor, pool, FileDescriptor, 0) == hipSuccess));
+  REQUIRE(descriptor >= 0);
+  return descriptor;
+}
+
+hipError_t importPool(hipMemPool_t *pool, int descriptor) {
+  return hipMemPoolImportFromShareableHandle(pool, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), FileDescriptor, 0);
+}
+
 } // namespace
+
+TEST_CASE("HIP peer imports a shared memory pool", "[.peer]") {
+  const auto peer = gemstone_test::connectPeer();
+  REQUIRE((hipInit(0) == hipSuccess));
+  int descriptor = -1;
+  auto data = peer.receive<hipMemPoolPtrExportData>(&descriptor);
+  hipMemPool_t pool = nullptr;
+  REQUIRE((importPool(&pool, descriptor) == hipSuccess));
+  REQUIRE(close(descriptor) == 0);
+
+  uint64_t threshold = 0;
+  CHECK((hipMemPoolGetAttribute(pool, hipMemPoolAttrReleaseThreshold, &threshold) == hipErrorInvalidValue));
+  CHECK((hipMemPoolSetAttribute(pool, hipMemPoolAttrReleaseThreshold, &threshold) == hipErrorInvalidValue));
+  CHECK((hipMemPoolTrimTo(pool, 0) == hipErrorInvalidValue));
+  CHECK((hipDeviceSetMemPool(0, pool) == hipErrorInvalidValue));
+  void *refused = nullptr;
+  CHECK((hipMallocFromPoolAsync(&refused, Block, pool, nullptr) == hipErrorInvalidValue));
+
+  void *address = nullptr;
+  void *same = nullptr;
+  REQUIRE((hipMemPoolImportPointer(&address, pool, &data) == hipSuccess));
+  REQUIRE((hipMemPoolImportPointer(&same, pool, &data) == hipSuccess));
+  CHECK((same == address));
+  CHECK((word(static_cast<uint32_t *>(address)) == 0xaaaa0001));
+  REQUIRE((hipFree(address) == hipSuccess));
+  CHECK((word(static_cast<uint32_t *>(address)) == 0xaaaa0001));
+  CHECK((hipMemPoolDestroy(pool) == hipErrorInvalidValue));
+  REQUIRE((hipFreeAsync(address, nullptr) == hipSuccess));
+  REQUIRE((hipDeviceSynchronize() == hipSuccess));
+  CHECK((hipFree(address) != hipSuccess));
+
+  REQUIRE((hipMemPoolImportPointer(&address, pool, &data) == hipSuccess));
+  CHECK((word(static_cast<uint32_t *>(address)) == 0xaaaa0001));
+  REQUIRE((hipFree(address) == hipSuccess));
+  REQUIRE((hipMemPoolDestroy(pool) == hipSuccess));
+  peer.send('d');
+}
+
+TEST_CASE("HIP shares a memory pool with a second process", "[hip][sharing]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  int types = 0;
+  REQUIRE((hipDeviceGetAttribute(&types, hipDeviceAttributeMemoryPoolSupportedHandleTypes, 0) == hipSuccess));
+  CHECK((types == FileDescriptor));
+  auto *const pool = createPool();
+  auto *const address = poolBlock(pool);
+  setWord(address, 0xaaaa0001);
+  const int descriptor = exported(pool);
+  hipMemPoolPtrExportData data{};
+  REQUIRE((hipMemPoolExportPointer(&data, address) == hipSuccess));
+
+  gemstone_test::ChildPeer peer("HIP peer imports a shared memory pool");
+  peer.send(data, descriptor);
+  REQUIRE(close(descriptor) == 0);
+  (void)peer.receive<char>();
+  peer.finish();
+  REQUIRE((hipFreeAsync(address, nullptr) == hipSuccess));
+  REQUIRE((hipDeviceSynchronize() == hipSuccess));
+  REQUIRE((hipMemPoolDestroy(pool) == hipSuccess));
+}
+
+TEST_CASE("HIP refuses memory pools and pointers that cannot be shared", "[hip][sharing]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  hipMemPoolProps foreign{};
+  foreign.allocType = hipMemAllocationTypePinned;
+  foreign.handleTypes = hipMemHandleTypeWin32;
+  foreign.location.type = hipMemLocationTypeDevice;
+  hipMemPool_t refused = nullptr;
+  CHECK((hipMemPoolCreate(&refused, &foreign) == hipErrorInvalidValue));
+
+  auto *const pool = createPool();
+  auto *const other = createPool();
+  auto *const plain = createPool(hipMemHandleTypeNone);
+  hipMemPool_t fallback = nullptr;
+  REQUIRE((hipDeviceGetDefaultMemPool(&fallback, 0) == hipSuccess));
+  int descriptor = -1;
+  CHECK((hipMemPoolExportToShareableHandle(&descriptor, plain, FileDescriptor, 0) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportToShareableHandle(&descriptor, fallback, FileDescriptor, 0) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportToShareableHandle(&descriptor, pool, hipMemHandleTypeNone, 0) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportToShareableHandle(&descriptor, pool, FileDescriptor, 1) == hipErrorInvalidValue));
+  CHECK((descriptor == -1));
+
+  auto *const address = poolBlock(pool);
+  auto *const unshared = poolBlock(plain);
+  void *direct = nullptr;
+  REQUIRE((hipMalloc(&direct, Block) == hipSuccess));
+  hipMemPoolPtrExportData data{};
+  CHECK((hipMemPoolExportPointer(&data, address) == hipErrorInvalidValue));
+  const int shared = exported(pool);
+  const int otherShared = exported(other);
+  CHECK((hipMemPoolExportPointer(&data, unshared) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportPointer(&data, direct) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportPointer(&data, address + 1) == hipErrorInvalidValue));
+  CHECK((hipMemPoolExportPointer(nullptr, address) == hipErrorInvalidValue));
+  REQUIRE((hipMemPoolExportPointer(&data, address) == hipSuccess));
+
+  hipMemPool_t imported = nullptr;
+  hipMemPool_t again = nullptr;
+  CHECK((importPool(&imported, 9999) == hipErrorUnknown));
+  const auto physical = create();
+  const int memory = exported(physical);
+  CHECK((importPool(&imported, memory) == hipErrorNotSupported));
+  CHECK((imported == nullptr));
+  REQUIRE((importPool(&imported, shared) == hipSuccess));
+  REQUIRE((importPool(&again, shared) == hipSuccess));
+  CHECK((imported != pool));
+  CHECK((again == imported));
+  void *view = nullptr;
+  CHECK((hipMemPoolImportPointer(&view, pool, &data) == hipErrorInvalidValue));
+  hipMemPoolPtrExportData garbage{};
+  std::memset(&garbage, 0x5a, sizeof(garbage));
+  CHECK((hipMemPoolImportPointer(&view, imported, &garbage) == hipErrorInvalidValue));
+  REQUIRE((hipMemPoolImportPointer(&view, imported, &data) == hipSuccess));
+  CHECK((view != address));
+  REQUIRE((hipFree(view) == hipSuccess));
+  REQUIRE((hipMemPoolDestroy(again) == hipSuccess));
+  REQUIRE((hipMemPoolDestroy(imported) == hipSuccess));
+
+  REQUIRE(close(shared) == 0);
+  REQUIRE(close(otherShared) == 0);
+  REQUIRE(close(memory) == 0);
+  REQUIRE((hipMemRelease(physical) == hipSuccess));
+  REQUIRE((hipFree(direct) == hipSuccess));
+  REQUIRE((hipFree(address) == hipSuccess));
+  REQUIRE((hipFree(unshared) == hipSuccess));
+  for (auto *const created : {pool, other, plain})
+    REQUIRE((hipMemPoolDestroy(created) == hipSuccess));
+}
 
 TEST_CASE("HIP peer maps a shared physical allocation", "[.peer]") {
   const auto peer = gemstone_test::connectPeer();

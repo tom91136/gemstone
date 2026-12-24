@@ -28,9 +28,9 @@ hsa_amd_image_create	stub
 hsa_amd_image_get_info_max_dim	stub
 hsa_amd_interop_map_buffer	stub
 hsa_amd_interop_unmap_buffer	stub
-hsa_amd_ipc_memory_attach	stub
-hsa_amd_ipc_memory_create	stub
-hsa_amd_ipc_memory_detach	stub
+hsa_amd_ipc_memory_attach	boundary
+hsa_amd_ipc_memory_create	boundary
+hsa_amd_ipc_memory_detach	boundary
 hsa_amd_ipc_signal_attach	stub
 hsa_amd_ipc_signal_create	stub
 hsa_amd_memory_async_copy	boundary

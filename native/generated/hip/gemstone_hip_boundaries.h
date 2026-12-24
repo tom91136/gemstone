@@ -141,8 +141,12 @@ hipError_t gemstone_boundary_hipMemImportFromShareableHandle(hipMemGenericAlloca
 hipError_t gemstone_boundary_hipMemMap(void *, size_t, size_t, hipMemGenericAllocationHandle_t, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemMap") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolCreate(hipMemPool_t *, const hipMemPoolProps *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolCreate") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolDestroy(hipMemPool_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolDestroy") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemPoolExportPointer(hipMemPoolPtrExportData *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolExportPointer") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemPoolExportToShareableHandle(void *, hipMemPool_t, hipMemAllocationHandleType, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolExportToShareableHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolGetAccess(hipMemAccessFlags *, hipMemPool_t, hipMemLocation *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolGetAccess") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolGetAttribute(hipMemPool_t, hipMemPoolAttr, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolGetAttribute") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemPoolImportFromShareableHandle(hipMemPool_t *, void *, hipMemAllocationHandleType, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolImportFromShareableHandle") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemPoolImportPointer(void **, hipMemPool_t, hipMemPoolPtrExportData *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolImportPointer") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolSetAccess(hipMemPool_t, const hipMemAccessDesc *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolSetAccess") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolSetAttribute(hipMemPool_t, hipMemPoolAttr, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolSetAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolTrimTo(hipMemPool_t, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolTrimTo") GEMSTONE_PUBLIC_API;

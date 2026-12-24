@@ -376,10 +376,18 @@ CUresult gemstone_fault_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) 
 CUresult gemstone_fault_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolDestroy(CUmemoryPool) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolDestroy");
 CUresult gemstone_fault_cuMemPoolDestroy(CUmemoryPool) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemPoolExportPointer(CUmemPoolPtrExportData *, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolExportPointer");
+CUresult gemstone_fault_cuMemPoolExportPointer(CUmemPoolPtrExportData *, CUdeviceptr) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemPoolExportToShareableHandle(void *, CUmemoryPool, CUmemAllocationHandleType, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolExportToShareableHandle");
+CUresult gemstone_fault_cuMemPoolExportToShareableHandle(void *, CUmemoryPool, CUmemAllocationHandleType, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolGetAccess(CUmemAccess_flags *, CUmemoryPool, CUmemLocation *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolGetAccess");
 CUresult gemstone_fault_cuMemPoolGetAccess(CUmemAccess_flags *, CUmemoryPool, CUmemLocation *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolGetAttribute(CUmemoryPool, CUmemPool_attribute, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolGetAttribute");
 CUresult gemstone_fault_cuMemPoolGetAttribute(CUmemoryPool, CUmemPool_attribute, void *) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemPoolImportFromShareableHandle(CUmemoryPool *, void *, CUmemAllocationHandleType, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolImportFromShareableHandle");
+CUresult gemstone_fault_cuMemPoolImportFromShareableHandle(CUmemoryPool *, void *, CUmemAllocationHandleType, unsigned long long) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemPoolImportPointer(CUdeviceptr *, CUmemoryPool, CUmemPoolPtrExportData *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolImportPointer");
+CUresult gemstone_fault_cuMemPoolImportPointer(CUdeviceptr *, CUmemoryPool, CUmemPoolPtrExportData *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolSetAccess(CUmemoryPool, const CUmemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolSetAccess");
 CUresult gemstone_fault_cuMemPoolSetAccess(CUmemoryPool, const CUmemAccessDesc *, size_t) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolSetAttribute(CUmemoryPool, CUmemPool_attribute, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolSetAttribute");
@@ -772,6 +780,8 @@ cudaError_t gemstone_fault_cudaMallocArray(cudaArray_t *, const struct cudaChann
 cudaError_t gemstone_fault_cudaMallocArray(cudaArray_t *, const struct cudaChannelFormatDesc *, size_t, size_t, unsigned int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMallocAsync(void **, size_t, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMallocAsync");
 cudaError_t gemstone_fault_cudaMallocAsync(void **, size_t, cudaStream_t) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMallocFromPoolAsync(void **, size_t, cudaMemPool_t, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMallocFromPoolAsync");
+cudaError_t gemstone_fault_cudaMallocFromPoolAsync(void **, size_t, cudaMemPool_t, cudaStream_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMallocHost(void **, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMallocHost");
 cudaError_t gemstone_fault_cudaMallocHost(void **, size_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMallocManaged(void **, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMallocManaged");
@@ -784,10 +794,22 @@ cudaError_t gemstone_fault_cudaMemAdvise(const void *, size_t, enum cudaMemoryAd
 cudaError_t gemstone_fault_cudaMemAdvise(const void *, size_t, enum cudaMemoryAdvise, struct cudaMemLocation) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemGetInfo(size_t *, size_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemGetInfo");
 cudaError_t gemstone_fault_cudaMemGetInfo(size_t *, size_t *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolCreate(cudaMemPool_t *, const struct cudaMemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolCreate");
+cudaError_t gemstone_fault_cudaMemPoolCreate(cudaMemPool_t *, const struct cudaMemPoolProps *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolDestroy(cudaMemPool_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolDestroy");
+cudaError_t gemstone_fault_cudaMemPoolDestroy(cudaMemPool_t) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolExportPointer(struct cudaMemPoolPtrExportData *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolExportPointer");
+cudaError_t gemstone_fault_cudaMemPoolExportPointer(struct cudaMemPoolPtrExportData *, void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolExportToShareableHandle(void *, cudaMemPool_t, enum cudaMemAllocationHandleType, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolExportToShareableHandle");
+cudaError_t gemstone_fault_cudaMemPoolExportToShareableHandle(void *, cudaMemPool_t, enum cudaMemAllocationHandleType, unsigned int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemPoolGetAccess(enum cudaMemAccessFlags *, cudaMemPool_t, struct cudaMemLocation *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolGetAccess");
 cudaError_t gemstone_fault_cudaMemPoolGetAccess(enum cudaMemAccessFlags *, cudaMemPool_t, struct cudaMemLocation *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemPoolGetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolGetAttribute");
 cudaError_t gemstone_fault_cudaMemPoolGetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolImportFromShareableHandle(cudaMemPool_t *, void *, enum cudaMemAllocationHandleType, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolImportFromShareableHandle");
+cudaError_t gemstone_fault_cudaMemPoolImportFromShareableHandle(cudaMemPool_t *, void *, enum cudaMemAllocationHandleType, unsigned int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolImportPointer(void **, cudaMemPool_t, struct cudaMemPoolPtrExportData *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolImportPointer");
+cudaError_t gemstone_fault_cudaMemPoolImportPointer(void **, cudaMemPool_t, struct cudaMemPoolPtrExportData *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemPoolSetAccess(cudaMemPool_t, const struct cudaMemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolSetAccess");
 cudaError_t gemstone_fault_cudaMemPoolSetAccess(cudaMemPool_t, const struct cudaMemAccessDesc *, size_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemPoolSetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaMemPoolSetAttribute");

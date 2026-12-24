@@ -71,6 +71,18 @@ hsa_status_t gemstone_boundary_hsa_amd_agents_allow_access(uint32_t p0, const hs
   try { return hsa_amd_agents_allow_access(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
 }
 
+hsa_status_t gemstone_boundary_hsa_amd_ipc_memory_attach(const hsa_amd_ipc_memory_t * p0, size_t p1, uint32_t p2, const hsa_agent_t * p3, void ** p4) noexcept {
+  try { return hsa_amd_ipc_memory_attach(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
+}
+
+hsa_status_t gemstone_boundary_hsa_amd_ipc_memory_create(void * p0, size_t p1, hsa_amd_ipc_memory_t * p2) noexcept {
+  try { return hsa_amd_ipc_memory_create(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
+}
+
+hsa_status_t gemstone_boundary_hsa_amd_ipc_memory_detach(void * p0) noexcept {
+  try { return hsa_amd_ipc_memory_detach(p0); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
+}
+
 hsa_status_t gemstone_boundary_hsa_amd_memory_async_copy(void * p0, hsa_agent_t p1, const void * p2, hsa_agent_t p3, size_t p4, uint32_t p5, const hsa_signal_t * p6, hsa_signal_t p7) noexcept {
   try { return hsa_amd_memory_async_copy(p0, p1, p2, p3, p4, p5, p6, p7); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
 }

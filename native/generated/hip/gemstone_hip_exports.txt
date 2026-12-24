@@ -299,12 +299,12 @@ hipMemMap	boundary
 hipMemMapArrayAsync	stub
 hipMemPoolCreate	boundary
 hipMemPoolDestroy	boundary
-hipMemPoolExportPointer	stub
-hipMemPoolExportToShareableHandle	stub
+hipMemPoolExportPointer	boundary
+hipMemPoolExportToShareableHandle	boundary
 hipMemPoolGetAccess	boundary
 hipMemPoolGetAttribute	boundary
-hipMemPoolImportFromShareableHandle	stub
-hipMemPoolImportPointer	stub
+hipMemPoolImportFromShareableHandle	boundary
+hipMemPoolImportPointer	boundary
 hipMemPoolSetAccess	boundary
 hipMemPoolSetAttribute	boundary
 hipMemPoolTrimTo	boundary

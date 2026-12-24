@@ -143,8 +143,12 @@ hipError_t hipMemImportFromShareableHandle(hipMemGenericAllocationHandle_t *, vo
 hipError_t hipMemMap(void *, size_t, size_t, hipMemGenericAllocationHandle_t, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemMap");
 hipError_t hipMemPoolCreate(hipMemPool_t *, const hipMemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolCreate");
 hipError_t hipMemPoolDestroy(hipMemPool_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolDestroy");
+hipError_t hipMemPoolExportPointer(hipMemPoolPtrExportData *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolExportPointer");
+hipError_t hipMemPoolExportToShareableHandle(void *, hipMemPool_t, hipMemAllocationHandleType, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolExportToShareableHandle");
 hipError_t hipMemPoolGetAccess(hipMemAccessFlags *, hipMemPool_t, hipMemLocation *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolGetAccess");
 hipError_t hipMemPoolGetAttribute(hipMemPool_t, hipMemPoolAttr, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolGetAttribute");
+hipError_t hipMemPoolImportFromShareableHandle(hipMemPool_t *, void *, hipMemAllocationHandleType, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolImportFromShareableHandle");
+hipError_t hipMemPoolImportPointer(void **, hipMemPool_t, hipMemPoolPtrExportData *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolImportPointer");
 hipError_t hipMemPoolSetAccess(hipMemPool_t, const hipMemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolSetAccess");
 hipError_t hipMemPoolSetAttribute(hipMemPool_t, hipMemPoolAttr, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolSetAttribute");
 hipError_t hipMemPoolTrimTo(hipMemPool_t, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolTrimTo");

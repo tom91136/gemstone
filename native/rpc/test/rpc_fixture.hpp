@@ -700,12 +700,12 @@ private:
         GEMSTONE_RPC_REQUIRE(allocations.count(id) == 1);
         std::vector<uint8_t> handle(64);
         std::memcpy(handle.data(), &id, sizeof(id));
-        handle[63] = 1;
+        handle[31] = 1;
         encodePayload(result, handle);
       } else if (operationTag == operation::ImportAllocation) {
         const auto handle = decodePayload<ImportAllocation>(payload).handle;
         uint64_t exported = 0;
-        if (handle.size() == 64 && handle[63] == 1) std::memcpy(&exported, handle.data(), sizeof(exported));
+        if (handle.size() == 64 && handle[31] == 1) std::memcpy(&exported, handle.data(), sizeof(exported));
         if (!allocations.contains(exported)) {
           failed = true;
           failure = "IPC memory handle is not valid";

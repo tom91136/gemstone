@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
+#include <cuda_runtime.h>
 
 #include <gemstone/peer_test.hpp>
 #include <gemstone/test_support.hpp>
@@ -96,7 +98,286 @@ CUresult import(CUmemGenericAllocationHandle *handle, int descriptor, CUmemAlloc
   return cuMemImportFromShareableHandle(handle, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), type);
 }
 
+constexpr size_t Block = size_t{64} << 10;
+
+struct SharedPool {
+  std::array<char, 256> endpoint{};
+  CUmemPoolPtrExportData data{};
+};
+
+CUmemPoolProps poolProperties(CUmemAllocationHandleType handles = FileDescriptor,
+                              CUmemAllocationType type = CU_MEM_ALLOCATION_TYPE_PINNED) {
+  CUmemPoolProps properties{};
+  properties.allocType = type;
+  properties.handleTypes = handles;
+  properties.location = {.type = CU_MEM_LOCATION_TYPE_DEVICE, .id = 0};
+  return properties;
+}
+
+CUmemoryPool createPool(CUmemAllocationHandleType handles = FileDescriptor) {
+  CUmemoryPool pool = nullptr;
+  const auto properties = poolProperties(handles);
+  REQUIRE(cuMemPoolCreate(&pool, &properties) == CUDA_SUCCESS);
+  return pool;
+}
+
+CUdeviceptr poolBlock(CUmemoryPool pool, size_t size = Block) {
+  CUdeviceptr address = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&address, size, pool, nullptr) == CUDA_SUCCESS);
+  return address;
+}
+
+int exported(CUmemoryPool pool) {
+  int descriptor = -1;
+  REQUIRE(cuMemPoolExportToShareableHandle(&descriptor, pool, FileDescriptor, 0) == CUDA_SUCCESS);
+  REQUIRE(descriptor >= 0);
+  return descriptor;
+}
+
+CUresult importPool(CUmemoryPool *pool, int descriptor, CUmemAllocationHandleType type = FileDescriptor, unsigned long long flags = 0) {
+  return cuMemPoolImportFromShareableHandle(pool, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), type, flags);
+}
+
+int poolAttribute(CUmemoryPool pool, CUmemPool_attribute attribute) {
+  int value = -1;
+  REQUIRE(cuMemPoolGetAttribute(pool, attribute, &value) == CUDA_SUCCESS);
+  return value;
+}
+
 } // namespace
+
+TEST_CASE("CUDA advertises file descriptor handles for memory pools", "[cuda][sharing]") {
+  const Context context;
+  int types = 0;
+  REQUIRE(cuDeviceGetAttribute(&types, CU_DEVICE_ATTRIBUTE_MEMPOOL_SUPPORTED_HANDLE_TYPES, 0) == CUDA_SUCCESS);
+  CHECK(types == FileDescriptor);
+  types = 0;
+  REQUIRE(cudaDeviceGetAttribute(&types, cudaDevAttrMemoryPoolSupportedHandleTypes, 0) == cudaSuccess);
+  CHECK(types == FileDescriptor);
+}
+
+TEST_CASE("CUDA peer imports a shared memory pool", "[.peer]") {
+  const auto peer = gemstone_test::connectPeer();
+  int descriptor = -1;
+  const auto shared = peer.receive<SharedPool>(&descriptor);
+  const gemstone_test::Environment server(gemstone::environment::RpcEndpoint, shared.endpoint.data());
+  const Context context;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(importPool(&pool, descriptor) == CUDA_SUCCESS);
+  REQUIRE(close(descriptor) == 0);
+
+  CUmemAccess_flags access{};
+  CUmemLocation device{.type = CU_MEM_LOCATION_TYPE_DEVICE, .id = 0};
+  REQUIRE(cuMemPoolGetAccess(&access, pool, &device) == CUDA_SUCCESS);
+  CHECK(access == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  int value = 0;
+  cuuint64_t threshold = 0;
+  CHECK(cuMemPoolGetAttribute(pool, CU_MEMPOOL_ATTR_ALLOCATION_TYPE, &value) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolTrimTo(pool, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDeviceSetMemPool(0, pool) == CUDA_ERROR_INVALID_VALUE);
+  CUdeviceptr refused = 0;
+  CHECK(cuMemAllocFromPoolAsync(&refused, Block, pool, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  int again = -1;
+  CHECK(cuMemPoolExportToShareableHandle(&again, pool, FileDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
+
+  auto data = shared.data;
+  CUdeviceptr address = 0;
+  CUdeviceptr same = 0;
+  REQUIRE(cuMemPoolImportPointer(&address, pool, &data) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolImportPointer(&same, pool, &data) == CUDA_SUCCESS);
+  CHECK(same == address);
+  CHECK(word(address) == 0xaaaa0001);
+
+  CUmemoryPool owner = nullptr;
+  REQUIRE(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, address) == CUDA_SUCCESS);
+  CHECK(owner == pool);
+  CUdeviceptr base = 0;
+  size_t extent = 0;
+  REQUIRE(cuMemGetAddressRange(&base, &extent, address) == CUDA_SUCCESS);
+  CHECK(base == address);
+  CHECK(extent == Block);
+  unsigned handles = 1;
+  REQUIRE(cuPointerGetAttribute(&handles, CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES, address) == CUDA_SUCCESS);
+  CHECK(handles == 0);
+  CUmemPoolPtrExportData reexported{};
+  CHECK(cuMemPoolExportPointer(&reexported, address) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuIpcCloseMemHandle(address) == CUDA_ERROR_INVALID_VALUE);
+
+  REQUIRE(cuMemFree(address) == CUDA_SUCCESS);
+  CHECK(word(address) == 0xaaaa0001);
+  CHECK(cuMemPoolDestroy(pool) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFreeAsync(address, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(cuMemFree(address) == CUDA_ERROR_INVALID_VALUE);
+
+  REQUIRE(cuMemPoolImportPointer(&address, pool, &data) == CUDA_SUCCESS);
+  CHECK(word(address) == 0xaaaa0001);
+  REQUIRE(cuMemFree(address) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  peer.send('d');
+}
+
+TEST_CASE("CUDA shares a memory pool with a second process", "[cuda][sharing]") {
+  const Context context;
+  const auto pool = createPool();
+  CHECK(poolAttribute(pool, CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES) == FileDescriptor);
+  const auto address = poolBlock(pool);
+  setWord(address, 0xaaaa0001);
+  unsigned handles = 0;
+  REQUIRE(cuPointerGetAttribute(&handles, CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES, address) == CUDA_SUCCESS);
+  CHECK(handles == FileDescriptor);
+  const int descriptor = exported(pool);
+  SharedPool shared;
+  REQUIRE(Endpoint.size() < shared.endpoint.size());
+  std::memcpy(shared.endpoint.data(), Endpoint.c_str(), Endpoint.size());
+  REQUIRE(cuMemPoolExportPointer(&shared.data, address) == CUDA_SUCCESS);
+
+  gemstone_test::ChildPeer peer("CUDA peer imports a shared memory pool");
+  peer.send(shared, descriptor);
+  REQUIRE(close(descriptor) == 0);
+  (void)peer.receive<char>();
+  peer.finish();
+  REQUIRE(cuMemFreeAsync(address, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA imports its own memory pool as an imported pool", "[cuda][sharing]") {
+  const Context context;
+  const auto pool = createPool();
+  const auto address = poolBlock(pool);
+  setWord(address, 0x12345678);
+  const int descriptor = exported(pool);
+  CUmemPoolPtrExportData data{};
+  REQUIRE(cuMemPoolExportPointer(&data, address) == CUDA_SUCCESS);
+
+  CUmemoryPool imported = nullptr;
+  CUmemoryPool again = nullptr;
+  REQUIRE(importPool(&imported, descriptor) == CUDA_SUCCESS);
+  REQUIRE(importPool(&again, descriptor) == CUDA_SUCCESS);
+  CHECK(imported != pool);
+  CHECK(again == imported);
+  CUdeviceptr view = 0;
+  CHECK(cuMemPoolImportPointer(&view, pool, &data) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemPoolImportPointer(&view, imported, &data) == CUDA_SUCCESS);
+  CHECK(view != address);
+  CHECK(word(view) == 0x12345678);
+  REQUIRE(cuMemFree(view) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(again) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(imported) == CUDA_SUCCESS);
+  CHECK(cuMemPoolDestroy(imported) == CUDA_ERROR_INVALID_HANDLE);
+
+  REQUIRE(close(descriptor) == 0);
+  REQUIRE(cuMemFreeAsync(address, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda][sharing]") {
+  const Context context;
+  CUmemoryPool refused = nullptr;
+  const auto managed = poolProperties(FileDescriptor, CU_MEM_ALLOCATION_TYPE_MANAGED);
+  CHECK(cuMemPoolCreate(&refused, &managed) == CUDA_ERROR_INVALID_VALUE);
+  const auto foreign = poolProperties(CU_MEM_HANDLE_TYPE_WIN32);
+  CHECK(cuMemPoolCreate(&refused, &foreign) == CUDA_ERROR_INVALID_VALUE);
+
+  const auto pool = createPool();
+  const auto other = createPool();
+  const auto plain = createPool(CU_MEM_HANDLE_TYPE_NONE);
+  CHECK(poolAttribute(plain, CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES) == CU_MEM_HANDLE_TYPE_NONE);
+  CUmemoryPool fallback = nullptr;
+  REQUIRE(cuDeviceGetDefaultMemPool(&fallback, 0) == CUDA_SUCCESS);
+  int descriptor = -1;
+  CHECK(cuMemPoolExportToShareableHandle(&descriptor, plain, FileDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportToShareableHandle(&descriptor, fallback, FileDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportToShareableHandle(&descriptor, pool, CU_MEM_HANDLE_TYPE_NONE, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportToShareableHandle(&descriptor, pool, CU_MEM_HANDLE_TYPE_WIN32, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportToShareableHandle(&descriptor, pool, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportToShareableHandle(nullptr, pool, FileDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(descriptor == -1);
+
+  const auto address = poolBlock(pool);
+  const auto unshared = poolBlock(plain);
+  CUdeviceptr direct = 0;
+  REQUIRE(cuMemAlloc(&direct, Block) == CUDA_SUCCESS);
+  CUmemPoolPtrExportData data{};
+  CHECK(cuMemPoolExportPointer(&data, address) == CUDA_ERROR_INVALID_VALUE);
+  const int shared = exported(pool);
+  const int otherShared = exported(other);
+  CHECK(cuMemPoolExportPointer(&data, unshared) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportPointer(&data, direct) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportPointer(&data, address + 4) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportPointer(&data, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolExportPointer(nullptr, address) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemPoolExportPointer(&data, address) == CUDA_SUCCESS);
+
+  CUmemoryPool imported = nullptr;
+  CHECK(importPool(nullptr, shared) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, shared, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, shared, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, shared, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importPool(&imported, 9999) == CUDA_ERROR_UNKNOWN);
+  const auto physical = create();
+  const int memory = exported(physical);
+  CHECK(importPool(&imported, memory) == CUDA_ERROR_NOT_SUPPORTED);
+  CUmemGenericAllocationHandle wrong = 0;
+  CHECK(import(&wrong, shared) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(imported == nullptr);
+
+  REQUIRE(importPool(&imported, otherShared) == CUDA_SUCCESS);
+  CUdeviceptr view = 0;
+  CHECK(cuMemPoolImportPointer(&view, imported, &data) == CUDA_ERROR_INVALID_VALUE);
+  CUmemPoolPtrExportData garbage{};
+  std::memset(&garbage, 0x5a, sizeof(garbage));
+  CHECK(cuMemPoolImportPointer(&view, imported, &garbage) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolImportPointer(nullptr, imported, &data) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolImportPointer(&view, imported, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemPoolDestroy(imported) == CUDA_SUCCESS);
+
+  REQUIRE(close(shared) == 0);
+  REQUIRE(close(otherShared) == 0);
+  REQUIRE(close(memory) == 0);
+  REQUIRE(cuMemRelease(physical) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree(direct) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(address, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(unshared, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  for (auto *const created : {pool, other, plain})
+    REQUIRE(cuMemPoolDestroy(created) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA runtime shares a memory pool", "[cuda][sharing]") {
+  constexpr auto Handle = cudaMemHandleTypePosixFileDescriptor;
+  cudaMemPoolProps properties{};
+  properties.allocType = cudaMemAllocationTypePinned;
+  properties.handleTypes = Handle;
+  properties.location = {.type = cudaMemLocationTypeDevice, .id = 0};
+  cudaMemPool_t pool = nullptr;
+  REQUIRE(cudaMemPoolCreate(&pool, &properties) == cudaSuccess);
+  void *address = nullptr;
+  REQUIRE(cudaMallocFromPoolAsync(&address, Block, pool, nullptr) == cudaSuccess);
+  const uint32_t written = 0x0badf00d;
+  REQUIRE(cudaMemcpy(address, &written, sizeof(written), cudaMemcpyHostToDevice) == cudaSuccess);
+  int descriptor = -1;
+  REQUIRE(cudaMemPoolExportToShareableHandle(&descriptor, pool, Handle, 0) == cudaSuccess);
+  cudaMemPoolPtrExportData data{};
+  REQUIRE(cudaMemPoolExportPointer(&data, address) == cudaSuccess);
+  cudaMemPool_t imported = nullptr;
+  REQUIRE(cudaMemPoolImportFromShareableHandle(&imported, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), Handle, 0)
+          == cudaSuccess);
+  void *view = nullptr;
+  REQUIRE(cudaMemPoolImportPointer(&view, imported, &data) == cudaSuccess);
+  uint32_t read = 0;
+  REQUIRE(cudaMemcpy(&read, view, sizeof(read), cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(read == written);
+  REQUIRE(cudaFree(view) == cudaSuccess);
+  REQUIRE(cudaMemPoolDestroy(imported) == cudaSuccess);
+  REQUIRE(close(descriptor) == 0);
+  REQUIRE(cudaFreeAsync(address, nullptr) == cudaSuccess);
+  REQUIRE(cudaDeviceSynchronize() == cudaSuccess);
+  REQUIRE(cudaMemPoolDestroy(pool) == cudaSuccess);
+}
 
 TEST_CASE("CUDA advertises file descriptor handles", "[cuda][sharing]") {
   const Context context;
