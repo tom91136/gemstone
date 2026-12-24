@@ -12,11 +12,14 @@
 #include <gemstone/environment.hpp>
 #include <gemstone/export.h>
 
+#include "creation_mode.hpp"
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 
 namespace {
+
+using gemstone::hsa::creationMode;
 
 enum class Node { Module, InitState, Kfd };
 
@@ -87,11 +90,6 @@ int accessible(Node node, int mode) {
     return -1;
   }
   return 0;
-}
-
-mode_t creationMode(int flags, va_list &arguments) { // NOLINT(misc-const-correctness)
-  const bool creating = (flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE;
-  return creating ? va_arg(arguments, mode_t) : 0;
 }
 
 } // namespace

@@ -6,11 +6,13 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "creation_mode.hpp"
 #include <host/darwin_libc.hpp>
 #include <sys/stat.h>
 
 namespace {
 
+using gemstone::hsa::creationMode;
 using OpenFunction = int (*)(const char *, int, ...);
 using OpenAtFunction = int (*)(int, const char *, int, ...);
 
@@ -22,11 +24,6 @@ OpenFunction hostOpen() {
 OpenAtFunction hostOpenAt() {
   static const auto function = reinterpret_cast<OpenAtFunction>(dlsym(RTLD_NEXT, "openat"));
   return function;
-}
-
-mode_t creationMode(int flags, va_list &arguments) { // NOLINT(misc-const-correctness)
-  if ((flags & O_CREAT) == 0) return 0;
-  return static_cast<mode_t>(va_arg(arguments, int));
 }
 
 } // namespace

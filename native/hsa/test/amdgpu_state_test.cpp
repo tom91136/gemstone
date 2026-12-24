@@ -1,6 +1,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -16,6 +17,7 @@
 #include <environment_keys.hpp>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/types.h>
 
 namespace {
 
@@ -104,6 +106,22 @@ TEST_CASE("paths outside the amdgpu state pass through", "[hsa][amdgpu-state]") 
   REQUIRE(descriptor >= 0);
   REQUIRE(readAll(descriptor).find("Name:") == 0);
   close(descriptor);
+}
+
+TEST_CASE("the hook keeps the mode of an unnamed temporary file", "[hsa][amdgpu-state]") {
+  const std::string directory = std::filesystem::temp_directory_path().string();
+  const mode_t previous = umask(0);
+  const std::array descriptors{open(directory.c_str(), O_TMPFILE | O_WRONLY, 0640), open64(directory.c_str(), O_TMPFILE | O_WRONLY, 0640),
+                               openat(AT_FDCWD, directory.c_str(), O_TMPFILE | O_WRONLY, 0640),
+                               openat64(AT_FDCWD, directory.c_str(), O_TMPFILE | O_WRONLY, 0640)};
+  umask(previous);
+  for (const int descriptor : descriptors) {
+    REQUIRE(descriptor >= 0);
+    struct stat status{};
+    REQUIRE(fstat(descriptor, &status) == 0);
+    CHECK((status.st_mode & 0777) == 0640);
+    close(descriptor);
+  }
 }
 
 TEST_CASE("concurrent threads read the presented amdgpu state", "[hsa][amdgpu-state]") {
