@@ -64,6 +64,7 @@ CUresult gemstone_boundary_cuDeviceGetCount(int *) noexcept __asm__(GEMSTONE_ASM
 CUresult gemstone_boundary_cuDeviceGetDefaultMemPool(CUmemoryPool *, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetDefaultMemPool") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetGraphMemAttribute(CUdevice, CUgraphMem_attribute, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetGraphMemAttribute") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetHostAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetHostAtomicCapabilities") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuDeviceGetLuid(char *, unsigned int *, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetLuid") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetMemPool(CUmemoryPool *, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetMemPool") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetName(char *, int, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetName") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetP2PAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetP2PAtomicCapabilities") GEMSTONE_PUBLIC_API;

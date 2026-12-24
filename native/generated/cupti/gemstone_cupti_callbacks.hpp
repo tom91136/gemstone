@@ -1959,6 +1959,12 @@ struct cuDeviceGetHostAtomicCapabilities_params {
   CUdevice dev;
 };
 
+struct cuDeviceGetLuid_params {
+  char *luid;
+  unsigned int *deviceNodeMask;
+  CUdevice dev;
+};
+
 struct cuDeviceGetMemPool_params {
   CUmemoryPool *pool;
   CUdevice dev;

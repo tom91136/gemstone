@@ -122,6 +122,8 @@ CUresult gemstone_fault_cuDeviceGetGraphMemAttribute(CUdevice, CUgraphMem_attrib
 CUresult gemstone_fault_cuDeviceGetGraphMemAttribute(CUdevice, CUgraphMem_attribute, void *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuDeviceGetHostAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuDeviceGetHostAtomicCapabilities");
 CUresult gemstone_fault_cuDeviceGetHostAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuDeviceGetLuid(char *, unsigned int *, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuDeviceGetLuid");
+CUresult gemstone_fault_cuDeviceGetLuid(char *, unsigned int *, CUdevice) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuDeviceGetMemPool(CUmemoryPool *, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuDeviceGetMemPool");
 CUresult gemstone_fault_cuDeviceGetMemPool(CUmemoryPool *, CUdevice) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuDeviceGetName(char *, int, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuDeviceGetName");

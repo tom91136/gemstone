@@ -178,6 +178,20 @@ TEST_CASE("CUDA driver lookup gives a refusing function for each interop entry p
     checkLookup(request, HasWindowsInterop);
 }
 
+TEST_CASE("CUDA driver identifies a device by LUID on Windows alone", "[cuda]") {
+  static_cast<void>(cuInit(0));
+  std::array<char, 8> luid{};
+  unsigned int mask = 0;
+#ifdef _WIN32
+  REQUIRE(cuDeviceGetLuid(luid.data(), &mask, 0) == CUDA_SUCCESS);
+  CHECK(luid != std::array<char, 8>{});
+  CHECK(mask == 1);
+  CHECK(cuDeviceGetLuid(nullptr, &mask, 0) == CUDA_ERROR_INVALID_VALUE);
+#else
+  CHECK(cuDeviceGetLuid(luid.data(), &mask, 0) == CUDA_ERROR_NOT_SUPPORTED);
+#endif
+}
+
 TEST_CASE("CUDA driver exports every symbol the libomptarget plugin resolves", "[cuda]") {
   auto *const library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
   REQUIRE(library);

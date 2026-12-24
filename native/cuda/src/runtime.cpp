@@ -5443,6 +5443,18 @@ CUresult cuDeviceGetUuid_v2(CUuuid *uuid, CUdevice device) {
   return CUDA_SUCCESS;
 }
 
+CUresult cuDeviceGetLuid([[maybe_unused]] char *luid, [[maybe_unused]] unsigned int *deviceNodeMask, [[maybe_unused]] CUdevice device) {
+#ifdef _WIN32
+  if (!luid || !deviceNodeMask || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+  const auto uuid = gemstone::deviceUuid(physicalDevice(device));
+  std::memcpy(luid, uuid.data(), 8);
+  *deviceNodeMask = 1;
+  return CUDA_SUCCESS;
+#else
+  return CUDA_ERROR_NOT_SUPPORTED;
+#endif
+}
+
 CUresult cuDeviceGetTexture1DLinearMaxWidth(size_t *width, CUarray_format, unsigned, CUdevice device) {
   if (!width || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
   *width = device_limits::MaxTexture1DLinearWidth;

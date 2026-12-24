@@ -139,7 +139,7 @@ cuDeviceGetDevResource	stub
 cuDeviceGetExecAffinitySupport	stub
 cuDeviceGetGraphMemAttribute	boundary
 cuDeviceGetHostAtomicCapabilities	boundary
-cuDeviceGetLuid	stub
+cuDeviceGetLuid	boundary
 cuDeviceGetMemPool	boundary
 cuDeviceGetName	boundary
 cuDeviceGetNvSciSyncAttributes	stub

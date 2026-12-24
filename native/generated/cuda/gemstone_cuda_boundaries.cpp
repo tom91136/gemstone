@@ -696,6 +696,20 @@ CUresult gemstone_boundary_cuDeviceGetHostAtomicCapabilities(unsigned int * p0, 
   }
 }
 
+CUresult gemstone_boundary_cuDeviceGetLuid(char * p0, unsigned int * p1, CUdevice p2) noexcept {
+  gemstone::cuda::cupti::cuDeviceGetLuid_params params{.luid = p0, .deviceNodeMask = p1, .dev = p2};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuDeviceGetLuid, &params};
+  try {
+    const CUresult status = cuDeviceGetLuid(p0, p1, p2);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuDeviceGetMemPool(CUmemoryPool * p0, CUdevice p1) noexcept {
   gemstone::cuda::cupti::cuDeviceGetMemPool_params params{.pool = p0, .dev = p1};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuDeviceGetMemPool, &params};

@@ -64,6 +64,7 @@ CUresult cuDeviceGetCount(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDe
 CUresult cuDeviceGetDefaultMemPool(CUmemoryPool *, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetDefaultMemPool");
 CUresult cuDeviceGetGraphMemAttribute(CUdevice, CUgraphMem_attribute, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetGraphMemAttribute");
 CUresult cuDeviceGetHostAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetHostAtomicCapabilities");
+CUresult cuDeviceGetLuid(char *, unsigned int *, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetLuid");
 CUresult cuDeviceGetMemPool(CUmemoryPool *, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetMemPool");
 CUresult cuDeviceGetName(char *, int, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetName");
 CUresult cuDeviceGetP2PAtomicCapabilities(unsigned int *, const CUatomicOperation *, unsigned int, CUdevice, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuDeviceGetP2PAtomicCapabilities");
