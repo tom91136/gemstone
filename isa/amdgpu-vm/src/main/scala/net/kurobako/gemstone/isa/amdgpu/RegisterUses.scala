@@ -218,7 +218,8 @@ private object RegisterUses {
         Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 | Instruction.CompareSwap |
         Instruction.AtomicExtended | Instruction.LocalCounter | Instruction.ExchangePair | Instruction.GlobalWaveSync |
         Instruction.LoadTranspose | Instruction.LoadPair | Instruction.StorePair | Instruction.FormatLoad |
-        Instruction.LoadBlock | Instruction.StoreBlock |
+        Instruction.LoadBlock | Instruction.StoreBlock | Instruction.CopyToLocal | Instruction.CopyFromLocal |
+        Instruction.LoadMonitor |
         Instruction.FormatStore | Instruction.LoadLocal | Instruction.StoreLocal | Instruction.SBufferLoad |
         Instruction.Image | Instruction.WithStatus | Instruction.DSPermute | Instruction.DSBPermute |
         Instruction.DSSwizzle | Instruction.SStore | Instruction.SAtomic | Instruction.SCompareSwap
@@ -511,7 +512,14 @@ private object RegisterUses {
       case i: Instruction.LoadTranspose  =>
         val where = address(i.address)
         access(where, where, vector(i.dest, i.layout.dwords))
-      case i: Instruction.LoadBlock =>
+      case i: Instruction.CopyToLocal =>
+        val where = address(i.source) ++ vector(i.local)
+        access(where, where, Unused)
+      case i: Instruction.CopyFromLocal =>
+        val where = address(i.destination) ++ vector(i.local)
+        access(where, where, Unused)
+      case i: Instruction.LoadMonitor => of(i.load)
+      case i: Instruction.LoadBlock   =>
         val where  = spans(i.loads.map(load => address(load.address))*) ++ m0Read
         val loaded = spans(i.loads.map(load => vector(load.dest))*)
         access(where, where ++ loaded, loaded)

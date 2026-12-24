@@ -1576,6 +1576,13 @@ private object VMIR {
       * `layout` routes to it from the lanes of its group.
       */
     /** A block transfer: the access at position `n` runs where bit `n` of M0 is set. */
+    /** A copy between global memory and each lane's LDS address, its `local` VGPR plus `offset`. */
+    case CopyToLocal(source: MemoryAddress, local: VectorRegisterIndex, offset: Int, bytes: Int in 1 ~ 16)
+    case CopyFromLocal(destination: MemoryAddress, local: VectorRegisterIndex, offset: Int, bytes: Int in 1 ~ 16)
+
+    /** A load that faults at an address an atomic of its size would fault at. */
+    case LoadMonitor(load: Load)
+
     case LoadBlock(loads: Vec[Load])
     case StoreBlock(stores: Vec[Store])
 

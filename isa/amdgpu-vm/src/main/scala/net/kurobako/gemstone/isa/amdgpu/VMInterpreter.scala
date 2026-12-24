@@ -747,6 +747,8 @@ private object VMInterpreter {
     private var instructionIndex = program.entryInstruction
     private var accessOrder      = MemoryOrder.None
     private var unreleased       = false
+    private var uncopied         = false
+    private var issuingCopy      = false
     private var releasePending   = false
     private var releaseScope     = MemoryScope.Workgroup
     private var releaseSerial    = -1L
@@ -1968,6 +1970,12 @@ private object VMInterpreter {
           writeLDS(lds, secondAddress, vectorBytes(file, srcB, lane, bytes.widen))
           null
         }
+      case copy: Instruction.CopyToLocal =>
+        foreachActiveUntilFault(copyToLocalLane(copy, _))
+      case copy: Instruction.CopyFromLocal =>
+        foreachActiveUntilFault(copyFromLocalLane(copy, _))
+      case Instruction.LoadMonitor(load) =>
+        foreachActiveUntilFault(monitorLane(load, _))
       case Instruction.LoadBlock(loads) =>
         block(loads.size)(index => foreachActiveUntilFault(loadLane(loads(index), vector, _)))
       case Instruction.StoreBlock(stores) =>
@@ -2179,6 +2187,49 @@ private object VMInterpreter {
         LittleEndian.write(value, lds, offset, Math.min(bytes, 8).unsafe[Int in 0 ~ 8])
         if (bytes > 8) LittleEndian.write(texelHigh, lds, offset + 8, (bytes - 8).unsafe[Int in 0 ~ 8])
       }
+    }
+
+    private def copyToLocalLane(copy: Instruction.CopyToLocal, lane: Lane): Fault | Null = {
+      val bytes = copy.bytes
+      val at    = locate(copy.source, lane, bytes)
+      transferred(lane, bytes)
+      val fault = readTexel(at, lane, bytes)
+      if (fault == null)
+        landTexel(Execute.dwordAddress(vector(copy.local)(lane), 0L, copy.offset.toLong), texelLow, bytes, lane)
+      fault
+    }
+
+    private def copyFromLocalLane(copy: Instruction.CopyFromLocal, lane: Lane): Fault | Null = {
+      val bytes  = copy.bytes
+      val source = Execute.dwordAddress(vector(copy.local)(lane), 0L, copy.offset.toLong)
+      seenShared(lane, LaunchObserver.AccessKind.Read, source, bytes)
+      val data = ldsBytes(lds, source, bytes)
+      val at   = locate(copy.destination, lane, bytes)
+      transferred(lane, bytes)
+      issuingCopy = true
+      seen(lane, LaunchObserver.AccessKind.Write, at, bytes)
+      issuingCopy = false
+      val low   = Math.min(bytes, 8).unsafe[Int in 1 ~ 8]
+      val fault = writeValue(at, lane, LittleEndian.decode(data, 0, low.widen[Int in 0 ~ 8]), low)
+      if (fault != null || bytes <= 8) fault
+      else {
+        val high = (bytes - 8).unsafe[Int in 1 ~ 8]
+        writeValue(at + 8L, lane, LittleEndian.decode(data, 8, high.widen[Int in 0 ~ 8]), high)
+      }
+    }
+
+    private def monitorLane(load: Instruction.Load, lane: Lane): Fault | Null = {
+      val bytes = load.bytes
+      val at    = locate(load.address, lane, bytes)
+      val flat  = load.address match {
+        case _: MemoryAddress.Flat => true
+        case _                     => false
+      }
+      if ((at & (bytes - 1).toLong) != 0L)
+        Fault.Misaligned(f"lane $lane: $bytes-byte monitor load at address 0x$at%x")
+      else if (flat && bytes > 4 && located == Location.Private)
+        Fault.Memory(s"lane $lane: $bytes-byte flat monitor load of the scratch aperture")
+      else loadLane(load, vector, lane)
     }
 
     private def storeLocalLane(store: Instruction.StoreLocal, lane: Lane): Fault | Null = {
@@ -2709,8 +2760,9 @@ private object VMInterpreter {
       case pair: Instruction.LoadPair            => stepMemory(pair)
       case pair: Instruction.StorePair           => stepMemory(pair)
       case transposed: Instruction.LoadTranspose => transposedLoad(transposed)
-      case access @ (_: Instruction.LoadBlock | _: Instruction.StoreBlock) => stepMemory(access)
-      case order: Instruction.CacheWritebackInvalidate                     => stepMemory(order)
+      case access @ (_: Instruction.LoadBlock | _: Instruction.StoreBlock | _: Instruction.CopyToLocal |
+          _: Instruction.CopyFromLocal | _: Instruction.LoadMonitor) => stepMemory(access)
+      case order: Instruction.CacheWritebackInvalidate => stepMemory(order)
       case resource @ (_: Instruction.FormatLoad | _: Instruction.FormatStore | _: Instruction.LoadLocal |
           _: Instruction.StoreLocal | _: Instruction.SBufferLoad | _: Instruction.Image | _: Instruction.WithStatus) =>
         stepResource(resource)
@@ -5120,7 +5172,7 @@ private object VMInterpreter {
         releasePending = false
         releaseSerial = -1L
       }
-      if (write) unreleased = true
+      if (write) if (issuingCopy) uncopied = true else unreleased = true
       val order   = accessOrder
       val strong  = MemoryOrder.isStrong(order)
       val relaxed = write && !atomic && !releasing && MemoryOrder.isRelaxed(order)
@@ -5140,22 +5192,28 @@ private object VMInterpreter {
       )
     }
 
-    /** A wait on every outstanding vector memory store after some were issued makes them visible to the device. */
+    private def drains(counts: Instruction.WaitCounts, counter: WaitCounter): Boolean =
+      counts.counts.exists(wait =>
+        wait.counter == counter && wait.count == 0 && wait.base.forall {
+          case InstructionSource.Constant(0L) => true
+          case _                              => false
+        }
+      )
+
+    /** A wait that leaves no store outstanding, async ones included, makes those issued visible to the device. */
     private def releasedByWait(counts: Instruction.WaitCounts): Unit =
-      if (
-        barriers.global != null && unreleased && counts.counts.exists(wait =>
-          (wait.counter == WaitCounter.Vm || wait.counter == WaitCounter.Vs) && wait.count == 0 &&
-            wait.base.forall {
-              case InstructionSource.Constant(0L) => true
-              case _                              => false
-            }
-        )
-      ) {
-        barriers.global.nn.fence(acquire = false, release = true, sequential = false, GlobalRaceShadow.Device)
-        unreleased = false
-        releasePending = true
-        releaseScope = MemoryScope.Device
-        releaseSerial = -1L
+      if (barriers.global != null && (unreleased || uncopied)) {
+        val stores = unreleased && !drains(counts, WaitCounter.Vm) && !drains(counts, WaitCounter.Vs)
+        val copies = uncopied && !drains(counts, WaitCounter.Async)
+        val waited = stores != unreleased || copies != uncopied
+        unreleased = stores
+        uncopied = copies
+        if (waited && !stores && !copies) {
+          barriers.global.nn.fence(acquire = false, release = true, sequential = false, GlobalRaceShadow.Device)
+          releasePending = true
+          releaseScope = MemoryScope.Device
+          releaseSerial = -1L
+        }
       }
 
     private def ordered(acquire: Boolean, release: Boolean, scope: MemoryScope): Unit =

@@ -118,12 +118,15 @@ private object VMRegisterBounds {
         address(i.address) && span(i.dest, VMResourceDecoder.registers(i.components, i.packing))
       case i: Instruction.FormatStore =>
         address(i.address) && span(i.src, VMResourceDecoder.registers(i.components, i.packing))
-      case i: Instruction.LoadBlock   => i.loads.forall(validate(_, waveSize).isRight)
-      case i: Instruction.StoreBlock  => i.stores.forall(validate(_, waveSize).isRight)
-      case i: Instruction.LoadLocal   => address(i.address)
-      case i: Instruction.StoreLocal  => address(i.address)
-      case i: Instruction.SBufferLoad => scalarSpan(i.dest, i.count) && scalarSpan(i.resource, 4)
-      case i: Instruction.Image       =>
+      case i: Instruction.CopyToLocal   => address(i.source)
+      case i: Instruction.CopyFromLocal => address(i.destination)
+      case i: Instruction.LoadMonitor   => validate(i.load, waveSize).isRight
+      case i: Instruction.LoadBlock     => i.loads.forall(validate(_, waveSize).isRight)
+      case i: Instruction.StoreBlock    => i.stores.forall(validate(_, waveSize).isRight)
+      case i: Instruction.LoadLocal     => address(i.address)
+      case i: Instruction.StoreLocal    => address(i.address)
+      case i: Instruction.SBufferLoad   => scalarSpan(i.dest, i.count) && scalarSpan(i.resource, 4)
+      case i: Instruction.Image         =>
         scalarSpan(i.address.resource, 8) &&
         (i.operation match {
           case ImageOperation.Sample(sampler, _) => scalarSpan(sampler, 4)

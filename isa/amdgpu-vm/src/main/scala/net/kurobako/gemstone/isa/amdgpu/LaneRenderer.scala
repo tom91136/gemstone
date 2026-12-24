@@ -1327,6 +1327,17 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
         lane(bank(registers, dest.offsetBy(1)), Render.shiftRightLogical(value, Literal(32L)))
       )
 
+  private def copied(from: MemoryAddress, to: MemoryAddress, bytes: Int): Option[Term.Steps] =
+    located(from).zip(located(to)).map { case ((source, read), (destination, written)) =>
+      Term.Steps(Vec.tabulate((bytes + 3) / 4) { index =>
+        val count = math.min(4, bytes - index * 4)
+        Term.Step(
+          "_",
+          store(destination, at(written, index * 4), load(source, at(read, index * 4), count), count)
+        )
+      })
+    }
+
   private def selected(bit: Int): Term =
     Render.notEqual(Render.and(Render.shiftRightLogical(naming.m0, Literal(bit.toLong)), Literal(1L)), Literal(0L))
 
@@ -1525,6 +1536,14 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
               Term.Step("_", store(Space.Local, at(target, index * 4), load(space, at(from, index * 4), 4), 4))
             ))
           else Term.Steps(Term.Step("_", store(Space.Local, target, load(space, from, bytes), bytes)))
+      }
+    case Instruction.CopyToLocal(source, local, offset, bytes) =>
+      copied(source, MemoryAddress.Local(local, offset), bytes)
+    case Instruction.CopyFromLocal(destination, local, offset, bytes) =>
+      copied(MemoryAddress.Local(local, offset), destination, bytes)
+    case Instruction.LoadMonitor(Instruction.Load(dest, address, bytes, _, _, bank, _)) =>
+      located(address).map { (space, address) =>
+        dwords(space, aligned(space, address, bytes), bank, dest, bytes)
       }
     case Instruction.LoadBlock(loads) =>
       val steps = loads.zipWithIndex.flatMap { (access, index) =>

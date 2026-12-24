@@ -66,7 +66,8 @@ private object Pipes {
           Instruction.Load | Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 |
           Instruction.CompareSwap | Instruction.AtomicExtended | Instruction.LocalCounter |
           Instruction.ExchangePair | Instruction.GlobalWaveSync | Instruction.LoadTranspose | Instruction.LoadPair |
-          Instruction.LoadBlock | Instruction.StoreBlock |
+          Instruction.LoadBlock | Instruction.StoreBlock | Instruction.CopyToLocal | Instruction.CopyFromLocal |
+          Instruction.LoadMonitor |
           Instruction.StorePair | Instruction.FormatLoad | Instruction.FormatStore | Instruction.LoadLocal |
           Instruction.StoreLocal | Instruction.Image | Instruction.DSPermute | Instruction.DSBPermute |
           Instruction.DSSwizzle | Instruction.BranchRelative | Instruction.SubvectorLoopRelative |

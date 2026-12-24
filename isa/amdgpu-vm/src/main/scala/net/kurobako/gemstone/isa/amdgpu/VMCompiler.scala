@@ -4860,6 +4860,21 @@ private object VMCompiler {
       at          = (bytes: Int) => indexed(address, OffsetIndex(if (scaled) bytes else 1, target.isa == ISA.CDNA5))
       transposing = (layout: TransposeLayout) =>
         Right(Instruction.LoadTranspose(destination, at(layout.bytes), layout))
+      copyToLocal = (bytes: Int in 1 ~ 16) =>
+        Right(Instruction.CopyToLocal(at(bytes), destination, memoryOffset, bytes))
+      copyFromLocal = (bytes: Int in 1 ~ 16) =>
+        Right(Instruction.CopyFromLocal(at(bytes), dataRegister, memoryOffset, bytes))
+      wideLoad = (bytes: Int in 1 ~ 16) =>
+        Instruction.Load(
+          destination,
+          at(bytes),
+          bytes,
+          false,
+          LoadPlacement.Full,
+          bank,
+          if (ordered) MemoryOrder.strong(scope) else MemoryOrder.None
+        ): Instruction.Load
+      monitored = (bytes: Int in 1 ~ 16) => Right(Instruction.LoadMonitor(wideLoad(bytes)))
       operation <- machine.definition match {
         case GlobalInv =>
           Right(Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
@@ -4895,6 +4910,20 @@ private object VMCompiler {
         case GlobalLoadLdsSbyte | ScratchLoadLdsSbyte   => Right(Instruction.LoadLocal(at(1), 1, true, memoryOffset))
         case GlobalLoadLdsUshort | ScratchLoadLdsUshort => Right(Instruction.LoadLocal(at(1), 2, false, memoryOffset))
         case GlobalLoadLdsSshort | ScratchLoadLdsSshort => Right(Instruction.LoadLocal(at(1), 2, true, memoryOffset))
+        case GlobalLoadAsyncToLdsB8 | ClusterLoadAsyncToLdsB8                                    => copyToLocal(1)
+        case GlobalLoadAsyncToLdsB32 | ClusterLoadAsyncToLdsB32                                  => copyToLocal(4)
+        case GlobalLoadAsyncToLdsB64 | ClusterLoadAsyncToLdsB64                                  => copyToLocal(8)
+        case GlobalLoadAsyncToLdsB128 | ClusterLoadAsyncToLdsB128                                => copyToLocal(16)
+        case GlobalStoreAsyncFromLdsB8                                                           => copyFromLocal(1)
+        case GlobalStoreAsyncFromLdsB32                                                          => copyFromLocal(4)
+        case GlobalStoreAsyncFromLdsB64                                                          => copyFromLocal(8)
+        case GlobalStoreAsyncFromLdsB128                                                         => copyFromLocal(16)
+        case GlobalLoadMonitorB32 | FlatLoadMonitorB32                                           => monitored(4)
+        case GlobalLoadMonitorB64 | FlatLoadMonitorB64                                           => monitored(8)
+        case GlobalLoadMonitorB128 | FlatLoadMonitorB128                                         => monitored(16)
+        case ClusterLoadB32                                                                      => Right(wideLoad(4))
+        case ClusterLoadB64                                                                      => Right(wideLoad(8))
+        case ClusterLoadB128                                                                     => Right(wideLoad(16))
         case GlobalLoadBlock | ScratchLoadBlock | GlobalStoreBlock | ScratchStoreBlock if scaled =>
           Left[NonEmpty[String], Instruction](
             s"${machine.definition} with SCALE_OFFSET is not implemented: no public source gives the size it scales by"

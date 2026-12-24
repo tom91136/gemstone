@@ -74,14 +74,15 @@ class GlobalRaceSuite extends Suite {
   private def published(
       release: Vec[Instruction],
       acquire: Vec[Instruction],
-      flagOrder: Int = MemoryOrder.None
+      flagOrder: Int = MemoryOrder.None,
+      store: Instruction = dataStore
   ): Vec[Instruction] =
     Vec[Instruction](
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove64(2, InstructionSource.Constant(flag)),
       Instruction.VMove(4, InstructionSource.Constant(42L)),
       Instruction.Load(5, global(2), 4, false, LoadPlacement.Full, order = globalOrder)
-    ) ++ acquire ++ Vec[Instruction](dataLoad, dataStore) ++ release ++ Vec[Instruction](
+    ) ++ acquire ++ Vec[Instruction](dataLoad, store) ++ release ++ Vec[Instruction](
       Instruction.Store(4, global(2), 4, false, order = flagOrder),
       Instruction.End
     )
@@ -199,6 +200,19 @@ class GlobalRaceSuite extends Suite {
     val checked = monitor()
     assertEquals(run(published(waitStoresSplit, invalidate), 2, Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("an async store is ordered by a wait on the async counter and not by a store wait") {
+    val gfx1250 = Target("gfx1250")
+    val store   = program(gfx1250, octets(0x7c, 0x00, 0x19, 0xee, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00)).head
+    def reported(release: Vec[Instruction]): Vector[String] = {
+      val operations = published(release, invalidate, globalOrder, store)
+      val checked    = monitor()
+      assertEquals(run(operations, 2, Some(checked), gfx1250), Right(()))
+      checked.reports.map(_.describe).toVector
+    }
+    assertEquals(reported(program(gfx1250, octets(0x00, 0x00, 0xca, 0xbf))), Vector.empty)
+    assert(reported(waitStores).nonEmpty)
   }
 
   test("atomics on global memory report nothing") {

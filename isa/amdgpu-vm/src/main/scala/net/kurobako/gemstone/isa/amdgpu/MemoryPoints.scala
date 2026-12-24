@@ -12,7 +12,9 @@ private object MemoryPoints {
           Instruction.LoadTranspose | Instruction.LoadPair | Instruction.StorePair | Instruction.FormatLoad |
           Instruction.FormatStore | Instruction.LoadLocal | Instruction.StoreLocal | Instruction.SLoad |
           Instruction.SBufferLoad | Instruction.SStore | Instruction.SAtomic | Instruction.SCompareSwap |
-          Instruction.Image | Instruction.WithStatus | Instruction.LoadBlock | Instruction.StoreBlock) => true
+          Instruction.Image | Instruction.WithStatus | Instruction.LoadBlock | Instruction.StoreBlock |
+          Instruction.CopyToLocal |
+          Instruction.CopyFromLocal | Instruction.LoadMonitor) => true
     case _ => false
   }
 
@@ -24,7 +26,7 @@ private object MemoryPoints {
           Instruction.FormatStore | Instruction.StoreLocal | Instruction.SStore | Instruction.SAtomic |
           Instruction.SCompareSwap | Instruction.Image | Instruction.WithStatus | Instruction.GlobalWaveSync |
           Instruction.Call | Instruction.CallRelative | Instruction.SSetPc | Instruction.SSwapPc |
-          Instruction.StoreBlock) => true
+          Instruction.StoreBlock | Instruction.CopyToLocal | Instruction.CopyFromLocal) => true
     case _ => false
   }
 }
