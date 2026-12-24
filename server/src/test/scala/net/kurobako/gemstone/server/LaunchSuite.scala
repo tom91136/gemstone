@@ -120,6 +120,23 @@ class LaunchSuite extends Suite {
       assertEquals(environment.set(env.RpcClientId), s"$client")
     }
 
+  test("arguments are quoted only where the Windows C runtime would alter them") {
+    val quoted = List(
+      "plain"             -> "plain",
+      "back\\slash"       -> "back\\slash",
+      ""                  -> "\"\"",
+      "two words"         -> "\"two words\"",
+      "~\"a\"~[b]"        -> "\"~\\\"a\\\"~[b]\"",
+      "trailing space \\" -> "\"trailing space \\\\\"",
+      "after slash \\\""  -> "\"after slash \\\\\\\"\""
+    )
+    quoted.foreach { (value, expected) =>
+      assertEquals(HostPlatform.Windows.argument(value), expected)
+      assertEquals(HostPlatform.Linux.argument(value), value)
+      assertEquals(HostPlatform.Darwin.argument(value), value)
+    }
+  }
+
   test("the inherited Windows search path is kept whatever the case of its name") {
     val environment = Launch.prepareEnvironment(
       selected(API.CUDA),

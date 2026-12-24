@@ -1,5 +1,7 @@
 package net.kurobako.gemstone.server
 
+import scala.util.matching.Regex
+
 enum HostPlatform derives CanEqual {
   case Linux, Darwin, Windows
 
@@ -17,6 +19,14 @@ enum HostPlatform derives CanEqual {
   def variable(environment: Map[String, String], name: String): Option[String] = this match {
     case Windows => environment.collectFirst { case (key, value) if key.equalsIgnoreCase(name) => value }
     case _       => environment.get(name)
+  }
+
+  def argument(value: String): String = this match {
+    case Windows if value.isEmpty || value.exists(" \t\"".contains(_)) =>
+      val escaped = """(\\*)"""".r.replaceAllIn(value, m => Regex.quoteReplacement(s"${m.group(1) * 2}\\\""))
+      val closing = "\\" * value.reverseIterator.takeWhile(_ == '\\').size
+      s"\"$escaped$closing\""
+    case _ => value
   }
 
   def preloadVariable: Option[String] = this match {

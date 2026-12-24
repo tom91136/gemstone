@@ -60,6 +60,38 @@ class CLIProcessSuite extends Suite {
       }
   }
 
+  test("a launched program receives its arguments unchanged") {
+    files.temporary { directory =>
+      val echo = files.write(
+        directory,
+        "Echo.java",
+        """class Echo {
+          |  public static void main(String[] args) throws java.io.IOException {
+          |    java.nio.file.Files.writeString(java.nio.file.Path.of(args[0]), String.join("\0", args));
+          |  }
+          |}
+          |""".stripMargin
+      )
+      val received  = directory.resolve("received")
+      val arguments = Vector(
+        "two words",
+        "say \"hello\"",
+        "~\"range_api\"~[full-matrix]",
+        "~\"two words\"~[regression]",
+        "",
+        "trailing space \\",
+        "quote after slash \\\"",
+        "back\\slash"
+      )
+      val command = Vector(Path.of(sys.props("java.home"), "bin", "java").toString, echo.toString, received.toString)
+      val options = com.monovore.decline.Command("run", "test launcher options")(CLI.launchOptions)
+        .parse("--" +: (command ++ arguments)).fold(help => fail(help.toString), identity)
+
+      assertEquals(Launch.run(options), Right(0))
+      assertEquals(Files.readString(received).split("\u0000", -1).toVector.drop(1), arguments)
+    }
+  }
+
   test("CLI help and malformed arguments have distinct exit statuses") {
     files.temporary { directory =>
       Using.resource(Child(directory, Seq("--help"))) { child =>
