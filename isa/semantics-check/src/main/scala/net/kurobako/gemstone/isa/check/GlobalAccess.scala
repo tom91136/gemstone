@@ -12,7 +12,7 @@ import net.kurobako.gemstone.semantics.render.*
 /** Each ISA's loads and stores of global memory as the machine's plain accesses of [[Space.Global]]: whole bytes by
   * 64-bit address, little-endian, which [[Rejection]] admits and a solver encodes as one array both sequences of a
   * proof share. AMDGPU LDS and SASS shared memory are the same as [[Space.Shared]], by 32-bit offset within an
-  * allocation, and SASS local memory is [[Space.Local]], by the address the definition computes. A SASS generic load
+  * allocation, and SASS local memory is [[Space.Local]], by the address the definition computes. A SASS generic access
   * reaches one of the three by its address: the shared window, the lane's local window, or else global memory, where
   * the two windows are 16 MiB from the bases [[SharedWindow]] and [[LocalWindow]] name. Every other access of memory
   * stays as its ISA renders it, and so stays refused, as does a definition that both loads and stores, an update in
@@ -109,8 +109,17 @@ object GlobalAccess {
   private def plain(term: Term): Term = term match {
     case Term.Context(contextType = `nvidia`, method = "load", typeArguments = Vec(tpe), arguments = Vec(address))
         if bytes(tpe) => split(address)(load(_, tpe, _))(Term.Select(_, _, _))
-    case Term.Context(contextType = `nvidia`, method = "alignLoad", arguments = Vec(address, bytes)) =>
-      split(address)(aligned("alignLoad", _, _, bytes))(guarded)
+    case Term.Context(
+          contextType = `nvidia`,
+          method = "store",
+          typeArguments = Vec(tpe),
+          arguments = Vec(address, value)
+        ) if bytes(tpe) => split(address)(store(_, tpe, _, value))(guarded)
+    case Term.Context(
+          contextType = `nvidia`,
+          method = check @ ("alignLoad" | "alignStore"),
+          arguments = Vec(address, bytes)
+        ) => split(address)(aligned(check, _, _, bytes))(guarded)
     case Term.Context(
           contextType = owner @ (`amdgpu` | `lds`),
           method = Sized("load", width),

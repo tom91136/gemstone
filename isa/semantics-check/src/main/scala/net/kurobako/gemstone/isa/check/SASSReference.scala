@@ -212,7 +212,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       bank: SASSConstantBank,
       harness: NvidiaHarness
   ): Either[String, Vec[Long]] = {
-    val memory = SASSLaunchMemory(lowering.steps, lowering.registerCount, harness)
+    val memory = SASSLaunchMemory(lowering.steps, lowering.registerCount, lowering.predicateCount, harness)
     val locate = (name: String) =>
       lowering.registers.get(name).map(NvidiaReference.Slot.Registers(_))
         .orElse(lowering.predicates.get(name).map(NvidiaReference.Slot.Predicate(_)))
@@ -226,7 +226,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
         lowering.prologue ++ memory.preload,
         memory.instrumented,
         (lowering.registerCount.raw + memory.registers).unsafe[Int >= 0],
-        lowering.predicateCount,
+        (lowering.predicateCount.raw + memory.predicates).unsafe[Int >= 0],
         sources.zip(operands).map { case (slot, ((_, tpe), value)) => (slot, tpe, value) },
         targets.zip(results.map(_._2)) ++ memory.outputs,
         bank

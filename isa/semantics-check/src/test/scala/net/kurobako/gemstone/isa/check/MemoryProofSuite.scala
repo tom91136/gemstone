@@ -525,4 +525,52 @@ class MemoryProofSuite extends Suite {
       assert(cases.exists(_.matches(raw"LD(\.\w+)*\.$width(\.\w+)* .*")), width)
     )
   }
+
+  private val genericStore = "ST.E [R2.64], R4"
+
+  test("a SASS generic store moved over a shared, local or global store that may reach its bytes is rejected") {
+    installed()
+    Vec("STS [R5], R6", "STL [R5], R6", "STG.E [R8.64], R6").foreach(store =>
+      bySolver(prove(SASSReference, nvidia(store, genericStore), nvidia(genericStore, store)))
+    )
+  }
+
+  test("a SASS generic store moved over a shared, local or global store it cannot overlap is proved equal") {
+    installed()
+    Vec("STS" -> "STS [R2+0x4], R6", "STL" -> "STL [R2+0x4], R6", "STG" -> "STG.E [R2.64+0x4], R6").foreach {
+      (mnemonic, store) =>
+        proved(prove(SASSReference, nvidia(store, genericStore), nvidia(genericStore, store)), mnemonic)
+    }
+  }
+
+  test("a SASS generic load moved across a generic store is proved equal where apart, rejected where it may alias") {
+    installed()
+    val apart = "LD.E R7, [R2.64+0x4]"
+    proved(prove(SASSReference, nvidia(genericStore, apart), nvidia(apart, genericStore), "R7"), "ST")
+    val alias = "LD.E R7, [R8.64]"
+    rejected(prove(SASSReference, nvidia(genericStore, alias), nvidia(alias, genericStore), "R7"))
+  }
+
+  test("a SASS generic store is not the global store of its address, which reaches no window") {
+    installed()
+    rejected(prove(SASSReference, nvidia(genericStore), nvidia("STG.E [R2.64], R4")))
+  }
+
+  test("a wide SASS generic store is not the stores of its parts, which fault where it does not") {
+    installed()
+    val halves = nvidia("ST.E [R2.64], R4", "ST.E [R2.64+0x4], R5")
+    rejected(prove(SASSReference, nvidia("ST.E.64 [R2.64], R4"), halves))
+  }
+
+  test("the SASS lane checks generic stores of each width and operand form it checks global ones in") {
+    val cases                   = SASSGenerator.describe("sm_86", Set("ST", "STG").contains).map(_.instance)
+    def forms(mnemonic: String) = cases.flatMap(SASSForms.parsed(_)).filter(_.mnemonic.raw == mnemonic)
+      .map(SASSForms.kinds(_)).toSet
+    assert(forms("ST").nonEmpty)
+    assertEquals(forms("STG") -- forms("ST"), Set.empty[Vec[String]])
+    def widths(mnemonic: String) = Vec("U8", "S8", "U16", "S16", "64", "128")
+      .filter(width => cases.exists(_.matches(raw"$mnemonic(\.\w+)*\.$width(\.\w+)* .*"))).toSet
+    assert(widths("STG").nonEmpty)
+    assertEquals(widths("ST"), widths("STG"))
+  }
 }

@@ -11,8 +11,8 @@ private[check] object SASSLaunchMemory {
 
   private type Touch = (address: Value, bytes: Int, loads: Boolean, space: MemoryAccess)
 
-  /** The address, bytes, direction and space of the shared, local or generic load, or shared or local store,
-    * `instruction` makes, if it makes one.
+  /** The address, bytes, direction and space of the shared, local or generic access `instruction` makes, if it makes
+    * one.
     */
   def touched(instruction: Instruction): Option[Touch] = (instruction match {
     case Instruction.Load(_, address, width, _, space)                  => Some((address, width.raw / 8, true, space))
@@ -24,9 +24,8 @@ private[check] object SASSLaunchMemory {
     case _ => None
   }).filter(touch =>
     touch._4 match {
-      case MemoryAccess.Shared | MemoryAccess.Local => true
-      case MemoryAccess.Generic(_)                  => touch._3
-      case _                                        => false
+      case MemoryAccess.Shared | MemoryAccess.Local | MemoryAccess.Generic(_) => true
+      case _                                                                  => false
     }
   )
 }
@@ -40,15 +39,29 @@ private[check] object SASSLaunchMemory {
 private[check] final class SASSLaunchMemory(
     steps: Vec[VMIR.PredicatedInstruction],
     registerCount: Int >= 0,
+    predicateCount: Int >= 0,
     harness: NvidiaHarness
 ) {
   import VMIR.*
 
-  /** The registers of an access: its address, whether it executed, then one for each byte of a store. */
+  /** The ranges of generic addresses that reach a window: local and shared addresses below 4 GiB, and the own window of
+    * the cluster's.
+    */
+  private val windows: Vec[(base: Long, size: Long)] = Vec(
+    (1L, VMAddressSpace.LocalLimit - 1L),
+    (VMAddressSpace.SharedWindowBase, 1L << VMAddressSpace.ClusterRankShift)
+  )
+
+  /** The registers of an access: its address, whether it executed, then for a store how far past the base of each range
+    * of [[windows]] a generic address lies, and one for each of its bytes.
+    */
   private case class Access(address: Int, bytes: Int, loads: Boolean, space: MemoryAccess) {
-    def executed: Int = address + 1
-    def first: Int    = address + 2
-    def end: Int      = first + (if (loads) 0 else bytes)
+    val routed: Boolean       = !loads && PartialFunction.cond(space) { case MemoryAccess.Generic(_) => true }
+    def executed: Int         = address + 1
+    val tests: Int            = if (routed) windows.size else 0
+    def past(range: Int): Int = address + 2 + range
+    def first: Int            = address + 2 + tests
+    def end: Int              = first + (if (loads) 0 else bytes)
   }
 
   private val slot: Int => Register = index => Register(index.unsafe[Int >= 0])
@@ -77,6 +90,9 @@ private[check] final class SASSLaunchMemory(
   /** The registers the instrumented steps use beyond the lowering's. */
   val registers: Int = accesses.lastOption.fold(0)(_.end - registerCount.raw)
 
+  /** The predicates they use beyond the lowering's `predicateCount`, one for each test of [[windows]] a store takes. */
+  val predicates: Int = accesses.map(_.tests).sum
+
   /** The stores that put the bytes `harness` holds of shared and local memory in the VM's memory of each. */
   val preload: Vec[Instruction] = Vec(MemoryAccess.Shared, MemoryAccess.Local).flatMap { space =>
     val (memory, base) = held(space)
@@ -93,7 +109,7 @@ private[check] final class SASSLaunchMemory(
   }
 
   /** `steps`, each access [[SASSLaunchMemory.touched]] names preceded by a record of its address and followed by a
-    * record that it executed, and the reads of what each store wrote.
+    * record that it executed, and the reads of what each store wrote, a generic one only where it reaches a window.
     */
   val instrumented: Vec[PredicatedInstruction] = {
     val bare = (instruction: Instruction) => PredicatedInstruction(instruction, None)
@@ -102,21 +118,48 @@ private[check] final class SASSLaunchMemory(
         val address = SASSLaunchMemory.touched(step.instruction).map(_.address).getOrElse(Value.Immediate(0L))
         Vec(
           bare(Instruction.Move(slot(found.address), address, 64)),
-          bare(Instruction.Move(slot(found.executed), Value.Immediate(0L), 64)),
+          bare(Instruction.Move(slot(found.executed), Value.Immediate(0L), 64))
+        ) ++ Vec.tabulate(found.tests)(range =>
+          bare(Instruction.Move(slot(found.past(range)), Value.Immediate(-1L), 64))
+        ) ++ Vec(
           step,
           PredicatedInstruction(Instruction.Move(slot(found.executed), Value.Immediate(1L), 64), step.predication)
+        ) ++ Vec.tabulate(found.tests)(range =>
+          PredicatedInstruction(
+            Instruction.IntegerBinary(
+              IntegerOperation.Subtract,
+              slot(found.past(range)),
+              register(found.address),
+              Value.Immediate(windows(range).base),
+              64
+            ),
+            step.predication
+          )
         )
       }
     }
-    val reads = located.flatMap((step, access) =>
-      access.filterNot(_.loads).toVec.map { found =>
+    val tested = Iterator.from(predicateCount.raw)
+    val reads  = located.flatMap((step, access) =>
+      access.filterNot(_.loads).toVec.flatMap { found =>
         val destinations = Vec.tabulate(found.bytes)(index => slot(found.first + index))
-        PredicatedInstruction(
-          if (found.bytes == 1)
-            Instruction.Load(destinations.head, register(found.address), 8, false, found.space)
-          else Instruction.LoadVector(destinations, register(found.address), 8, false, found.space),
-          step.predication
-        )
+        val read         =
+          if (found.bytes == 1) Instruction.Load(destinations.head, register(found.address), 8, false, found.space)
+          else Instruction.LoadVector(destinations, register(found.address), 8, false, found.space)
+        if (!found.routed) Vec(PredicatedInstruction(read, step.predication))
+        else
+          Vec.tabulate(found.tests) { range =>
+            val within = Predicate(tested.next().unsafe[Int >= 0])
+            Vec(
+              bare(Instruction.SetPredicate(
+                within,
+                Comparison.LessThan,
+                NumericFormat.Unsigned(64),
+                register(found.past(range)),
+                Value.Immediate(windows(range).size)
+              )),
+              PredicatedInstruction(read, Some(ExecutionPredicate(within, negated = false)))
+            )
+          }.flatten
       }
     )
     body ++ reads

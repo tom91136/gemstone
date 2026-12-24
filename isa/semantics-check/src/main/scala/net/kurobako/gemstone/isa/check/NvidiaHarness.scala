@@ -292,12 +292,16 @@ class NvidiaHarness(val seed: Long) {
     def load[T](address: UInt[64])(using Type.Reified[T]): T =
       windowed(aligned(address)).fold(loadGlobal(address))(at => value(at.memory.load(at.address, bytes[T])))
 
-    def alignLoad(address: UInt[64], bytes: UInt[64]): Unit  = wide(address, bytes)
-    def alignStore(address: UInt[64], bytes: UInt[64]): Unit = unstaged("alignStore")
+    def alignLoad(address: UInt[64], bytes: UInt[64]): Unit                 = wide(address, bytes)
+    def store[T](address: UInt[64], stored: T)(using Type.Reified[T]): Unit =
+      windowed(aligned(address)).fold(storeGlobal(address, stored))(at =>
+        at.memory.store(at.address, bits(stored), bytes[T])
+      )
 
-    def localBase(): UInt[64]                                              = unstaged("localBase")
-    def sharedWindow(): UInt[64]                                           = unstaged("sharedWindow")
-    def store[T](address: UInt[64], value: T)(using Type.Reified[T]): Unit = unstaged("store")
+    def alignStore(address: UInt[64], bytes: UInt[64]): Unit = wide(address, bytes)
+
+    def localBase(): UInt[64]    = unstaged("localBase")
+    def sharedWindow(): UInt[64] = unstaged("sharedWindow")
 
     def reduceGlobal(
         address: UInt[64],
