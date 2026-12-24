@@ -222,27 +222,37 @@ The static analysis and the hardware sample on the RTX 4060 Ti are done (see the
 
 `BenchmarkRunner analyse` now takes an embedded kernel image as well as a benchmark case: `--image <path>` reads a cubin, a code object, an executable carrying either, or a directory of them, `--kernel <name>` narrows to one kernel, and `--architecture` is optional for an image because the target it names selects the model. For each kernel it decodes the code with the loader the VM uses (`Cubin` and `LoadedProgram` for SASS, `CodeObject` and `LoadedProgram` for AMDGPU), issues every instruction once in layout order through `StaticProfile.stream`, and reports every region's status and steady-state cycles from `BlockAnalysis`, or the first reason it was withheld.
 
-The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP, rerun at main `f51c76661` on 2026-12-23. The CUDA executables hold their cubins in zstd-compressed fatbin entries, so every entry is decompressed first and the CUDA ELF images are deduplicated by content: 1049 unique HeCBench cubins from 509 programs (1047 of them sm_89, beside one sm_75 and one sm_90 image; the 6317 images inside the CUDA support libraries are dropped). The HIP corpus is the gfx1030 HeCBench artifact of the pinned sources, 528 executables read directly. The HIP code is costed with the gfx1036 model, the only calibrated AMDGPU model, because gfx1030 has no probed front end of its own.
+The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP. The CUDA executables hold their cubins in zstd-compressed fatbin entries, so every entry is decompressed first and the CUDA ELF images are deduplicated by content: 945 unique HeCBench cubins from 509 programs (940 of them sm_89, beside four sm_90 and one sm_75 image; the images inside the CUDA support libraries are dropped). The CUDA counts are of the sm_89 kernels on 2026-12-24. The HIP corpus is the gfx1030 HeCBench artifact of the pinned sources, 528 executables read directly, counted at main `f51c76661` on 2026-12-23. The HIP code is costed with the gfx1036 model, the only calibrated AMDGPU model, because gfx1030 has no probed front end of its own.
 
 | Corpus | Kernels | Fully analysed | Partly analysed | Not analysed | Skipped images |
 | --- | --- | --- | --- | --- | --- |
-| CUDA sm_89 | 5134 | 3684 | 1427 | 23 | 0 |
+| CUDA sm_89 | 4559 | 4420 | 114 | 25 | 0 |
 | HIP gfx1030 | 7101 | 7008 | 93 | 0 | 29 |
 
 "Fully analysed" means every region of the kernel executed.
 
-CUDA regions withheld (6400), by the instruction named in the reason:
+CUDA regions withheld (189), by reason:
 
-- `LDGDEPBAR` 4064, `F2I` 861, `S2R` 614, `QSPC.E.S` 250, `REDUX` 240, `R2UR` 71, `B2R` 38, `MATCH` 28, `BMOV` 21, `FRND` 14, then `MOVM` 8 and `LDC` 2; 189 regions withhold because the steady state did not settle (69) or the cycle count was not positive (120).
-- Every named instruction is an unmeasured form rather than a decode gap. `NvidiaLatency` has no row for the async-group commit `LDGDEPBAR` (4064, of which 4010 are in `hecbench_attentionMultiHeadKVCache`), the wide `F2I` forms (only the 32-bit one is probed), `S2R` of the mask registers `SR_LEMASK`, `SR_LTMASK` and `SR_GEMASK` (only TID, LANEID and CTAID are probed), `QSPC`, `REDUX`, `R2UR`, `B2R`, `MATCH`, `BMOV`, wide `FRND`, `MOVM` or `LDC`. The suite deliberately asserts that an unprobed form has no producer row, so no value was invented for them; each needs a probe on the RTX 4060 Ti.
-- `LDGDEPBAR` is the largest because the scoreboard it names is released when the async copies it commits finish, which a static view has no records for.
+- 100 have no finite positive cycle count, and 70 have a steady state that did not settle.
+- 19 hold `MATCH.ANY` (11 in `hecbench_bsw`, and 4 each in `hecbench_atomicAggregate` and `hecbench_local-ht`). It takes 369 cycles (435 for `.U64`) with 32 distinct values among the active lanes, and each further distinct value adds 11 cycles (13 for `.U64`), so one latency cannot describe it. No other unmeasured form withholds a region.
 
-CUDA kernels not analysed (23):
+4064 executed regions are lower bounds, and their source says so. They hold the async-group commit `LDGDEPBAR` (4008 in `hecbench_attentionMultiHeadKVCache`, 48 in `hecbench_scatterThrust`, and 8 in `hecbench_trimul`). The model charges its planned issue cycles and does not count the wait for the copies it commits, which a static view has no records for. The wait happens at `DEPBAR.LE`, which the model prices at issue. In 1560 of the 4008 `KVCache` regions no `DEPBAR.LE` follows the commit inside the region, so the wait falls in a region that carries no mark.
 
-- 19 cubins list no kernels (`the image lists no kernels`); 11 hold only data sections and 8 hold device functions with no entry point (4 `fresnel`, 2 `merkle`, 2 `logan`), so none is a kernel-analysis gap.
+On the RTX 4060 Ti (driver 620.85.02), one commit of one group and its wait take 58 cycles at one warp for an L1 hit (4 bytes per lane), 293 for 16 bytes per lane from L2, and 664 from DRAM. The table gives the same measurement in cycles for larger groups, with 16 bytes x 32 lanes per copy. It is where a model of the wait would start.
+
+| Copies in the group | 1 | 2 | 4 | 8 | 16 | 32 | 64 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| L2, 1 warp | 293 | 304 | 337 | 411 | 540 | 804 | 1308 |
+| L2, 32 warps | 297 | 519 | 805 | 1335 | 2346 | 5019 | 13262 |
+| DRAM, 1 warp | 664 | 717 | 758 | 866 | 972 | 1258 | 1777 |
+| DRAM, 32 warps | 674 | 724 | 1049 | 1873 | 3873 | 8270 | 17366 |
+
+Some measured forms run on a unit the model has no pipe for: the `S2R` lane masks, `QSPC`, `REDUX`, `R2UR`, `B2R`, `MATCH.ALL`, `MOVM`, `LDC`, `BMOV.32.CLEAR`, and `FRND.F16`. The model bounds them by issue alone. The card sustains about one warp instruction per 8 cycles per partition for most of them at 8 warps and above (16 for `MATCH.ALL.U64` from 4 warps, and 4 for `BMOV.32.CLEAR`), so a region made mostly of these forms is costed too low for throughput.
+
+CUDA kernels not analysed (25):
+
+- 21 cubins list no kernels (`the image lists no kernels`); 13 hold only data sections and 8 hold device functions with no entry point (4 `fresnel`, 2 `merkle`, 2 `logan`), so none is a kernel-analysis gap.
 - 4 kernels call a device function outside the kernel that is not linked (`_Z5mergePKmPmPK6ulong4S4_S4_` twice, `_Z16setUpperDiagonalR5SeedLi`, `_Z21Fresnel_Sine_Integrald`). Reporting the caller with the call withheld needs a static-only mode threaded through the shared cubin decode and an open block for the missing callee, which is a model change rather than a small fix.
-
-History: the `F2I.S16.F16.TRUNC.NTZ` selector and the input-path gaps (relocation targets, CUDA-specific sections, text relocation kinds) are closed at base, and the last earlier run on a smaller baseline left 947 withheld CUDA regions and 1 HIP region.
 
 HIP:
 
