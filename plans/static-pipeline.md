@@ -154,12 +154,12 @@ Calibration rows. A row is calibration when a model constant was derived from th
 
 The sm_89 MUFU rate and the gfx1036 FP64 and MUFU rates name probes or estimates that are not suite rows, so no row calibrates them. The `ctl_*` rows other than `ctl_f16_head` and `ctl_f16_head1` are independent checks.
 
-Red cases in `core`: none. Seven rows were red on the 0.9 rule alone and pass once the suite matches the highest-pressure resource; the model's pressures for them were derived before the front-end rule and have not been re-derived:
+Red cases in `core`: none. Seven rows were red on the 0.9 rule alone and pass once the suite matches the highest-pressure resource. Derived again on 2026-12-24 with the present model, each names the resource its test expects, three now saturate and four stay under 0.9:
 
 - sm_89 `stream_mufu_4` with one warp: MUFU is 0.889 busy, 32 of the 36.01 measured cycles per trip, just under the 0.9 threshold. The binding rule does not name MUFU for this row, and the suite passes it by matching the highest-pressure resource. The 4-chain point is the one that sits 5 cycles under the throughput line. An 8.25-cycle interval would lift the pressure to 0.916 and bind, but the fit behind it does not hold across the chain sweep. The committed 16.0 rate and the simulator unit tests that pin 8.0 cycles for one warp-MUFU stay.
 - sm_89 `chain_ffma` with 16 warps: issue pressure is 0.880 over a 50-cycle window. The measurement implies 48.3 cycles, so the compiled path's holds on IADD3 and ISETP and the four warps' back-edge redirects overlap slightly more than the round-robin model gives.
-- gfx1036 `stream_ffma_8` with 8 and 16 warps: issue pressures were 0.721 and 0.871 against measured per-warp cycles of 34.4 and 65.8, which would give 0.64 and 0.67, so the rows expect Issue because they are at the smallest cycles the kernel reaches.
-- gfx1036 `stream_mufu` with four waves, `stream_mufu_16_wide` with two waves per SIMD and `stream_dfma_rate` with one wave: pressures of 0.800, 0.889 and 0.889 before the queue, where the measurement is 70.4, 142.7 per wave set and 63.99.
+- gfx1036 `stream_ffma_8` with 8 and 16 warps: issue pressures are 0.629 and 0.830, with 4.38 and 3.31 modelled cycles per warp trip against 4.30 and 4.11 measured. The rows expect Issue because they are at the smallest cycles the kernel reaches.
+- gfx1036 `stream_mufu` with four waves, `stream_mufu_16_wide` with two waves per SIMD and `stream_dfma_rate` with one wave: each pipe is 1.000 busy with the one-op queue, with 8.0, 64.0 and 64.0 modelled cycles per warp trip against 8.80, 71.34 and 63.99 measured.
 
 sm_89 front end. One warp, `clock64` around a 4096-trip loop, median of 201 launches after 5 warm-ups, spread under 0.1 cycle per trip; compiled FFMA loops of 1 to 32 bodies, the loop top moved in 16-byte steps by `bar.warp.sync` padding (`lay_ffma_n<N>_p<P>`, T121 probe kernels; the front-end rule is pinned in `PipelineSimulatorSuite`), plus the same cubins with control words patched and loaded through the driver API:
 
