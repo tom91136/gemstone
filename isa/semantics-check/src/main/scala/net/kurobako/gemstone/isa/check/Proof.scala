@@ -349,9 +349,16 @@ object Proof {
         ) match {
           case Verdict.Rejected(found)          => Result.Rejected(found, Source.Solver)
           case Verdict.NotRejected(_) if memory =>
-            Result.Undecided(
-              "the solver's model shows no difference on replay with its memory, so it rests on the width of an access",
-              filtered
+            SmtBackend.widths(model).fold[Result](
+              Result.Undecided(
+                "the solver's model shows no difference on replay with its memory, nor two widths at one address",
+                filtered
+              )
+            )(found =>
+              Result.Rejected(
+                Counterexample(Difference.Width(found), Vec.from(inputs.toSeq.sortBy(_._1))),
+                Source.Solver
+              )
             )
           case Verdict.NotRejected(_)    => Result.Disagreement(Vec.from(inputs.toSeq.sortBy(_._1)), filtered)
           case Verdict.Undecided(reason) => Result.Undecided(reason, filtered)

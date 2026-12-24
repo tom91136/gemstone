@@ -52,8 +52,11 @@ object SmtBackend extends Backend {
       stored: Map[String, String],
       touched: Map[String, String],
       accesses: List[(space: String, address: String, width: Int)],
+      marks: List[Mark],
       floating: Boolean
   )
+
+  private type Mark = (direction: String, space: String, address: String, width: Int, guard: Option[String])
 
   private val Memory = "(Array (_ BitVec 64) (_ BitVec 8))"
 
@@ -74,6 +77,7 @@ object SmtBackend extends Backend {
   private val Shared       = "Shared"
   private val Constants    = "Constants"
   private val Seeded       = raw"seed_([A-Za-z]+)_(\d+)_(a|\d+)".r
+  private val Marked       = raw"(mark_([lr])_([a-z]+)_([A-Za-z]+)_(\d+)_\d+)_a".r
   private val Converted    = raw"\.to\[(UInt|SInt)\[(\d+)\]\]".r
   private val Constructed  = raw"(UInt|SInt)\[(\d+)\]".r
   private val FromFloating = raw"(?:FloatingPoint|Float)\[(\d+)\]".r
@@ -118,7 +122,7 @@ object SmtBackend extends Backend {
     pairs      <- pairResults(l.results, r.results)
     footprints = (l.touched.keys ++ r.touched.keys).toList.distinct
     header <- declarations(parameters, (l.accessed ++ r.accessed).toList, footprints)
-    seeds = seeding(l, r)
+    read = seeding(l, r) ++ (if (memory) marking("l", l) ++ marking("r", r) else Nil)
   } yield {
     val differences = pairs.map((a, b) => s"(distinct $a $b)") ++
       (if (memory) (l.stored.keys ++ r.stored.keys).toList.distinct else Nil).map(space =>
@@ -133,29 +137,53 @@ object SmtBackend extends Backend {
       header ++ l.lines ++ r.lines ++
       List(assertion(differences), "(check-sat)") ++
       (if (values.isEmpty) Nil else List(s"(get-value (${values.mkString(" ")}))")) ++
-      (if (seeds.isEmpty) Nil else seeds.map(_.definition) :+ s"(get-value (${seeds.map(_.name).mkString(" ")}))"))
+      (if (read.isEmpty) Nil else read.map(_.definition) :+ s"(get-value (${read.map(_.name).mkString(" ")}))"))
       .mkString("\n")
   }
 
-  private case class Seed(name: String, definition: String)
+  private case class Readback(name: String, definition: String)
 
   /** The address of each access either side makes and the byte its initial memory holds at each address it reaches, so
     * that a model tells what the memory held where the sequences touched it.
     */
-  private def seeding(l: Encoding, r: Encoding): List[Seed] = {
+  private def seeding(l: Encoding, r: Encoding): List[Readback] = {
     val spaces = l.accessed ++ r.accessed
     (l.accesses ++ r.accesses).distinct.filter(access => spaces(access.space)).zipWithIndex.flatMap {
       case ((space, address, width), index) =>
         val name = s"seed_${spaceName(space)}_$index"
-        Seed(s"${name}_a", s"(define-fun ${name}_a () (_ BitVec 64) $address)") ::
+        Readback(s"${name}_a", s"(define-fun ${name}_a () (_ BitVec 64) $address)") ::
           (0 until width / 8).toList.map(byte =>
-            Seed(
+            Readback(
               s"${name}_$byte",
               s"(define-fun ${name}_$byte () (_ BitVec 8) (select ${initial(space)} ${reached(space, address, byte)}))"
             )
           )
     }
   }
+
+  /** The address of each load and store of one side, and whether that side makes it. */
+  private def marking(side: String, encoding: Encoding): List[Readback] =
+    encoding.marks.zipWithIndex.flatMap { case ((direction, space, address, width, guard), index) =>
+      val name = s"mark_${side}_${direction}_${spaceName(space)}_${width}_$index"
+      List(
+        Readback(s"${name}_a", s"(define-fun ${name}_a () (_ BitVec 64) $address)"),
+        Readback(s"${name}_g", s"(define-fun ${name}_g () (_ BitVec 1) (ite ${guard.getOrElse("true")} #b1 #b0))")
+      )
+    }
+
+  /** An address of `space` that both sides of [[equivalence]] load, or both store, by other widths in bytes. */
+  case class Widths(stored: Boolean, space: Space, address: Long, left: Set[Int], right: Set[Int])
+
+  /** The first [[Widths]] a solver model of [[equivalence]] holds, where memory is live-out. */
+  def widths(model: Map[String, Long]): Option[Widths] = model.toList.collect {
+    case (Marked(name, side, direction, space, width), address) if model.get(s"${name}_g").contains(1L) =>
+      (direction, space, address) -> (side, width.toInt / 8)
+  }.groupMap(_._1)(_._2).toList.sortBy(_._1).flatMap { case ((direction, space, address), made) =>
+    val (left, right) = made.partition(_._1 == "l")
+    val widths        = (left.map(_._2).toSet, right.map(_._2).toSet)
+    Space.values.find(_.toString == space).filter(_ => left.nonEmpty && right.nonEmpty && widths._1 != widths._2)
+      .map(Widths(direction == Stored, _, address, widths._1, widths._2))
+  }.headOption
 
   /** The bytes of each space's initial memory that a solver model of [[equivalence]] holds, by address; a constant
     * bank's byte is at its bank above its offset.
@@ -186,6 +214,7 @@ object SmtBackend extends Backend {
     private val stored   = mutable.LinkedHashMap.empty[String, String]
     private val touched  = mutable.LinkedHashMap.empty[String, String]
     private val accesses = mutable.ArrayBuffer.empty[(space: String, address: String, width: Int)]
+    private val marks    = mutable.ArrayBuffer.empty[Mark]
     private val guards   = mutable.ArrayDeque.empty[String]
     private val formats  = mutable.HashSet.empty[FpFormat]
     private val counter  = Iterator.from(0)
@@ -202,6 +231,7 @@ object SmtBackend extends Backend {
       stored.toMap,
       touched.toMap,
       accesses.toList,
+      marks.toList,
       formats.nonEmpty
     )
 
@@ -264,6 +294,7 @@ object SmtBackend extends Backend {
     /** Marks a load or store of `width` bits at `address` of `space`, where `guard` holds. */
     private def touch(direction: String, space: String, address: String, width: Int, guard: Option[String]): Unit = {
       accesses += ((space, address, width))
+      marks += ((direction, space, address, width, guard))
       val footprint = s"${direction}_${spaceName(space)}"
       val previous  = touched.getOrElse(footprint, symbol(footprint))
       val marked    =

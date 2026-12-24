@@ -40,6 +40,9 @@ object Equivalence {
   enum Difference {
     case Value(location: String, expected: Long, obtained: Long)
     case Memory(expected: Any, obtained: Any)
+
+    /** An access the definitions make by other widths on a solver's model, which no run on the VMs shows. */
+    case Width(access: SmtBackend.Widths)
     case Refusal(reason: Either[String, String])
   }
 

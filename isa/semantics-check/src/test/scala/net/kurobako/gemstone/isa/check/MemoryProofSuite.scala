@@ -59,6 +59,12 @@ class MemoryProofSuite extends Suite {
     case other                 => fail(s"expected a refutation, got $other")
   }
 
+  private def byWidth(result: Result, stored: Boolean): Unit = result match {
+    case Result.Rejected(Equivalence.Counterexample(Equivalence.Difference.Width(found), _), Source.Solver) =>
+      assertEquals((found.stored, found.left, found.right), (stored, Set(4), Set(2)))
+    case other => fail(s"expected the widths to differ, got $other")
+  }
+
   private def bySolver(result: Result): Unit = result match {
     case Result.Rejected(_, Source.Solver) => ()
     case other                             => fail(s"expected a refutation by the solver, got $other")
@@ -108,19 +114,24 @@ class MemoryProofSuite extends Suite {
     proved(prove(AMDGPUReference, amd(low, load), amd(load, low), "v6"), "global_load_dword")
   }
 
-  test("a dword store is not proved equal to the stores of its halves, which may fault where it does not") {
+  test("a dword store is rejected against the stores of its halves, which may fault where it does not") {
     installed()
     val halves = amd(
       "global_store_short v[2:3], v1, off",
       "v_lshrrev_b32 v7, 16, v1",
       "global_store_short v[2:3], v7, off offset:2"
     )
-    prove(AMDGPUReference, amd(low), halves) match {
-      case Result.Undecided(reason, filtered) =>
-        assert(reason.contains("the width of an access"), reason)
-        assert(filtered > 0)
-      case other => fail(s"expected undecided, got $other")
-    }
+    byWidth(prove(AMDGPUReference, amd(low), halves), stored = true)
+  }
+
+  test("a dword load is rejected against the loads of its halves, which may fault where it does not") {
+    installed()
+    val halves = amd(
+      "global_load_ushort v6, v[2:3], off",
+      "global_load_ushort v7, v[2:3], off offset:2",
+      "v_lshl_or_b32 v6, v7, 16, v6"
+    )
+    byWidth(prove(AMDGPUReference, amd("global_load_dword v6, v[2:3], off"), halves, "v6"), stored = false)
   }
 
   test("an AMDGPU replay starts from the memory it is given") {
