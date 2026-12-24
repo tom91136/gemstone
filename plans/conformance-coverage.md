@@ -227,7 +227,7 @@ The VM now decides by whether the target supports SRAM ECC. This changes buffer,
 
 All `blas/f16` and `edge/blas/f16` cases pass on emulated gfx906, gfx900, gfx950, and gfx1010. In each, `asum`, `copy`, `gemv`, `gemv_transpose`, `nrm2`, and `scal` skip because the suite has no f16 form of them.
 
-CI does not run the two failing cases. Its `xlong` workload excludes `[full-matrix]`, and the compact edge sizes have no 64. I propose adding `edge/blas/f16/full/beta_zero_gemm` for each `hip` target. It took 14 s on its own on emulated gfx906 with 6 CPUs, including JVM start and loading rocBLAS. This has not been done, and the cost over all targets has not been measured.
+CI did not run either case before: its `xlong` workload excludes `[full-matrix]`, and the compact edge sizes have no 64. It now runs `edge/blas/f16/full/beta_zero_gemm` for each `hip` target. It took 14 s on its own on emulated gfx906 with 6 CPUs, including JVM start and loading rocBLAS; across all 27 hip targets the case took 4.0 to 9.9 s each (170 s in total), and the 27 standalone emulator invocations took 12 to 18 s each (379 s in total).
 
 ## 26. Open image differences on `hip/gfx906`
 
