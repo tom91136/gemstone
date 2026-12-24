@@ -768,13 +768,16 @@ object PipelineSimulator {
         val starts = timeline.filter(entry => entry.issue >= window.from && entry.index == 0)
           .map(_.issue).toVector.sorted
         val half = starts.size / 2
-        if (half == 0 || half == starts.size) 0.0
-        else {
-          val end   = window.from + window.length
-          val left  = (starts(half) - window.from).toDouble / half / active
-          val right = (end - starts(half)).toDouble / (starts.size - half) / active
-          math.abs(left - right)
-        }
+        if (half == 0) 0.0
+        else
+          starts.indices.foldLeft(0.0) { (largest, cut) =>
+            val end  = cut + half
+            val span = starts(end % starts.size) - starts(cut) + (if (end < starts.size) 0L else window.length)
+            math.max(
+              largest,
+              math.abs(span.toDouble / half - (window.length - span).toDouble / (starts.size - half)) / active
+            )
+          }
       }
     val (top, peak) = pressure.maxBy(_._2)
     Block(

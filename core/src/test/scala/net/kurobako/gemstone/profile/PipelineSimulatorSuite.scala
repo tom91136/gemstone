@@ -380,6 +380,13 @@ class PipelineSimulatorSuite extends Suite {
     }
   }
 
+  test("evenly spaced loop heads have no noise, wherever the settled window begins") {
+    val block  = run(Vec(op(pipe = Some(Pipe.Fp64), reads = Vec("r1"), writes = Vec("r1"), latency = 100)), 16)
+    val issues = block.entries.map(_.issue)
+    assertEquals(issues.zip(issues.tail).map((before, after) => after - before).distinct.size, 1, issues)
+    assertEqualsDouble(block.noise, 0.0, 0.0)
+  }
+
   test("a stream that has not repeated its state within the bound has no steady state") {
     val block =
       PipelineSimulator.simulate(Architecture.sm89, occupancy(48), Stream.repeat(Vec.fill(64)(op())), None, 100L)
