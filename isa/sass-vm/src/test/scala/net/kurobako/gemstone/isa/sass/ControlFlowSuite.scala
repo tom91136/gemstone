@@ -614,9 +614,37 @@ class ControlFlowSuite extends Suite {
     assertEquals(run.words(0), Vec.tabulate(32)(lane => if (lane % 2 == 0) 0x55555555L else 0xaaaaaaaaL))
   }
 
-  test("guarded YIELD drains only the lanes whose predicate holds") {
+  test("guarded YIELD drains only the lanes whose predicate holds, as on sm_89") {
     val run = guardedYield.launch(32)(Arg.zeros(128))
     assertEquals(run.words(0), Vec.tabulate(32)(lane => if (lane % 2 == 0) 0x55555555L else 0xaaaaaaaaL))
+  }
+
+  private def oddLanesBeforeJoin(side: Vec[String]): String = {
+    val join = 0x70 + 0x10 * side.size
+    s"""|S2R R2, SR_TID.X
+        |MOV R3, 0x4
+        |BSSY B0, 0x${(join + 0x10).toHexString}
+        |LOP3.LUT R0, R2, 0x1, RZ, 0xc0, !PT
+        |IMAD.WIDE.U32 R2, R2, R3, c[0x0][0x160]
+        |ISETP.NE.U32.AND P0, PT, R0, 0x1, PT
+        |@P0 BRA 0x${join.toHexString}
+        |${side.mkString("\n")}
+        |BSYNC B0
+        |VOTE.ANY R5, PT, PT
+        |STG.E [R2.64], R5
+        |EXIT""".stripMargin
+  }
+
+  test("lanes that warp-sleep before a join stay in the barrier and reconverge, as on sm_89") {
+    for (
+      side <- Vec(
+        Vec("NANOSLEEP.WARP 0xf4240", "NOP"),
+        Vec("NANOSLEEP.WARP 0x1", "NOP"),
+        Vec("NANOSLEEP.WARP RZ", "NOP"),
+        Vec("NANOSLEEP.WARP 0xf4240", "NANOSLEEP.WARP 0xf4240"),
+        Vec("STG.E [R2.64], R0", "NANOSLEEP.WARP 0xf4240", "STG.E [R2.64], R0")
+      )
+    ) check(89, oddLanesBeforeJoin(side), Vec.fill(32)(0xffffffff))
   }
 
   test("YIELD in a compare-and-swap retry loop lets each lane pass the barrier once it has swapped") {

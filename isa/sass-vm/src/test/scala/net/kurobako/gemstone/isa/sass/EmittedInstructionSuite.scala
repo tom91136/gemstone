@@ -123,7 +123,7 @@ class EmittedInstructionSuite extends Suite {
     check(100, "PMTRIG 0x4000; LDC.64 R2, c[0x0][0x160]; MOV R4, 7; STG.E [R2.64], R4; EXIT", Vec(7))
   }
 
-  test("sm_120 NANOSLEEP.RAND.WARP.SYNCS yields like the deterministic warp sleep") {
+  test("sm_120 NANOSLEEP.RAND.WARP.SYNCS waits like the deterministic warp sleep") {
     check(120, "NANOSLEEP.RAND.WARP.SYNCS 0x7530; LDC.64 R2, c[0x0][0x160]; MOV R4, 7; STG.E [R2.64], R4; EXIT", Vec(7))
   }
 

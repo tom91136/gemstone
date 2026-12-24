@@ -54,7 +54,7 @@ private object VMControlCompiler {
       // mbarrier.try_wait's suspend hint sleeps until the phase may have completed; copies complete as they issue.
       case _: Form.Nanosleep if modifiers.contains(Modifier.SYNCS) =>
         requireModifiers(Set(Modifier.RAND, Modifier.WARP, Modifier.SYNCS))
-        if (modifiers.contains(Modifier.WARP)) emit(Yield)
+        if (modifiers.contains(Modifier.WARP)) emit(Spin)
         true
       case _: Form.Nanosleep if modifiers == Vec(Modifier.CLEAR) =>
         sleepClear()
@@ -367,7 +367,7 @@ private object VMControlCompiler {
     }
     if (legacy || operands.size != 1 || !duration(operands.head) || instruction.guard.nonEmpty)
       unsupported("unsupported NANOSLEEP.WARP form")
-    emit(Yield)
+    emit(Spin)
   }
 
   private def sleepClear()(using context: VMCompilationContext): Unit = {
