@@ -1,7 +1,6 @@
 // Native memory transport and scheduling regression client.
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -66,7 +65,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
       check(symbol<int (*)(uint64_t *, void *, unsigned)>("cuMemHostGetDevicePointer_v2")(&alias, p, 0));
       if (alias != reinterpret_cast<uintptr_t>(p)) {
         check(symbol<int (*)(void *)>("cuMemHostUnregister")(p));
-        std::free(p);
+        gemstone::platform::alignedFree(p);
         throw std::runtime_error("registered pointer graphs require identical host/device addresses");
       }
       return p;
@@ -79,7 +78,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
   void releaseBacking(void *p) {
     if (kind == "registered") {
       check(symbol<int (*)(void *)>("cuMemHostUnregister")(p));
-      std::free(p);
+      gemstone::platform::alignedFree(p);
     } else if (kind == "pinned") {
       check(symbol<int (*)(void *)>("cuMemFreeHost")(p));
     } else {

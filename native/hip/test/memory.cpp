@@ -3,13 +3,14 @@
 #include <chrono> // IWYU pragma: keep
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include <hip/hip_runtime_api.h>
+
+#include <gemstone/platform.hpp>
 
 #include "../../rpc/test/memory_patterns.hpp"
 
@@ -60,7 +61,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
       if (alias != p) {
         if (kind == "registered") {
           check(hipHostUnregister(p));
-          std::free(p);
+          gemstone::platform::alignedFree(p);
         } else {
           check(hipHostFree(p));
         }
@@ -72,7 +73,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
   void releaseBacking(void *p) const {
     if (kind == "registered") {
       check(hipHostUnregister(p));
-      std::free(p);
+      gemstone::platform::alignedFree(p);
     } else if (kind == "host") {
       check(hipHostFree(p));
     } else {

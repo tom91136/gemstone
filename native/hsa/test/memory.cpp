@@ -2,13 +2,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #if __has_include(<hsa/hsa.h>)
@@ -145,7 +145,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
       check(hsa_amd_memory_lock(p, size, &gpu, 1, &alias));
       if (alias != p) {
         check(hsa_amd_memory_unlock(p));
-        std::free(p);
+        gemstone::platform::alignedFree(p);
         throw std::runtime_error("locked host pointer graphs require identical host/device addresses");
       }
     } else {
@@ -157,7 +157,7 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
   void releaseBacking(void *p) const {
     if (kind == "locked") {
       check(hsa_amd_memory_unlock(p));
-      std::free(p);
+      gemstone::platform::alignedFree(p);
     } else if (kind == "pool") {
       check(hsa_amd_memory_pool_free(p));
     } else {
