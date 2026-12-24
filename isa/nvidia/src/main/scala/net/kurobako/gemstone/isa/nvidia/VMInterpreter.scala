@@ -65,7 +65,7 @@ private[isa] object VMInterpreter {
     }
   }
 
-  // Frames compare by identity, so warp-scoped keys never match across activations.
+  // Frames compare by identity. From sm_70 a warp barrier is keyed by the kernel's frame, so it meets across calls.
   private enum BarrierKey derives CanEqual {
     case Workgroup(id: BarrierId)
     case Warp(base: WorkgroupLane.WarpBase, site: Option[Pc], frame: VMFrame, members: Long)
@@ -1304,8 +1304,11 @@ private[isa] object VMInterpreter {
       def warp(base: WorkgroupLane.WarpBase, frame: VMFrame, members: Long): VMLaneMask =
         VMLaneMask.ofWarp(base.raw, livePart(base, frame, members))
       key match {
-        case BarrierKey.Workgroup(_)                    => live.subtract(convergingLanes)
-        case BarrierKey.Warp(base, _, frame, members)   => warp(base, frame, members & ~converging(frame, base.raw))
+        case BarrierKey.Workgroup(_)                  => live.subtract(convergingLanes)
+        case BarrierKey.Warp(base, _, frame, members) =>
+          val held =
+            if (kernel.independentThreads) convergingLanes.warpBits(base.raw) else converging(frame, base.raw)
+          warp(base, frame, members & ~held)
         case BarrierKey.Convergence(base, token, frame) =>
           warp(base, frame, workgroup.convergenceMask(base, token))
       }
@@ -1551,6 +1554,7 @@ private[isa] object VMInterpreter {
         cohort: Cohort,
         base: WorkgroupLane.WarpBase,
         site: Option[Pc],
+        scope: VMFrame,
         members: Long,
         lanes: VMLaneMask,
         groups: Vec[((WorkgroupLane.WarpBase, Long), VMLaneMask)]
@@ -1560,7 +1564,7 @@ private[isa] object VMInterpreter {
       def clashes(names: Long): Boolean =
         ((names ^ members) & 0xffffffffL) != 0L && (names & members & 0xffffffffL) != 0L
       val other = barrierMasks.keys.collectFirst {
-        case BarrierKey.Warp(`base`, at, parked, names) if at == site && (parked eq frame) && clashes(names) =>
+        case BarrierKey.Warp(`base`, at, parked, names) if at == site && (parked eq scope) && clashes(names) =>
           names
       }.orElse(groups.collectFirst { case ((`base`, names), _) if clashes(names) => names })
       outside.headOption.foreach(lane =>
@@ -1661,8 +1665,9 @@ private[isa] object VMInterpreter {
 
     private def releaseWarpBarriers(base: WorkgroupLane.WarpBase, frame: VMFrame)(using Run): Unit =
       if (barrierMasks.nonEmpty) {
-        val keys =
-          barrierMasks.keys.collect { case key: BarrierKey.Warp if key.base == base && (key.frame eq frame) => key }
+        val keys = barrierMasks.keys.collect {
+          case key: BarrierKey.Warp if key.base == base && (kernel.independentThreads || (key.frame eq frame)) => key
+        }
         keys.toVector.foreach(releaseBarrier(_))
       }
     private inline def byWarp(lanes: VMLaneMask)(inline key: WorkgroupLane => Long)
@@ -1987,12 +1992,13 @@ private[isa] object VMInterpreter {
           advance(cohort, skipped)
           val groups = byWarp(active)(context.read(_, memberMask))
           val site   = Option.when(!kernel.independentThreads)(cohort.pc)
+          val scope  = if (kernel.independentThreads) root else frame
           groups.foreach { case ((base, members), lanes) =>
-            if (context.strict != null) checkWarpMask(cohort, base, site, members, lanes, groups)
+            if (context.strict != null) checkWarpMask(cohort, base, site, scope, members, lanes, groups)
             val arrival =
               if (exclusive) cohort.copy(partition = memberLanes(base, members, frame), serialised = true)
               else cohort
-            arriveWarp(arrival, lanes, BarrierKey.Warp(base, site, frame, members))
+            arriveWarp(arrival, lanes, BarrierKey.Warp(base, site, scope, members))
           }
         case Right(Step.ConvergenceSync(token)) =>
           advance(cohort, skipped)

@@ -376,36 +376,39 @@ class WarpRaceSuite extends Suite {
     both("mov.u32 %value,1;", "mov.u32 %value,100;", reduce, all(1616), Seq("sm_80", "sm_89", "sm_90"))
   }
 
+  /** A device function that calls itself until `depth` is 0 and then runs `last`. */
+  private def recursion(last: String): String = Vector(
+    ".func (.param .u32 out) h(.param .u32 in, .param .u32 depth) {",
+    ".reg .u32 %value,%left,%result;",
+    ".reg .pred %last;",
+    "ld.param.u32 %value,[in];",
+    "ld.param.u32 %left,[depth];",
+    "setp.eq.u32 %last,%left,0;",
+    "@%last bra LAST;",
+    "sub.u32 %left,%left,1;",
+    "{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],%left;",
+    "call (o), h, (i, d); ld.param.u32 %result,[o]; }",
+    "bra OUT;",
+    "LAST:",
+    last,
+    "OUT:",
+    "st.param.u32 [out],%result;",
+    "ret;",
+    "}"
+  ).mkString("\n")
+
+  private def descending(depth: Int): String =
+    s"{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],$depth; " +
+      "call (o), h, (i, d); ld.param.u32 %result,[o]; }"
+
   test("sites of a warp collective meet whatever chain of calls reaches them") {
-    val descend = Vector(
-      ".func (.param .u32 out) h(.param .u32 in, .param .u32 depth) {",
-      ".reg .u32 %value,%left,%result;",
-      ".reg .pred %last;",
-      "ld.param.u32 %value,[in];",
-      "ld.param.u32 %left,[depth];",
-      "setp.eq.u32 %last,%left,0;",
-      "@%last bra LAST;",
-      "sub.u32 %left,%left,1;",
-      "{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],%left;",
-      "call (o), h, (i, d); ld.param.u32 %result,[o]; }",
-      "bra OUT;",
-      "LAST:",
-      reduce,
-      "OUT:",
-      "st.param.u32 [out],%result;",
-      "ret;",
-      "}"
-    ).mkString("\n")
-    def descending(depth: Int): String =
-      s"{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],$depth; " +
-        "call (o), h, (i, d); ld.param.u32 %result,[o]; }"
     val f                                                                   = function("f", reduce)
     def reduced(even: String, odd: String, functions: Vector[String]): Unit =
       meet(s"mov.u32 %value,1; $even", s"mov.u32 %value,100; $odd", all(1616), Seq("sm_89"), functions)
     reduced(call("f"), call("g"), Vector(f, function("g", reduce)))
     reduced(reduce, call("f"), Vector(f))
     reduced(call("f"), call("g"), Vector(f, function("g", call("f"))))
-    reduced(descending(0), descending(2), Vector(descend))
+    reduced(descending(0), descending(2), Vector(recursion(reduce)))
   }
 
   test("a warp collective in a device function does not wait for a side that never calls it, as on the card") {
@@ -416,5 +419,38 @@ class WarpRaceSuite extends Suite {
       Seq("sm_89"),
       Vector(function("f", reduce))
     )
+  }
+
+  /** Each side stores its value in its shared slot, synchronises through `even` or `odd`, and loads the slot of its
+    * neighbour on the other side, after `evenFirst` and `oddFirst`.
+    */
+  private def neighbours(evenFirst: String, oddFirst: String)(using munit.Location): Unit = {
+    def slot(lane: String): String = s"mul.wide.u32 %offset,$lane,4; mov.u64 %out,sh; add.u64 %out,%out,%offset;"
+    def side(add: Int, sync: String): String =
+      s"add.u32 %value,%tid,$add; ${slot("%tid")} st.shared.u32 [%out],%value; $sync " +
+        s"xor.b32 %from,%tid,1; ${slot("%from")} ld.shared.u32 %result,[%out];"
+    val f = function("f", syncwarp)
+    Seq(
+      (call("f"), call("f"), Vector(f)),
+      (call("f"), call("g"), Vector(f, function("g", syncwarp))),
+      (syncwarp, call("f"), Vector(f)),
+      (call("f"), call("g"), Vector(f, function("g", call("f")))),
+      (descending(0), descending(2), Vector(recursion(syncwarp)))
+    ).foreach { (even, odd, functions) =>
+      val declared = ".shared .align 4 .b8 sh[128];" +: functions
+      val card     = lanes(_ + 201, _ + 99)
+      meet(evenFirst + side(100, even), oddFirst + side(200, odd), card, Seq("sm_70", "sm_89"), declared)
+    }
+  }
+
+  test("bar.warp.sync in device functions orders the stores of both sides on sm_70 and newer, as on the card") {
+    neighbours("", "")
+  }
+
+  test("bar.warp.sync in device functions waits for the side that is late, as on the card") {
+    def late(label: String): String =
+      s"mov.u32 %from,0;\n$label: add.u32 %from,%from,1; setp.lt.u32 %vote,%from,64; @%vote bra $label;\n"
+    neighbours(late("WAITE"), "")
+    neighbours("", late("WAITO"))
   }
 }
