@@ -62,11 +62,11 @@ The former `--dump-json` route peaked at 20.6 GiB resident (21635412 KiB, 29 s w
 
 `GenerateAMDGPUISA` no longer passes `--python` to the scheduling generator. Codegen still runs `python3` for the ACO model, which is Python source. Identical reruns give identical bytes.
 
-## Wave64 doubling on RDNA covers VALU only
+## Wave64 doubling on RDNA covers VALU and address passes
 
-RDNA issues a wave64 VALU instruction in two passes on a SIMD32. Scalar, memory, LDS, export and branch instructions issue once per wave. The first cut doubled everything.
+RDNA issues a wave64 VALU instruction in two passes on a SIMD32. Scalar, export and branch instructions issue once per wave. The first cut doubled everything. The 2026-12-24 decision doubled VALU only and left vector memory and LDS address throughput to a measurement.
 
-Decided 2026-12-24: accepted as recommended. Revisit VMEM and LDS address throughput when step 5 probes give a measurement.
+The gfx1036 probe of 2026-12-24 ran 64 independent `global_load_dword` or `ds_read_b32` per loop with 1 to 16 waves on one SIMD. With 16 waves a wave32 instruction takes 1.02 to 1.06 cycles and a wave64 one 2.03 to 2.09, for distinct and for equal addresses. A wave64 vector load or LDS read therefore takes two address passes, and the model charged one. `Architecture.addressLanes` is the lanes one pass covers, 32 on RDNA. The simulator, the static costs and the replay charge the passes to the partition. Stores and atomics were not probed and take the same rule. The other RDNA targets inherit it.
 
 ## Profile stream format 4
 

@@ -707,6 +707,20 @@ class TimingReplaySuite extends Suite {
     assertEquals(result.entries.map(_.begin), Vec(0L, 23L))
   }
 
+  test("a gfx1036 wave64 vector load or LDS read takes a second address pass in the replay") {
+    def gaps(load: String, wave: Int): Vec[Long] = {
+      val stream = HardwareLoops
+        .stream(HardwareLoops.gfx1036Loads(load), 1, 65536L, 4L, wave)
+        .fold(fail(_), identity)
+      val begins = TimingReplay.replay(stream, Architecture.gfx1036).entries.map(_.begin).slice(1, 17)
+      begins.zip(begins.tail).map((first, second) => second - first).distinct
+    }
+    Vec("global_load_dword", "ds_read_b32").foreach { load =>
+      assertEquals(gaps(load, 32), Vec(1L), load)
+      assertEquals(gaps(load, 64), Vec(2L), load)
+    }
+  }
+
   test("a real gfx1036 loop pays the same redirect in the replay and the static model") {
     def compared(name: String, expected: Long): Unit = {
       val rows     = HardwareLoops.gfx1036(name)

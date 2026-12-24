@@ -408,7 +408,8 @@ object BlockAnalysis {
     Traffic(
       sectors = memory.values.map(_.sectors).sum / issues,
       wavefronts = memory.values.map(_.wavefronts).sum / issues,
-      loads = if (memory.keys.exists(_._2 == AccessKind.Read)) 1.0 else 0.0
+      loads = if (memory.keys.exists(_._2 == AccessKind.Read)) 1.0 else 0.0,
+      lanes = if (memory.values.exists(m => m.requests > m.scalar)) lanesOf(counters) else 0
     )
   }
 

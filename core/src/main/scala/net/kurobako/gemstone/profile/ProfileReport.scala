@@ -301,14 +301,26 @@ object ProfileReport {
           scalarTier.orElse(Option.when(touchesScalar)(globalTier)),
           Option.when(touchesGlobal)(globalTier)
         ).flatten
+        val vector = memory.values.exists(m => m.requests > m.scalar)
+        val passes = if (vector) architecture.addressPasses(math.round(lanes / issues).toInt) else 1
+        def passed(found: (Binding, Double, Architecture.Source)) = {
+          val (binding, data, source) = found
+          val cycles                  = issues * passes / architecture.limits.partitions.value
+          if (passes == 1 || cycles <= data) (binding, data, source)
+          else (
+            binding,
+            cycles,
+            architecture.addressLanes.fold(source)(value => Architecture.Source.weakest(source, value.source))
+          )
+        }
         val terms = Vec(
           Some((Binding.Issue, issues / rates.issues.value, rates.issues.source)),
           instruction.pipe.orElse(NvidiaLatency.operandPipe(architecture, instruction.text)).flatMap { pipe =>
             val rate = NvidiaLatency.operandRate(architecture, instruction.text).getOrElse(rates.rate(pipe))
             term(Binding.Arithmetic(pipe), lanes, rate, rate.source)
           },
-          term(Binding.LoadStore, sectors, rates.loadStore, sectorSource),
-          term(Binding.Shared, wavefronts, rates.shared, conflictSource),
+          term(Binding.LoadStore, sectors, rates.loadStore, sectorSource).map(passed),
+          term(Binding.Shared, wavefronts, rates.shared, conflictSource).map(passed),
           rates.loads.flatMap(rate => term(Binding.Loads, loads, rate, rate.source))
         ).flatten
         val pathWork               = value.plannedCycles.toDouble + issues * tiers.map(_.value).maxOption.getOrElse(0.0)

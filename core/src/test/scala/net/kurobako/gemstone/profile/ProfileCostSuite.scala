@@ -361,6 +361,27 @@ class ProfileCostSuite extends Suite {
     )
   }
 
+  test("a gfx1036 wave wider than an address pass costs a second pass on its partition") {
+    def cost(lanes: Long, space: Space, sectors: Long, wavefronts: Long, scalar: Long) = {
+      val memory = Map(
+        (space, AccessKind.Read) -> Profile.Memory.zero.copy(
+          requests = 100,
+          sectors = sectors,
+          wavefronts = wavefronts,
+          scalar = scalar
+        )
+      )
+      val entry = instruction() -> counters(100, lanes = 100 * lanes, memory = memory)
+      only(Profile(Architecture.gfx1036, Some(resident), None, Profile.Counters.zero, Vec(entry)))
+    }
+    val global = cost(64, Space.Global, 40, 0, 0)
+    assertEquals((global.bound, global.binds), (50.0, Binding.LoadStore))
+    val lds = cost(64, Space.Shared, 0, 40, 0)
+    assertEquals((lds.bound, lds.binds), (50.0, Binding.Shared))
+    assertEquals(cost(32, Space.Global, 40, 0, 0).bound, 25.0)
+    assertEquals(cost(64, Space.Global, 40, 0, 100).bound, 25.0)
+  }
+
   test("a cost without a path has null path and floor in json") {
     val lines = jsonLines(profile(instruction() -> counters(10))).map(ujson.read(_))
     assertEquals(

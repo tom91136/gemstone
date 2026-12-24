@@ -359,6 +359,13 @@ class ArchitectureSuite extends Suite {
     assertEquals(gfx.throughput.tensor.source.kind, "estimate")
   }
 
+  test("RDNA takes one address pass for each 32 lanes of a vector memory or LDS instruction") {
+    assertEquals(Architecture.gfx1036.addressLanes.map(_.value), Some(32))
+    assertEquals(Vec(32, 64).map(Architecture.gfx1036.addressPasses), Vec(1, 2))
+    assertEquals(Architecture.gfx906.addressPasses(64), 1)
+    assertEquals(Architecture.sm89.addressPasses(32), 1)
+  }
+
   test("gfx906 issues a wave64 instruction over 4 cycles") {
     assertEquals(Architecture.gfx906.waveIssueCycles.map(_.value), Some(4.0))
     assertEquals(Architecture.gfx906.waveIssueCycles.map(_.source.kind), Some("probed"))

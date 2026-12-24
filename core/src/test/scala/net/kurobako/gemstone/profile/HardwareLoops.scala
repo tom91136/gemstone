@@ -27,7 +27,8 @@ object HardwareLoops {
       reads: Vec[String],
       writes: Vec[String],
       schedule: Schedule,
-      address: Option[Long] = None
+      address: Option[Long] = None,
+      data: Option[Long] = None
   )
 
   private def enc(stall: Int, barrier: Boolean): Schedule =
@@ -49,7 +50,8 @@ object HardwareLoops {
 
   private val iterations = 4
 
-  def loads(row: Row): Boolean = row.text.startsWith("LDG") || row.text.startsWith("global_load")
+  def loads(row: Row): Boolean =
+    row.text.startsWith("LDG") || row.text.startsWith("global_load") || row.text.startsWith("ds_read")
 
   /** The stream of `warps` warps per workgroup running the loop `rows` four times between an entry and an exit
     * instruction, `branchBytes` away from the loop when the rows carry addresses. `wave` is the lanes of a wave, 32 on
@@ -79,17 +81,14 @@ object HardwareLoops {
       else Left(s"no address for ${rows.find(_.address.isEmpty).fold("")(_.text)}")
     def static(offsets: Vec[Long]) = all.zipWithIndex.map { (row, index) =>
       val accesses =
-        if (loads(row))
+        if (loads(row)) {
+          val (space, start) =
+            if (row.text.startsWith("ds_read")) (Space.Shared, 0L) else (Space.Global, 0x100000L)
+          val base = start + row.data.getOrElse(0x1000L * index)
           Vec.tabulate(wave)(lane =>
-            StaticProfile.Access(
-              lane.unsafe,
-              Space.Global,
-              AccessKind.Read,
-              0x100000L + 0x1000L * index + 4L * lane,
-              4.unsafe
-            )
+            StaticProfile.Access(lane.unsafe, space, AccessKind.Read, base + 4L * lane, 4.unsafe)
           )
-        else Vec.empty[StaticProfile.Access]
+        } else Vec.empty[StaticProfile.Access]
       StaticProfile.Row(
         offsets(index),
         row.text,
@@ -1934,6 +1933,29 @@ object HardwareLoops {
       row(0x85748L, "s_add_i32 s16, s16, -1", "-", "s16", "s16 scc", est(1)),
       row(0x8574cL, "s_cmp_lg_u32 s16, 0", "-", "s16", "scc", est(1)),
       row(0x85750L, "s_cbranch_scc1 -11", "-", "scc", "", est(1))
+    )
+  )
+
+  private def loadLoop(top: Long, wait: String, reads: String, stride: Int)(load: (Int, Int) => String): Vec[Row] =
+    Vec.tabulate(64) { i =>
+      val offset = stride * (i % 16)
+      row(top + 8L * i, load(8 + i % 16, offset), "-", reads, s"v${8 + i % 16}", est(1)).copy(data = Some(offset))
+    } ++ Vec(
+      row(top + 0x200L, wait, "-", Vec.tabulate(16)(i => s"v${8 + i}").mkString(" "), "", est(1)),
+      row(top + 0x204L, "s_sub_u32 s0, s0, 1", "-", "s0", "s0 scc", est(1)),
+      row(top + 0x208L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(top + 0x20cL, "s_cbranch_scc1 -132", "-", "scc", "", est(1))
+    )
+
+  /** The 2026-12-24 address pass probe on gfx1036: 64 independent dword loads of 16 offsets, their wait and the loop
+    * control. The wait reads the loaded registers, which is what holds the wave.
+    */
+  val gfx1036Loads: Map[String, Vec[Row]] = Map(
+    "global_load_dword" -> loadLoop(0x3180L, "s_waitcnt 16240", "v1 s10 s11", 128)((v, offset) =>
+      s"global_load_dword v$v, v1, s[10:11] offset:$offset"
+    ),
+    "ds_read_b32" -> loadLoop(0x3980L, "s_waitcnt 49279", "v1", 256)((v, offset) =>
+      s"ds_read_b32 v$v, v1 offset:$offset"
     )
   )
 

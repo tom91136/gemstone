@@ -9,8 +9,10 @@ object PipelineSimulator {
     case Dependency, PipeBusy, IssueSlot, Scheduled
   }
 
-  /** What an op asks of the memory system per issue: global sectors, shared wavefronts and warp load instructions. */
-  case class Traffic(sectors: Double = 0.0, wavefronts: Double = 0.0, loads: Double = 0.0)
+  /** What an op asks of the memory system per issue: global sectors, shared wavefronts, warp load instructions and the
+    * lanes of a vector memory or LDS access.
+    */
+  case class Traffic(sectors: Double = 0.0, wavefronts: Double = 0.0, loads: Double = 0.0, lanes: Int = 0)
 
   object Traffic {
     val none: Traffic = Traffic()
@@ -274,6 +276,12 @@ object PipelineSimulator {
 
     val claimCache = new java.util.IdentityHashMap[Op, Vec[Claim]]()
 
+    def passed(claim: Claim, lanes: Int): Claim = {
+      val passes = architecture.addressPasses(lanes)
+      if (passes <= claim.cycles) claim
+      else Claim(claim.resource, passes.toLong, claim.sources ++ architecture.addressLanes.map(_.source))
+    }
+
     def claims(op: Op): Vec[Claim] = Option(claimCache.get(op)).getOrElse {
       val found = Vec(
         op.pipe.flatMap { pipe =>
@@ -292,14 +300,14 @@ object PipelineSimulator {
           rates.loadStore,
           active,
           Vec(ProfileReport.sectorSourceOf(architecture))
-        ),
+        ).map(passed(_, op.traffic.lanes)),
         claim(
           ProfileReport.Binding.Shared,
           op.traffic.wavefronts,
           rates.shared,
           active,
           Vec(ProfileReport.conflictSourceOf(architecture))
-        ),
+        ).map(passed(_, op.traffic.lanes)),
         rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
         op.barrier.map(sync =>
           architecture.barrierBlock.fold(Claim(ProfileReport.Binding.Shared, sync.value.toLong, Vec(sync.source))) {

@@ -166,7 +166,8 @@ object TimingReplay {
   /** Cycles the replay runs before it gives up on a stream that never unblocks. */
   val Limit: Long = 20000000L
 
-  private val PipeCount = Pipe.values.length
+  private val PipeCount     = Pipe.values.length
+  private val AddressPasses = PipeCount + 3
 
   private val CounterClasses = WaitCounter.values.length
 
@@ -607,6 +608,7 @@ object TimingReplay {
 
     def resourceKey(warp: Warp, resource: Int): Int =
       if (resource < PipeCount) resource * partitions + warp.partition
+      else if (resource == AddressPasses) PipeCount * partitions + (resource - PipeCount) + warp.partition
       else PipeCount * partitions + (resource - PipeCount)
 
     def waiting(key: Int, t: Long): Int = queued.get(key).fold(0) { starts =>
@@ -646,6 +648,11 @@ object TimingReplay {
         rates.loads.foreach { rate =>
           if (step.accesses.exists(_.kind == AccessKind.Read) && rate.value > 0.0)
             demands += Demand(PipeCount + 2, math.ceil(1.0 / rate.value).toLong, rate.source)
+        }
+        architecture.addressLanes.foreach { width =>
+          val passes = architecture.addressPasses(step.lanes)
+          if (passes > 1 && step.accesses.exists(a => !a.scalar && !(a.space == Space.Constant && a.uniform)))
+            demands += Demand(AddressPasses, passes.toLong, width.source)
         }
       }
       Vec.from(demands)

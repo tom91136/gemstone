@@ -295,6 +295,13 @@ class HardwareValidationSuite extends Suite {
     Measured("layout_m8_tail_a40", 1, 62.00, None, Some(oneSimd))
   )
 
+  private val gfx1036LoadLoopCycles: Vec[(String, Int, Vec[(Int, Double)])] = Vec(
+    ("global_load_dword", 32, Vec((1, 174.43), (2, 87.29), (4, 80.02), (8, 72.10))),
+    ("global_load_dword", 64, Vec((1, 230.46), (2, 172.78), (4, 148.71))),
+    ("ds_read_b32", 32, Vec((1, 129.00), (4, 65.01), (8, 65.13), (16, 65.04))),
+    ("ds_read_b32", 64, Vec((1, 193.00), (2, 145.03), (4, 138.45), (8, 133.47), (16, 130.74)))
+  )
+
   private def branchBytes(architecture: Architecture): Long =
     if architecture == Architecture.sm89 || architecture == Architecture.sm120 || architecture == Architecture.sm86 then
       16L
@@ -458,6 +465,26 @@ class HardwareValidationSuite extends Suite {
   register(Architecture.gfx1150, HardwareLoops.gfx1150, measured(HardwareLoopsGfx1150.cases), 0L)
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
+
+  gfx1036LoadLoopCycles.foreach { (load, lanes, runs) =>
+    runs.foreach { (waves, cycles) =>
+      test(s"gfx1036 wave$lanes $load loop with $waves waves on one SIMD within 25 percent") {
+        val block = HardwareLoops
+          .stream(HardwareLoops.gfx1036Loads(load), waves, gfx1036Shared, branchBytes(Architecture.gfx1036), lanes)
+          .flatMap(BlockAnalysis.of(_, Architecture.gfx1036, Some(PipelineSimulator.Placement(Vec(waves, 0, 0, 0)))))
+          .fold(
+            fail(_),
+            _.regions.find(_.kind == BlockAnalysis.Kind.Loop).map(_.status) match {
+              case Some(BlockAnalysis.Status.Executed(timing)) => timing.block
+              case other                                       => fail(s"no executed loop: $other")
+            }
+          )
+        assertWithin(block.cyclesPerIteration, cycles)
+        if (lanes == 64 && waves >= 4)
+          assertBinding(block, if load.startsWith("ds") then Binding.Shared else Binding.LoadStore)
+      }
+    }
+  }
 
   test("gfx906 loop rows are within 2.5 cycles per trip of the model") {
     val placement = PipelineSimulator.Placement(oneSimd.warps)

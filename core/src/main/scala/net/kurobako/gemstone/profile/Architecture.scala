@@ -1593,7 +1593,8 @@ object Architecture {
         rdna2Lds
       )
     ),
-    rdnaProbeLatency(Source.Estimate("gfx1036 probe on the Ryzen 9 9950X3D integrated GPU; gfx1030 not probed"))
+    rdnaProbeLatency(Source.Estimate("gfx1036 probe on the Ryzen 9 9950X3D integrated GPU; gfx1030 not probed")),
+    addressLanes = Some(Sourced(32, Source.Estimate("gfx1036 probe of loads and LDS reads; gfx1030 not probed")))
   )
 
   val gfx1030: Architecture = rdna2Base.on(Card("Radeon RX 6800", 256, 4096L, Some(512.0), Some(60), Some(2105)))
@@ -1671,6 +1672,14 @@ object Architecture {
     "HIP 7.2 hipcc"
   )
 
+  private val gfx1036AddressPass = Source.Probed(
+    "64 independent global_load_dword or ds_read_b32 per loop, 1 to 16 waves on one SIMD: a wave32 instruction takes " +
+      "1.02 to 1.06 cycles and a wave64 one 2.03 to 2.09 with 16 waves (2026-12-24, median of 201 launches)",
+    "Ryzen 9 7950X integrated GPU, gfx1036, one WGP",
+    "amdgpu, ROCm 7.1.1 runtime",
+    "HIP 7.1.52802, clang 20"
+  )
+
   val gfx1036: Architecture = rdna2Base.copy(
     name = "gfx1036",
     throughput = rdna2Base.throughput.copy(fp64 = Sourced(8.0, gfx1036Rate)),
@@ -1691,7 +1700,8 @@ object Architecture {
     lineRedirect = Some(Sourced(11, gfx1036FrontEnd)),
     conditionLatency = Some(Sourced(11, gfx1036FrontEnd)),
     scalarAfter = Map(Pipe.Fma -> Sourced(3, gfx1036FrontEnd)),
-    pipeQueue = Map(Pipe.Fp64 -> Sourced(1, gfx1036FrontEnd), Pipe.Mufu -> Sourced(1, gfx1036FrontEnd))
+    pipeQueue = Map(Pipe.Fp64 -> Sourced(1, gfx1036FrontEnd), Pipe.Mufu -> Sourced(1, gfx1036FrontEnd)),
+    addressLanes = Some(Sourced(32, gfx1036AddressPass))
   )
 
   private def rdna2(name: String): Architecture =
@@ -2279,7 +2289,9 @@ case class Architecture(
       * result counts from then. The wave's next op for a vector pipe waits one cycle short of the pipe's interval.
       */
     pipeQueue: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,
-    identity: Option[Architecture.Identity] = None
+    identity: Option[Architecture.Identity] = None,
+    /** Lanes one address pass of a vector memory or LDS instruction covers on a partition. */
+    addressLanes: Option[Architecture.Sourced[Int]] = None
 ) derives CanEqual {
 
   /** The same architecture under `name`, every value carried over from this one for the reason in `basis`. */
@@ -2347,9 +2359,13 @@ case class Architecture(
       fetch = fetch.map(value => Architecture.Fetch(inherit(value.block), inherit(value.cycles))),
       conditionLatency = conditionLatency.map(inherit(_)),
       scalarAfter = scalarAfter.view.mapValues(inherit(_)).toMap,
-      pipeQueue = pipeQueue.view.mapValues(inherit(_)).toMap
+      pipeQueue = pipeQueue.view.mapValues(inherit(_)).toMap,
+      addressLanes = addressLanes.map(inherit(_))
     )
   }
+
+  def addressPasses(lanes: Int): Int =
+    addressLanes.fold(1)(width => math.max(1, (lanes + width.value - 1) / width.value))
 
   private def form(text: String): Option[Architecture.InstructionForm] =
     if (instructionForms.isEmpty) None else instructionForms.get(Architecture.mnemonic(text))
