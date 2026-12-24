@@ -24,7 +24,6 @@
 #include <zes_api.h>
 
 #include "gemstone/session_holder.hpp"
-#include <gemstone/environment.hpp>
 #include <gemstone/platform.hpp>
 #include <gemstone/process.hpp>
 #include <gemstone/session_memory.hpp>
