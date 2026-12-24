@@ -613,4 +613,18 @@ if(NOT EXISTS "${snicit}/tree/src/snicit-cuda/dataset/beyond/networks/tsv_weight
   message(FATAL_ERROR "a dataset named by an argument in a run script was not staged")
 endif()
 
+set(lr "${directory}/lr")
+write("${lr}/benchmarks.yaml" "")
+write("${lr}/src/lr-omp/Makefile" "run: $(program)\n\t$(LAUNCHER) ./$(program) 100000 0\n")
+write("${lr}/src/lr-omp/linear.h" "#define TEMP_FILENAME \"../lr-sycl/assets/temperature.txt\"\n")
+write("${lr}/src/lr-sycl/assets/temperature.txt" "")
+file(WRITE "${lr}/targets.txt" "lr|lr-omp|hecbench_lr|omp\n")
+file(WRITE "${lr}/built.txt" "hecbench_lr|/nonexistent/hecbench_lr\n")
+file(MAKE_DIRECTORY "${lr}/tree")
+hecbench_generate_invocations("${lr}" "${lr}/targets.txt" "${lr}/built.txt" "${lr}/tree"
+  "${lr}/arguments.json" "${lr}/directories.json" "${lr}/missing.txt" "${lr}/unparsed.txt")
+if(NOT EXISTS "${lr}/tree/src/lr-sycl/assets/temperature.txt")
+  message(FATAL_ERROR "a sibling model's asset named by a header was not staged")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
