@@ -944,6 +944,61 @@ TEST_CASE("a hecbench case without its input fails", "[driver][process]") {
   CHECK(fs::exists(artifact / "hecbench_similar.ran"));
 }
 
+TEST_CASE("hecbench model artifacts resolve qualified and unqualified program arguments", "[driver][process]") {
+  const TemporaryDirectory directory;
+  const auto run = [&](const std::string &name, const std::string &suffix, const std::string &program, const std::string &defaults,
+                       const std::string &expected, const auto &writeWorkloads) {
+    const auto root = directory.path / name;
+    const auto artifact = root / "artifacts/opencl";
+    const auto data = artifact / "data/hecbench";
+    const auto workloads = root / "workloads";
+    const auto reports = root / "reports";
+    fs::create_directories(data);
+    fs::create_directories(workloads);
+    fs::copy_file(Fixture, artifact / ("conformance-device" + Fixture.extension().string()));
+    std::ofstream(artifact / "artifact.toml") << "backend = 'opencl'\n";
+    std::ofstream(artifact / "test-programs.txt") << program << "\t20\thecbench\n";
+    const auto script = artifact / program;
+    std::ofstream(script) << "#!/bin/sh\nif [ \"$*\" = '" << expected
+                          << "' ]; then echo PASS; else echo \"FAIL: wrong arguments: $*\"; fi\n";
+    fs::permissions(script, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+    std::ofstream(data / "hecbench-program-suffix.txt") << suffix;
+    std::ofstream(data / "hecbench-arguments.json") << defaults;
+    writeWorkloads(workloads);
+    auto environment = baseEnvironment();
+    environment[conformance::environment::JobCount] = "1";
+    const auto result = runProcess({Driver.string(), "run", "--direct", "--artifacts", (root / "artifacts").string(), "--output",
+                                    reports.string(), "--workloads", workloads.string(), "--workload", "ci", "opencl"},
+                                   root, environment, 30s, {}, true);
+    INFO(name);
+    INFO(result.output);
+    INFO(result.error);
+    CHECK(result.status == 0);
+    CHECK(result.output.contains("1 passed"));
+  };
+  const auto single = [&](const std::string &entries) {
+    return [entries](const fs::path &workloads) {
+      std::ofstream(workloads / "ci.toml") << "specs = ['*']\ninclude_programs = ['hecbench_*']\n[program_arguments]\n" << entries;
+    };
+  };
+  for (const std::string suffix : {"_hip", "_sycl", "_omp"}) {
+    const auto model = suffix.substr(1);
+    run("unqualified-" + model, suffix, "hecbench_demo_" + model, R"({"hecbench_demo_)" + model + R"(": ["shipped"]})", "unqualified",
+        single("hecbench_demo = ['unqualified']\n"));
+  }
+  run("qualified", "_hip", "hecbench_gibbs_hip", R"({"hecbench_gibbs_hip": ["shipped"]})", "qualified",
+      single("hecbench_gibbs = ['unqualified']\nhecbench_gibbs_hip = ['qualified']\n"));
+  run("suffix-benchmark-hip", "_hip", "hecbench_foo_hip_hip", R"({"hecbench_foo_hip_hip": ["shipped"]})", "suffix_name",
+      single("hecbench_foo = ['wrong']\nhecbench_foo_hip = ['suffix_name']\n"));
+  run("suffix-benchmark-cuda", "", "hecbench_foo_hip", R"({"hecbench_foo_hip": ["shipped"]})", "shipped",
+      single("hecbench_foo = ['wrong']\n"));
+  run("extends", "_hip", "hecbench_demo_hip", R"({"hecbench_demo_hip": ["shipped"]})", "child", [](const fs::path &workloads) {
+    std::ofstream(workloads / "base.toml")
+        << "specs = ['*']\ninclude_programs = ['hecbench_*']\n[program_arguments]\nhecbench_demo = ['base']\n";
+    std::ofstream(workloads / "ci.toml") << "extends = 'base'\n[program_arguments]\nhecbench_demo = ['child']\n";
+  });
+}
+
 TEST_CASE("a program whose discovery fails is one failed case and the others still run", "[driver]") {
   const TemporaryDirectory directory;
   const auto artifact = directory.path / "artifact";

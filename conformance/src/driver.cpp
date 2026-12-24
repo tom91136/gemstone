@@ -900,10 +900,18 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
   fs::create_directories(reports);
   auto programArgs = workload.programArguments;
   const auto candidateSupport = support.empty() ? artifact : support;
+  const auto suffixFile = candidateSupport / "data/hecbench/hecbench-program-suffix.txt";
+  std::string suffix;
+  if (fs::is_regular_file(suffixFile)) suffix = readFile(suffixFile);
   const auto argsFile = candidateSupport / "data/hecbench/hecbench-arguments.json";
   if (auto defaults = readJsonFile<std::map<std::string, std::vector<std::string>>>(argsFile))
-    for (auto &[name, args] : *defaults)
-      programArgs.try_emplace(name, std::move(args));
+    for (auto &[name, args] : *defaults) {
+      const auto matched = !suffix.empty() && name.ends_with(suffix)
+                               ? workload.programArguments.find(name.substr(0, name.size() - suffix.size()))
+                               : workload.programArguments.end();
+      if (matched != workload.programArguments.end()) programArgs.try_emplace(name, matched->second);
+      else programArgs.try_emplace(name, std::move(args));
+    }
   std::map<std::string, std::string> programDirectories;
   const auto directoriesFile = candidateSupport / "data/hecbench/hecbench-directories.json";
   if (auto directories = readJsonFile<std::map<std::string, std::string>>(directoriesFile))

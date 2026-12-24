@@ -210,8 +210,12 @@ The tiers nest: `short` < `long` < `xlong` < `all`, and each extends the previou
 [workloads](workloads) define them: `extends` inherits a workload, supplied fields replace inherited ones, and an
 `add_` prefix (`add_levelzero_cases`, `add_exclude_programs`, ...) appends to the inherited list instead.
 `include_programs` and `exclude_programs` take program-name globs and exclusions win, `exclude_cases` takes case-identity
-globs dropped after discovery, `specs` filters Catch2 names, and `levelzero_cases` filters Google Test names. Targets
-without matching tests are omitted; an empty selection fails. HeCBench contributes only the benchmarks that built, so
+globs dropped after discovery, `specs` filters Catch2 names, and `levelzero_cases` filters Google Test names.
+`[program_arguments]` gives arguments by program name: an exact key wins; for a HeCBench program in the artifact
+manifest, the artifact's recorded model suffix (`_hip`, `_sycl`, `_omp`, or empty for cuda) is stripped to find an
+unqualified key, and otherwise the shipped arguments apply. Programs outside HeCBench use only exact keys. Targets
+without matching tests are omitted; an empty selection fails.
+HeCBench contributes only the benchmarks that built, so
 its workloads select from the programs listed in that artifact. `conformance run --dry-run` and
 `sbt conformance/emulate --dry-run` print the selected case count per route and program without running anything.
 
