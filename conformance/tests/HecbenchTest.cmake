@@ -399,9 +399,9 @@ if(NOT runs MATCHES "\"hecbench_eta\": \\[\"data/input.dat\", \"100\"\\]")
 endif()
 
 # A run target that changes directory, wraps the program in a function, or calls a script.
-hecbench_run_arguments("cd dataset && ../main input.dat" mcmd directory_args directory_kind directory)
-if(NOT directory STREQUAL "dataset" OR NOT directory_args STREQUAL "input.dat" OR NOT directory_kind STREQUAL "parsed")
-  message(FATAL_ERROR "a run target's directory was not carried: ${directory} [${directory_args}] ${directory_kind}")
+hecbench_run_arguments("cd dataset && ../main input.dat" mcmd directory_args directory_kind entered)
+if(NOT entered STREQUAL "dataset" OR NOT directory_args STREQUAL "input.dat" OR NOT directory_kind STREQUAL "parsed")
+  message(FATAL_ERROR "a run target's directory was not carried: ${entered} [${directory_args}] ${directory_kind}")
 endif()
 hecbench_run_arguments("case() { ./main \"$@\"; }; set -e; case 1 2" wrapped wrapped_args wrapped_kind wrapped_directory)
 if(NOT wrapped_args STREQUAL "1;2" OR NOT wrapped_kind STREQUAL "parsed")
@@ -413,4 +413,47 @@ if(NOT script_command STREQUAL "./main one 7")
   message(FATAL_ERROR "a script run target was not resolved: [${script_command}]")
 endif()
 
+set(inputs "${directory}/inputs")
+write("${inputs}/benchmarks.yaml" "")
+function(benchmark name run source)
+  write("${inputs}/src/${name}-cuda/CMakeLists.txt" "")
+  write("${inputs}/src/${name}-cuda/Makefile" "run:\n\t${run}\n")
+  write("${inputs}/src/${name}-cuda/main.cu" "${source}")
+endfunction()
+benchmark(search "./main" "const char *a = \"./data/\";\nconst char *b = \"../../data/\";\n")
+benchmark(named "./main --input out_desc.bin -n 4" "")
+benchmark(suffix "./main -i QCLOUD.bin.f32.errctrl.1e-3" "")
+benchmark(count "./main -i 16 -i 1e-3" "")
+benchmark(writer "./main" [=[
+const char name[] = "./written.txt";
+FILE *out = fopen(name, "w");
+FILE *log = fopen("./direct.txt", "a");
+std::ofstream stream("./stream.txt");
+FILE *in = fopen("./read.txt", "r");
+]=])
+benchmark(reader "./main written.txt" "name = \"written.txt\";\nwriteFile(name, \"w\");\nfopen(\"written.txt\", \"w\");\n")
+benchmark(deck "./main --deck ../deck-sycl/data/bm1" "#define DATA_DIR \"../data/bm1\"\n")
+write("${inputs}/src/deck-sycl/data/bm1/deck.in" "deck\n")
+set(target_lines)
+set(built_lines)
+foreach(name IN ITEMS search named suffix count writer reader deck)
+  list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}|cuda")
+  list(APPEND built_lines "hecbench_${name}|/nonexistent/hecbench_${name}")
+endforeach()
+list(JOIN target_lines "\n" target_text)
+list(JOIN built_lines "\n" built_text)
+file(WRITE "${inputs}/targets.txt" "${target_text}\n")
+file(WRITE "${inputs}/built.txt" "${built_text}\n")
+file(MAKE_DIRECTORY "${inputs}/tree")
+hecbench_generate_invocations("${inputs}" "${inputs}/targets.txt" "${inputs}/built.txt" "${inputs}/tree"
+  "${inputs}/arguments.json" "${inputs}/directories.json" "${inputs}/missing.txt" "${inputs}/unparsed.txt")
+file(STRINGS "${inputs}/missing.txt" missing)
+set(expected
+  "hecbench_named|out_desc.bin"
+  "hecbench_suffix|QCLOUD.bin.f32.errctrl.1e-3"
+  "hecbench_writer|./read.txt"
+  "hecbench_reader|written.txt")
+if(NOT missing STREQUAL expected)
+  message(FATAL_ERROR "missing inputs changed: expected [${expected}], got [${missing}]")
+endif()
 file(REMOVE_RECURSE "${directory}")
