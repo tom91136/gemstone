@@ -275,6 +275,7 @@ def kernel_conv():
     import torch
 
     torch.backends.cudnn.allow_tf32 = False
+    torch.manual_seed(0)
     convolution = torch.nn.Conv2d(4, 8, 3, padding=1)
     gpu = copy.deepcopy(convolution).cuda()
     inputs_cpu = torch.randn(2, 4, 32, 32, requires_grad=True)
@@ -285,7 +286,11 @@ def kernel_conv():
     expected.sum().backward()
     compare("conv2d", output.cpu(), expected.detach())
     compare("conv2d grad input", inputs_gpu.grad.cpu(), inputs_cpu.grad)
-    compare("conv2d grad weight", gpu.weight.grad.cpu(), convolution.weight.grad)
+    scale = torch.nn.grad.conv2d_weight(
+        inputs_cpu.detach().double().abs(), convolution.weight.shape, torch.ones_like(expected, dtype=torch.float64), padding=1
+    )
+    error = (gpu.weight.grad.cpu().double() - convolution.weight.grad) / scale
+    compare("conv2d grad weight", error, torch.zeros_like(error), atol=16 * torch.finfo(torch.float32).eps, rtol=0)
     compare("conv2d grad bias", gpu.bias.grad.cpu(), convolution.bias.grad)
 
 
