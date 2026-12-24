@@ -116,10 +116,10 @@ private object RegisterUses {
       spans(Vec.from(address.words.flatMap(vector(_))), scalar(address.resource, 8))
 
     private def address(value: MemoryAddress): Vec[Span] = value match {
-      case MemoryAddress.Global(vec, base, _)  => base.fold(vector(vec, 2))(scalar(_, 2) ++ vector(vec))
-      case MemoryAddress.Flat(vec, _, base)    => base.fold(vector(vec, 2))(scalar(_, 2) ++ vector(vec))
-      case MemoryAddress.Scratch(vec, base, _) => spans(vectors(vec), scalars(base))
-      case buffer: MemoryAddress.Buffer        =>
+      case MemoryAddress.Global(vec, base, _, _)  => base.fold(vector(vec, 2))(scalar(_, 2) ++ vector(vec))
+      case MemoryAddress.Flat(vec, _, base, _)    => base.fold(vector(vec, 2))(scalar(_, 2) ++ vector(vec))
+      case MemoryAddress.Scratch(vec, base, _, _) => spans(vectors(vec), scalars(base))
+      case buffer: MemoryAddress.Buffer           =>
         spans(
           scalar(buffer.resource, 4),
           scalars(buffer.scalar),

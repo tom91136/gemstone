@@ -492,7 +492,7 @@ class AMDGPUMemorySuite extends Suite {
     )
     assertEquals(
       scratch.map {
-        case Instruction.Load(_, MemoryAddress.Scratch(_, _, offset), _, _, _, _, _) => offset
+        case Instruction.Load(_, MemoryAddress.Scratch(_, _, offset, _), _, _, _, _, _) => offset
         case other => fail(s"expected scratch load, found $other")
       },
       Right(-1)
@@ -513,9 +513,10 @@ class AMDGPUMemorySuite extends Suite {
       VMCompiler.decodeInstruction(octets(0x7c, 0, 5, 0xec, 0, 0, 0, 0, 2, 0, 0, 0), gfx1250),
       Right(Instruction.Load(0, MemoryAddress.Flat(2, 0), 4, false, LoadPlacement.Full))
     )
+    val signed = MemoryAddress.Flat(2, -16, Some(0), OffsetIndex(1, signed = true))
     assertEquals(
       VMCompiler.decodeInstruction(octets(0, 0, 5, 0xec, 0, 0, 0, 0, 2, 0xf0, 0xff, 0xff), gfx1250),
-      Right(Instruction.Load(0, MemoryAddress.Flat(2, -16, Some(0)), 4, false, LoadPlacement.Full))
+      Right(Instruction.Load(0, signed, 4, false, LoadPlacement.Full))
     )
     // flat_load_b32 v3, v1, s[6:7] offset:4
     val code = octets(0x06, 0, 5, 0xec, 3, 0, 0, 0, 1, 4, 0, 0)
@@ -717,7 +718,7 @@ class AMDGPUMemorySuite extends Suite {
       (last, scalarOffset)   <- Seq(0xf8 -> None, 0x0c -> Some(6))
     }
       decoded(target, 0x02, second, third, 0xf4, 0x10, 0x00, 0x00, last) match {
-        case Instruction.SLoad(destination, words, base, offset, registerOffset, _, _) =>
+        case Instruction.SLoad(destination, words, base, offset, registerOffset, _, _, _) =>
           assertEquals(
             (destination.raw, words.raw, base.raw, offset, registerOffset.map(_.raw)),
             (8, count, 4, 16L, scalarOffset)

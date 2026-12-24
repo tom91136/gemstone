@@ -1054,10 +1054,17 @@ private object VMInterpreter {
         register: VectorRegisterIndex,
         base: Option[ScalarRegisterIndex],
         offset: Int,
+        index: OffsetIndex,
         lane: Int >= 0
     ): Long = base match {
       case Some(scalarBase) =>
-        Execute.offsetAddress(pair(scalar, scalarBase), vector(register)(lane), offset.toLong)
+        if (index == OffsetIndex.Bytes)
+          Execute.offsetAddress(pair(scalar, scalarBase), vector(register)(lane), offset.toLong)
+        else
+          Execute.displaced(
+            pair(scalar, scalarBase) + Execute.indexedOffset(vector(register)(lane), index.scale, index.signed),
+            offset.toLong
+          )
       case None => Execute.displaced(pair(vector, register, lane), offset.toLong)
     }
 
@@ -1068,11 +1075,11 @@ private object VMInterpreter {
       inRange = bytes
       privateDiscarded = false
       address match {
-        case MemoryAddress.Global(register, base, offset) =>
+        case MemoryAddress.Global(register, base, offset, index) =>
           located = Location.Global
-          baseAddress(register, base, offset, lane)
-        case MemoryAddress.Flat(register, offset, base) =>
-          val value = baseAddress(register, base, offset, lane)
+          baseAddress(register, base, offset, index, lane)
+        case MemoryAddress.Flat(register, offset, base, index) =>
+          val value = baseAddress(register, base, offset, index, lane)
           if (VMAddressSpace.isLocal(value)) {
             located = Location.Local
             VMAddressSpace.offset(value)
@@ -1083,9 +1090,16 @@ private object VMInterpreter {
             located = Location.Global
             value
           }
-        case MemoryAddress.Scratch(register, base, offset) =>
+        case MemoryAddress.Scratch(register, base, offset, index) =>
           located = Location.Private
-          Execute.dwordAddress(laneOffset(register, lane), scalarOffset(base), offset.toLong)
+          if (index == OffsetIndex.Bytes)
+            Execute.dwordAddress(laneOffset(register, lane), scalarOffset(base), offset.toLong)
+          else
+            Execute.displaced(
+              Execute.indexedOffset(laneOffset(register, lane), index.scale, index.signed) +
+                Execute.indexedOffset(scalarOffset(base), 1L, index.signed),
+              offset.toLong
+            )
         case buffer @ MemoryAddress.Buffer(resource = _) => locateBuffer(buffer, lane, bytes, component)
         case MemoryAddress.Local(register, offset)       =>
           located = Location.Local
@@ -2131,20 +2145,24 @@ private object VMInterpreter {
       else {
         val value =
           Execute.loaded(texelLow, Math.min(bytes * 8, 64).unsafe[Int in 1 ~ 64], load.signed)
-        val target = Bits.low32(scalar(m0)).toLong + load.offset + lane.toLong * Math.max(4, bytes)
-        seenShared(lane, LaunchObserver.AccessKind.Write, target, bytes)
-        val offset = checkedLdsOffset(lds, target, bytes)
-        if (offset == InvalidLdsOffset) {
-          val data = Array.ofDim[Byte](bytes)
-          (0 until bytes).foreach(index =>
-            data(index) = ((if (index < 8) value >>> (index * 8) else texelHigh >>> ((index - 8) * 8)) & 0xffL).toByte
-          )
-          writeLDS(lds, target, data)
-        } else {
-          LittleEndian.write(value, lds, offset, Math.min(bytes, 8).unsafe[Int in 0 ~ 8])
-          if (bytes > 8) LittleEndian.write(texelHigh, lds, offset + 8, (bytes.raw - 8).unsafe[Int in 0 ~ 8])
-        }
+        landTexel(Bits.low32(scalar(m0)).toLong + load.offset + lane.toLong * Math.max(4, bytes), value, bytes, lane)
         null
+      }
+    }
+
+    /** Writes `value`, and the texel's high half past eight bytes, to LDS at `target`. */
+    private def landTexel(target: Long, value: Long, bytes: Int, lane: Lane): Unit = {
+      seenShared(lane, LaunchObserver.AccessKind.Write, target, bytes)
+      val offset = checkedLdsOffset(lds, target, bytes)
+      if (offset == InvalidLdsOffset) {
+        val data = Array.ofDim[Byte](bytes)
+        (0 until bytes).foreach(index =>
+          data(index) = ((if (index < 8) value >>> (index * 8) else texelHigh >>> ((index - 8) * 8)) & 0xffL).toByte
+        )
+        writeLDS(lds, target, data)
+      } else {
+        LittleEndian.write(value, lds, offset, Math.min(bytes, 8).unsafe[Int in 0 ~ 8])
+        if (bytes > 8) LittleEndian.write(texelHigh, lds, offset + 8, (bytes - 8).unsafe[Int in 0 ~ 8])
       }
     }
 
@@ -2180,7 +2198,8 @@ private object VMInterpreter {
 
     private def scalarBufferLoad(load: Instruction.SBufferLoad): Either[Fault, Int] = {
       val first           = load.resource
-      val offset          = Bits.low32(load.offset + load.scalarOffset.fold(0L)(register => scalar(register))).toLong
+      val indexed         = load.scalarOffset.fold(0L)(register => scalar(register) * load.offsetScale)
+      val offset          = Bits.low32(load.offset + indexed).toLong
       val size            = load.elementBytes
       val start           = if (size == 4) Execute.scalarDword(offset) else offset
       val (address, kept) = scalarBuffer(first, start, size, load.count)
@@ -2633,12 +2652,12 @@ private object VMInterpreter {
         Left(Fault.Backend("unresolved AMDGPU branch reached execution"))
       case Instruction.Call(dest, target) => ScalarControl.call(Execute, this)(dest, target)
       case Instruction.CallRelative(_, _) => Left(Fault.Backend("unresolved AMDGPU call reached execution"))
-      case Instruction.SLoad(dest, count, base, offset, scalarOffset, elementBytes, signed) =>
+      case Instruction.SLoad(dest, count, base, offset, scalarOffset, elementBytes, signed, offsetScale) =>
         val unaligned = Execute.scalarAddress(
           pair(scalar, base),
           offset,
           scalarOffset match {
-            case Some(register) => scalar(register)
+            case Some(register) => scalar(register) * offsetScale
             case None           => 0L
           }
         )

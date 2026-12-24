@@ -1989,6 +1989,13 @@ private object IntegerSemantics {
     inline def offsetAddress(base: V, offset: V, displacement: V): V =
       algebra.add(algebra.add(base, algebra.truncate(offset, 32)), displacement)
 
+    /** A register offset's dword, sign- or zero-extended, times the bytes a unit of it stands for. */
+    inline def indexedOffset(offset: V, scale: Long, signed: Boolean): V = {
+      val dword    = algebra.truncate(offset, 32)
+      val extended = if (signed) algebra.signExtend(dword, 32) else dword
+      if (scale == 1L) extended else algebra.multiply(extended, algebra.literal(scale))
+    }
+
     /** A zero-extended dword base plus a zero-extended dword offset and a signed displacement. */
     inline def dwordAddress(base: V, offset: V, displacement: V): V =
       algebra.offsetAddress(algebra.truncate(base, 32), offset, displacement)

@@ -512,15 +512,22 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
         )
         steps ++= Buffered(address, steps).located(bytes = 4, component = 4).write(offset = 0, bytes = 4, data)
         steps.result
-      case Instruction.SBufferLoad(dest, count, resource, offset, scalarOffset, elementBytes, signed) =>
-        val words  = descriptor(resource, 4)
-        val within = Render.truncate(Render.add(Literal(offset), scalarOffset.fold(Literal(0L))(naming.scalar(_))), 32)
-        val size   = elementBytes
-        val start  = if (size == 4) Render.scalarDword(within) else within
-        val total  = count
-        val kept   = scalarElements(steps, words, start, size = size, count = total)
-        val base   = steps.bind("address", Render.add(Render.primitive(words(0), words(1))(BufferResource.base), start))
-        val parts  = Vec.tabulate(total) { index =>
+      case Instruction.SBufferLoad(dest, count, resource, offset, scalarOffset, elementBytes, signed, offsetScale) =>
+        val words   = descriptor(resource, 4)
+        val indexed = scalarOffset.fold(Literal(0L))(naming.scalar(_))
+        val within  = Render.truncate(
+          Render.add(
+            Literal(offset),
+            if (offsetScale == 1) indexed else Render.multiply(indexed, Literal(offsetScale.toLong))
+          ),
+          32
+        )
+        val size  = elementBytes
+        val start = if (size == 4) Render.scalarDword(within) else within
+        val total = count
+        val kept  = scalarElements(steps, words, start, size = size, count = total)
+        val base  = steps.bind("address", Render.add(Render.primitive(words(0), words(1))(BufferResource.base), start))
+        val parts = Vec.tabulate(total) { index =>
           val element = load(Space.Global, at(base, index * size), size)
           val value   =
             if (signed) Render.truncate(Render.signExtend(element, (size * 8).unsafe[Int in 1 ~ 64]), 32) else element

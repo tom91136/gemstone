@@ -1860,6 +1860,16 @@ private object VMCompiler {
     } yield Instruction.VDual(left, right)
   }
 
+  private def scalesOffset(machine: InstructionDecoder.Decoded): Boolean =
+    machine.contains(EncodingField.SCALE_OFFSET) && machine.isSet(EncodingField.SCALE_OFFSET)
+
+  private def indexed(address: MemoryAddress, index: OffsetIndex): MemoryAddress = address match {
+    case global: MemoryAddress.Global if global.scalar.isDefined => global.copy(index = index)
+    case flat: MemoryAddress.Flat if flat.scalar.isDefined       => flat.copy(index = index)
+    case scratch: MemoryAddress.Scratch                          => scratch.copy(index = index)
+    case other                                                   => other
+  }
+
   private def decodeSMEM(machine: InstructionDecoder.Decoded, target: Target): Either[NonEmpty[String], Instruction] = {
     val opcode    = machine.definition
     val immediate = !machine.contains(EncodingField.IMM) || machine.isSet(EncodingField.IMM)
@@ -1976,7 +1986,8 @@ private object VMCompiler {
       offset,
       scalarOffset,
       shape._2,
-      shape._3
+      shape._3,
+      if (scalesOffset(machine)) shape._1 * shape._2 else 1
     )
 
   /** Named barrier objects, which LLVM's execution synchronization model gives GFX12.5 and not RDNA4. */
@@ -4832,6 +4843,8 @@ private object VMCompiler {
         else MemoryOrder.relaxed(MemoryScope.Device)
       atomicOrder = MemoryOrder.strong(scope)
       bank        = machine.bank
+      scaled      = scalesOffset(machine)
+      at          = (bytes: Int) => indexed(address, OffsetIndex(if (scaled) bytes else 1, target.isa == ISA.CDNA5))
       operation <- machine.definition match {
         case GlobalInv =>
           Right(Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
@@ -4860,21 +4873,26 @@ private object VMCompiler {
             storeOrder
           ))
         // LDS DMA: each lane's element lands from M0 plus the offset, at its index times the element's dwords
-        case GlobalLoadLdsDword | ScratchLoadLdsDword => Right(Instruction.LoadLocal(address, 4, false, memoryOffset))
-        case GlobalLoadLdsDwordx3                     => Right(Instruction.LoadLocal(address, 12, false, memoryOffset))
-        case GlobalLoadLdsDwordx4                     => Right(Instruction.LoadLocal(address, 16, false, memoryOffset))
-        case GlobalLoadLdsUbyte | ScratchLoadLdsUbyte => Right(Instruction.LoadLocal(address, 1, false, memoryOffset))
-        case GlobalLoadLdsSbyte | ScratchLoadLdsSbyte => Right(Instruction.LoadLocal(address, 1, true, memoryOffset))
-        case GlobalLoadLdsUshort | ScratchLoadLdsUshort => Right(Instruction.LoadLocal(address, 2, false, memoryOffset))
-        case GlobalLoadLdsSshort | ScratchLoadLdsSshort => Right(Instruction.LoadLocal(address, 2, true, memoryOffset))
-        case GlobalLoadTrB128 => Right(Instruction.LoadTranspose(destination, address, TransposeLayout.Blocks16))
-        case GlobalLoadTrB64 => Right(Instruction.LoadTranspose(destination, address, TransposeLayout.InterleavedBytes))
-        case other           =>
+        case GlobalLoadLdsDword | ScratchLoadLdsDword   => Right(Instruction.LoadLocal(at(1), 4, false, memoryOffset))
+        case GlobalLoadLdsDwordx3                       => Right(Instruction.LoadLocal(at(1), 12, false, memoryOffset))
+        case GlobalLoadLdsDwordx4                       => Right(Instruction.LoadLocal(at(1), 16, false, memoryOffset))
+        case GlobalLoadLdsUbyte | ScratchLoadLdsUbyte   => Right(Instruction.LoadLocal(at(1), 1, false, memoryOffset))
+        case GlobalLoadLdsSbyte | ScratchLoadLdsSbyte   => Right(Instruction.LoadLocal(at(1), 1, true, memoryOffset))
+        case GlobalLoadLdsUshort | ScratchLoadLdsUshort => Right(Instruction.LoadLocal(at(1), 2, false, memoryOffset))
+        case GlobalLoadLdsSshort | ScratchLoadLdsSshort => Right(Instruction.LoadLocal(at(1), 2, true, memoryOffset))
+        case GlobalLoadTrB128                           =>
+          Right(Instruction.LoadTranspose(destination, at(TransposeLayout.Blocks16.bytes), TransposeLayout.Blocks16))
+        case GlobalLoadTrB64 => Right(Instruction.LoadTranspose(
+            destination,
+            at(TransposeLayout.InterleavedBytes.bytes),
+            TransposeLayout.InterleavedBytes
+          ))
+        case other =>
           VectorMemoryAccess.of(other).toRight[NonEmpty[String]](s"$other VMEM execution is not implemented").flatMap {
             case VectorMemoryAccess.Load(bytes, signed, placement) =>
               Right(Instruction.Load(
                 destination,
-                address,
+                at(bytes),
                 bytes,
                 signed,
                 placement,
@@ -4883,12 +4901,12 @@ private object VMCompiler {
                 else MemoryOrder.None
               ))
             case VectorMemoryAccess.Store(bytes, high) =>
-              Right(Instruction.Store(dataRegister, address, bytes, high, bank, storeOrder))
+              Right(Instruction.Store(dataRegister, at(bytes), bytes, high, bank, storeOrder))
             case VectorMemoryAccess.Atomic(operation, bytes) =>
               Right(Instruction.Atomic(
                 operation,
                 destination,
-                address,
+                at(bytes),
                 dataRegister,
                 bytes,
                 returnValue,
@@ -4901,7 +4919,7 @@ private object VMCompiler {
                 .leftMap[NonEmpty[String]](_ => s"$other comparand exceeds the vector register bank")
                 .map(Instruction.CompareSwap(
                   destination,
-                  address,
+                  at(bytes),
                   dataRegister,
                   _,
                   bytes,
@@ -4925,7 +4943,7 @@ private object VMCompiler {
                     operation,
                     Instruction.CompareSwap(
                       destination,
-                      address,
+                      at(bytes),
                       dataRegister,
                       comparand,
                       bytes,

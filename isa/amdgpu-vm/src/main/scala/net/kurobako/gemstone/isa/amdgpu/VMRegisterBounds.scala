@@ -23,11 +23,11 @@ private object VMRegisterBounds {
       !half.operation.wide || span(half.dest, 2) && source(half.left) && source(half.right) && source(half.addend)
     def words(bytes: Int): Int                 = (bytes + 3) / 4
     def address(value: MemoryAddress): Boolean = value match {
-      case MemoryAddress.Global(vector, scalar, _)   => scalar.fold(span(vector, 2))(scalarSpan(_, 2))
-      case MemoryAddress.Flat(vector, _, scalar)     => scalar.fold(span(vector, 2))(scalarSpan(_, 2))
-      case MemoryAddress.Buffer(resource = resource) => scalarSpan(resource, 4)
-      case MemoryAddress.Texel(image)                => scalarSpan(image.resource, 8)
-      case _                                         => true
+      case MemoryAddress.Global(vector, scalar, _, _) => scalar.fold(span(vector, 2))(scalarSpan(_, 2))
+      case MemoryAddress.Flat(vector, _, scalar, _)   => scalar.fold(span(vector, 2))(scalarSpan(_, 2))
+      case MemoryAddress.Buffer(resource = resource)  => scalarSpan(resource, 4)
+      case MemoryAddress.Texel(image)                 => scalarSpan(image.resource, 8)
+      case _                                          => true
     }
     def comparison(op: VectorComparison, a: InstructionSource, b: InstructionSource): Boolean = op.kind match {
       case VectorComparisonKind.Signed64 | VectorComparisonKind.Unsigned64 | VectorComparisonKind.Float64 =>

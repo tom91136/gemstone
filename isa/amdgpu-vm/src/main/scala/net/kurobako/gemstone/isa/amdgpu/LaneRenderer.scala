@@ -1327,32 +1327,40 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
         lane(bank(registers, dest.offsetBy(1)), Render.shiftRightLogical(value, Literal(32L)))
       )
 
+  private def based(base: Term, vector: Term, offset: Int, index: OffsetIndex): Term =
+    if (index == OffsetIndex.Bytes) Render.offsetAddress(base, vector, Literal(offset.toLong))
+    else
+      Render.displaced(
+        Render.add(base, Render.indexedOffset(vector, index.scale.toLong, index.signed)),
+        Literal(offset.toLong)
+      )
+
   /** The memory and address a lane's access lands on, as execution locates it; buffer and image accesses are not
     * rendered.
     */
   private def located(address: MemoryAddress): Option[(Space, Term)] = address match {
-    case MemoryAddress.Global(register, Some(base), offset) =>
-      Some((
-        Space.Global,
-        Render.offsetAddress(naming.scalarPair(base), naming.vector(register), Literal(offset.toLong))
-      ))
-    case MemoryAddress.Global(register, None, offset) =>
+    case MemoryAddress.Global(register, Some(base), offset, index) =>
+      Some((Space.Global, based(naming.scalarPair(base), naming.vector(register), offset, index)))
+    case MemoryAddress.Global(register, None, offset, _) =>
       Some((Space.Global, Render.displaced(naming.vectorPair(register), Literal(offset.toLong))))
-    case MemoryAddress.Flat(register, offset, None) =>
+    case MemoryAddress.Flat(register, offset, None, _) =>
       Some((Space.Flat, Render.displaced(naming.vectorPair(register), Literal(offset.toLong))))
-    case MemoryAddress.Flat(register, offset, Some(base)) =>
-      Some((
-        Space.Flat,
-        Render.offsetAddress(naming.scalarPair(base), naming.vector(register), Literal(offset.toLong))
-      ))
-    case MemoryAddress.Scratch(register, base, offset) =>
+    case MemoryAddress.Flat(register, offset, Some(base), index) =>
+      Some((Space.Flat, based(naming.scalarPair(base), naming.vector(register), offset, index)))
+    case MemoryAddress.Scratch(register, base, offset, index) =>
+      val vector = register.fold(Literal(0L))(naming.vector(_))
+      val scalar = base.fold(Literal(0L))(naming.scalar(_))
       Some((
         Space.Private,
-        Render.dwordAddress(
-          register.fold(Literal(0L))(naming.vector(_)),
-          base.fold(Literal(0L))(naming.scalar(_)),
-          Literal(offset.toLong)
-        )
+        if (index == OffsetIndex.Bytes) Render.dwordAddress(vector, scalar, Literal(offset.toLong))
+        else
+          Render.displaced(
+            Render.add(
+              Render.indexedOffset(vector, index.scale.toLong, index.signed),
+              Render.indexedOffset(scalar, 1L, index.signed)
+            ),
+            Literal(offset.toLong)
+          )
       ))
     case MemoryAddress.Local(register, offset) =>
       Some((
@@ -1392,12 +1400,9 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
           Space.Local,
           Render.dwordAddress(remote(register), Literal(0L), Literal(offset.toLong))
         ))
-      case MemoryAddress.Global(register, Some(base), offset) =>
-        Some((
-          Space.Global,
-          Render.offsetAddress(naming.scalarPair(base), remote(register), Literal(offset.toLong))
-        ))
-      case MemoryAddress.Global(register, None, offset) =>
+      case MemoryAddress.Global(register, Some(base), offset, index) =>
+        Some((Space.Global, based(naming.scalarPair(base), remote(register), offset, index)))
+      case MemoryAddress.Global(register, None, offset, _) =>
         val pair = Render.or(remote(register), Render.shiftLeft(remote(register.offsetBy(1)), Literal(32L)))
         Some((Space.Global, Render.displaced(pair, Literal(offset.toLong))))
       case _ => None
@@ -1545,11 +1550,12 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
         ))
       }
       Some(stores(first, srcA) ++ stores(second, srcB))
-    case Instruction.SLoad(dest, count, base, offset, scalarOffset, elementBytes, signed) =>
+    case Instruction.SLoad(dest, count, base, offset, scalarOffset, elementBytes, signed, offsetScale) =>
+      val indexed   = scalarOffset.fold(Literal(0L))(naming.scalar(_))
       val unaligned = Render.scalarAddress(
         naming.scalarPair(base),
         Literal(offset),
-        scalarOffset.fold(Literal(0L))(naming.scalar(_))
+        if (offsetScale == 1) indexed else Render.multiply(indexed, Literal(offsetScale.toLong))
       )
       val address = if (elementBytes == 4) Render.scalarDword(unaligned) else unaligned
       Some(Term.Steps(Vec.tabulate(count)(index =>

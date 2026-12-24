@@ -151,18 +151,40 @@ private object VMIR {
   /** Per-lane memory operands; byte offsets are signed. */
   // Scratch carries a vector offset and a scalar base together in the SVE with SADDR hardware mode
   @SuppressWarnings(Array("bonsai:exclusive-options"))
+  /** What one unit of a vector offset beside a base is worth: the dword, signed or zero-extended, times `scale`. */
+  case class OffsetIndex(scale: Int, signed: Boolean) derives CanEqual
+
+  object OffsetIndex {
+    val Bytes: OffsetIndex = OffsetIndex(1, signed = false)
+  }
+
   enum MemoryAddress {
 
     /** A 64-bit vector address, or a scalar base plus a 32-bit vector offset. */
-    case Global(vector: VectorRegisterIndex, scalar: Option[ScalarRegisterIndex], offset: Int)
+    case Global(
+        vector: VectorRegisterIndex,
+        scalar: Option[ScalarRegisterIndex],
+        offset: Int,
+        index: OffsetIndex = OffsetIndex.Bytes
+    )
 
     /** A 64-bit vector address, or a scalar base plus a 32-bit vector offset, routed by aperture to LDS, private or
       * global memory.
       */
-    case Flat(vector: VectorRegisterIndex, offset: Int, scalar: Option[ScalarRegisterIndex] = None)
+    case Flat(
+        vector: VectorRegisterIndex,
+        offset: Int,
+        scalar: Option[ScalarRegisterIndex] = None,
+        index: OffsetIndex = OffsetIndex.Bytes
+    )
 
     /** A byte offset into each lane's private segment. */
-    case Scratch(vector: Option[VectorRegisterIndex], scalar: Option[ScalarRegisterIndex], offset: Int)
+    case Scratch(
+        vector: Option[VectorRegisterIndex],
+        scalar: Option[ScalarRegisterIndex],
+        offset: Int,
+        index: OffsetIndex = OffsetIndex.Bytes
+    )
 
     /** An element of the buffer a resource descriptor names, by an index VGPR and offset by the `vector` VGPR, the
       * `scalar` SGPR or `scalarConstant` and `offset`; out-of-range lanes read zero and drop stores. A `wide` access,
@@ -838,7 +860,8 @@ private object VMIR {
         offset: Long,
         scalarOffset: Option[ScalarRegisterIndex],
         elementBytes: Int in (1, 2, 4) = 4,
-        signed: Boolean = false
+        signed: Boolean = false,
+        offsetScale: Int = 1
     )
     case SMove(dest: ScalarRegisterIndex, src: InstructionSource)
 
@@ -1593,7 +1616,8 @@ private object VMIR {
         offset: Long,
         scalarOffset: Option[ScalarRegisterIndex],
         elementBytes: Int in (1, 2, 4),
-        signed: Boolean
+        signed: Boolean,
+        offsetScale: Int = 1
     )
 
     /** An image access of the components `mask` enables, through the descriptor at `address.resource`. */

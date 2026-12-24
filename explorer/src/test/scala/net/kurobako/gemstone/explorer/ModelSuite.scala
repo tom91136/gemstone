@@ -632,7 +632,7 @@ class ModelSuite extends Suite {
       "flat_atomic_add_u32 v0, v2, v4, s[0:1] th:TH_ATOMIC_RETURN"
     ))
     val load = described(AMDGPUModel, Some("gfx1250"), "flat_load_b32")
-    assert(load.exists(_.contains("flat.load32(SADDR + VADDR.to[UInt[64]]")), load)
+    assert(load.exists(_.contains("flat.load32(SADDR + VADDR.to[SInt[32]].to[UInt[64]]")), load)
     assert(described(AMDGPUModel, Some("gfx1250"), "v_dual_add_f32").nonEmpty)
     val dual  = entry(AMDGPUModel, Some("gfx1250"), "v_dual_cndmask_b32")
     val vopd3 = dual.forms.filter(_.name.endsWith(" VOPD3XY"))
