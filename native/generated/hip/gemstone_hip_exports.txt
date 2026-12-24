@@ -37,8 +37,8 @@ hipCtxSetCacheConfig	stub
 hipCtxSetCurrent	boundary
 hipCtxSetSharedMemConfig	stub
 hipCtxSynchronize	stub
-hipDestroyExternalMemory	stub
-hipDestroyExternalSemaphore	stub
+hipDestroyExternalMemory	boundary
+hipDestroyExternalSemaphore	boundary
 hipDestroySurfaceObject	boundary
 hipDestroyTextureObject	boundary
 hipDeviceCanAccessPeer	boundary
@@ -106,8 +106,8 @@ hipExtMallocWithFlags	boundary
 hipExtModuleLaunchKernel	boundary
 hipExtStreamCreateWithCUMask	stub
 hipExtStreamGetCUMask	stub
-hipExternalMemoryGetMappedBuffer	stub
-hipExternalMemoryGetMappedMipmappedArray	stub
+hipExternalMemoryGetMappedBuffer	boundary
+hipExternalMemoryGetMappedMipmappedArray	boundary
 hipFree	boundary
 hipFreeArray	boundary
 hipFreeAsync	boundary
@@ -238,8 +238,8 @@ hipHostGetFlags	boundary
 hipHostMalloc	boundary
 hipHostRegister	boundary
 hipHostUnregister	boundary
-hipImportExternalMemory	stub
-hipImportExternalSemaphore	stub
+hipImportExternalMemory	boundary
+hipImportExternalSemaphore	boundary
 hipInit	boundary
 hipIpcCloseMemHandle	stub
 hipIpcGetEventHandle	stub
@@ -429,7 +429,7 @@ hipSetDevice	boundary
 hipSetDeviceFlags	stub
 hipSetValidDevices	stub
 hipSetupArgument	stub
-hipSignalExternalSemaphoresAsync	stub
+hipSignalExternalSemaphoresAsync	boundary
 hipStreamAddCallback	boundary
 hipStreamAddCallback_spt	stub
 hipStreamAttachMemAsync	stub
@@ -504,4 +504,4 @@ hipUnbindTexture	stub
 hipUserObjectCreate	stub
 hipUserObjectRelease	stub
 hipUserObjectRetain	stub
-hipWaitExternalSemaphoresAsync	stub
+hipWaitExternalSemaphoresAsync	boundary

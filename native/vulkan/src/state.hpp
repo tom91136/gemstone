@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/shared_handle.hpp>
 
 #include "commands.hpp"
 #include "handles.hpp"
@@ -42,6 +43,8 @@ struct Memory {
   };
   std::unique_ptr<uint8_t, Deleter> allocation;
   std::span<uint8_t> bytes;
+  // the file behind `bytes` of exportable and imported memory
+  platform::SharedMemory descriptor = platform::InvalidSharedMemory;
 
   static uint8_t *allocateBacking(size_t size) {
     host::Scope const deviceStorage(nullptr);
@@ -49,6 +52,21 @@ struct Memory {
   }
   explicit Memory(size_t size) : allocation(allocateBacking(size)), bytes(allocation.get(), size) {
     std::memset(bytes.data(), 0, bytes.size());
+  }
+  Memory(platform::SharedMemory descriptor, std::span<uint8_t> mapping) : bytes(mapping), descriptor(descriptor) {}
+  Memory(const Memory &) = delete;
+  Memory &operator=(const Memory &) = delete;
+  ~Memory() {
+    if (descriptor == platform::InvalidSharedMemory) return;
+    shared::unmap(reinterpret_cast<uintptr_t>(bytes.data()), bytes.size());
+    platform::closeSharedMemory(descriptor);
+  }
+
+  /** Maps the payload of a shareable handle and takes its descriptor, or returns null and leaves it. */
+  static std::unique_ptr<Memory> map(platform::SharedMemory descriptor, size_t size) {
+    const auto address = shared::map(descriptor, 0, size);
+    if (address == 0) return nullptr;
+    return std::make_unique<Memory>(descriptor, std::span(reinterpret_cast<uint8_t *>(address), size));
   }
 };
 
@@ -73,7 +91,23 @@ struct FenceState {
 struct SemaphoreState {
   VkSemaphoreType type = VK_SEMAPHORE_TYPE_BINARY;
   uint64_t value = 0;
+  // the payload of an exportable or imported semaphore, which other holders change without notifying this process
+  std::shared_ptr<shared::Counter> external, temporary;
   std::weak_ptr<DeviceState> device;
+
+  [[nodiscard]] shared::Counter *counter() const { return temporary ? temporary.get() : external.get(); }
+  [[nodiscard]] uint64_t current() const { return counter() ? counter()->load() : value; }
+  void store(uint64_t next) {
+    if (auto *const held = counter()) held->store(next);
+    else value = next;
+  }
+  [[nodiscard]] bool reached(uint64_t target) const { return type == VK_SEMAPHORE_TYPE_TIMELINE ? current() >= target : current() != 0; }
+  /** A binary wait takes the signal, and a temporary payload lasts for one wait. */
+  void waited() {
+    if (type != VK_SEMAPHORE_TYPE_BINARY) return;
+    store(0);
+    temporary.reset();
+  }
 };
 struct SemaphorePoint {
   std::shared_ptr<SemaphoreState> semaphore;
@@ -88,6 +122,8 @@ struct DeviceState {
   bool stopping = false, lost = false;
   bool hostQueryResetExtension = false;
   bool shaderEnqueueExtension = false;
+  bool externalMemoryFdExtension = false;
+  bool externalSemaphoreFdExtension = false;
   uint32_t physicalOrdinal = 0;
   [[nodiscard]] bool failed() const { return lost || stopping; }
   std::vector<std::shared_ptr<QueueState>> queues;

@@ -37,6 +37,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -104,6 +105,9 @@ extern "C" CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule m
                                  const std::vector<PendingManagedGlobal> *managedGlobals);
 
 extern "C" void releaseVirtualMemory(CUcontext context);
+extern "C" void releaseExternalResources(CUcontext context);
+extern "C" bool releaseExternalBuffer(CUdeviceptr pointer);
+extern "C" bool ownsExternalBuffer(CUdeviceptr pointer);
 extern "C" bool virtualMappingAccess(CUdeviceptr pointer, uint32_t *access);
 
 namespace {
@@ -5998,6 +6002,7 @@ CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (pointer == 0) return CUDA_SUCCESS;
   if (const auto imported = releaseImportedBlock(pointer)) return *imported;
+  if (releaseExternalBuffer(pointer)) return CUDA_SUCCESS;
   if (const auto pool = legacyFreePoolBlock(pointer)) return *pool;
   if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (const auto graph = graphMemoryFree(pointer)) return *graph;
@@ -6112,6 +6117,7 @@ CUresult cuMemHostRegister_v2(void *pointer, size_t size, unsigned flags) {
 
 CUresult cuMemHostUnregister(void *pointer) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  if (ownsExternalBuffer(reinterpret_cast<uintptr_t>(pointer))) return CUDA_ERROR_INVALID_VALUE;
   return freeMirror(reinterpret_cast<uintptr_t>(pointer), gemstone::MemoryOwnership::Borrowed).value_or(CUDA_ERROR_INVALID_VALUE);
 }
 
@@ -6175,6 +6181,7 @@ void discardVirtualReservation(gemstone::vm::Reservation &reservation) {
 }
 
 void releaseVirtualMemory(CUcontext context) {
+  releaseExternalResources(context);
   const auto owner = reinterpret_cast<uintptr_t>(context);
   std::scoped_lock const lock{virtualMemoryMutex};
   for (auto entry = virtualMemory.reservations.begin(); entry != virtualMemory.reservations.end();) {
@@ -6484,6 +6491,201 @@ CUresult cuMemImportFromShareableHandle(CUmemGenericAllocationHandle *handle, vo
   return CUDA_SUCCESS;
 }
 
+extern "C++" {
+namespace {
+struct ExternalMemory {
+  gemstone::platform::SharedMemory memory;
+  size_t size;
+  CUcontext context;
+};
+struct ExternalBuffer {
+  uintptr_t mapping;
+  size_t length;
+  size_t size;
+  uint64_t registration;
+  CUcontext context;
+};
+struct ExternalSemaphore {
+  std::shared_ptr<gemstone::shared::Counter> counter;
+  CUcontext context;
+};
+std::mutex externalMutex;
+std::map<CUexternalMemory, ExternalMemory> externalMemories;
+std::map<CUdeviceptr, ExternalBuffer> externalBuffers;
+std::map<CUexternalSemaphore, ExternalSemaphore> externalSemaphores;
+uintptr_t nextExternalHandle = 0x10;
+constexpr std::chrono::microseconds SemaphorePollInterval{100};
+
+void discardExternalBuffer(CUdeviceptr pointer, const ExternalBuffer &buffer) {
+  detachVirtualMapping(pointer, buffer.size, buffer.registration);
+  gemstone::shared::unmap(buffer.mapping, buffer.length);
+}
+
+std::shared_ptr<gemstone::shared::Counter> externalCounter(CUexternalSemaphore semaphore) {
+  std::scoped_lock const lock{externalMutex};
+  const auto found = externalSemaphores.find(semaphore);
+  return found == externalSemaphores.end() ? nullptr : found->second.counter;
+}
+} // namespace
+} // extern "C++"
+
+bool releaseExternalBuffer(CUdeviceptr pointer) {
+  std::scoped_lock const lock{externalMutex};
+  const auto found = externalBuffers.find(pointer);
+  if (found == externalBuffers.end()) return false;
+  discardExternalBuffer(pointer, found->second);
+  externalBuffers.erase(found);
+  return true;
+}
+
+bool ownsExternalBuffer(CUdeviceptr pointer) {
+  std::scoped_lock const lock{externalMutex};
+  return externalBuffers.contains(pointer);
+}
+
+void releaseExternalResources(CUcontext context) {
+  std::scoped_lock const lock{externalMutex};
+  std::erase_if(externalBuffers, [=](const auto &entry) {
+    if (entry.second.context != context) return false;
+    discardExternalBuffer(entry.first, entry.second);
+    return true;
+  });
+  std::erase_if(externalMemories, [=](const auto &entry) {
+    if (entry.second.context != context) return false;
+    gemstone::platform::closeSharedMemory(entry.second.memory);
+    return true;
+  });
+  std::erase_if(externalSemaphores, [=](const auto &entry) { return entry.second.context == context; });
+}
+
+CUresult cuImportExternalMemory(CUexternalMemory *memory, const CUDA_EXTERNAL_MEMORY_HANDLE_DESC *desc) {
+  if (!memory || !desc) return CUDA_ERROR_INVALID_VALUE;
+  if (desc->type != CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD)
+    return desc->type > 0 && desc->type <= CU_EXTERNAL_MEMORY_HANDLE_TYPE_NVSCIBUF ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
+  if (desc->size == 0 || (desc->flags & ~static_cast<unsigned>(CUDA_EXTERNAL_MEMORY_DEDICATED))) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
+  const auto header = gemstone::shared::inspect(source);
+  if (!header || header->kind != gemstone::shared::Kind::Memory) return CUDA_ERROR_UNKNOWN;
+  const auto visible = visibleDevices();
+  if (std::find(visible.begin(), visible.end(), static_cast<uint32_t>(header->device)) == visible.end()) return CUDA_ERROR_INVALID_DEVICE;
+  const auto held = gemstone::platform::duplicateSharedMemory(source);
+  if (held == gemstone::platform::InvalidSharedMemory) return CUDA_ERROR_OPERATING_SYSTEM;
+  gemstone::platform::closeSharedMemory(source);
+  std::scoped_lock const lock{externalMutex};
+  *memory = reinterpret_cast<CUexternalMemory>(nextExternalHandle);
+  nextExternalHandle += 0x10;
+  externalMemories.emplace(*memory, ExternalMemory{.memory = held,
+                                                   .size = static_cast<size_t>(std::min<uint64_t>(desc->size, header->size)),
+                                                   .context = activeContext()});
+  return CUDA_SUCCESS;
+}
+
+CUresult cuExternalMemoryGetMappedBuffer(CUdeviceptr *pointer, CUexternalMemory memory, const CUDA_EXTERNAL_MEMORY_BUFFER_DESC *desc) {
+  if (!pointer || !desc || desc->flags != 0 || desc->size == 0) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  std::scoped_lock const lock{externalMutex};
+  const auto found = externalMemories.find(memory);
+  if (found == externalMemories.end()) return CUDA_ERROR_INVALID_HANDLE;
+  if (desc->offset > found->second.size || desc->size > found->second.size - desc->offset) return CUDA_ERROR_INVALID_VALUE;
+  const size_t within = desc->offset % gemstone::platform::pageSize();
+  const size_t length = within + desc->size;
+  const auto mapping = gemstone::shared::map(found->second.memory, desc->offset - within, length);
+  if (mapping == 0) return CUDA_ERROR_OUT_OF_MEMORY;
+  uint64_t registration = 0;
+  if (const auto status = attachVirtualMapping(mapping + within, desc->size, &registration); status != CUDA_SUCCESS) {
+    gemstone::shared::unmap(mapping, length);
+    return status;
+  }
+  *pointer = mapping + within;
+  externalBuffers.emplace(
+      *pointer,
+      ExternalBuffer{
+          .mapping = mapping, .length = length, .size = desc->size, .registration = registration, .context = found->second.context});
+  return CUDA_SUCCESS;
+}
+
+CUresult cuExternalMemoryGetMappedMipmappedArray(CUmipmappedArray *mipmap, CUexternalMemory memory,
+                                                 const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC *desc) {
+  if (!mipmap || !desc) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{externalMutex};
+  return externalMemories.contains(memory) ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult cuDestroyExternalMemory(CUexternalMemory memory) {
+  std::scoped_lock const lock{externalMutex};
+  const auto found = externalMemories.find(memory);
+  if (found == externalMemories.end()) return CUDA_ERROR_INVALID_HANDLE;
+  gemstone::platform::closeSharedMemory(found->second.memory);
+  externalMemories.erase(found);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuImportExternalSemaphore(CUexternalSemaphore *semaphore, const CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC *desc) {
+  if (!semaphore || !desc) return CUDA_ERROR_INVALID_VALUE;
+  const bool timeline = desc->type == CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD;
+  if (!timeline && desc->type != CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD)
+    return desc->type > 0 && desc->type <= CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_WIN32 ? CUDA_ERROR_NOT_SUPPORTED
+                                                                                                      : CUDA_ERROR_INVALID_VALUE;
+  if (desc->flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
+  auto counter = gemstone::shared::Counter::open(gemstone::platform::duplicateSharedMemory(source));
+  if (!counter || (timeline && !counter->timeline())) return CUDA_ERROR_UNKNOWN;
+  gemstone::platform::closeSharedMemory(source);
+  std::scoped_lock const lock{externalMutex};
+  *semaphore = reinterpret_cast<CUexternalSemaphore>(nextExternalHandle);
+  nextExternalHandle += 0x10;
+  externalSemaphores.emplace(*semaphore, ExternalSemaphore{.counter = std::move(counter), .context = activeContext()});
+  return CUDA_SUCCESS;
+}
+
+CUresult cuSignalExternalSemaphoresAsync(const CUexternalSemaphore *semaphores, const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS *params,
+                                         unsigned count, CUstream stream) {
+  if (!semaphores || !params || count == 0) return CUDA_ERROR_INVALID_VALUE;
+  std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
+  for (unsigned i = 0; i < count; ++i) {
+    if (params[i].flags & ~static_cast<unsigned>(CUDA_EXTERNAL_SEMAPHORE_SIGNAL_SKIP_NVSCIBUF_MEMSYNC)) return CUDA_ERROR_INVALID_VALUE;
+    auto counter = externalCounter(semaphores[i]);
+    if (!counter) return CUDA_ERROR_INVALID_HANDLE;
+    points.emplace_back(std::move(counter), params[i].params.fence.value);
+  }
+  return enqueueCommand(stream, Kind::Work, [points = std::move(points)] {
+    for (const auto &[counter, value] : points)
+      counter->signal(value);
+    return CUDA_SUCCESS;
+  });
+}
+
+CUresult cuWaitExternalSemaphoresAsync(const CUexternalSemaphore *semaphores, const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS *params,
+                                       unsigned count, CUstream stream) {
+  if (!semaphores || !params || count == 0) return CUDA_ERROR_INVALID_VALUE;
+  std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
+  for (unsigned i = 0; i < count; ++i) {
+    if (params[i].flags & ~static_cast<unsigned>(CUDA_EXTERNAL_SEMAPHORE_WAIT_SKIP_NVSCIBUF_MEMSYNC)) return CUDA_ERROR_INVALID_VALUE;
+    auto counter = externalCounter(semaphores[i]);
+    if (!counter) return CUDA_ERROR_INVALID_HANDLE;
+    points.emplace_back(std::move(counter), params[i].params.fence.value);
+  }
+  return enqueueCommand(stream, Kind::Work, [points = std::move(points)] {
+    return commands().blocking([&] {
+      for (const auto &[counter, value] : points)
+        while (!counter->consume(value)) {
+          if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+          std::this_thread::sleep_for(SemaphorePollInterval);
+        }
+      return CUDA_SUCCESS;
+    });
+  });
+}
+
+CUresult cuDestroyExternalSemaphore(CUexternalSemaphore semaphore) {
+  std::scoped_lock const lock{externalMutex};
+  return externalSemaphores.erase(semaphore) != 0 ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
+}
+
 CUresult cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGenericAllocationHandle handle, unsigned long long flags) {
   if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
   return mapVirtual(ptr, size, offset, handle);
@@ -6692,6 +6894,7 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
   return enqueueCommand(stream, Kind::Work, [=] {
     if (releaseToPool(pointer)) return CUDA_SUCCESS;
     if (const auto imported = releaseImportedBlock(pointer)) return *imported;
+    if (releaseExternalBuffer(pointer)) return CUDA_SUCCESS;
     if (const auto mirrored = freeMirror(pointer)) return *mirrored;
     if (const auto graph = graphMemoryFree(pointer)) return *graph;
     return releaseDeviceMemory(pointer);
@@ -10599,6 +10802,65 @@ cudaError_t cudaMemPoolImportPointer(void **pointer, cudaMemPool_t pool, cudaMem
       cuMemPoolImportPointer(&device, reinterpret_cast<CUmemoryPool>(pool), reinterpret_cast<CUmemPoolPtrExportData *>(data));
   if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
   return runtimeStatus(status);
+}
+
+cudaError_t cudaImportExternalMemory(cudaExternalMemory_t *memory, const cudaExternalMemoryHandleDesc *desc) {
+  if (!memory || !desc) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUDA_EXTERNAL_MEMORY_HANDLE_DESC driver{};
+  driver.type = static_cast<CUexternalMemoryHandleType>(desc->type);
+  driver.handle.fd = desc->handle.fd;
+  driver.size = desc->size;
+  driver.flags = desc->flags;
+  return runtimeStatus(cuImportExternalMemory(reinterpret_cast<CUexternalMemory *>(memory), &driver));
+}
+
+cudaError_t cudaExternalMemoryGetMappedBuffer(void **pointer, cudaExternalMemory_t memory, const cudaExternalMemoryBufferDesc *desc) {
+  if (!pointer || !desc) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUDA_EXTERNAL_MEMORY_BUFFER_DESC driver{};
+  driver.offset = desc->offset;
+  driver.size = desc->size;
+  driver.flags = desc->flags;
+  CUdeviceptr device = 0;
+  const auto status = cuExternalMemoryGetMappedBuffer(&device, reinterpret_cast<CUexternalMemory>(memory), &driver);
+  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaDestroyExternalMemory(cudaExternalMemory_t memory) {
+  return runtimeStatus(cuDestroyExternalMemory(reinterpret_cast<CUexternalMemory>(memory)));
+}
+
+cudaError_t cudaImportExternalSemaphore(cudaExternalSemaphore_t *semaphore, const cudaExternalSemaphoreHandleDesc *desc) {
+  if (!semaphore || !desc) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC driver{};
+  driver.type = static_cast<CUexternalSemaphoreHandleType>(desc->type);
+  driver.handle.fd = desc->handle.fd;
+  driver.flags = desc->flags;
+  return runtimeStatus(cuImportExternalSemaphore(reinterpret_cast<CUexternalSemaphore *>(semaphore), &driver));
+}
+
+cudaError_t cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *semaphores, const cudaExternalSemaphoreSignalParams *params,
+                                              unsigned count, cudaStream_t stream) {
+  static_assert(sizeof(cudaExternalSemaphoreSignalParams) == sizeof(CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS));
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  return runtimeStatus(cuSignalExternalSemaphoresAsync(reinterpret_cast<const CUexternalSemaphore *>(semaphores),
+                                                       reinterpret_cast<const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS *>(params), count,
+                                                       stream));
+}
+
+cudaError_t cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphore_t *semaphores, const cudaExternalSemaphoreWaitParams *params,
+                                            unsigned count, cudaStream_t stream) {
+  static_assert(sizeof(cudaExternalSemaphoreWaitParams) == sizeof(CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS));
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  return runtimeStatus(cuWaitExternalSemaphoresAsync(reinterpret_cast<const CUexternalSemaphore *>(semaphores),
+                                                     reinterpret_cast<const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS *>(params), count, stream));
+}
+
+cudaError_t cudaDestroyExternalSemaphore(cudaExternalSemaphore_t semaphore) {
+  return runtimeStatus(cuDestroyExternalSemaphore(reinterpret_cast<CUexternalSemaphore>(semaphore)));
 }
 
 cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t *pool, int device) {

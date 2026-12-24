@@ -14,17 +14,44 @@
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_vulkan_adapter.hpp"
 #include <gemstone/platform.hpp>
+#include <gemstone/shared_handle.hpp>
 #include <gemstone/trace.hpp>
 
 #include "environment_keys.hpp"
 #include "resources.hpp"
 
 namespace gemstone::vulkan {
-VkResult implVkAllocateMemory(VkDevice, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *, VkDeviceMemory *memory) {
+namespace {
+VkResult importMemory(const VkImportMemoryFdInfoKHR &imported, size_t size, std::unique_ptr<Memory> &object) {
+  if (imported.handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  const auto header = shared::inspect(imported.fd);
+  if (!header || header->kind != shared::Kind::Memory || header->size != size) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  object = Memory::map(imported.fd, size);
+  return object ? VK_SUCCESS : VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+VkResult exportableMemory(VkDevice device, VkExternalMemoryHandleTypeFlags types, size_t size, std::unique_ptr<Memory> &object) {
+  if (types != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT || !platform::shareableSharedMemory()) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  const auto descriptor = shared::create("gemstone-vulkan-memory", shared::Kind::Memory, static_cast<int32_t>(deviceOrdinal(device)), size);
+  object = Memory::map(descriptor, size);
+  if (object) return VK_SUCCESS;
+  platform::closeSharedMemory(descriptor);
+  return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+} // namespace
+
+VkResult implVkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *, VkDeviceMemory *memory) {
   if (!info || !memory || info->memoryTypeIndex != 0 || info->allocationSize > MaxAllocationSize) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+  const auto size = static_cast<size_t>(std::max<VkDeviceSize>(1, info->allocationSize));
+  const auto *imported = findChained<VkImportMemoryFdInfoKHR>(info->pNext, VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR);
+  const auto *exported = findChained<VkExportMemoryAllocateInfo>(info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
   std::unique_ptr<Memory> object;
   try {
-    object = std::make_unique<Memory>(static_cast<size_t>(std::max<VkDeviceSize>(1, info->allocationSize)));
+    VkResult result = VK_SUCCESS;
+    if (imported && imported->handleType) result = importMemory(*imported, size, object);
+    else if (exported && exported->handleTypes) result = exportableMemory(device, exported->handleTypes, size, object);
+    else object = std::make_unique<Memory>(size);
+    if (result != VK_SUCCESS) return result;
   } catch (const std::bad_alloc &) {
     return VK_ERROR_OUT_OF_HOST_MEMORY;
   }
@@ -40,6 +67,22 @@ void implVkFreeMemory(VkDevice, VkDeviceMemory memory, const VkAllocationCallbac
     memories.erase(memory);
   }
   deleteHandle(memory);
+}
+
+VkResult implVkGetMemoryFdKHR(VkDevice, const VkMemoryGetFdInfoKHR *info, int *descriptor) {
+  if (!info || !descriptor || info->handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT) return VK_ERROR_INITIALIZATION_FAILED;
+  std::scoped_lock const lock(stateMutex);
+  const auto found = memories.find(info->memory);
+  if (found == memories.end() || found->second->descriptor == platform::InvalidSharedMemory) return VK_ERROR_INITIALIZATION_FAILED;
+  const auto duplicate = platform::duplicateSharedMemory(found->second->descriptor);
+  if (duplicate == platform::InvalidSharedMemory) return VK_ERROR_TOO_MANY_OBJECTS;
+  *descriptor = static_cast<int>(duplicate);
+  return VK_SUCCESS;
+}
+
+VkResult implVkGetMemoryFdPropertiesKHR(VkDevice, VkExternalMemoryHandleTypeFlagBits, int, VkMemoryFdPropertiesKHR *) {
+  // the specification excludes opaque descriptors from this query, and there is no other kind
+  return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 void implVkGetDeviceMemoryCommitment(VkDevice, VkDeviceMemory memory, VkDeviceSize *committed) {

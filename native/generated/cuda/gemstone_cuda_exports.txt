@@ -70,8 +70,8 @@ cuCtxSetSharedMemConfig	boundary
 cuCtxSynchronize	boundary
 cuCtxSynchronize_v2	boundary
 cuCtxWaitEvent	boundary
-cuDestroyExternalMemory	stub
-cuDestroyExternalSemaphore	stub
+cuDestroyExternalMemory	boundary
+cuDestroyExternalSemaphore	boundary
 cuDevResourceGenerateDesc	stub
 cuDevSmResourceSplit	stub
 cuDevSmResourceSplitByCount	stub
@@ -122,8 +122,8 @@ cuEventQuery	boundary
 cuEventRecord	boundary
 cuEventRecordWithFlags	boundary
 cuEventSynchronize	boundary
-cuExternalMemoryGetMappedBuffer	stub
-cuExternalMemoryGetMappedMipmappedArray	stub
+cuExternalMemoryGetMappedBuffer	boundary
+cuExternalMemoryGetMappedMipmappedArray	boundary
 cuFlushGPUDirectRDMAWrites	boundary
 cuFuncGetAttribute	boundary
 cuFuncGetModule	stub
@@ -244,8 +244,8 @@ cuGreenCtxGetId	stub
 cuGreenCtxRecordEvent	stub
 cuGreenCtxStreamCreate	stub
 cuGreenCtxWaitEvent	stub
-cuImportExternalMemory	stub
-cuImportExternalSemaphore	stub
+cuImportExternalMemory	boundary
+cuImportExternalSemaphore	boundary
 cuInit	boundary
 cuIpcCloseMemHandle	boundary
 cuIpcGetEventHandle	stub
@@ -474,7 +474,7 @@ cuPointerGetAttributes	boundary
 cuPointerSetAttribute	boundary
 cuProfilerStart	boundary
 cuProfilerStop	boundary
-cuSignalExternalSemaphoresAsync	stub
+cuSignalExternalSemaphoresAsync	boundary
 cuStreamAddCallback	boundary
 cuStreamAttachMemAsync	boundary
 cuStreamBatchMemOp	stub
@@ -562,7 +562,7 @@ cuThreadExchangeStreamCaptureMode	boundary
 cuUserObjectCreate	stub
 cuUserObjectRelease	stub
 cuUserObjectRetain	stub
-cuWaitExternalSemaphoresAsync	stub
+cuWaitExternalSemaphoresAsync	boundary
 cudaArrayGetInfo	stub
 cudaArrayGetMemoryRequirements	stub
 cudaArrayGetPlane	stub
@@ -572,8 +572,8 @@ cudaCreateChannelDesc	boundary
 cudaCreateSurfaceObject	boundary
 cudaCreateTextureObject	boundary
 cudaCtxResetPersistingL2Cache	stub
-cudaDestroyExternalMemory	stub
-cudaDestroyExternalSemaphore	stub
+cudaDestroyExternalMemory	boundary
+cudaDestroyExternalSemaphore	boundary
 cudaDestroySurfaceObject	boundary
 cudaDestroyTextureObject	boundary
 cudaDevResourceGenerateDesc	stub
@@ -627,7 +627,7 @@ cudaExecutionCtxRecordEvent	stub
 cudaExecutionCtxStreamCreate	stub
 cudaExecutionCtxSynchronize	stub
 cudaExecutionCtxWaitEvent	stub
-cudaExternalMemoryGetMappedBuffer	stub
+cudaExternalMemoryGetMappedBuffer	boundary
 cudaExternalMemoryGetMappedMipmappedArray	stub
 cudaFree	boundary
 cudaFreeArray	boundary
@@ -763,8 +763,8 @@ cudaHostGetDevicePointer	boundary
 cudaHostGetFlags	boundary
 cudaHostRegister	boundary
 cudaHostUnregister	boundary
-cudaImportExternalMemory	stub
-cudaImportExternalSemaphore	stub
+cudaImportExternalMemory	boundary
+cudaImportExternalSemaphore	boundary
 cudaInitDevice	stub
 cudaIpcCloseMemHandle	boundary
 cudaIpcGetEventHandle	stub
@@ -870,7 +870,7 @@ cudaRuntimeGetVersion	boundary
 cudaSetDevice	boundary
 cudaSetDeviceFlags	boundary
 cudaSetValidDevices	stub
-cudaSignalExternalSemaphoresAsync	stub
+cudaSignalExternalSemaphoresAsync	boundary
 cudaStreamAddCallback	boundary
 cudaStreamAttachMemAsync	boundary
 cudaStreamBeginCapture	boundary
@@ -899,4 +899,4 @@ cudaThreadExchangeStreamCaptureMode	stub
 cudaUserObjectCreate	stub
 cudaUserObjectRelease	stub
 cudaUserObjectRetain	stub
-cudaWaitExternalSemaphoresAsync	stub
+cudaWaitExternalSemaphoresAsync	boundary

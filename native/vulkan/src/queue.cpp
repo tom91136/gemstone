@@ -20,6 +20,18 @@ using namespace aspartame;
 namespace gemstone::vulkan {
 // All scheduling and synchronisation state uses stateMutex; jobs release it before running commands or calling RPC.
 namespace {
+constexpr uint64_t PayloadPollNanoseconds = 100'000;
+
+template <class Ready>
+bool waitPoints(std::unique_lock<std::mutex> &lock, const std::vector<SemaphorePoint> &points, uint64_t nanoseconds, Ready &&ready) {
+  if (!(points ^ exists([](const auto &point) { return point.semaphore->counter() != nullptr; })))
+    return waitWithin(stateChanged, lock, nanoseconds, ready);
+  const auto deadline = deadlineAfter(nanoseconds);
+  while (!waitWithin(stateChanged, lock, std::min(nanoseconds, PayloadPollNanoseconds), ready))
+    if (std::chrono::steady_clock::now() >= deadline) return false;
+  return true;
+}
+
 void run(QueueState &queue, DeviceState &device, std::vector<Submission> &submissions) {
   auto &execution = queue.execution;
   for (auto &submission : submissions) {
@@ -28,17 +40,14 @@ void run(QueueState &queue, DeviceState &device, std::vector<Submission> &submis
       // Every blocking wait may start a covering worker, so only waits that may block enter one.
       if (!submission.waits.empty())
         commandQueue().blocking([&] {
-          stateChanged.wait(lock, [&] {
-            return device.failed() || submission.waits ^ forall([](const auto &point) {
-                                        return point.semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE ? point.semaphore->value >= point.value
-                                                                                                   : point.semaphore->value != 0;
-                                      });
+          (void)waitPoints(lock, submission.waits, UINT64_MAX, [&] {
+            return device.failed() || submission.waits ^ forall([](const auto &point) { return point.semaphore->reached(point.value); });
           });
         });
       if (device.failed()) return;
       // A binary wait consumes the signal exactly once.
       for (const auto &point : submission.waits)
-        if (point.semaphore->type == VK_SEMAPHORE_TYPE_BINARY) point.semaphore->value = 0;
+        point.semaphore->waited();
     }
     bool okay = true;
     try {
@@ -57,11 +66,11 @@ void run(QueueState &queue, DeviceState &device, std::vector<Submission> &submis
       if (!okay) device.lost = true;
       if (!device.failed()) {
         for (const auto &point : submission.signals) {
-          if (point.semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE && point.value <= point.semaphore->value) {
+          if (point.semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE && point.value <= point.semaphore->current()) {
             device.lost = true;
             break;
           }
-          point.semaphore->value = point.semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE ? point.value : 1;
+          point.semaphore->store(point.semaphore->type == VK_SEMAPHORE_TYPE_TIMELINE ? point.value : 1);
         }
         if (submission.fence && !device.lost) submission.fence->signalled = true;
       }
@@ -225,6 +234,14 @@ VkResult implVkCreateSemaphore(VkDevice device, const VkSemaphoreCreateInfo *inf
       return VK_ERROR_FEATURE_NOT_PRESENT;
     state->type = type->semaphoreType;
     state->value = state->type == VK_SEMAPHORE_TYPE_TIMELINE ? type->initialValue : 0;
+  }
+  if (const auto *exported = findChained<VkExportSemaphoreCreateInfo>(info->pNext, VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO);
+      exported && exported->handleTypes) {
+    if (exported->handleTypes != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT || !platform::shareableSharedMemory())
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+    state->external = shared::Counter::create("gemstone-vulkan-semaphore", static_cast<int32_t>(deviceOrdinal(device)),
+                                              state->type == VK_SEMAPHORE_TYPE_TIMELINE, state->value);
+    if (!state->external) return VK_ERROR_OUT_OF_HOST_MEMORY;
   }
   std::scoped_lock const lock(stateMutex);
   if (devices.contains(device)) state->device = devices.at(device);
@@ -491,17 +508,17 @@ VkResult implVkGetSemaphoreCounterValue(VkDevice, VkSemaphore semaphore, uint64_
   const auto found = semaphores.find(semaphore);
   if (found == semaphores.end() || found->second->type != VK_SEMAPHORE_TYPE_TIMELINE) return VK_ERROR_INITIALIZATION_FAILED;
   if (deviceFailed(found->second->device)) return VK_ERROR_DEVICE_LOST;
-  *value = found->second->value;
+  *value = found->second->current();
   return VK_SUCCESS;
 }
 VkResult implVkSignalSemaphore(VkDevice, const VkSemaphoreSignalInfo *info) {
   if (!info) return VK_ERROR_INITIALIZATION_FAILED;
   std::scoped_lock const lock(stateMutex);
   const auto found = semaphores.find(info->semaphore);
-  if (found == semaphores.end() || found->second->type != VK_SEMAPHORE_TYPE_TIMELINE || info->value <= found->second->value)
+  if (found == semaphores.end() || found->second->type != VK_SEMAPHORE_TYPE_TIMELINE || info->value <= found->second->current())
     return VK_ERROR_INITIALIZATION_FAILED;
   if (deviceFailed(found->second->device)) return VK_ERROR_DEVICE_LOST;
-  found->second->value = info->value;
+  found->second->store(info->value);
   stateChanged.notify_all();
   return VK_SUCCESS;
 }
@@ -515,11 +532,40 @@ VkResult implVkWaitSemaphores(VkDevice, const VkSemaphoreWaitInfo *info, uint64_
     waiting.push_back({.semaphore = found->second, .value = info->pValues[i]});
   }
   const auto failed = [&] { return waiting ^ exists([](const auto &point) { return deviceFailed(point.semaphore->device); }); };
-  const auto signalled = [](const auto &point) { return point.semaphore->value >= point.value; };
+  const auto signalled = [](const auto &point) { return point.semaphore->reached(point.value); };
   const auto ready = [&] {
     return failed() || ((info->flags & VK_SEMAPHORE_WAIT_ANY_BIT) ? waiting ^ exists(signalled) : waiting ^ forall(signalled));
   };
-  if (!waitWithin(stateChanged, lock, timeout, ready)) return VK_TIMEOUT;
+  if (!waitPoints(lock, waiting, timeout, ready)) return VK_TIMEOUT;
   return failed() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+}
+
+VkResult implVkGetSemaphoreFdKHR(VkDevice, const VkSemaphoreGetFdInfoKHR *info, int *descriptor) {
+  if (!info || !descriptor || info->handleType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT) return VK_ERROR_INITIALIZATION_FAILED;
+  std::scoped_lock const lock(stateMutex);
+  const auto found = semaphores.find(info->semaphore);
+  if (found == semaphores.end() || !found->second->counter()) return VK_ERROR_INITIALIZATION_FAILED;
+  const auto duplicate = platform::duplicateSharedMemory(found->second->counter()->descriptor());
+  if (duplicate == platform::InvalidSharedMemory) return VK_ERROR_TOO_MANY_OBJECTS;
+  *descriptor = static_cast<int>(duplicate);
+  return VK_SUCCESS;
+}
+
+VkResult implVkImportSemaphoreFdKHR(VkDevice, const VkImportSemaphoreFdInfoKHR *info) {
+  if (!info || info->handleType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  auto counter = shared::Counter::open(platform::duplicateSharedMemory(info->fd));
+  if (!counter) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  std::scoped_lock const lock(stateMutex);
+  const auto found = semaphores.find(info->semaphore);
+  if (found == semaphores.end() || counter->timeline() != (found->second->type == VK_SEMAPHORE_TYPE_TIMELINE))
+    return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+  if (info->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) found->second->temporary = std::move(counter);
+  else {
+    found->second->external = std::move(counter);
+    found->second->temporary.reset();
+  }
+  platform::closeSharedMemory(info->fd);
+  stateChanged.notify_all();
+  return VK_SUCCESS;
 }
 } // namespace gemstone::vulkan

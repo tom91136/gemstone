@@ -42,6 +42,10 @@ hipError_t gemstone_fault_hipCtxPushCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFI
 hipError_t gemstone_fault_hipCtxPushCurrent(hipCtx_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipCtxSetCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxSetCurrent");
 hipError_t gemstone_fault_hipCtxSetCurrent(hipCtx_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDestroyExternalMemory(hipExternalMemory_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDestroyExternalMemory");
+hipError_t gemstone_fault_hipDestroyExternalMemory(hipExternalMemory_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDestroyExternalSemaphore(hipExternalSemaphore_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDestroyExternalSemaphore");
+hipError_t gemstone_fault_hipDestroyExternalSemaphore(hipExternalSemaphore_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDestroySurfaceObject(hipSurfaceObject_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDestroySurfaceObject");
 hipError_t gemstone_fault_hipDestroySurfaceObject(hipSurfaceObject_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDestroyTextureObject(hipTextureObject_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDestroyTextureObject");
@@ -122,6 +126,10 @@ hipError_t gemstone_fault_hipExtMallocWithFlags(void **, size_t, unsigned int) _
 hipError_t gemstone_fault_hipExtMallocWithFlags(void **, size_t, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipExtModuleLaunchKernel(hipFunction_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t, hipStream_t, void **, void **, hipEvent_t, hipEvent_t, uint32_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipExtModuleLaunchKernel");
 hipError_t gemstone_fault_hipExtModuleLaunchKernel(hipFunction_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t, hipStream_t, void **, void **, hipEvent_t, hipEvent_t, uint32_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipExternalMemoryGetMappedBuffer(void **, hipExternalMemory_t, const hipExternalMemoryBufferDesc *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipExternalMemoryGetMappedBuffer");
+hipError_t gemstone_fault_hipExternalMemoryGetMappedBuffer(void **, hipExternalMemory_t, const hipExternalMemoryBufferDesc *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipExternalMemoryGetMappedMipmappedArray(hipMipmappedArray_t *, hipExternalMemory_t, const hipExternalMemoryMipmappedArrayDesc *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipExternalMemoryGetMappedMipmappedArray");
+hipError_t gemstone_fault_hipExternalMemoryGetMappedMipmappedArray(hipMipmappedArray_t *, hipExternalMemory_t, const hipExternalMemoryMipmappedArrayDesc *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipFree(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFree");
 hipError_t gemstone_fault_hipFree(void *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipFreeArray(hipArray_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFreeArray");
@@ -226,6 +234,10 @@ hipError_t gemstone_fault_hipHostRegister(void *, size_t, unsigned int) __asm__(
 hipError_t gemstone_fault_hipHostRegister(void *, size_t, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipHostUnregister");
 hipError_t gemstone_fault_hipHostUnregister(void *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipImportExternalMemory(hipExternalMemory_t *, const hipExternalMemoryHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipImportExternalMemory");
+hipError_t gemstone_fault_hipImportExternalMemory(hipExternalMemory_t *, const hipExternalMemoryHandleDesc *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipImportExternalSemaphore");
+hipError_t gemstone_fault_hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipInit(unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipInit");
 hipError_t gemstone_fault_hipInit(unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipIpcGetMemHandle");
@@ -414,6 +426,8 @@ hipError_t gemstone_fault_hipRuntimeGetVersion(int *) __asm__(GEMSTONE_ASM_PREFI
 hipError_t gemstone_fault_hipRuntimeGetVersion(int *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipSetDevice(int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipSetDevice");
 hipError_t gemstone_fault_hipSetDevice(int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipSignalExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreSignalParams *, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipSignalExternalSemaphoresAsync");
+hipError_t gemstone_fault_hipSignalExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreSignalParams *, unsigned int, hipStream_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipStreamAddCallback(hipStream_t, hipStreamCallback_t, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipStreamAddCallback");
 hipError_t gemstone_fault_hipStreamAddCallback(hipStream_t, hipStreamCallback_t, void *, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipStreamBeginCapture(hipStream_t, hipStreamCaptureMode) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipStreamBeginCapture");
@@ -452,4 +466,6 @@ hipError_t gemstone_fault_hipStreamWaitEvent(hipStream_t, hipEvent_t, unsigned i
 hipError_t gemstone_fault_hipStreamWaitEvent(hipStream_t, hipEvent_t, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipThreadExchangeStreamCaptureMode(hipStreamCaptureMode *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipThreadExchangeStreamCaptureMode");
 hipError_t gemstone_fault_hipThreadExchangeStreamCaptureMode(hipStreamCaptureMode *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipWaitExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreWaitParams *, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipWaitExternalSemaphoresAsync");
+hipError_t gemstone_fault_hipWaitExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreWaitParams *, unsigned int, hipStream_t) { gemstone::fault::raise(); }
 }

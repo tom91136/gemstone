@@ -53,6 +53,12 @@ std::vector<VkExtensionProperties> supportedDeviceExtensions() {
     property.specVersion = version;
     extensions.push_back(property);
   };
+  if (platform::shareableSharedMemory()) {
+    add(VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_SPEC_VERSION);
+    add(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_SPEC_VERSION);
+    add(VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_SPEC_VERSION);
+    add(VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION);
+  }
   switch (deviceVendorId()) {
     case AmdVendorId:
       add(VK_AMD_SHADER_CORE_PROPERTIES_EXTENSION_NAME, VK_AMD_SHADER_CORE_PROPERTIES_SPEC_VERSION);
@@ -212,6 +218,8 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
     return VK_ERROR_INITIALIZATION_FAILED;
   bool hostQueryResetExtension = false;
   bool shaderEnqueueExtension = false;
+  bool externalMemoryFdExtension = false;
+  bool externalSemaphoreFdExtension = false;
   const auto supportedExtensions = supportedDeviceExtensions();
   for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
     const auto *name = info->ppEnabledExtensionNames[i];
@@ -219,6 +227,8 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
       return VK_ERROR_EXTENSION_NOT_PRESENT;
     hostQueryResetExtension |= std::strcmp(name, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) == 0;
     shaderEnqueueExtension |= std::strcmp(name, VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME) == 0;
+    externalMemoryFdExtension |= std::strcmp(name, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) == 0;
+    externalSemaphoreFdExtension |= std::strcmp(name, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME) == 0;
   }
   if (!featureChainSupported(info->pNext)) return VK_ERROR_FEATURE_NOT_PRESENT;
   VkPhysicalDeviceFeatures supported{};
@@ -242,6 +252,8 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
     std::scoped_lock const lock(stateMutex);
     devices.at(*device)->hostQueryResetExtension = hostQueryResetExtension;
     devices.at(*device)->shaderEnqueueExtension = shaderEnqueueExtension;
+    devices.at(*device)->externalMemoryFdExtension = externalMemoryFdExtension;
+    devices.at(*device)->externalSemaphoreFdExtension = externalSemaphoreFdExtension;
     devices.at(*device)->physicalOrdinal = ordinal;
   }
   return result;

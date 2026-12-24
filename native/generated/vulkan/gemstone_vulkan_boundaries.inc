@@ -1193,6 +1193,16 @@ if (found != devices.end()) found->second->lost = true;
 stateChanged.notify_all(); }
 }
 
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetMemoryFdKHR(VkDevice p0, const VkMemoryGetFdInfoKHR * p1, int * p2) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetMemoryFdKHR(p0, p1, p2); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetMemoryFdPropertiesKHR(VkDevice p0, VkExternalMemoryHandleTypeFlagBits p1, int p2, VkMemoryFdPropertiesKHR * p3) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetMemoryFdPropertiesKHR(p0, p1, p2, p3); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
 extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFeatures(VkPhysicalDevice p0, VkPhysicalDeviceFeatures * p1) {
 host::Scope scope(deviceArena(handleArena(p0)));
 try { implVkGetPhysicalDeviceFeatures(p0, p1); } catch (const std::bad_alloc &) {  } catch (...) {  }
@@ -1319,6 +1329,16 @@ try { return implVkGetSemaphoreCounterValue(p0, p1, p2); } catch (const std::bad
 
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetSemaphoreCounterValueKHR(VkDevice p0, VkSemaphore p1, uint64_t * p2) {
 return vkGetSemaphoreCounterValue(p0, p1, p2);
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetSemaphoreFdKHR(VkDevice p0, const VkSemaphoreGetFdInfoKHR * p1, int * p2) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetSemaphoreFdKHR(p0, p1, p2); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkImportSemaphoreFdKHR(VkDevice p0, const VkImportSemaphoreFdInfoKHR * p1) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkImportSemaphoreFdKHR(p0, p1); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
 }
 
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkInvalidateMappedMemoryRanges(VkDevice p0, uint32_t p1, const VkMappedMemoryRange * p2) {

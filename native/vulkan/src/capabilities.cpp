@@ -1,5 +1,7 @@
 #include <cstdint>
 
+#include <gemstone/platform.hpp>
+
 #include "descriptor.hpp"
 
 extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdSetDeviceMask(VkCommandBuffer, uint32_t) {
@@ -32,10 +34,17 @@ extern "C" VKAPI_ATTR void VKAPI_CALL vkGetDeviceGroupPeerMemoryFeatures(VkDevic
 }
 
 extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceExternalBufferProperties(VkPhysicalDevice,
-                                                                                  const VkPhysicalDeviceExternalBufferInfo *,
+                                                                                  const VkPhysicalDeviceExternalBufferInfo *info,
                                                                                   VkExternalBufferProperties *properties) {
   if (!properties) return;
   properties->externalMemoryProperties = {};
+  if (!info || info->flags || info->handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
+      || !gemstone::platform::shareableSharedMemory())
+    return;
+  properties->externalMemoryProperties = {.externalMemoryFeatures =
+                                              VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT,
+                                          .exportFromImportedHandleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+                                          .compatibleHandleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
 }
 
 extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceExternalFenceProperties(VkPhysicalDevice,
@@ -48,10 +57,14 @@ extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceExternalFenceProperties
 }
 
 extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceExternalSemaphoreProperties(VkPhysicalDevice,
-                                                                                     const VkPhysicalDeviceExternalSemaphoreInfo *,
+                                                                                     const VkPhysicalDeviceExternalSemaphoreInfo *info,
                                                                                      VkExternalSemaphoreProperties *properties) {
   if (!properties) return;
   properties->exportFromImportedHandleTypes = 0;
   properties->compatibleHandleTypes = 0;
   properties->externalSemaphoreFeatures = 0;
+  if (!info || info->handleType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT || !gemstone::platform::shareableSharedMemory()) return;
+  properties->exportFromImportedHandleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+  properties->compatibleHandleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT;
+  properties->externalSemaphoreFeatures = VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT;
 }

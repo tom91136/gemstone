@@ -83,9 +83,14 @@ namespace {
 using namespace aspartame;
 using gemstone::readNative;
 
+std::atomic<bool> executionShuttingDown{false};
+
 gemstone::CommandQueue &commands() {
-  static gemstone::CommandQueue queue(hipErrorUnknown);
-  return queue;
+  static struct Owner {
+    gemstone::CommandQueue queue{hipErrorUnknown};
+    ~Owner() { executionShuttingDown.store(true); }
+  } owner;
+  return owner.queue;
 }
 
 // A device assertion leaves the device unusable until it resets, as CUDA's sticky context error does.
@@ -1534,6 +1539,182 @@ extern "C" hipError_t hipMemImportFromShareableHandle(hipMemGenericAllocationHan
   return remember(hipSuccess);
 }
 
+namespace {
+struct ExternalMemory {
+  gemstone::platform::SharedMemory memory;
+  size_t size;
+};
+struct ExternalBuffer {
+  uintptr_t mapping;
+  size_t length;
+  size_t size;
+};
+std::mutex externalMutex;
+std::map<hipExternalMemory_t, ExternalMemory> externalMemories;
+std::map<void *, ExternalBuffer> externalBuffers;
+std::map<hipExternalSemaphore_t, std::shared_ptr<gemstone::shared::Counter>> externalSemaphores;
+uintptr_t nextExternalHandle = 0x10;
+constexpr std::chrono::microseconds SemaphorePollInterval{100};
+
+hipError_t discardExternalBuffer(void *pointer, const ExternalBuffer &buffer) {
+  const auto status = hsa_memory_deregister(pointer, buffer.size);
+  gemstone::shared::unmap(buffer.mapping, buffer.length);
+  return status == HSA_STATUS_SUCCESS ? hipSuccess : mapHsa(status);
+}
+
+std::optional<hipError_t> releaseExternalBuffer(void *pointer) {
+  std::scoped_lock const guard{externalMutex};
+  const auto found = externalBuffers.find(pointer);
+  if (found == externalBuffers.end()) return std::nullopt;
+  const auto status = discardExternalBuffer(pointer, found->second);
+  externalBuffers.erase(found);
+  return status;
+}
+
+void releaseExternalResources() {
+  std::scoped_lock const guard{externalMutex};
+  for (const auto &[pointer, buffer] : externalBuffers)
+    (void)discardExternalBuffer(pointer, buffer);
+  externalBuffers.clear();
+  for (const auto &[handle, external] : externalMemories)
+    gemstone::platform::closeSharedMemory(external.memory);
+  externalMemories.clear();
+  externalSemaphores.clear();
+}
+
+std::shared_ptr<gemstone::shared::Counter> externalCounter(hipExternalSemaphore_t semaphore) {
+  std::scoped_lock const guard{externalMutex};
+  const auto found = externalSemaphores.find(semaphore);
+  return found == externalSemaphores.end() ? nullptr : found->second;
+}
+} // namespace
+
+extern "C" hipError_t hipImportExternalMemory(hipExternalMemory_t *memory, const hipExternalMemoryHandleDesc *desc) {
+  if (!memory || !desc) return remember(hipErrorInvalidValue);
+  if (desc->type != hipExternalMemoryHandleTypeOpaqueFd)
+    return remember(desc->type > 0 && desc->type <= hipExternalMemoryHandleTypeNvSciBuf ? hipErrorNotSupported : hipErrorInvalidValue);
+  if (desc->size == 0 || (desc->flags & ~static_cast<unsigned>(hipExternalMemoryDedicated))) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
+  const auto header = gemstone::shared::inspect(source);
+  if (!header || header->kind != gemstone::shared::Kind::Memory) return remember(hipErrorUnknown);
+  if (!validDevice(header->device)) return remember(hipErrorInvalidDevice);
+  const auto held = gemstone::platform::duplicateSharedMemory(source);
+  if (held == gemstone::platform::InvalidSharedMemory) return remember(hipErrorOperatingSystem);
+  gemstone::platform::closeSharedMemory(source);
+  std::scoped_lock const guard{externalMutex};
+  *memory = reinterpret_cast<hipExternalMemory_t>(nextExternalHandle);
+  nextExternalHandle += 0x10;
+  externalMemories.emplace(*memory,
+                           ExternalMemory{.memory = held, .size = static_cast<size_t>(std::min<uint64_t>(desc->size, header->size))});
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipExternalMemoryGetMappedBuffer(void **pointer, hipExternalMemory_t memory,
+                                                       const hipExternalMemoryBufferDesc *desc) {
+  if (!pointer || !desc || desc->flags != 0 || desc->size == 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  std::scoped_lock const guard{externalMutex};
+  const auto found = externalMemories.find(memory);
+  if (found == externalMemories.end()) return remember(hipErrorInvalidHandle);
+  if (desc->offset > found->second.size || desc->size > found->second.size - desc->offset) return remember(hipErrorInvalidValue);
+  const size_t within = desc->offset % gemstone::platform::pageSize();
+  const size_t length = within + desc->size;
+  const auto mapping = gemstone::shared::map(found->second.memory, desc->offset - within, length);
+  if (mapping == 0) return remember(hipErrorOutOfMemory);
+  auto *const address = reinterpret_cast<void *>(mapping + within);
+  if (const auto status = hsa_memory_register(address, desc->size); status != HSA_STATUS_SUCCESS) {
+    gemstone::shared::unmap(mapping, length);
+    return remember(mapHsa(status));
+  }
+  externalBuffers.emplace(address, ExternalBuffer{.mapping = mapping, .length = length, .size = desc->size});
+  *pointer = address;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipExternalMemoryGetMappedMipmappedArray(hipMipmappedArray_t *mipmap, hipExternalMemory_t memory,
+                                                               const hipExternalMemoryMipmappedArrayDesc *desc) {
+  if (!mipmap || !desc) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{externalMutex};
+  return remember(externalMemories.contains(memory) ? hipErrorNotSupported : hipErrorInvalidHandle);
+}
+
+extern "C" hipError_t hipDestroyExternalMemory(hipExternalMemory_t memory) {
+  std::scoped_lock const guard{externalMutex};
+  const auto found = externalMemories.find(memory);
+  if (found == externalMemories.end()) return remember(hipErrorInvalidHandle);
+  gemstone::platform::closeSharedMemory(found->second.memory);
+  externalMemories.erase(found);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipImportExternalSemaphore(hipExternalSemaphore_t *semaphore, const hipExternalSemaphoreHandleDesc *desc) {
+  if (!semaphore || !desc) return remember(hipErrorInvalidValue);
+  const bool timeline = desc->type == hipExternalSemaphoreHandleTypeTimelineSemaphoreFd;
+  if (!timeline && desc->type != hipExternalSemaphoreHandleTypeOpaqueFd)
+    return remember(desc->type > 0 && desc->type <= hipExternalSemaphoreHandleTypeTimelineSemaphoreWin32 ? hipErrorNotSupported
+                                                                                                         : hipErrorInvalidValue);
+  if (desc->flags != 0) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
+  auto counter = gemstone::shared::Counter::open(gemstone::platform::duplicateSharedMemory(source));
+  if (!counter || (timeline && !counter->timeline())) return remember(hipErrorUnknown);
+  gemstone::platform::closeSharedMemory(source);
+  std::scoped_lock const guard{externalMutex};
+  *semaphore = reinterpret_cast<hipExternalSemaphore_t>(nextExternalHandle);
+  nextExternalHandle += 0x10;
+  externalSemaphores.emplace(*semaphore, std::move(counter));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipSignalExternalSemaphoresAsync(const hipExternalSemaphore_t *semaphores,
+                                                       const hipExternalSemaphoreSignalParams *params, unsigned count, hipStream_t stream) {
+  if (!semaphores || !params || count == 0) return remember(hipErrorInvalidValue);
+  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
+  for (unsigned i = 0; i < count; ++i) {
+    if (params[i].flags != 0) return remember(hipErrorInvalidValue);
+    auto counter = externalCounter(semaphores[i]);
+    if (!counter) return remember(hipErrorInvalidHandle);
+    points.emplace_back(std::move(counter), params[i].params.fence.value);
+  }
+  return remember(enqueueCommand(stream, [points = std::move(points)] {
+    for (const auto &[counter, value] : points)
+      counter->signal(value);
+    return hipSuccess;
+  }));
+}
+
+extern "C" hipError_t hipWaitExternalSemaphoresAsync(const hipExternalSemaphore_t *semaphores, const hipExternalSemaphoreWaitParams *params,
+                                                     unsigned count, hipStream_t stream) {
+  if (!semaphores || !params || count == 0) return remember(hipErrorInvalidValue);
+  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
+  for (unsigned i = 0; i < count; ++i) {
+    if (params[i].flags != 0) return remember(hipErrorInvalidValue);
+    auto counter = externalCounter(semaphores[i]);
+    if (!counter) return remember(hipErrorInvalidHandle);
+    points.emplace_back(std::move(counter), params[i].params.fence.value);
+  }
+  return remember(enqueueCommand(stream, [points = std::move(points)] {
+    return commands().blocking([&] {
+      for (const auto &[counter, value] : points)
+        while (!counter->consume(value)) {
+          if (executionShuttingDown.load()) return hipErrorDeinitialized;
+          std::this_thread::sleep_for(SemaphorePollInterval);
+        }
+      return hipSuccess;
+    });
+  }));
+}
+
+extern "C" hipError_t hipDestroyExternalSemaphore(hipExternalSemaphore_t semaphore) {
+  std::scoped_lock const guard{externalMutex};
+  return remember(externalSemaphores.erase(semaphore) != 0 ? hipSuccess : hipErrorInvalidHandle);
+}
+
 extern "C" hipError_t hipMemMap(void *ptr, size_t size, size_t offset, hipMemGenericAllocationHandle_t handle, unsigned long long flags) {
   if (!ptr || flags != 0) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
@@ -1657,6 +1838,7 @@ extern "C" hipError_t hipDeviceReset() {
   if (const auto pending = static_cast<hipError_t>(commands().waitAll()); pending != hipSuccess && pending != hipErrorAssert)
     return remember(pending);
   releaseHipVirtualMemory();
+  releaseExternalResources();
   auto &runtime = state();
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   std::scoped_lock const guard(runtime.lock);
@@ -2329,6 +2511,7 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
     if (found == runtime.deviceAllocations.end() || found->second.graphSerial != graphSerial) return remember(hipSuccess);
   }
   if (const auto imported = releaseImportedBlock(pointer)) return remember(*imported);
+  if (const auto external = releaseExternalBuffer(pointer)) return remember(*external);
   const hsa_status_t status = hsa_memory_free(pointer);
   if (status == HSA_STATUS_SUCCESS) {
     auto &runtime = state();

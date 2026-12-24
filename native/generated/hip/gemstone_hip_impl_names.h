@@ -24,6 +24,8 @@ hipError_t hipCtxGetCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_im
 hipError_t hipCtxPopCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxPopCurrent");
 hipError_t hipCtxPushCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxPushCurrent");
 hipError_t hipCtxSetCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxSetCurrent");
+hipError_t hipDestroyExternalMemory(hipExternalMemory_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDestroyExternalMemory");
+hipError_t hipDestroyExternalSemaphore(hipExternalSemaphore_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDestroyExternalSemaphore");
 hipError_t hipDestroySurfaceObject(hipSurfaceObject_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDestroySurfaceObject");
 hipError_t hipDestroyTextureObject(hipTextureObject_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDestroyTextureObject");
 hipError_t hipDeviceCanAccessPeer(int *, int, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceCanAccessPeer");
@@ -64,6 +66,8 @@ hipError_t hipEventSynchronize(hipEvent_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone
 hipError_t hipExtGetLastError() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipExtGetLastError");
 hipError_t hipExtMallocWithFlags(void **, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipExtMallocWithFlags");
 hipError_t hipExtModuleLaunchKernel(hipFunction_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t, hipStream_t, void **, void **, hipEvent_t, hipEvent_t, uint32_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipExtModuleLaunchKernel");
+hipError_t hipExternalMemoryGetMappedBuffer(void **, hipExternalMemory_t, const hipExternalMemoryBufferDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipExternalMemoryGetMappedBuffer");
+hipError_t hipExternalMemoryGetMappedMipmappedArray(hipMipmappedArray_t *, hipExternalMemory_t, const hipExternalMemoryMipmappedArrayDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipExternalMemoryGetMappedMipmappedArray");
 hipError_t hipFree(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFree");
 hipError_t hipFreeArray(hipArray_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFreeArray");
 hipError_t hipFreeAsync(void *, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFreeAsync");
@@ -116,6 +120,8 @@ hipError_t hipHostGetFlags(unsigned int *, void *) __asm__(GEMSTONE_ASM_PREFIX "
 hipError_t hipHostMalloc(void **, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipHostMalloc");
 hipError_t hipHostRegister(void *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipHostRegister");
 hipError_t hipHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipHostUnregister");
+hipError_t hipImportExternalMemory(hipExternalMemory_t *, const hipExternalMemoryHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipImportExternalMemory");
+hipError_t hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipImportExternalSemaphore");
 hipError_t hipInit(unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipInit");
 hipError_t hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipIpcGetMemHandle");
 hipError_t hipLaunchCooperativeKernel(const void *, dim3, dim3, void **, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipLaunchCooperativeKernel");
@@ -209,6 +215,7 @@ hipError_t hipPeekAtLastError() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipPe
 hipError_t hipPointerGetAttributes(hipPointerAttribute_t *, const void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipPointerGetAttributes");
 hipError_t hipRuntimeGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipRuntimeGetVersion");
 hipError_t hipSetDevice(int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipSetDevice");
+hipError_t hipSignalExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreSignalParams *, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipSignalExternalSemaphoresAsync");
 hipError_t hipStreamAddCallback(hipStream_t, hipStreamCallback_t, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipStreamAddCallback");
 hipError_t hipStreamBeginCapture(hipStream_t, hipStreamCaptureMode) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipStreamBeginCapture");
 hipError_t hipStreamCreate(hipStream_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipStreamCreate");
@@ -228,4 +235,5 @@ hipError_t hipStreamSetAttribute(hipStream_t, hipLaunchAttributeID, const hipLau
 hipError_t hipStreamSynchronize(hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipStreamSynchronize");
 hipError_t hipStreamWaitEvent(hipStream_t, hipEvent_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipStreamWaitEvent");
 hipError_t hipThreadExchangeStreamCaptureMode(hipStreamCaptureMode *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipThreadExchangeStreamCaptureMode");
+hipError_t hipWaitExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreWaitParams *, unsigned int, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipWaitExternalSemaphoresAsync");
 }

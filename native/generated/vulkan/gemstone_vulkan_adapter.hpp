@@ -144,6 +144,8 @@ void implVkGetImageSparseMemoryRequirements(VkDevice, VkImage, uint32_t *, VkSpa
 void implVkGetImageSparseMemoryRequirements2(VkDevice, const VkImageSparseMemoryRequirementsInfo2 *, uint32_t *, VkSparseImageMemoryRequirements2 *);
 void implVkGetImageSubresourceLayout(VkDevice, VkImage, const VkImageSubresource *, VkSubresourceLayout *);
 PFN_vkVoidFunction implVkGetInstanceProcAddr(VkInstance, const char *);
+VkResult implVkGetMemoryFdKHR(VkDevice, const VkMemoryGetFdInfoKHR *, int *);
+VkResult implVkGetMemoryFdPropertiesKHR(VkDevice, VkExternalMemoryHandleTypeFlagBits, int, VkMemoryFdPropertiesKHR *);
 void implVkGetPhysicalDeviceExternalBufferProperties(VkPhysicalDevice, const VkPhysicalDeviceExternalBufferInfo *, VkExternalBufferProperties *);
 void implVkGetPhysicalDeviceExternalFenceProperties(VkPhysicalDevice, const VkPhysicalDeviceExternalFenceInfo *, VkExternalFenceProperties *);
 void implVkGetPhysicalDeviceExternalSemaphoreProperties(VkPhysicalDevice, const VkPhysicalDeviceExternalSemaphoreInfo *, VkExternalSemaphoreProperties *);
@@ -165,6 +167,8 @@ VkResult implVkGetPipelineCacheData(VkDevice, VkPipelineCache, size_t *, void *)
 VkResult implVkGetQueryPoolResults(VkDevice, VkQueryPool, uint32_t, uint32_t, size_t, void *, VkDeviceSize, VkQueryResultFlags);
 void implVkGetRenderAreaGranularity(VkDevice, VkRenderPass, VkExtent2D *);
 VkResult implVkGetSemaphoreCounterValue(VkDevice, VkSemaphore, uint64_t *);
+VkResult implVkGetSemaphoreFdKHR(VkDevice, const VkSemaphoreGetFdInfoKHR *, int *);
+VkResult implVkImportSemaphoreFdKHR(VkDevice, const VkImportSemaphoreFdInfoKHR *);
 VkResult implVkInvalidateMappedMemoryRanges(VkDevice, uint32_t, const VkMappedMemoryRange *);
 VkResult implVkMapMemory(VkDevice, VkDeviceMemory, VkDeviceSize, VkDeviceSize, VkMemoryMapFlags, void **);
 VkResult implVkMergePipelineCaches(VkDevice, VkPipelineCache, uint32_t, const VkPipelineCache *);

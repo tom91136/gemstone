@@ -542,6 +542,34 @@ CUresult gemstone_boundary_cuCtxWaitEvent(CUcontext p0, CUevent p1) noexcept {
   }
 }
 
+CUresult gemstone_boundary_cuDestroyExternalMemory(CUexternalMemory p0) noexcept {
+  gemstone::cuda::cupti::cuDestroyExternalMemory_params params{.extMem = p0};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuDestroyExternalMemory, &params};
+  try {
+    const CUresult status = cuDestroyExternalMemory(p0);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuDestroyExternalSemaphore(CUexternalSemaphore p0) noexcept {
+  gemstone::cuda::cupti::cuDestroyExternalSemaphore_params params{.extSem = p0};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuDestroyExternalSemaphore, &params};
+  try {
+    const CUresult status = cuDestroyExternalSemaphore(p0);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuDeviceCanAccessPeer(int * p0, CUdevice p1, CUdevice p2) noexcept {
   gemstone::cuda::cupti::cuDeviceCanAccessPeer_params params{.canAccessPeer = p0, .dev = p1, .peerDev = p2};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuDeviceCanAccessPeer, &params};
@@ -1023,6 +1051,34 @@ CUresult gemstone_boundary_cuEventSynchronize(CUevent p0) noexcept {
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuEventSynchronize, &params};
   try {
     const CUresult status = cuEventSynchronize(p0);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuExternalMemoryGetMappedBuffer(CUdeviceptr * p0, CUexternalMemory p1, const CUDA_EXTERNAL_MEMORY_BUFFER_DESC * p2) noexcept {
+  gemstone::cuda::cupti::cuExternalMemoryGetMappedBuffer_params params{.devPtr = p0, .extMem = p1, .bufferDesc = p2};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuExternalMemoryGetMappedBuffer, &params};
+  try {
+    const CUresult status = cuExternalMemoryGetMappedBuffer(p0, p1, p2);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuExternalMemoryGetMappedMipmappedArray(CUmipmappedArray * p0, CUexternalMemory p1, const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC * p2) noexcept {
+  gemstone::cuda::cupti::cuExternalMemoryGetMappedMipmappedArray_params params{.mipmap = p0, .extMem = p1, .mipmapDesc = p2};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuExternalMemoryGetMappedMipmappedArray, &params};
+  try {
+    const CUresult status = cuExternalMemoryGetMappedMipmappedArray(p0, p1, p2);
     call.returned(status);
     return status;
   } catch (...) {
@@ -1611,6 +1667,34 @@ CUresult gemstone_boundary_cuGraphUpload(CUgraphExec p0, CUstream p1) noexcept {
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuGraphUpload, &params};
   try {
     const CUresult status = cuGraphUpload(p0, p1);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuImportExternalMemory(CUexternalMemory * p0, const CUDA_EXTERNAL_MEMORY_HANDLE_DESC * p1) noexcept {
+  gemstone::cuda::cupti::cuImportExternalMemory_params params{.extMem_out = p0, .memHandleDesc = p1};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuImportExternalMemory, &params};
+  try {
+    const CUresult status = cuImportExternalMemory(p0, p1);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuImportExternalSemaphore(CUexternalSemaphore * p0, const CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC * p1) noexcept {
+  gemstone::cuda::cupti::cuImportExternalSemaphore_params params{.extSem_out = p0, .semHandleDesc = p1};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuImportExternalSemaphore, &params};
+  try {
+    const CUresult status = cuImportExternalSemaphore(p0, p1);
     call.returned(status);
     return status;
   } catch (...) {
@@ -3536,6 +3620,20 @@ CUresult gemstone_boundary_cuProfilerStop() noexcept {
   }
 }
 
+CUresult gemstone_boundary_cuSignalExternalSemaphoresAsync(const CUexternalSemaphore * p0, const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS * p1, unsigned int p2, CUstream p3) noexcept {
+  gemstone::cuda::cupti::cuSignalExternalSemaphoresAsync_params params{.extSemArray = p0, .paramsArray = p1, .numExtSems = p2, .stream = p3};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuSignalExternalSemaphoresAsync, &params};
+  try {
+    const CUresult status = cuSignalExternalSemaphoresAsync(p0, p1, p2, p3);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuStreamAddCallback(CUstream p0, CUstreamCallback p1, void * p2, unsigned int p3) noexcept {
   gemstone::cuda::cupti::cuStreamAddCallback_params params{.hStream = p0, .callback = p1, .userData = p2, .flags = p3};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuStreamAddCallback, &params};
@@ -4054,6 +4152,20 @@ CUresult gemstone_boundary_cuThreadExchangeStreamCaptureMode(CUstreamCaptureMode
   }
 }
 
+CUresult gemstone_boundary_cuWaitExternalSemaphoresAsync(const CUexternalSemaphore * p0, const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS * p1, unsigned int p2, CUstream p3) noexcept {
+  gemstone::cuda::cupti::cuWaitExternalSemaphoresAsync_params params{.extSemArray = p0, .paramsArray = p1, .numExtSems = p2, .stream = p3};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuWaitExternalSemaphoresAsync, &params};
+  try {
+    const CUresult status = cuWaitExternalSemaphoresAsync(p0, p1, p2, p3);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 struct cudaChannelFormatDesc gemstone_boundary_cudaCreateChannelDesc(int p0, int p1, int p2, int p3, enum cudaChannelFormatKind p4) noexcept {
   try { return cudaCreateChannelDesc(p0, p1, p2, p3, p4); } catch (...) { gemstone::boundary::unreportable(); }
 }
@@ -4064,6 +4176,14 @@ cudaError_t gemstone_boundary_cudaCreateSurfaceObject(cudaSurfaceObject_t * p0, 
 
 cudaError_t gemstone_boundary_cudaCreateTextureObject(cudaTextureObject_t * p0, const struct cudaResourceDesc * p1, const struct cudaTextureDesc * p2, const struct cudaResourceViewDesc * p3) noexcept {
   try { return cudaCreateTextureObject(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaDestroyExternalMemory(cudaExternalMemory_t p0) noexcept {
+  try { return cudaDestroyExternalMemory(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaDestroyExternalSemaphore(cudaExternalSemaphore_t p0) noexcept {
+  try { return cudaDestroyExternalSemaphore(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaDestroySurfaceObject(cudaSurfaceObject_t p0) noexcept {
@@ -4164,6 +4284,10 @@ cudaError_t gemstone_boundary_cudaEventRecordWithFlags(cudaEvent_t p0, cudaStrea
 
 cudaError_t gemstone_boundary_cudaEventSynchronize(cudaEvent_t p0) noexcept {
   try { return cudaEventSynchronize(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaExternalMemoryGetMappedBuffer(void ** p0, cudaExternalMemory_t p1, const struct cudaExternalMemoryBufferDesc * p2) noexcept {
+  try { return cudaExternalMemoryGetMappedBuffer(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaFree(void * p0) noexcept {
@@ -4364,6 +4488,14 @@ cudaError_t gemstone_boundary_cudaHostRegister(void * p0, size_t p1, unsigned in
 
 cudaError_t gemstone_boundary_cudaHostUnregister(void * p0) noexcept {
   try { return cudaHostUnregister(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaImportExternalMemory(cudaExternalMemory_t * p0, const struct cudaExternalMemoryHandleDesc * p1) noexcept {
+  try { return cudaImportExternalMemory(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaImportExternalSemaphore(cudaExternalSemaphore_t * p0, const struct cudaExternalSemaphoreHandleDesc * p1) noexcept {
+  try { return cudaImportExternalSemaphore(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaIpcCloseMemHandle(void * p0) noexcept {
@@ -4610,6 +4742,10 @@ cudaError_t gemstone_boundary_cudaSetDeviceFlags(unsigned int p0) noexcept {
   try { return cudaSetDeviceFlags(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t * p0, const struct cudaExternalSemaphoreSignalParams * p1, unsigned int p2, cudaStream_t p3) noexcept {
+  try { return cudaSignalExternalSemaphoresAsync(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaStreamAddCallback(cudaStream_t p0, cudaStreamCallback_t p1, void * p2, unsigned int p3) noexcept {
   try { return cudaStreamAddCallback(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
@@ -4680,6 +4816,10 @@ cudaError_t gemstone_boundary_cudaStreamSynchronize(cudaStream_t p0) noexcept {
 
 cudaError_t gemstone_boundary_cudaStreamWaitEvent(cudaStream_t p0, cudaEvent_t p1, unsigned int p2) noexcept {
   try { return cudaStreamWaitEvent(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphore_t * p0, const struct cudaExternalSemaphoreWaitParams * p1, unsigned int p2, cudaStream_t p3) noexcept {
+  try { return cudaWaitExternalSemaphoresAsync(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 CUresult gemstone_boundary_cuDeviceGetUuid(CUuuid * p0, CUdevice p1) noexcept {

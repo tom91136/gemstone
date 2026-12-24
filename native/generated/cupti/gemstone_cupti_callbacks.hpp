@@ -1906,6 +1906,14 @@ struct cuCtxWaitEvent_params {
   CUevent hEvent;
 };
 
+struct cuDestroyExternalMemory_params {
+  CUexternalMemory extMem;
+};
+
+struct cuDestroyExternalSemaphore_params {
+  CUexternalSemaphore extSem;
+};
+
 struct cuDeviceCanAccessPeer_params {
   int *canAccessPeer;
   CUdevice dev;
@@ -2118,6 +2126,18 @@ struct cuEventRecord_params {
 
 struct cuEventSynchronize_params {
   CUevent hEvent;
+};
+
+struct cuExternalMemoryGetMappedBuffer_params {
+  CUdeviceptr *devPtr;
+  CUexternalMemory extMem;
+  const CUDA_EXTERNAL_MEMORY_BUFFER_DESC *bufferDesc;
+};
+
+struct cuExternalMemoryGetMappedMipmappedArray_params {
+  CUmipmappedArray *mipmap;
+  CUexternalMemory extMem;
+  const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC *mipmapDesc;
 };
 
 struct cuFlushGPUDirectRDMAWrites_params {
@@ -2383,6 +2403,16 @@ struct cuGraphNodeGetType_params {
 struct cuGraphUpload_params {
   CUgraphExec hGraph;
   CUstream hStream;
+};
+
+struct cuImportExternalMemory_params {
+  CUexternalMemory *extMem_out;
+  const CUDA_EXTERNAL_MEMORY_HANDLE_DESC *memHandleDesc;
+};
+
+struct cuImportExternalSemaphore_params {
+  CUexternalSemaphore *extSem_out;
+  const CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC *semHandleDesc;
 };
 
 struct cuInit_params {
@@ -3396,6 +3426,13 @@ struct cuPointerSetAttribute_params {
   CUdeviceptr ptr;
 };
 
+struct cuSignalExternalSemaphoresAsync_params {
+  const CUexternalSemaphore *extSemArray;
+  const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS *paramsArray;
+  unsigned int numExtSems;
+  CUstream stream;
+};
+
 struct cuStreamAddCallback_params {
   CUstream hStream;
   CUstreamCallback callback;
@@ -3667,6 +3704,13 @@ struct cuTexObjectGetTextureDesc_params {
 
 struct cuThreadExchangeStreamCaptureMode_params {
   CUstreamCaptureMode *mode;
+};
+
+struct cuWaitExternalSemaphoresAsync_params {
+  const CUexternalSemaphore *extSemArray;
+  const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS *paramsArray;
+  unsigned int numExtSems;
+  CUstream stream;
 };
 
 extern "C" void gemstone_cupti_driver_phase(uint32_t callback, uint32_t phase, const void *params, void *returnValue)

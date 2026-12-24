@@ -546,8 +546,8 @@ vkGetImageViewHandleNVX	stub
 vkGetImageViewOpaqueCaptureDescriptorDataEXT	stub
 vkGetInstanceProcAddr	manual
 vkGetLatencyTimingsNV	stub
-vkGetMemoryFdKHR	stub
-vkGetMemoryFdPropertiesKHR	stub
+vkGetMemoryFdKHR	boundary
+vkGetMemoryFdPropertiesKHR	boundary
 vkGetMemoryHostPointerPropertiesEXT	stub
 vkGetMemoryRemoteAddressNV	stub
 vkGetMicromapBuildSizesEXT	stub
@@ -640,7 +640,7 @@ vkGetRenderingAreaGranularityKHR	stub
 vkGetSamplerOpaqueCaptureDescriptorDataEXT	stub
 vkGetSemaphoreCounterValue	boundary
 vkGetSemaphoreCounterValueKHR	boundary
-vkGetSemaphoreFdKHR	stub
+vkGetSemaphoreFdKHR	boundary
 vkGetShaderBinaryDataEXT	stub
 vkGetShaderInfoAMD	stub
 vkGetShaderModuleCreateInfoIdentifierEXT	stub
@@ -657,7 +657,7 @@ vkGetTensorViewOpaqueCaptureDescriptorDataARM	stub
 vkGetValidationCacheDataEXT	stub
 vkGetVideoSessionMemoryRequirementsKHR	stub
 vkImportFenceFdKHR	stub
-vkImportSemaphoreFdKHR	stub
+vkImportSemaphoreFdKHR	boundary
 vkInitializePerformanceApiINTEL	stub
 vkInvalidateMappedMemoryRanges	boundary
 vkLatencySleepNV	stub
