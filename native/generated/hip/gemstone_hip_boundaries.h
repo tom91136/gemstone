@@ -212,6 +212,7 @@ hipError_t gemstone_boundary_hipOccupancyMaxActiveBlocksPerMultiprocessor(int *,
 hipError_t gemstone_boundary_hipOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(int *, const void *, int, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipOccupancyMaxActiveBlocksPerMultiprocessorWithFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipOccupancyMaxPotentialBlockSize(int *, int *, const void *, size_t, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipOccupancyMaxPotentialBlockSize") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipPeekAtLastError() noexcept __asm__(GEMSTONE_ASM_PREFIX "hipPeekAtLastError") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipPointerGetAttribute(void *, hipPointer_attribute, hipDeviceptr_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipPointerGetAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipPointerGetAttributes(hipPointerAttribute_t *, const void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipPointerGetAttributes") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipRuntimeGetVersion(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipRuntimeGetVersion") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipSetDevice(int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipSetDevice") GEMSTONE_PUBLIC_API;

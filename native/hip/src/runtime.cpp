@@ -2972,6 +2972,26 @@ extern "C" hipError_t hipPointerGetAttributes(hipPointerAttribute_t *attributes,
   return remember(hipSuccess);
 }
 
+extern "C" hipError_t hipPointerGetAttribute(void *data, hipPointer_attribute attribute, hipDeviceptr_t pointer) {
+  if (!data) return remember(hipErrorInvalidValue);
+  hipPointerAttribute_t found{};
+  if (const auto status = hipPointerGetAttributes(&found, pointer); status != hipSuccess) return status;
+  const bool known = found.type != hipMemoryTypeUnregistered;
+  const auto answer = [data](auto value, bool valid) {
+    *static_cast<decltype(value) *>(data) = value;
+    return remember(valid ? hipSuccess : hipErrorInvalidValue);
+  };
+  switch (attribute) {
+    case HIP_POINTER_ATTRIBUTE_MEMORY_TYPE: return answer(static_cast<uint32_t>(found.isManaged ? hipMemoryTypeHost : found.type), known);
+    case HIP_POINTER_ATTRIBUTE_DEVICE_POINTER: return answer(found.devicePointer, known);
+    case HIP_POINTER_ATTRIBUTE_HOST_POINTER: return answer(found.hostPointer, found.hostPointer != nullptr);
+    case HIP_POINTER_ATTRIBUTE_IS_MANAGED: return answer(found.isManaged != 0, known);
+    case HIP_POINTER_ATTRIBUTE_DEVICE_ORDINAL: return answer(found.device, known);
+    case HIP_POINTER_ATTRIBUTE_MAPPED: return answer(known, known);
+    default: return remember(hipErrorNotSupported);
+  }
+}
+
 extern "C" hipError_t hipMemset(void *destination, int value, size_t size) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (size == 0) return remember(hipSuccess);

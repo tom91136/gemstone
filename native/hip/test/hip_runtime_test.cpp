@@ -886,11 +886,34 @@ void pointerAttributes() {
       REQUIRE((hipPointerGetAttributes(&info, static_cast<uint8_t *>(pointer) + offset) == hipSuccess));
       REQUIRE((info.type == kind && info.isManaged == (kind == hipMemoryTypeManaged)));
     }
+    auto *inside = static_cast<uint8_t *>(pointer) + 7;
+    void *device = nullptr;
+    CHECK((hipPointerGetAttribute(&device, HIP_POINTER_ATTRIBUTE_DEVICE_POINTER, inside) == hipSuccess && device == inside));
+    void *host = nullptr;
+    const auto hostStatus = hipPointerGetAttribute(&host, HIP_POINTER_ATTRIBUTE_HOST_POINTER, inside);
+    if (kind == hipMemoryTypeDevice) CHECK((hostStatus == hipErrorInvalidValue && host == nullptr));
+    else CHECK((hostStatus == hipSuccess && host == inside));
+    uint32_t type = 0;
+    CHECK((hipPointerGetAttribute(&type, HIP_POINTER_ATTRIBUTE_MEMORY_TYPE, inside) == hipSuccess));
+    CHECK((type == (kind == hipMemoryTypeDevice ? hipMemoryTypeDevice : hipMemoryTypeHost)));
+    bool managed = kind != hipMemoryTypeManaged;
+    CHECK((hipPointerGetAttribute(&managed, HIP_POINTER_ATTRIBUTE_IS_MANAGED, inside) == hipSuccess));
+    CHECK((managed == (kind == hipMemoryTypeManaged)));
+    bool mapped = false;
+    CHECK((hipPointerGetAttribute(&mapped, HIP_POINTER_ATTRIBUTE_MAPPED, inside) == hipSuccess && mapped));
+    int ordinal = -1;
+    CHECK((hipPointerGetAttribute(&ordinal, HIP_POINTER_ATTRIBUTE_DEVICE_ORDINAL, inside) == hipSuccess && ordinal == 0));
+    CHECK((hipPointerGetAttribute(&type, HIP_POINTER_ATTRIBUTE_BUFFER_ID, inside) == hipErrorNotSupported));
     if (kind == hipMemoryTypeHost) REQUIRE((hipHostFree(pointer) == hipSuccess));
     else REQUIRE((hipFree(pointer) == hipSuccess));
     REQUIRE((hipPointerGetAttributes(&info, pointer) == hipSuccess));
     CHECK((info.type == hipMemoryTypeUnregistered && info.device == -2 && info.hostPointer == nullptr));
   }
+  void *device = ordinary;
+  CHECK((hipPointerGetAttribute(&device, HIP_POINTER_ATTRIBUTE_DEVICE_POINTER, ordinary) == hipErrorInvalidValue && device == nullptr));
+  int ordinal = 0;
+  CHECK((hipPointerGetAttribute(&ordinal, HIP_POINTER_ATTRIBUTE_DEVICE_ORDINAL, ordinary) == hipErrorInvalidValue && ordinal == -2));
+  CHECK((hipPointerGetAttribute(nullptr, HIP_POINTER_ATTRIBUTE_DEVICE_POINTER, ordinary) == hipErrorInvalidValue));
   REQUIRE((fixture.launches.load() == 0));
 }
 

@@ -828,6 +828,10 @@ hipError_t gemstone_boundary_hipPeekAtLastError() noexcept {
   try { return hipPeekAtLastError(); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipPointerGetAttribute(void * p0, hipPointer_attribute p1, hipDeviceptr_t p2) noexcept {
+  try { return hipPointerGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipPointerGetAttributes(hipPointerAttribute_t * p0, const void * p1) noexcept {
   try { return hipPointerGetAttributes(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }

@@ -424,6 +424,8 @@ hipError_t gemstone_fault_hipOccupancyMaxPotentialBlockSize(int *, int *, const 
 hipError_t gemstone_fault_hipOccupancyMaxPotentialBlockSize(int *, int *, const void *, size_t, int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipPeekAtLastError() __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipPeekAtLastError");
 hipError_t gemstone_fault_hipPeekAtLastError() { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipPointerGetAttribute(void *, hipPointer_attribute, hipDeviceptr_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipPointerGetAttribute");
+hipError_t gemstone_fault_hipPointerGetAttribute(void *, hipPointer_attribute, hipDeviceptr_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipPointerGetAttributes(hipPointerAttribute_t *, const void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipPointerGetAttributes");
 hipError_t gemstone_fault_hipPointerGetAttributes(hipPointerAttribute_t *, const void *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipRuntimeGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipRuntimeGetVersion");

@@ -216,7 +216,6 @@ GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipModuleGetTexRef, gemstone_hip_unsupport
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipModuleLaunchCooperativeKernelMultiDevice, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipModuleOccupancyMaxActiveBlocksPerMultiprocessorWithFlags, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipModuleOccupancyMaxPotentialBlockSizeWithFlags, gemstone_hip_unsupported)
-GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipPointerGetAttribute, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipPointerSetAttribute, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipProfilerStart, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipProfilerStop, gemstone_hip_unsupported)

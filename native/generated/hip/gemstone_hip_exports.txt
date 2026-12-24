@@ -419,7 +419,7 @@ hipOccupancyMaxActiveBlocksPerMultiprocessor	boundary
 hipOccupancyMaxActiveBlocksPerMultiprocessorWithFlags	boundary
 hipOccupancyMaxPotentialBlockSize	boundary
 hipPeekAtLastError	boundary
-hipPointerGetAttribute	stub
+hipPointerGetAttribute	boundary
 hipPointerGetAttributes	boundary
 hipPointerSetAttribute	stub
 hipProfilerStart	stub

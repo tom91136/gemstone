@@ -214,6 +214,7 @@ hipError_t hipOccupancyMaxActiveBlocksPerMultiprocessor(int *, const void *, int
 hipError_t hipOccupancyMaxActiveBlocksPerMultiprocessorWithFlags(int *, const void *, int, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipOccupancyMaxActiveBlocksPerMultiprocessorWithFlags");
 hipError_t hipOccupancyMaxPotentialBlockSize(int *, int *, const void *, size_t, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipOccupancyMaxPotentialBlockSize");
 hipError_t hipPeekAtLastError() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipPeekAtLastError");
+hipError_t hipPointerGetAttribute(void *, hipPointer_attribute, hipDeviceptr_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipPointerGetAttribute");
 hipError_t hipPointerGetAttributes(hipPointerAttribute_t *, const void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipPointerGetAttributes");
 hipError_t hipRuntimeGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipRuntimeGetVersion");
 hipError_t hipSetDevice(int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipSetDevice");
