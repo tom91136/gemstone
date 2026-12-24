@@ -68,7 +68,7 @@ object Replay {
 
   private class Session(options: Options, reader: Journal.Reader, target: Target)
       extends AutoCloseable {
-    private val clients     = mutable.Map.empty[Journal.RecordedClientId, ClientId]
+    private val clients     = mutable.Map.empty[Journal.RecordedClientId, protocol.Control.Owner]
     private val connections = mutable.Map.empty[Journal.RecordedConnectionId, Active]
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     private var cursor: Int >= 0 = 0
@@ -79,13 +79,8 @@ object Replay {
     private def report: Report   =
       Report(cursor, requests, polls)
 
-    private def assignedClient(client: Journal.RecordedClientId): ClientId = clients.get(client) match {
-      case Some(assigned) => assigned
-      case None           =>
-        val assigned = protocol.Control.register(target.endpoint, options.timeoutMillis)
-        clients.update(client, assigned)
-        assigned
-    }
+    private def assignedClient(client: Journal.RecordedClientId): ClientId =
+      clients.getOrElseUpdate(client, protocol.Control.register(target.endpoint, options.timeoutMillis)).client
     private def identified(frame: Array[Byte], client: Journal.RecordedClientId): Array[Byte] = {
       val result = frame.clone()
       ByteBuffer.wrap(result).putLong(ExecutionRPC.RequestClientOffset, assignedClient(client).raw)
@@ -179,15 +174,16 @@ object Replay {
           val connection = event.connection.getOrElse(throw IOException("RPC replay: close has no connection"))
           connections.remove(connection).foreach(_.wire.finish())
         case Journal.Kind.ClientClose =>
-          clients.remove(event.client).foreach(client =>
-            protocol.Control.release(target.endpoint, client, options.timeoutMillis)
-          )
+          clients.remove(event.client).foreach(Using.resource(_)(owner =>
+            protocol.Control.release(target.endpoint, owner.client, options.timeoutMillis)
+          ))
       }
       cursor += 1
     }
     def run(): Report          = { reader.events.foreach(replay(_)); report }
     override def close(): Unit =
-      throwables.closeAll(connections.values.toList.map(active => () => active.wire.close()))
+      throwables.closeAll(connections.values.toList.map(active => () => active.wire.close()) ++
+        clients.values.toList.map(owner => () => owner.close()))
   }
 
   def run(options: Options, startServer: Journal.Header => Target): Report =

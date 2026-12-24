@@ -102,8 +102,9 @@ object Launch {
       Using.resource(RunningProcess(builder.start()))(running => waitForChild(running.process))
     }
 
-  private class Registration(val endpoint: Endpoint) extends AutoCloseable {
-    val client: ClientId        = Control.register(endpoint)
+  private class Registration(endpoint: Endpoint, loss: Control.OwnerLoss) extends AutoCloseable {
+    private val owner           = Control.register(endpoint, loss = loss)
+    val client: ClientId        = owner.client
     private val released        = AtomicBoolean(false)
     private val releaseFinished = CountDownLatch(1)
     private def release(): Unit =
@@ -134,6 +135,7 @@ object Launch {
     override def close(): Unit = {
       try release()
       catch { case NonFatal(error) => scribe.warn(s"client release failed: ${throwables.detail(error)}") }
+      owner.close()
       try { val _ = sys.runtime.removeShutdownHook(shutdownHook) }
       catch { case _: IllegalStateException => () }
     }
@@ -147,7 +149,9 @@ object Launch {
   )(child: Launch.Environment => A): Either[String, A] =
     try
       serverEndpoint match {
-        case Some(endpoint) => Using.resource(Registration(endpoint)) { registration =>
+        case Some(endpoint) =>
+          val loss = HostPlatform.current.launcher.fold(Control.OwnerLoss.Drain)(_ => Control.OwnerLoss.Revoke)
+          Using.resource(Registration(endpoint, loss)) { registration =>
             Right(child(prepareEnvironment(apis, directory, endpoint, registration.client, inherited)))
           }
         case None => Server.Settings.fromEnvironment(inherited)

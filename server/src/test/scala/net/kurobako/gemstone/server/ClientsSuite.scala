@@ -24,6 +24,52 @@ class ClientsSuite extends Suite {
     }
   }
 
+  test("an orphaned client keeps its sessions until the last lease closes") {
+    val closed = AtomicInteger()
+    Using.resource(Clients(
+      _ => ExecutionSession(Nil, layout = AddressLayout.Host),
+      _ => { val _ = closed.incrementAndGet() }
+    )) { clients =>
+      val id    = clients.register()
+      val first =
+        clients.acquire(id, SessionId(process = 1, incarnation = 1), AddressLayout.Host).toOption.get
+      clients.orphan(id)
+      assert(first.service.isRight)
+      val second =
+        clients.acquire(id, SessionId(process = 2, incarnation = 1), AddressLayout.Host).toOption.get
+      first.close()
+      assert(second.service.isRight)
+      assertEquals(closed.get(), 0)
+      second.close()
+      assertEquals(closed.get(), 1)
+      assert(clients.accept(id).isLeft)
+    }
+  }
+
+  test("a client is closed once however often it is released or orphaned") {
+    val closed = AtomicInteger()
+    Using.resource(Clients(
+      _ => ExecutionSession(Nil, layout = AddressLayout.Host),
+      _ => { val _ = closed.incrementAndGet() }
+    )) { clients =>
+      val idle = clients.register()
+      clients.orphan(idle)
+      assert(clients.accept(idle).isLeft)
+      clients.release(idle)
+      clients.orphan(idle)
+      assertEquals(closed.get(), 1)
+      val busy  = clients.register()
+      val lease =
+        clients.acquire(busy, SessionId(process = 1, incarnation = 1), AddressLayout.Host).toOption.get
+      clients.release(busy)
+      clients.orphan(busy)
+      lease.close()
+      assertEquals(closed.get(), 2)
+      clients.orphan(Clients.Root)
+      assert(clients.accept(Clients.Root).isRight)
+    }
+  }
+
   test("connections share a process session until its last lease closes") {
     Using.resource(Clients(_ => ExecutionSession(Nil, layout = AddressLayout.Host))) { clients =>
       val first =

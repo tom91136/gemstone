@@ -49,7 +49,7 @@ class TransportSuite extends Suite {
         val bind = if (unix) Bind.Unix(directory.resolve("socket with space")) else Bind.Tcp()
         Using.Manager { use =>
           val server     = use(Server.start(Server.Settings(parallelism = 1, bind = bind)))
-          val id         = Control.register(server.endpoint)
+          val id         = use(Control.register(server.endpoint)).client
           val client     = use(connections.Client(server.endpoint, id))
           val allocation = client.call(Operation.RegisterAllocation(20000L))
             .fold(error => fail(error.message), identity)

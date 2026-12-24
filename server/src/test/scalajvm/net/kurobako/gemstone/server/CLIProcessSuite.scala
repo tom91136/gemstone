@@ -43,6 +43,7 @@ class CLIProcessSuite extends Suite {
     private val process   = builder.start()
     def text: String      = Files.readString(output)
     def terminate(): Unit = { val _ = process.destroy() }
+    def kill(): Unit      = { val _ = process.destroyForcibly() }
     def awaitExit(): Int  = {
       assert(process.waitFor(20, TimeUnit.SECONDS), s"CLI timed out: $text")
       process.exitValue()
@@ -209,6 +210,49 @@ class CLIProcessSuite extends Suite {
           val next       = use(connections.Client(server.endpoint, server.client))
           val completion = launch(next, "ret;")
           assertEquals(next.awaitCompletion(completion), Right(ExecutionRPC.CompletionStatus.Succeeded))
+        }.get
+      }
+    }
+
+  if (HostPlatform.current.providers(API.HSA) && HostPlatform.current.launcher.isEmpty)
+    test("a program outlives its killed launcher and keeps its client until it disconnects") {
+      files.temporary { directory =>
+        Using.Manager { use =>
+          def await(message: => String)(condition: => Boolean): Unit = {
+            val deadline = monotonicNanos + TimeUnit.SECONDS.toNanos(10)
+            while (!condition && monotonicNanos < deadline) Thread.sleep(10)
+            assert(condition, message)
+          }
+          val server = use(Server.start(Server.Settings(parallelism = 1)))
+          val script = Seq(
+            "printf '%s' \"$GEMSTONE_RPC_CLIENT_ID\" > client-id.part",
+            "mv client-id.part client-id",
+            "for i in $(seq 600); do [ -e go ] && break; sleep 0.1; done",
+            ": > survived"
+          ).mkString("; ")
+          val child = use(Child(
+            directory = directory,
+            arguments =
+              Seq("run", "--apis", "hsa", "--server", server.endpoint.toString, "--", "/bin/sh", "-c", script),
+            environment = Map(env.NativeDir -> native.directory.toString)
+          ))
+          val clientFile = directory.resolve("client-id")
+          await(child.text)(Files.exists(clientFile))
+          val clientId   = Files.readString(clientFile).toLong.refine[ClientId].toOption.get
+          val program    = use(connections.Client(server.endpoint, clientId))
+          val allocation = program.call(ExecutionRPC.Operation.RegisterAllocation(4L))
+            .fold(error => fail(error.message), identity)
+          val value = Vec.from("kept".getBytes(StandardCharsets.UTF_8))
+          assertEquals(program.call(ExecutionRPC.Operation.WriteAllocation(allocation, 0L, value)), Right(()))
+          child.kill()
+          assert(child.awaitExit() != 0, child.text)
+          val _ = Files.createFile(directory.resolve("go"))
+          await("the program did not outlive its launcher")(Files.exists(directory.resolve("survived")))
+          assertEquals(program.call(ExecutionRPC.Operation.ReadAllocation(allocation, 0L, 4)), Right(value))
+          program.close()
+          await("the killed launcher's client remained registered") {
+            Using.resource(connections.Client(server.endpoint, clientId))(_.call(ExecutionRPC.Operation.Ping).isLeft)
+          }
         }.get
       }
     }

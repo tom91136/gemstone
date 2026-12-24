@@ -25,6 +25,8 @@ class Clients(
   }
   private class Client {
     val sessions: mutable.Map[SessionId, Entry] = mutable.Map.empty
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    var orphaned = false
   }
   private val lock    = ReentrantLock()
   private val clients = mutable.Map(Clients.Root -> Client())
@@ -46,21 +48,21 @@ class Clients(
     }
 
     override def close(): Unit = {
-      val detached = lock.withLock {
-        if (released) None
+      val actions = lock.withLock {
+        if (released) Nil
         else {
           released = true
-          if (!client.sessions.get(session).contains(entry)) None
+          if (!client.sessions.get(session).contains(entry)) Nil
           else {
             entry.references -= 1
             if (entry.references == 0) {
               val _ = client.sessions.remove(session)
-              Some(entry.service)
-            } else None
+              (() => entry.service.close()) :: retire(id, client)
+            } else Nil
           }
         }
       }
-      detached.foreach(_.close())
+      throwables.closeAll(actions)
     }
   }
 
@@ -102,6 +104,22 @@ class Clients(
     val sessions = client.sessions.values.toList
     client.sessions.clear()
     sessions.map(entry => () => entry.service.close()) :+ (() => clientClosed(id))
+  }
+
+  private def retire(id: ClientId, client: Client): List[() => Unit] =
+    if (client.orphaned && client.sessions.isEmpty) {
+      val _ = clients.remove(id)
+      List(() => clientClosed(id))
+    } else Nil
+
+  def orphan(id: ClientId): Unit = {
+    val actions = lock.withLock {
+      clients.get(id).filter(_ => id != Clients.Root).toList.flatMap { client =>
+        client.orphaned = true
+        retire(id, client)
+      }
+    }
+    throwables.closeAll(actions)
   }
 
   def release(id: ClientId): Unit = {

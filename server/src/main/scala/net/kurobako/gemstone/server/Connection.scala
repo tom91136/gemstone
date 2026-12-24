@@ -116,20 +116,31 @@ object Connection {
                 val operation = input.readInt()
                 val size      = input.readInt()
                 require(size == (if (operation == Control.ReleaseClient) 8 else 0), "invalid control request size")
-                operation match {
-                  case Control.RegisterClient => Control.writeResponse(output, operation, clients.register().raw)
-                  case Control.ReleaseClient  =>
-                    clients.release(clientId(input.readLong()))
-                    Control.writeResponse(output, operation)
-                  case Control.Shutdown => Control.writeResponse(output, operation); shutdown()
-                  case Control.Finish   =>
-                    lease.foreach(_.close())
-                    lease = None
-                    recording.foreach(_.close())
-                    Control.writeResponse(output, operation)
-                  case other => reject(s"unknown control operation $other")
+                Control.OwnerLoss.of(operation) match {
+                  case Some(loss) =>
+                    val id                   = clients.register()
+                    val owned: AutoCloseable = loss match {
+                      case Control.OwnerLoss.Drain  => () => clients.orphan(id)
+                      case Control.OwnerLoss.Revoke => () => clients.release(id)
+                    }
+                    val _ = use(owned)
+                    Control.writeResponse(output, operation, id.raw)
+                    true
+                  case None =>
+                    operation match {
+                      case Control.ReleaseClient =>
+                        clients.release(clientId(input.readLong()))
+                        Control.writeResponse(output, operation)
+                      case Control.Shutdown => Control.writeResponse(output, operation); shutdown()
+                      case Control.Finish   =>
+                        lease.foreach(_.close())
+                        lease = None
+                        recording.foreach(_.close())
+                        Control.writeResponse(output, operation)
+                      case other => reject(s"unknown control operation $other")
+                    }
+                    false
                 }
-                false
               case ExecutionRPC.HelloMagic =>
                 require(negotiated.isEmpty, "execution schema already negotiated")
                 negotiated = recording match {

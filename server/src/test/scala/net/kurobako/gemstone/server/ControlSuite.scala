@@ -44,7 +44,7 @@ class ControlSuite extends Suite {
 
   test("a control exchange slower than five seconds still completes") {
     withControlServer(_ => Some(5500L)) { endpoint =>
-      assertEquals(Control.register(endpoint).raw, 3L)
+      Using.resource(Control.register(endpoint))(owner => assertEquals(owner.client.raw, 3L))
     }
   }
 

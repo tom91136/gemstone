@@ -16,6 +16,7 @@ import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
 import scala.compiletime.error
 import scala.util.Using
+import scala.util.control.NonFatal
 
 object protocol {
   type ClientId = ClientId.Type
@@ -204,23 +205,48 @@ object protocol {
   }
 
   object Control {
-    val Magic: Int          = 0x474d4331
-    val RegisterClient: Int = 1
-    val ReleaseClient: Int  = 2
-    val Shutdown: Int       = 3
-    val Finish: Int         = 4
-    val ResponseMagic: Int  = 0x474d5331
+    val Magic: Int               = 0x474d4331
+    val RegisterClient: Int      = 1
+    val ReleaseClient: Int       = 2
+    val Shutdown: Int            = 3
+    val Finish: Int              = 4
+    val RegisterBoundClient: Int = 5
+    val ResponseMagic: Int       = 0x474d5331
+
+    enum OwnerLoss(val operation: Int) derives CanEqual {
+      case Drain  extends OwnerLoss(RegisterClient)
+      case Revoke extends OwnerLoss(RegisterBoundClient)
+    }
+
+    object OwnerLoss {
+      def of(operation: Int): Option[OwnerLoss] = values.find(_.operation == operation)
+    }
+
+    class Owner private[Control] (val client: ClientId, channel: Channel) extends AutoCloseable {
+      override def close(): Unit = channel.close()
+    }
 
     private val TimeoutMillis: Int > 0 = (environment.RpcTimeoutSecondsDefault * 1000L).toIntExact
 
-    def register(endpoint: Endpoint, timeoutMillis: Int > 0 = TimeoutMillis): ClientId =
-      exchange(endpoint, timeoutMillis, RegisterClient, None) { input =>
-        input.readLong().refine[ClientId]
-          .fold(
-            message => throw IOException(s"Gemstone server returned an invalid client identity: $message"),
-            value => value
-          )
+    def register(
+        endpoint: Endpoint,
+        timeoutMillis: Int > 0 = TimeoutMillis,
+        loss: OwnerLoss = OwnerLoss.Drain
+    ): Owner = {
+      val channel = Sockets.connect(endpoint, timeoutMillis)
+      try {
+        val client = request(channel, loss.operation, None) { input =>
+          input.readLong().refine[ClientId]
+            .fold(
+              message => throw IOException(s"Gemstone server returned an invalid client identity: $message"),
+              value => value
+            )
+        }
+        Owner(client, channel)
+      } catch {
+        case NonFatal(error) => channel.close(); throw error
       }
+    }
 
     def release(endpoint: Endpoint, client: ClientId, timeoutMillis: Int > 0 = TimeoutMillis): Unit =
       exchange(endpoint, timeoutMillis, ReleaseClient, Some(client)) { input =>
@@ -235,13 +261,17 @@ object protocol {
     private def exchange[A](endpoint: Endpoint, timeoutMillis: Int > 0, operation: Int, client: Option[ClientId])(
         read: DataInputStream => A
     ): A =
-      Using.resource(Sockets.connect(endpoint, timeoutMillis)) { channel =>
-        val output = DataOutputStream(channel.output)
-        writeRequest(output, operation, client)
-        val input   = DataInputStream(channel.input)
-        val payload = readResponse(input, operation)
-        read(DataInputStream(ByteArrayInputStream(payload)))
-      }
+      Using.resource(Sockets.connect(endpoint, timeoutMillis))(request(_, operation, client)(read))
+
+    private def request[A](channel: Channel, operation: Int, client: Option[ClientId])(
+        read: DataInputStream => A
+    ): A = {
+      val output = DataOutputStream(channel.output)
+      writeRequest(output, operation, client)
+      val input   = DataInputStream(channel.input)
+      val payload = readResponse(input, operation)
+      read(DataInputStream(ByteArrayInputStream(payload)))
+    }
 
     def writeRequest(output: DataOutputStream, operation: Int, client: Option[ClientId] = None): Unit = {
       output.writeInt(Magic)
@@ -254,15 +284,15 @@ object protocol {
     def writeResponse(output: DataOutputStream, operation: Int, value: Long = 0L): Unit = {
       output.writeInt(ResponseMagic)
       output.writeInt(operation)
-      output.writeInt(if (operation == RegisterClient) 8 else 4)
-      if (operation == RegisterClient) output.writeLong(value) else output.writeInt(value.toInt)
+      output.writeInt(if (OwnerLoss.of(operation).isDefined) 8 else 4)
+      if (OwnerLoss.of(operation).isDefined) output.writeLong(value) else output.writeInt(value.toInt)
       output.flush()
     }
 
     def readResponse(input: DataInputStream, operation: Int): Array[Byte] = {
       if (input.readInt() != ResponseMagic || input.readInt() != operation)
         throw IOException("invalid control response")
-      val size: Int > 0 = if (operation == RegisterClient) 8 else 4
+      val size: Int > 0 = if (OwnerLoss.of(operation).isDefined) 8 else 4
       if (input.readInt() != size.raw) throw IOException("invalid control response size")
       readExactly(input, size, IOException(_))
     }
