@@ -4,7 +4,7 @@ Companion to `performance-profile.md`: what F0, F1 and F2 delivered, landed in `
 
 ## Agreed scope
 
-F0, then F1 and F2 with model tests. Hardware validation uses the local RTX 4060 Ti through ncu; no lab runs. F3 (cost tables from microbenchmarks) and F4 (timing replay) are out of scope until the user says otherwise. F0 to F2 are committed (`8e24c88a`); F3 continues in `cost-model.md`.
+F0, then F1 and F2 with model tests. Hardware validation uses the local RTX 4060 Ti through ncu; no lab runs. F0 to F2 are committed (`8e24c88a`); F3 is done in `cost-model.md` and F4 is done in `performance-profile.md`.
 
 ## Done
 
