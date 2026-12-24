@@ -29,6 +29,16 @@ enum HostPlatform derives CanEqual {
     case _ => value
   }
 
+  def launcher: Option[String] = this match {
+    case Windows => Some(executable("gemstone_launch"))
+    case _       => None
+  }
+
+  def program(name: String): String = this match {
+    case Windows => name.replace('/', '\\')
+    case _       => name
+  }
+
   def preloadVariable: Option[String] = this match {
     case Linux   => Some("LD_PRELOAD")
     case Darwin  => Some("DYLD_INSERT_LIBRARIES")

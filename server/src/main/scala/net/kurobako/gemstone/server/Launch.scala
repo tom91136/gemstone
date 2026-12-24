@@ -17,7 +17,9 @@ import scala.util.Using
 import scala.util.control.NonFatal
 
 object Launch {
-  case class Environment(set: Map[String, String], unset: Set[String]) {
+  case class Environment(set: Map[String, String], unset: Set[String], launcher: Vector[String] = Vector.empty) {
+    def command(program: Seq[String]): Seq[String] = launcher ++ program
+
     def applyTo(target: java.util.Map[String, String]): Unit = {
       unset.foreach(target.remove(_))
       set.foreach { case (name, value) => target.put(name, value) }
@@ -78,9 +80,8 @@ object Launch {
   }
 
   def validate(options: Options, host: HostPlatform = HostPlatform.current): Either[String, Unit] =
-    options.apis.toList.map(api => options.directory.resolve(host.library(api.lib))).find(path =>
-      !Files.isRegularFile(path)
-    )
+    (options.apis.toList.map(api => host.library(api.lib)) ++ host.launcher)
+      .map(options.directory.resolve(_)).find(path => !Files.isRegularFile(path))
       .toLeft(()).left.map(path => s"runtime provider is not a regular file: $path")
 
   def deviceEnvironment(device: DevicePreset, inherited: Map[String, String]): Either[String, Map[String, String]] =
@@ -93,8 +94,10 @@ object Launch {
   /** Run a process. Call `validate` first to report a missing runtime provider as a usage error. */
   def run(options: Options): Either[String, Int] =
     launch(options.apis, options.directory, sys.env ++ options.environment, options.serverEndpoint) { changes =>
-      val arguments = options.arguments.map(argument => HostPlatform.current.argument(argument.raw))
-      val builder   = ProcessBuilder((options.executable.raw +: arguments)*).inheritIO()
+      val host      = HostPlatform.current
+      val arguments = options.arguments.map(argument => host.argument(argument.raw))
+      val command   = changes.command(host.program(options.executable.raw) +: arguments)
+      val builder   = ProcessBuilder(command*).inheritIO()
       changes.copy(set = changes.set ++ options.environment).applyTo(builder.environment())
       Using.resource(RunningProcess(builder.start()))(running => waitForChild(running.process))
     }
@@ -194,8 +197,17 @@ object Launch {
       dynamic += "ZE_ENABLE_ALT_DRIVERS"        -> s"${library(API.LevelZero)}"
       dynamic += "ZE_ENABLE_LOADER_DEBUG_TRACE" -> "0"
     }
-    Launch.Environment(common ++ dynamic.result(), RemovedOverrides)
+    Launch.Environment(common ++ dynamic.result(), RemovedOverrides, launcherCommand(apis, root, host))
   }
+
+  private def launcherCommand(apis: NonEmpty[Set[API]], root: Path, host: HostPlatform): Vector[String] =
+    host.launcher.fold(Vector.empty[String]) { launcher =>
+      val selected                    = API.values.toVector.filter(apis)
+      def resolve(name: String): Path = root.resolve(host.library(name))
+      val management = selected.flatMap(_.management).distinct.map(resolve).filter(Files.isRegularFile(_))
+      val libraries  = selected.map(api => resolve(api.lib)) ++ management
+      (s"${root.resolve(launcher)}" +: libraries.map(path => s"$path")) :+ "--"
+    }
 
   private val RemovedOverrides = Set(
     env.RecordFile,

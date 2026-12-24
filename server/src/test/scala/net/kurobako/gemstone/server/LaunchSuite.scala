@@ -120,6 +120,55 @@ class LaunchSuite extends Suite {
       assertEquals(environment.set(env.RpcClientId), s"$client")
     }
 
+  private def launched(host: HostPlatform, libraries: Path*): Vector[String] =
+    host.launcher.toVector.flatMap(name => root.resolve(name).toString +: libraries.map(_.toString).toVector :+ "--")
+
+  for (host <- hosts)
+    test(s"every selected library goes through the launcher where $host has one") {
+      val environment = Launch.prepareEnvironment(selected(API.values.toSeq*), root, endpoint, client, Map.empty, host)
+      assertEquals(
+        environment.command(Seq("application", "argument")),
+        launched(host, API.values.toSeq.map(library(host, _))*) ++ Seq("application", "argument")
+      )
+    }
+
+  test("only Windows needs a launcher") {
+    assertEquals(HostPlatform.Windows.launcher, Some("gemstone_launch.exe"))
+    assertEquals(HostPlatform.Linux.launcher, None)
+    assertEquals(HostPlatform.Darwin.launcher, None)
+  }
+
+  for (host <- hosts)
+    test(s"a management library beside the providers follows its API through the launcher on $host") {
+      files.temporary { directory =>
+        val management = directory.resolve(host.library("libnvidia-ml.so.1"))
+        Files.createFile(management)
+        def command(api: API) =
+          Launch.prepareEnvironment(selected(api), directory, endpoint, client, Map.empty, host).command(Nil)
+        assertEquals(command(API.CUDA).contains(management.toString), host.launcher.isDefined)
+        assert(!command(API.HIP).contains(management.toString))
+      }
+    }
+
+  for (host <- hosts)
+    test(s"validation requires the providers and the launcher of $host") {
+      files.temporary { directory =>
+        val options = parse("--apis", "cuda", "--", "application").fold(fail(_), identity).copy(directory = directory)
+        Files.createFile(directory.resolve(host.library(API.CUDA.lib)))
+        host.launcher.foreach { name =>
+          assert(Launch.validate(options, host).swap.exists(_.endsWith(name)))
+          Files.createFile(directory.resolve(name))
+        }
+        assertEquals(Launch.validate(options, host), Right(()))
+      }
+    }
+
+  test("a Windows program path uses backslashes, as the runtime would write it") {
+    assertEquals(HostPlatform.Windows.program("./tools/run.bat"), ".\\tools\\run.bat")
+    assertEquals(HostPlatform.Linux.program("./tools/run.sh"), "./tools/run.sh")
+    assertEquals(HostPlatform.Darwin.program("./tools/run.sh"), "./tools/run.sh")
+  }
+
   test("arguments are quoted only where the Windows C runtime would alter them") {
     val quoted = List(
       "plain"             -> "plain",
@@ -155,6 +204,7 @@ class LaunchSuite extends Suite {
       assert(host.preloadVariable.forall(name => !environment.set.contains(name)))
       assert(!environment.set.contains(host.libraryPathVariable))
       assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
+      assertEquals(environment.command(Nil), launched(host, library(host, API.LevelZero)))
     }
 
   for (host <- hosts)
