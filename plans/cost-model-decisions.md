@@ -129,7 +129,7 @@ Warp loads on sm_89 run at 0.5 per SM clock for up to 8 bytes per lane, and at 0
 
 ## Values kept as cited
 
-Volta `l1` 28 cites a Turing table, and no source read confirms the Volta figure. Decided 2026-12-24: tag it `Estimate` naming that table, under the rule in Architecture audits. The source still has to change in a later code change.
+Volta `l1` 28 keeps its published source. The decision of 2026-12-24 was to tag it `Estimate`, because no source read confirmed the Volta figure. Table 3.1 of Jia et al. (arXiv 1903.07486), read the same day, has a V100 column, and its L1 data hit latency there is 28 cycles, so the premise no longer holds.
 
 sm_75 `dram` keeps the T4 value of 296. An unnamed Turing figure of 434, with caching prevented, disagrees with it. Decided 2026-12-24: keep 296.
 
