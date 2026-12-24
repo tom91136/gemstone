@@ -189,7 +189,9 @@ object RewriteSearch {
 
     def memory(expected: NvidiaHarness, obtained: NvidiaHarness): Long = {
       val (left, right) = (SASSReference.state(expected), SASSReference.state(obtained))
-      8L * (changed(left.global, right.global) + changed(left.shared, right.shared))
+      8L *
+        (changed(left.global, right.global) + changed(left.shared, right.shared) +
+          changed(left.local, right.local))
     }
   }
 

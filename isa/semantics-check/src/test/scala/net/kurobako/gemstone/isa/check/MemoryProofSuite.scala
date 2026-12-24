@@ -417,6 +417,53 @@ class MemoryProofSuite extends Suite {
     assertEquals(cases.filter(_.startsWith("ATOMG")), Vec.empty[String])
   }
 
+  private val localStore    = "STL [R5], R6"
+  private val localAdjacent = "STL [R5+0x4], R7"
+
+  test("SASS local stores at offsets of one base that cannot overlap are proved equal in either order") {
+    installed()
+    proved(prove(SASSReference, nvidia(localStore, localAdjacent), nvidia(localAdjacent, localStore)), "STL")
+  }
+
+  test("a SASS local load moved across a store is proved equal where it cannot overlap, rejected where it may") {
+    installed()
+    val load = "LDL R9, [R5+0x4]"
+    proved(prove(SASSReference, nvidia(localStore, load), nvidia(load, localStore), "R9"), "LDL")
+    val alias = "LDL R9, [R8]"
+    rejected(prove(SASSReference, nvidia(localStore, alias), nvidia(alias, localStore), "R9"))
+  }
+
+  test("SASS sequences that differ only where local memory holds some bytes are told apart by the solver's memory") {
+    installed()
+    val load    = "LDL R9, [R5]"
+    val equal   = "ISETP.EQ.U32.AND P0, PT, R9, 0x1234567, PT"
+    val nothing = "ISETP.NE.U32.AND P0, PT, RZ, RZ, PT"
+    bySolver(prove(SASSReference, nvidia(load, equal), nvidia(load, nothing), "R9", "P0"))
+  }
+
+  test("a SASS local store is not a shared one") {
+    installed()
+    rejected(prove(SASSReference, nvidia(localStore), nvidia("STS [R5], R6")))
+  }
+
+  test("a wide SASS local store is not the stores of its parts, which fault where it does not") {
+    installed()
+    val halves = nvidia("STL [R2], R4", "STL [R2+0x4], R5")
+    rejected(prove(SASSReference, nvidia("STL.64 [R2], R4"), halves))
+  }
+
+  test("the SASS lane checks local loads and stores, wide ones among them") {
+    val cases = SASSGenerator.describe("sm_86", Set("LDL", "STL").contains).map(_.instance)
+    for {
+      mnemonic <- Vec("LDL", "STL")
+      width    <- Vec("64", "128")
+    }
+      assert(
+        cases.exists(instance => instance.startsWith(mnemonic) && instance.matches(raw".*\.$width .*")),
+        (mnemonic, width)
+      )
+  }
+
   test("the SASS lane checks shared loads and stores, wide ones among them, and no atomic") {
     val cases = SASSGenerator.describe("sm_86", Set("LDS", "STS", "ATOMS").contains).map(_.instance)
     for {

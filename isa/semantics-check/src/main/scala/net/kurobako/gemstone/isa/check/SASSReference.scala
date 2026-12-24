@@ -15,9 +15,9 @@ import scala.collection.concurrent.TrieMap
 import scala.util.Random
 
 /** SASS instances lowered on their target as the explorer describes them, with the constant bank they read bound to
-  * memory holding the harness's bytes, and the shared memory they access loaded from the harness and read back into it.
-  * Each instance lowers once, with its constant operands at their default offsets, and a run moves them to the offsets
-  * its inputs give, which must encode.
+  * memory holding the harness's bytes, and the shared and local memory they access loaded from the harness and read
+  * back into it. Each instance lowers once, with its constant operands at their default offsets, and a run moves them
+  * to the offsets its inputs give, which must encode.
   */
 object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
   private type Lowered = (lowering: InstructionSemantics.SASSLowering, bank: Long)
@@ -73,7 +73,8 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
 
   def harness(seed: Long, @unused lane: Option[Int]): NvidiaHarness = NvidiaHarness(seed)
 
-  /** The parameters an instance of a shared access addresses with: the registers its bracketed operand names. */
+  /** The parameters an instance of a shared or local access addresses with: the registers its bracketed operand names.
+    */
   private def addressing(
       target: Option[String],
       instance: String,
@@ -81,7 +82,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
   ): Set[String] = (for {
     selected <- target.flatMap(Target.parse(_).toOption)
     found    <- lowering(selected, instance, lookup)
-    if found.lowering.steps.exists(step => SASSSharedMemory.touched(step.instruction).nonEmpty)
+    if found.lowering.steps.exists(step => SASSLaunchMemory.touched(step.instruction).nonEmpty)
     spans = BracketedOperand.findAllMatchIn(instance).map(_.group(1)).toVec
   } yield lookup.operands.collect {
     case (spelling, binding) if spans.exists(_.matches(raw".*\b${Pattern.quote(spelling)}\b.*")) => binding
@@ -89,8 +90,8 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
 
   /** The offsets sampled for a constant operand, all but one in eight moved to a multiple of the stride its field
     * encodes; the rest check that execution and the definition both reject an offset the field cannot hold. The
-    * register a shared access addresses with is sampled below the allocation, in the same proportion, at a multiple of
-    * the widest access.
+    * register a shared or local access addresses with is sampled below the most shared memory a workgroup allocates, in
+    * the same proportion, at a multiple of the widest access.
     */
   // the operands of one instruction
   @SuppressWarnings(Array("bonsai:keyed-lookup-in-loop"))
@@ -146,20 +147,19 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       lookup.constants.flatMap((binding, offset) => offsets.get(binding).map(offset -> _))
     )
     values <- NvidiaWarpgroups.product(steps).fold(
-      NvidiaMatrices.product(steps).fold(single(lowering, parameters, inputs, results, bank, harness.sharedBytes))(
-        multiply =>
-          NvidiaMatrices.run(
-            lowering.prologue,
-            steps,
-            lowering.registerCount,
-            lowering.predicateCount,
-            multiply,
-            parameters,
-            inputs,
-            results,
-            harness.seed,
-            bank
-          )
+      NvidiaMatrices.product(steps).fold(single(lowering, parameters, inputs, results, bank, harness))(multiply =>
+        NvidiaMatrices.run(
+          lowering.prologue,
+          steps,
+          lowering.registerCount,
+          lowering.predicateCount,
+          multiply,
+          parameters,
+          inputs,
+          results,
+          harness.seed,
+          bank
+        )
       )
     )(warpgroup =>
       NvidiaWarpgroups.run(
@@ -184,9 +184,10 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
       inputs: Vec[Long],
       results: Vec[(String, Type)],
       bank: SASSConstantBank,
-      shared: SeededMemory
+      harness: NvidiaHarness
   ): Either[String, Vec[Long]] = {
-    val memory = SASSSharedMemory(lowering.steps, lowering.registerCount, shared)
+    val memory =
+      SASSLaunchMemory(lowering.steps, lowering.registerCount, harness.sharedBytes, harness.localBytes)
     val locate = (name: String) =>
       lowering.registers.get(name).map(NvidiaReference.Slot.Registers(_))
         .orElse(lowering.predicates.get(name).map(NvidiaReference.Slot.Predicate(_)))
@@ -211,18 +212,23 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     }
   }
 
-  def state(harness: NvidiaHarness): (global: Map[Long, Byte], shared: Map[Long, Byte]) =
-    (harness.globalBytes.writes, harness.sharedBytes.writes)
+  def state(harness: NvidiaHarness): (global: Map[Long, Byte], shared: Map[Long, Byte], local: Map[Long, Byte]) =
+    (harness.globalBytes.writes, harness.sharedBytes.writes, harness.localBytes.writes)
 
   override def seed(harness: NvidiaHarness, space: Space, bytes: Map[Long, Byte]): Unit = space match {
     case Space.Global   => harness.globalBytes.seed(bytes)
     case Space.Shared   => harness.sharedBytes.seed(bytes)
+    case Space.Local    => harness.localBytes.seed(bytes)
     case Space.Constant => harness.bankBytes.seed(bytes)
     case _              => ()
   }
 
   override def loads(harness: NvidiaHarness): Map[Space, Set[(Long, Byte)]] =
-    Map(Space.Global -> harness.globalBytes.loads, Space.Shared -> harness.sharedBytes.loads)
+    Map(
+      Space.Global -> harness.globalBytes.loads,
+      Space.Shared -> harness.sharedBytes.loads,
+      Space.Local  -> harness.localBytes.loads
+    )
 
   override def allocation(space: Space): Option[Long] =
     Option.when(space == Space.Shared)(NvidiaHarness.SharedBytes.toLong)
