@@ -397,6 +397,7 @@ if(BUILD_TESTING)
 endif()
 
 add_subdirectory(rpc)
+add_subdirectory(launcher)
 
 set(_gemstone_install_targets)
 set(_gemstone_shipped_targets)
@@ -441,7 +442,9 @@ if(GEMSTONE_ENABLE_AMD_SMI)
 endif()
 
 if(_gemstone_install_targets)
-  install(TARGETS ${_gemstone_install_targets} LIBRARY DESTINATION lib)
+  install(TARGETS ${_gemstone_install_targets}
+    LIBRARY DESTINATION lib
+    RUNTIME DESTINATION lib)
 endif()
 
 list(APPEND _gemstone_shipped_targets ${_gemstone_install_targets})
