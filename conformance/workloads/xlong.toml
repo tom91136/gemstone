@@ -3,7 +3,7 @@
 extends = "long"
 exclude_programs = ["opencl_cts_thread_dimensions", "sycl_cts_full_conformance_*", "hecbench_*", "python_cupy", "python_torch", "python_torch_amd"]
 exclude_cases = ["kernelabstractions_tests"]
-add_workloads = ["interpreters-torch-amd"]
+add_workloads = ["interpreters-torch-amd", "hip-unified-f16-gemm"]
 add_levelzero_cases = [
   "InterdependCMDListsPairSameEngineTypeParameterization/zeTestMixedCMDListsInterdependPairSameEngineType.*",
   "InterdependCMDListsPipeliningParameterization/zeTestMixedCMDListsInterdependPipelining.GivenRegularAndImmCMDListsOnComputeEngineThenCorrectResultsAreReturned/*",

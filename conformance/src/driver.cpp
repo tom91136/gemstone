@@ -522,15 +522,19 @@ bool programSelected(const Workload &workload, std::string_view program) {
          || (!(workload.excludePrograms ^ exists(matches))
              && (workload.includePrograms.empty() || workload.includePrograms ^ exists(matches)));
 }
-CaseFilter caseFilter(const Workload &workload, std::string_view program) {
+CaseFilter caseFilter(const Workload &workload, std::string_view program, std::string_view backend) {
   CaseFilter result;
   const auto append = [](std::vector<std::string> &destination, const std::vector<std::string> &source) {
     destination.insert(destination.end(), source.begin(), source.end());
   };
   for (const auto &cases : workload.programCases) {
     if (!globMatches(cases.program, program)) continue;
+    if (!cases.backends.empty()
+        && (backend.empty() || cases.backends ^ none_match([&](const std::string &pattern) { return globMatches(pattern, backend); })))
+      continue;
     append(result.includeCases, cases.includeCases);
     append(result.excludeCases, cases.excludeCases);
+    append(result.specs, cases.specs);
   }
   return result;
 }
@@ -576,27 +580,35 @@ Workload loadWorkload(const RunOptions &configuration) {
     append(workload.excludePrograms, fields.addExcludePrograms);
     append(workload.excludeCases, fields.addExcludeCases);
     append(workload.includeCases, fields.addIncludeCases);
-    const auto importCases = [&](const std::string &program, const CaseFilter &filter) {
-      if (filter.includeCases.empty() && filter.excludeCases.empty()) return;
-      const auto found = std::find_if(workload.programCases.begin(), workload.programCases.end(),
-                                      [&](const ProgramCases &cases) { return cases.program == program; });
-      auto &destination = found == workload.programCases.end()
-                              ? workload.programCases.emplace_back(ProgramCases{.program = program, .includeCases = {}, .excludeCases = {}})
-                              : *found;
-      destination.includeCases.insert(destination.includeCases.end(), filter.includeCases.begin(), filter.includeCases.end());
-      destination.excludeCases.insert(destination.excludeCases.end(), filter.excludeCases.begin(), filter.excludeCases.end());
+    const auto importProgram = [&](const ProgramCases &source) {
+      if (source.includeCases.empty() && source.excludeCases.empty() && source.specs.empty()) return;
+      const auto found = std::find_if(workload.programCases.begin(), workload.programCases.end(), [&](const ProgramCases &cases) {
+        return cases.program == source.program && cases.backends == source.backends;
+      });
+      if (found == workload.programCases.end()) {
+        workload.programCases.push_back(source);
+        return;
+      }
+      found->includeCases.insert(found->includeCases.end(), source.includeCases.begin(), source.includeCases.end());
+      found->excludeCases.insert(found->excludeCases.end(), source.excludeCases.begin(), source.excludeCases.end());
+      found->specs.insert(found->specs.end(), source.specs.begin(), source.specs.end());
     };
     for (const auto &imported : fields.addWorkloads.value_or(std::vector<std::string>{})) {
       const auto source = self(self, imported);
       workload.admitPrograms.insert(workload.admitPrograms.end(), source.includePrograms.begin(), source.includePrograms.end());
       workload.admitPrograms.insert(workload.admitPrograms.end(), source.admitPrograms.begin(), source.admitPrograms.end());
-      const CaseFilter cases{source.includeCases, source.excludeCases};
-      if (source.includePrograms.empty()) importCases("*", cases);
-      else
-        for (const auto &pattern : source.includePrograms)
-          importCases(pattern, cases);
+      if (!source.includeCases.empty() || !source.excludeCases.empty()) {
+        if (source.includePrograms.empty()) {
+          importProgram(ProgramCases{
+              .program = "*", .includeCases = source.includeCases, .excludeCases = source.excludeCases, .specs = {}, .backends = {}});
+        } else {
+          for (const auto &pattern : source.includePrograms)
+            importProgram(ProgramCases{
+                .program = pattern, .includeCases = source.includeCases, .excludeCases = source.excludeCases, .specs = {}, .backends = {}});
+        }
+      }
       for (const auto &cases : source.programCases)
-        importCases(cases.program, CaseFilter{cases.includeCases, cases.excludeCases});
+        importProgram(cases);
       for (const auto &[prog, args] : source.programArguments)
         workload.programArguments[prog] = args;
     }
@@ -769,8 +781,11 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
   std::map<std::string, ExpectedFailure> expectedFailures;
   for (const auto &expected : workload.expectedFailures)
     expectedFailures.try_emplace(expected.identity, expected);
+  const auto backendEntry = environment.find(environment::TargetBackendName);
+  const auto backend = backendEntry == environment.end() ? std::string_view{} : std::string_view{backendEntry->second};
   for (const auto &program : testPrograms(artifact, workload)) {
     const auto [gtest, deqp, hecbench, listed] = CaseFormat::of(program.format);
+    const auto scoped = caseFilter(workload, program.name, backend);
     std::vector<std::string> vulkanCases;
     std::vector<std::string> names;
     std::map<std::string, std::string> groups;
@@ -793,7 +808,9 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
         command = {program.path.string(), "--deqp-runmode=stdout-caselist", "--deqp-shadercache=disable",
                    "--deqp-caselist-file=" + path.string(), "--deqp-archive-dir=" + archive.string()};
       } else if (!gtest) {
-        command.push_back(catchSpec(workload.specs));
+        auto specs = workload.specs;
+        specs.insert(specs.end(), scoped.specs.begin(), scoped.specs.end());
+        command.push_back(catchSpec(specs));
       }
       // dEQP inventories can exceed hundreds of megabytes. Spool them to disk
       // and parse line by line instead of keeping a capped process capture.
@@ -846,7 +863,6 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
     }
     if (gtest)
       std::erase_if(names, [&](const std::string &name) { return !gtestCaseSelected(program.name, name, workload.levelzeroCases); });
-    const auto scoped = caseFilter(workload, program.name);
     if (names.size() > UINT32_MAX) throw std::runtime_error("test inventory is too large");
     const auto count = static_cast<uint32_t>(names.size());
     // Physical device throughput does not depend on host cores.
@@ -931,6 +947,7 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
                        .jitPrograms = {},
                        .jitFailures = {},
                        .programArguments = std::move(programArgs),
+                       .programSpecs = {},
                        .programDirectories = std::move(programDirectories),
                        .programMissingInputs = std::move(programMissingInputs)};
   applyDeviceProbe(exec, probeDevice(configuration, artifact, environment, target.id));
@@ -939,6 +956,14 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
   if (verified.device != exec.device) throw std::runtime_error("device selection changed after propagation for " + target.id);
   auto tests = discoverCases(configuration, workload, artifact, exec.environment, target.id, reports);
   if (tests.empty()) return std::nullopt;
+  for (const auto &test : tests) {
+    if (exec.programSpecs.contains(test.program)) continue;
+    const auto scoped = caseFilter(workload, test.program, target.backend);
+    if (scoped.specs.empty()) continue;
+    auto &specs = exec.programSpecs[test.program];
+    specs = workload.specs;
+    specs.insert(specs.end(), scoped.specs.begin(), scoped.specs.end());
+  }
   exec.jitPrograms = jitWarmupPrograms(metadata, configuration.isolatedLauncher, tests);
   std::ofstream record(reports / "environment.txt", std::ios::binary | std::ios::trunc);
   for (const auto &[key, value] : exec.environment)
@@ -1116,7 +1141,8 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
       arguments = {"--case", test.identity};
     } else {
       const bool sharded = suiteUsesCatchSharding(test.program);
-      arguments = catchShardArguments(config.specs, sharded ? test.index : 0, sharded ? test.count : 1);
+      const auto specs = config.programSpecs ^ get_maybe(test.program) ^ get_or_else(config.specs);
+      arguments = catchShardArguments(specs, sharded ? test.index : 0, sharded ? test.count : 1);
     }
     arguments.insert(arguments.begin(), program.string());
   }

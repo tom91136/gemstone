@@ -612,6 +612,54 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
   }
 }
 
+TEST_CASE("xlong adds the f16 full beta-zero gemm case only to hip unified programs", "[driver][workload-budget]") {
+  TemporaryDirectory const directory;
+  const auto artifact = directory.path / "artifact";
+  const auto reports = directory.path / "reports";
+  fs::create_directories(artifact);
+  std::ofstream(artifact / "test-programs.txt") << "unified\t10\tcatch2\nminibude\t10\tcatch2\n";
+  const auto writeProgram = [&](const std::string &name) {
+    const auto path = artifact / name;
+    std::ofstream(path) << R"(#!/bin/sh
+printf '{"version":1,"listings":{"tests":[{"name":"existing/case"}'
+case "$*" in *edge/blas/f16/full/beta_zero_gemm*) printf ',{"name":"edge/blas/f16/full/beta_zero_gemm"}' ;; esac
+printf ']}}\n'
+)";
+    fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  };
+  writeProgram("unified");
+  writeProgram("minibude");
+  RunOptions options;
+  options.workloads = fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "workloads";
+  options.workload = "xlong";
+  const auto has = [](const std::vector<ScheduledCase> &tests, std::string_view program, std::string_view identity) {
+    return tests ^ exists([&](const ScheduledCase &test) { return test.program == program && test.identity == identity; });
+  };
+  const auto count = [](const std::vector<ScheduledCase> &tests, std::string_view program, std::string_view identity) {
+    return static_cast<size_t>(std::count_if(
+        tests.begin(), tests.end(), [&](const ScheduledCase &test) { return test.program == program && test.identity == identity; }));
+  };
+  const auto discover = [&](const char *backend) {
+    auto env = baseEnvironment();
+    env[conformance::environment::TargetBackendName] = backend;
+    return discoverCases(options, loadWorkload(options), artifact, env, "target", reports);
+  };
+  const auto *const identity = "edge/blas/f16/full/beta_zero_gemm";
+  const auto hip = discover("hip");
+  CHECK(count(hip, "unified", identity) == 1);
+  CHECK(has(hip, "unified", "existing/case"));
+  CHECK_FALSE(has(hip, "minibude", identity));
+  CHECK(has(hip, "minibude", "existing/case"));
+  for (const auto *backend : {"cuda", "sycl", "hsa", "opencl", "levelzero", "vulkan"}) {
+    CAPTURE(backend);
+    const auto tests = discover(backend);
+    CHECK_FALSE(has(tests, "unified", identity));
+    CHECK(has(tests, "unified", "existing/case"));
+  }
+  options.workload = "long";
+  CHECK_FALSE(has(discover("hip"), "unified", identity));
+}
+
 TEST_CASE("interpreters-bounded keeps the numba and cupy modules", "[driver][workload-budget]") {
   RunOptions options;
   options.workloads = fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "workloads";
@@ -646,7 +694,8 @@ TEST_CASE("imported workloads carry their case filters scoped to their programs"
 
 TEST_CASE("workload program case filters round trip through TOML", "[driver]") {
   Workload workload;
-  workload.programCases.push_back(ProgramCases{.program = "alpha_*", .includeCases = {"kept/*"}, .excludeCases = {"dropped/*"}});
+  workload.programCases.push_back(
+      ProgramCases{.program = "alpha_*", .includeCases = {"kept/*"}, .excludeCases = {"dropped/*"}, .specs = {}, .backends = {}});
   std::string buffer;
   REQUIRE(!glz::write_toml(workload, buffer));
   Workload parsed;
@@ -1161,6 +1210,7 @@ TEST_CASE("case filters keep each Catch shard on the case it reports", "[driver]
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
+                               .programSpecs = {},
                                .programDirectories = {},
                                .programMissingInputs = {}};
   const auto result = executeCase(config, tests[0]);
@@ -1535,6 +1585,7 @@ TEST_CASE("failed tests retain both streams in full and report only the output p
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
+                               .programSpecs = {},
                                .programDirectories = {},
                                .programMissingInputs = {}};
   const auto result =
@@ -1566,6 +1617,7 @@ TEST_CASE("execution preserves skips environment and distinct report paths", "[d
                          .jitPrograms = {},
                          .jitFailures = {},
                          .programArguments = {},
+                         .programSpecs = {},
                          .programDirectories = {},
                          .programMissingInputs = {}};
   config.environment["EXPECTED_ENVIRONMENT"] = "value with spaces";
@@ -1954,6 +2006,7 @@ TEST_CASE("dEQP statuses go to the case log and failure record instead of the co
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
+                               .programSpecs = {},
                                .programDirectories = {},
                                .programMissingInputs = {}};
   std::ostringstream const console;

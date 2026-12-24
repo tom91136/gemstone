@@ -48,11 +48,14 @@ struct RunOptions {
 struct CaseFilter {
   std::vector<std::string> includeCases;
   std::vector<std::string> excludeCases;
+  std::vector<std::string> specs;
 };
 struct ProgramCases {
   std::string program;
   std::vector<std::string> includeCases;
   std::vector<std::string> excludeCases;
+  std::vector<std::string> specs;
+  std::vector<std::string> backends;
 };
 struct ExpectedFailure {
   std::string identity, text, reason;
@@ -122,6 +125,7 @@ struct ExecutionConfig {
   // Programs whose warm-up failed, with the reason; their cases fail without running.
   std::map<std::string, std::string> jitFailures;
   std::map<std::string, std::vector<std::string>> programArguments;
+  std::map<std::string, std::vector<std::string>> programSpecs;
   // Working directory for a program whose relative data paths need the source layout.
   std::map<std::string, std::string> programDirectories;
   std::map<std::string, std::vector<std::string>> programMissingInputs;
@@ -225,7 +229,7 @@ std::vector<std::string> deqpMustpassCases(const std::filesystem::path &root, co
 std::vector<std::string> deqpCaseNames(std::istream &input);
 Workload loadWorkload(const RunOptions &configuration);
 bool programSelected(const Workload &workload, std::string_view program);
-CaseFilter caseFilter(const Workload &workload, std::string_view program);
+CaseFilter caseFilter(const Workload &workload, std::string_view program, std::string_view backend = {});
 bool caseSelected(const Workload &workload, const CaseFilter &scoped, std::string_view name);
 DeqpResult deqpResult(std::string_view qpa, std::string_view identity);
 std::vector<std::string> gtestCaseNames(std::string_view listing, std::string_view program);

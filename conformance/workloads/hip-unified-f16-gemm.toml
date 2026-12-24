@@ -1,0 +1,4 @@
+[[program_cases]]
+program = "unified"
+backends = ["hip"]
+specs = ["edge/blas/f16/full/beta_zero_gemm"]
