@@ -10,6 +10,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.GlobalInitShadow
+import scala.collection.immutable.ArraySeq
 
 private[rpc] final class GuestMemoryExhausted(message: String) extends OutOfMemoryError(message)
 
@@ -30,15 +31,15 @@ private object StoredAllocation {
   // One sequence per cache line, so readers of one stripe never share a line with another stripe's writers.
   private val VersionStride = 16
 
-  private inline val SegmentShift = 30
+  private inline val SegmentShift        = 16
+  private inline val LargestSegmentShift = 30
+  private inline val TableShift          = 20
 
-  /** The largest span of one backing array; offsets split into a segment index and a position within it. */
+  /** The span of one backing array, except in allocations too large for a table of such spans. */
   val SegmentBytes: Int = 1 << SegmentShift
 
-  private val SegmentMask: Long = SegmentBytes - 1L
-
   /** The largest allocation; its segment table stays small. */
-  val MaximumBytes: Long = (1L << 20) * SegmentBytes
+  val MaximumBytes: Long = 1L << (LargestSegmentShift + TableShift)
   private val Untouched  = Array.emptyByteArray
 
   /** Aliases share storage and its locks. Disjoint cache lines progress independently; overlapping scalar, bulk and
@@ -47,13 +48,15 @@ private object StoredAllocation {
     * Each stripe carries a sequence, odd while a writer holds it. A read within one stripe runs unlocked and stands
     * only if the sequence stayed even and unchanged, so it never observes a partial write; otherwise it repeats locked.
     *
-    * Bytes live in segments of at most `SegmentBytes`, each created on its first write. A segment never changes once
-    * published, and an untouched one reads as zeros, so memory use follows what the program writes.
+    * Bytes live in segments, each created on its first write. A segment never changes once published, and an untouched
+    * one reads as zeros, so memory use follows what the program writes.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   class Storage(val size: Long > 0, tracked: Boolean = false, budget: MemoryBudget = MemoryBudget.Unlimited) {
     private val written: GlobalInitShadow | Null = if (tracked) GlobalInitShadow(size) else null
-    private val segments = AtomicReferenceArray[Array[Byte]](((size - 1L) >>> SegmentShift).toInt + 1)
+    private val shift    = math.max(SegmentShift, 64 - java.lang.Long.numberOfLeadingZeros(size - 1L) - TableShift)
+    private val span     = 1 << shift
+    private val segments = AtomicReferenceArray[Array[Byte]](((size - 1L) >>> shift).toInt + 1)
     for (index <- 0 until segments.length) segments.set(index, Untouched)
     private val creation    = ReentrantLock()
     private val stripeCount = math.min(64L, (size - 1L) / 64L + 1L).toInt
@@ -118,9 +121,9 @@ private object StoredAllocation {
       var done = 0
       while (done < length) {
         val position = offset + done
-        val inner    = (position & SegmentMask).toInt
-        val chunk    = math.min(length - done, SegmentBytes - inner)
-        val segment  = segments.get((position >>> SegmentShift).toInt)
+        val inner    = position.toInt & (span - 1)
+        val chunk    = math.min(length - done, span - inner)
+        val segment  = segments.get((position >>> shift).toInt)
         if (segment.isEmpty) java.util.Arrays.fill(target, at + done, at + done + chunk, 0.toByte)
         else System.arraycopy(segment, inner, target, at + done, chunk)
         done += chunk
@@ -134,33 +137,27 @@ private object StoredAllocation {
       var done = 0
       while (done < length) {
         val position = offset + done
-        val inner    = (position & SegmentMask).toInt
-        val chunk    = math.min(length - done, SegmentBytes - inner)
-        System.arraycopy(source, at + done, segment((position >>> SegmentShift).toInt), inner, chunk)
+        val inner    = position.toInt & (span - 1)
+        val chunk    = math.min(length - done, span - inner)
+        System.arraycopy(source, at + done, segment((position >>> shift).toInt), inner, chunk)
         done += chunk
       }
     }
 
     /** Copy every byte of `source` to `offset`; call within `write` over the range. */
-    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def copyFrom(offset: Long, source: Vec[Byte]): Unit = {
-      mark(offset, source.length.toLong)
-      var done = 0
-      while (done < source.length) {
-        val position = offset + done
-        val inner    = (position & SegmentMask).toInt
-        val chunk    = math.min(source.length - done, SegmentBytes - inner)
-        val part     = if (done == 0 && chunk == source.length) source else source.slice(done, done + chunk)
-        val _        = part.copyToArray(segment((position >>> SegmentShift).toInt), inner, chunk)
-        done += chunk
+      val bytes = source match {
+        case wrapped: ArraySeq.ofByte => wrapped.unsafeArray
+        case other                    => other.toArray
       }
+      copyFrom(offset, bytes, 0, bytes.length)
     }
 
     /** The little endian value of `width` bytes at `offset`; call within `read` or `write` over the range. */
     def decode(offset: Long, width: Int in 0 ~ 8): Long = {
-      val inner = (offset & SegmentMask).toInt
-      if (inner + width <= SegmentBytes) {
-        val segment = segments.get((offset >>> SegmentShift).toInt)
+      val inner = offset.toInt & (span - 1)
+      if (inner + width <= span) {
+        val segment = segments.get((offset >>> shift).toInt)
         if (segment.isEmpty) 0L else LittleEndian.decode(segment, inner, width)
       } else {
         val bytes = Array.ofDim[Byte](width)
@@ -172,9 +169,9 @@ private object StoredAllocation {
     /** Store the low `width` bytes of `value` at `offset`; call within `write` over the range. */
     def encode(offset: Long, value: Long, width: Int in 0 ~ 8): Unit = {
       mark(offset, width.toLong)
-      val inner = (offset & SegmentMask).toInt
-      if (inner + width <= SegmentBytes)
-        LittleEndian.write(value, segment((offset >>> SegmentShift).toInt), inner, width)
+      val inner = offset.toInt & (span - 1)
+      if (inner + width <= span)
+        LittleEndian.write(value, segment((offset >>> shift).toInt), inner, width)
       else copyFrom(offset, LittleEndian.toArray(value, width), 0, width)
     }
 
@@ -187,7 +184,7 @@ private object StoredAllocation {
           val raced = segments.get(index)
           if (raced.nonEmpty) raced
           else {
-            val length = math.min(SegmentBytes.toLong, size - (index.toLong << SegmentShift)).toInt
+            val length = math.min(span.toLong, size - (index.toLong << shift)).toInt
             if (!budget.reserve(length.toLong)) throw GuestMemoryExhausted.segment(length.toLong)
             val created =
               try Array.ofDim[Byte](length)
