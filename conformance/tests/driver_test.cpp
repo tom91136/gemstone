@@ -867,6 +867,83 @@ TEST_CASE("hecbench completion-only cases are reported apart from passes", "[dri
   }
 }
 
+TEST_CASE("a hecbench case without its input fails", "[driver][process]") {
+  const TemporaryDirectory directory;
+  const auto artifact = directory.path / "artifacts/opencl";
+  const auto data = artifact / "data/hecbench";
+  fs::create_directories(data);
+  fs::copy_file(Fixture, artifact / ("conformance-device" + Fixture.extension().string()));
+  std::ofstream(artifact / "artifact.toml") << "backend = 'opencl'\n";
+  const std::vector<std::pair<std::string, std::string>> programs{
+      {"hecbench_argument", "echo PASS"},
+      {"hecbench_assigned", "echo PASS"},
+      {"hecbench_overridden", "echo PASS"},
+      {"hecbench_printed", "echo 'Bad file path data/input.bin: (nil), No such file or directory'"},
+      {"hecbench_hung", "echo 'Unable to open data file ./data/points.1 for reading'; exec sleep 5"},
+      {"hecbench_silent", "echo 'elapsed 1.2 s'"},
+      {"hecbench_similar", "echo 'wrote decompression.txt'"}};
+  {
+    std::ofstream manifest(artifact / "test-programs.txt");
+    for (const auto &[name, body] : programs) {
+      manifest << name << (name == "hecbench_hung" ? "\t1" : "\t10") << "\thecbench\n";
+      const auto path = artifact / name;
+      std::ofstream(path) << "#!/bin/sh\n: > \"$0.ran\"\n" << body << "\n";
+      fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+    }
+  }
+  std::ofstream(data / "hecbench-arguments.json")
+      << R"({"hecbench_argument": ["inputs/100k.txt", "17"], "hecbench_assigned": ["--file=points.dat"],)"
+      << R"( "hecbench_overridden": ["inputs/large.txt"]})";
+  const auto workloads = directory.path / "workloads";
+  fs::create_directories(workloads);
+  std::ofstream(workloads / "ci.toml")
+      << "specs = ['*']\ninclude_programs = ['hecbench_*']\n[program_arguments]\nhecbench_overridden = ['1000']\n";
+  const auto run = [&](const fs::path &reports) {
+    for (const auto &[name, body] : programs)
+      fs::remove(artifact / (name + ".ran"));
+    auto environment = baseEnvironment();
+    environment[conformance::environment::JobCount] = "1";
+    const auto result = runProcess({Driver.string(), "run", "--direct", "--artifacts", artifact.parent_path().string(), "--output",
+                                    reports.string(), "--workloads", workloads.string(), "--workload", "ci", "opencl"},
+                                   directory.path, environment, 60s, {}, true);
+    INFO(result.output);
+    REQUIRE(fs::exists(reports / "direct"));
+    std::string junit;
+    for (const auto &report : fs::directory_iterator(reports / "direct"))
+      junit = read(report.path() / "junit.xml");
+    return junit;
+  };
+  const auto failure = [](const std::string &message) { return R"(<failure type="fail" message=")" + message + R"("/>)"; };
+
+  const auto unlisted = run(directory.path / "unlisted");
+  std::ofstream(data / "hecbench-missing-data.txt") << "\n";
+  const auto empty = run(directory.path / "empty");
+  for (const auto &junit : {unlisted, empty}) {
+    CHECK(junit.contains("failures=\"1\""));
+    CHECK(!junit.contains("missing input"));
+  }
+
+  std::ofstream(data / "hecbench-missing-data.txt") << "hecbench_argument|inputs/100k.txt\n"
+                                                       "hecbench_assigned|points.dat\n"
+                                                       "hecbench_hung|./data/points.1\n"
+                                                       "hecbench_overridden|inputs/large.txt\n"
+                                                       "hecbench_printed|data/input.bin\n"
+                                                       "hecbench_silent|data/input.bin\n"
+                                                       "hecbench_similar|compression.txt\n";
+  const auto listed = run(directory.path / "listed");
+  CHECK(listed.contains("failures=\"4\""));
+  CHECK(listed.contains(failure("missing input inputs/100k.txt")));
+  CHECK(listed.contains(failure("missing input points.dat")));
+  CHECK(listed.contains(failure("missing input data/input.bin")));
+  CHECK(listed.contains(failure("missing input ./data/points.1")));
+  CHECK(!fs::exists(artifact / "hecbench_argument.ran"));
+  CHECK(!fs::exists(artifact / "hecbench_assigned.ran"));
+  CHECK(fs::exists(artifact / "hecbench_printed.ran"));
+  CHECK(fs::exists(artifact / "hecbench_overridden.ran"));
+  CHECK(fs::exists(artifact / "hecbench_silent.ran"));
+  CHECK(fs::exists(artifact / "hecbench_similar.ran"));
+}
+
 TEST_CASE("a program whose discovery fails is one failed case and the others still run", "[driver]") {
   const TemporaryDirectory directory;
   const auto artifact = directory.path / "artifact";
@@ -1029,7 +1106,8 @@ TEST_CASE("case filters keep each Catch shard on the case it reports", "[driver]
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
-                               .programDirectories = {}};
+                               .programDirectories = {},
+                               .programMissingInputs = {}};
   const auto result = executeCase(config, tests[0]);
   CHECK(result.status == SkipReturnCode);
   CHECK(result.message == "native skip fixture");
@@ -1402,7 +1480,8 @@ TEST_CASE("failed tests retain both streams in full and report only the output p
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
-                               .programDirectories = {}};
+                               .programDirectories = {},
+                               .programMissingInputs = {}};
   const auto result =
       executeCase(config, {.identity = "noisy failure", .program = Fixture.stem().string(), .timeoutSeconds = 10, .index = 0, .count = 1});
   INFO(result.output);
@@ -1432,7 +1511,8 @@ TEST_CASE("execution preserves skips environment and distinct report paths", "[d
                          .jitPrograms = {},
                          .jitFailures = {},
                          .programArguments = {},
-                         .programDirectories = {}};
+                         .programDirectories = {},
+                         .programMissingInputs = {}};
   config.environment["EXPECTED_ENVIRONMENT"] = "value with spaces";
   config.environment["PROPAGATED_ENVIRONMENT"] = "value with spaces";
   config.environment[conformance::environment::TargetArch] = "";
@@ -1809,7 +1889,8 @@ TEST_CASE("dEQP statuses go to the case log and failure record instead of the co
                                .jitPrograms = {},
                                .jitFailures = {},
                                .programArguments = {},
-                               .programDirectories = {}};
+                               .programDirectories = {},
+                               .programMissingInputs = {}};
   std::ostringstream const console;
   auto *const standard = std::cout.rdbuf(console.rdbuf());
   const auto passed =

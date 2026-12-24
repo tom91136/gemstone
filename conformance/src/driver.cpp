@@ -159,6 +159,27 @@ template <typename T> std::optional<T> readJsonFile(const fs::path &path) {
   if (glz::read_file_json(value, path.string(), buffer)) return std::nullopt;
   return value;
 }
+std::map<std::string, std::vector<std::string>> readMissingInputs(const fs::path &path) {
+  std::map<std::string, std::vector<std::string>> inputs;
+  std::ifstream stream(path);
+  for (std::string line; std::getline(stream, line);) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) continue;
+    const auto separator = line.find('|');
+    if (separator == std::string::npos || separator + 1 == line.size())
+      throw std::runtime_error("invalid missing input list: " + path.string());
+    inputs[line.substr(0, separator)].push_back(line.substr(separator + 1));
+  }
+  return inputs;
+}
+bool namesPath(std::string_view output, std::string_view path) {
+  const auto inName = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-'; };
+  for (auto at = output.find(path); at != std::string_view::npos; at = output.find(path, at + 1)) {
+    const auto end = at + path.size();
+    if ((at == 0 || !inName(output[at - 1])) && (end == output.size() || !inName(output[end]))) return true;
+  }
+  return false;
+}
 } // namespace
 uint32_t availableThreadCount() {
 #ifdef __linux__
@@ -890,6 +911,7 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
       const auto directory = candidateSupport / relative;
       if (fs::is_directory(directory)) programDirectories[name] = directory.string();
     }
+  auto programMissingInputs = readMissingInputs(candidateSupport / "data/hecbench/hecbench-missing-data.txt");
   ExecutionConfig exec{.directory = artifact.string(),
                        .reportDirectory = reports.string(),
                        .device = {},
@@ -901,7 +923,8 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
                        .jitPrograms = {},
                        .jitFailures = {},
                        .programArguments = std::move(programArgs),
-                       .programDirectories = std::move(programDirectories)};
+                       .programDirectories = std::move(programDirectories),
+                       .programMissingInputs = std::move(programMissingInputs)};
   applyDeviceProbe(exec, probeDevice(configuration, artifact, environment, target.id));
   // Re-probe with the exact child environment: selection must survive visibility remapping.
   const auto verified = probeDevice(configuration, artifact, exec.environment, target.id);
@@ -921,7 +944,7 @@ static bool profileSkipped(const ExecutionConfig &config, const ScheduledCase &t
          ^ exists([&](const std::string &pattern) { return globMatches(pattern, test.program) || globMatches(pattern, test.identity); });
 }
 static CaseResult concludeCase(const ScheduledCase &test, std::string_view format, int32_t status, bool timedOut, std::string reason,
-                               std::string record, const fs::path &outputPath) {
+                               std::string record, const fs::path &outputPath, const std::vector<std::string> &missingInputs = {}) {
   const auto [gtest, deqp, hecbench, listed] = CaseFormat::of(format);
   std::string classification;
   if (listed) {
@@ -935,12 +958,17 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
     if (status != 0 && classification.empty() && status != SkipReturnCode) classification = "unclassified";
   }
   if (hecbench) {
-    auto outcome = classifyHecbenchOutput(readFile(outputPath), timedOut);
-    if (status != 0 && outcome != HecbenchOutcome::TimeLimit) outcome = HecbenchOutcome::Fail;
+    const auto text = readFile(outputPath);
+    const auto missing = missingInputs ^ find([&](const std::string &path) { return namesPath(text, path); });
+    auto outcome = classifyHecbenchOutput(text, timedOut);
+    if (missing || (status != 0 && outcome != HecbenchOutcome::TimeLimit)) outcome = HecbenchOutcome::Fail;
     classification = std::string(hecbenchOutcomeName(outcome));
     switch (outcome) {
       case HecbenchOutcome::Fail:
-        if (status == 0) {
+        if (missing) {
+          status = status == 0 ? 1 : status;
+          reason = "missing input " + *missing;
+        } else if (status == 0) {
           status = 1;
           reason = "output reports failure";
         } else {
@@ -988,6 +1016,14 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
           .expectedFailure = std::move(expectedFailure),
           .expectedFailureProblem = std::move(expectedFailureProblem)};
 }
+static std::optional<std::string> namedMissingInput(const ExecutionConfig &config, const std::string &program) {
+  const auto missing = config.programMissingInputs ^ get_maybe(program);
+  const auto arguments = config.programArguments ^ get_maybe(program);
+  if (!missing || !arguments) return std::nullopt;
+  return *missing ^ find([&](const std::string &path) {
+    return *arguments ^ exists([&](const std::string &argument) { return argument == path || argument.ends_with("=" + path); });
+  });
+}
 static std::optional<CaseResult> preflight(const ExecutionConfig &config, const ScheduledCase &test) {
   if (!validName(test.program)) throw std::invalid_argument("invalid test program");
   if (profileSkipped(config, test)) {
@@ -1003,6 +1039,13 @@ static std::optional<CaseResult> preflight(const ExecutionConfig &config, const 
                       .output = fmt::format("conformance: {}\n", test.discoveryFailure->message),
                       .message = test.discoveryFailure->message,
                       .classification = test.discoveryFailure->classification};
+  if (const auto missing = namedMissingInput(config, test.program)) {
+    auto message = "missing input " + *missing;
+    return CaseResult{.status = 1,
+                      .output = fmt::format("conformance: {}\n", message),
+                      .message = std::move(message),
+                      .classification = std::string(hecbenchOutcomeName(HecbenchOutcome::Fail))};
+  }
   if (const auto failure = config.jitFailures ^ get_maybe(test.program)) {
     auto message = fmt::format("JIT warm-up of {} failed: {}", test.program, *failure);
     return CaseResult{
@@ -1102,7 +1145,9 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
     }
   }
   output.close();
-  auto result = concludeCase(test, selected->get().format, status, process.timedOut, std::move(reason), std::move(record), outputPath);
+  const auto missingInputs = config.programMissingInputs ^ get_maybe(test.program) ^ get_or_else(std::vector<std::string>{});
+  auto result =
+      concludeCase(test, selected->get().format, status, process.timedOut, std::move(reason), std::move(record), outputPath, missingInputs);
   result.memoryMegabytes = memory.overallMegabytes();
   return result;
 }
