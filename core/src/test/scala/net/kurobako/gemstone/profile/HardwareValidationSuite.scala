@@ -208,6 +208,27 @@ class HardwareValidationSuite extends Suite {
     Measured("loop_f32_p5", 1, 44.01, Some(Binding.Path), Some(oneSmsp))
   )
 
+  private val gfx1036WaveFinishes: Map[String, Vec[Vec[Double]]] = Map(
+    "stream_dfma_16_wide" -> Vec(
+      Vec(255.95),
+      Vec(271.91, 512.01),
+      Vec(272.77, 529.20, 784.64, 1024.18),
+      Vec(275.21, 534.74, 793.83, 1050.97, 1305.88, 1560.22, 1812.16, 2048.47)
+    ),
+    "stream_mufu_16_wide" -> Vec(
+      Vec(93.00),
+      Vec(96.00, 142.56),
+      Vec(96.10, 144.47, 216.17, 274.18),
+      Vec(96.36, 145.06, 216.88, 277.04, 342.99, 405.82, 470.04, 531.29)
+    )
+  )
+
+  private def onOneSimd(kernel: String, at: At, binding: Binding): Measured = {
+    val waves  = at.warps.sum
+    val finish = gfx1036WaveFinishes(kernel).find(_.size == waves).getOrElse(fail(s"no $waves waves of $kernel"))
+    Measured(kernel, waves, finish.max / waves, Some(binding), Some(at))
+  }
+
   private val gfx1036Cases = Vec(
     Measured("chain_ffma", 1, 32.00, Some(Binding.Path)),
     Measured("chain_ffma", 2, 16.00, Some(Binding.Path)),
@@ -244,23 +265,23 @@ class HardwareValidationSuite extends Suite {
     Measured("stream_dfma_1", 1, 11.02, Some(Binding.Path)),
     Measured("stream_dfma_4", 1, 39.52, Some(Binding.Path)),
     Measured("stream_dfma_16", 1, 127.98, Some(Binding.Arithmetic(Pipe.Fp64))),
-    Measured("stream_dfma_16_wide", 1, 255.98, Some(Binding.Arithmetic(Pipe.Fp64)), Some(oneSimd)),
-    Measured("stream_dfma_16_wide", 2, 255.25, Some(Binding.Arithmetic(Pipe.Fp64)), Some(sameSimd2)),
-    Measured("stream_dfma_16_wide", 4, 242.41, Some(Binding.Arithmetic(Pipe.Fp64)), Some(sameSimd4)),
+    onOneSimd("stream_dfma_16_wide", oneSimd, Binding.Arithmetic(Pipe.Fp64)),
+    onOneSimd("stream_dfma_16_wide", sameSimd2, Binding.Arithmetic(Pipe.Fp64)),
+    onOneSimd("stream_dfma_16_wide", sameSimd4, Binding.Arithmetic(Pipe.Fp64)),
     Measured("stream_dfma_16_wide", 4, 63.99, Some(Binding.Arithmetic(Pipe.Fp64)), Some(eachSimd1)),
     Measured("stream_dfma_16_wide", 8, 63.81, Some(Binding.Arithmetic(Pipe.Fp64)), Some(eachSimd2)),
     Measured("stream_dfma_16_wide", 16, 60.62, Some(Binding.Arithmetic(Pipe.Fp64)), Some(eachSimd4)),
     Measured("stream_dfma_rate", 1, 63.99, Some(Binding.Arithmetic(Pipe.Fp64)), Some(oneSimd)),
-    Measured("stream_mufu_16_wide", 1, 93.00, Some(Binding.Path), Some(oneSimd)),
-    Measured("stream_mufu_16_wide", 2, 71.34, Some(Binding.Arithmetic(Pipe.Mufu)), Some(sameSimd2)),
-    Measured("stream_mufu_16_wide", 4, 67.78, Some(Binding.Arithmetic(Pipe.Mufu)), Some(sameSimd4)),
-    Measured("stream_mufu_16_wide", 8, 65.77, Some(Binding.Arithmetic(Pipe.Mufu)), Some(sameSimd8)),
+    onOneSimd("stream_mufu_16_wide", oneSimd, Binding.Path),
+    onOneSimd("stream_mufu_16_wide", sameSimd2, Binding.Arithmetic(Pipe.Mufu)),
+    onOneSimd("stream_mufu_16_wide", sameSimd4, Binding.Arithmetic(Pipe.Mufu)),
+    onOneSimd("stream_mufu_16_wide", sameSimd8, Binding.Arithmetic(Pipe.Mufu)),
     Measured("stream_mufu_16_wide", 4, 23.25, Some(Binding.Path), Some(eachSimd1)),
     Measured("stream_mufu_16_wide", 8, 17.84, Some(Binding.Arithmetic(Pipe.Mufu)), Some(eachSimd2)),
     Measured("stream_mufu_16_wide", 16, 16.97, Some(Binding.Arithmetic(Pipe.Mufu)), Some(eachSimd4)),
     Measured("stream_mufu_16_wide", 32, 16.45, Some(Binding.Arithmetic(Pipe.Mufu)), Some(eachSimd8)),
-    Measured("stream_ffma_8_wide", 4, 10.86, Some(Binding.Issue), Some(sameSimd4)),
-    Measured("stream_ffma_8_wide", 8, 10.40, Some(Binding.Issue), Some(sameSimd8)),
+    Measured("stream_ffma_8_wide", 4, 10.69, Some(Binding.Issue), Some(sameSimd4)),
+    Measured("stream_ffma_8_wide", 8, 10.35, Some(Binding.Issue), Some(sameSimd8)),
     Measured("ctl_f16_tail", 1, 52.00, Some(Binding.Path), Some(oneSimd)),
     Measured("ctl_f16_head", 1, 40.01, Some(Binding.Path), Some(oneSimd)),
     Measured("ctl_f16_head1", 1, 39.99, Some(Binding.Path), Some(oneSimd)),
@@ -296,9 +317,9 @@ class HardwareValidationSuite extends Suite {
   )
 
   private val gfx1036LoadLoopCycles: Vec[(String, Int, Vec[(Int, Double)])] = Vec(
-    ("global_load_dword", 32, Vec((1, 174.43), (2, 87.29), (4, 80.02), (8, 72.10))),
-    ("global_load_dword", 64, Vec((1, 230.46), (2, 172.78), (4, 148.71))),
-    ("ds_read_b32", 32, Vec((1, 129.00), (4, 65.01), (8, 65.13), (16, 65.04))),
+    ("global_load_dword", 32, Vec((1, 174.43), (2, 87.29), (4, 80.02), (8, 72.10), (16, 68.00))),
+    ("global_load_dword", 64, Vec((1, 230.46), (2, 172.78), (4, 148.71), (8, 138.43), (16, 133.09))),
+    ("ds_read_b32", 32, Vec((1, 129.00), (2, 65.03), (4, 65.01), (8, 65.13), (16, 65.04))),
     ("ds_read_b32", 64, Vec((1, 193.00), (2, 145.03), (4, 138.45), (8, 133.47), (16, 130.74)))
   )
 
@@ -405,6 +426,30 @@ class HardwareValidationSuite extends Suite {
     )
   }
 
+  private def finishes(rows: Vec[Row], waves: Int): Vec[Double] = {
+    val trips = 256
+    val floor = Architecture.Sourced(1, Architecture.Source.Estimate("the planned issue cycles"))
+    val ops   = rows.zipWithIndex.map { (row, index) =>
+      PipelineSimulator.Op(
+        row.pipe,
+        wave(Architecture.gfx1036),
+        row.reads,
+        row.writes,
+        row.pipe.flatMap(Architecture.gfx1036.pipeLatency.get).getOrElse(floor),
+        1,
+        backEdge = index == rows.size - 1
+      )
+    }
+    val placed = PipelineSimulator.Placement(Vec(waves, 0, 0, 0))
+    val block  = PipelineSimulator.simulate(
+      Architecture.gfx1036,
+      None,
+      PipelineSimulator.Stream.once(Vec.fill(trips)(ops).flatten),
+      Some(placed)
+    )
+    Vec.tabulate(waves)(w => block.entries.filter(_.warp == w).map(_.retire).max.toDouble / trips)
+  }
+
   private def register(
       architecture: Architecture,
       loops: Map[String, Vec[Row]],
@@ -482,6 +527,24 @@ class HardwareValidationSuite extends Suite {
         assertWithin(block.cyclesPerIteration, cycles)
         if (lanes == 64 && waves >= 4)
           assertBinding(block, if load.startsWith("ds") then Binding.Shared else Binding.LoadStore)
+      }
+    }
+  }
+
+  gfx1036WaveFinishes.toVector.sortBy(_._1).foreach { (kernel, runs) =>
+    runs.filter(_.size > 1).foreach { measured =>
+      test(s"gfx1036 $kernel: ${measured.size} waves on one SIMD finish in age order at the measured ratio") {
+        val modelled = finishes(HardwareLoops.gfx1036(kernel), measured.size)
+        val shown    = modelled.map(cycles => f"$cycles%.2f").mkString(", ")
+        assertEquals(modelled, modelled.sorted, shown)
+        for {
+          older   <- measured.indices
+          younger <- measured.indices if measured(younger) > 1.05 * measured(older)
+        }
+          assert(modelled(younger) > modelled(older), shown)
+        val expected = measured.last / measured.head
+        val ratio    = modelled.last / modelled.head
+        assert(math.abs(ratio - expected) <= tolerance * expected, f"ratio $ratio%.3f against $expected%.3f: $shown")
       }
     }
   }

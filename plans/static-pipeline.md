@@ -152,7 +152,7 @@ Calibration rows. A row is calibration when a model constant was derived from th
 - gfx1036 memory tier: L1 16 KiB and L2 256 KiB come from `rocminfo` on the integrated GPU (128-byte line), and the tier latencies are the gfx1036 latency probe (L1 114.0, L2 232.0, DRAM 595.7). A one-lane pointer chase on the card costs 241 cycles per trip at 4 KiB, 276 at 64 KiB, 379 at 256 KiB, 508 at 1 MiB and 550 at 4 MiB (`s_memtime`, median of 21 launches), so a dependent chain's cost rises with its working set. `AMDGPUBlockCostSuite` costs a recorded launch of `square_plus_one` over 32 KiB at no less than the L2 latency, which needs the span expansion above: the 8-dword scalar load's result reaches the FMAs that read one word each, and costs a loop that re-reads one line after 512 KiB of traffic at less than the L2 latency, which the traffic total would charge DRAM.
 - sm_89 `layout_f*` rows: independent checks; no constant is derived from them. The modelled 27.0 for `layout_f12_o70`, `layout_f1_o70` and `layout_f8_o60` sits 1 to 2 cycles under the measured step.
 - gfx1036 dependent `Fma` latency of 5: derived from dependent chains of 16, 32 and 64 ops. `chain_ffma_64` (169.50) is the 64-op point; the other two are not suite rows.
-- gfx1036 oldest-first issue order: derived from the same-SIMD placements of `stream_dfma_16_wide`, `stream_mufu_16_wide` and `stream_ffma_8`. The per-wave times that fixed it are not committed, so the rows hold only their per-warp averages.
+- gfx1036 oldest-first issue order: derived from the same-SIMD placements of `stream_dfma_16_wide`, `stream_mufu_16_wide` and `stream_ffma_8`. Their per-wave times were measured again on 2026-12-24. `HardwareValidationSuite` holds those of the two `_16_wide` kernels and compares the finish order and the ratio of the youngest to the oldest wave with the simulator; those of `stream_ffma_8_wide` are under "Open: issue from more than one wave". The four-wave DFMA row moved from 242.41 to 256.04: the new kernels read `s_memtime` before the register set-up, so a wave that starts late no longer shortens the measured loop.
 
 The sm_89 MUFU rate and the gfx1036 FP64 and MUFU rates name probes or estimates that are not suite rows, so no row calibrates them. The `ctl_*` rows other than `ctl_f16_head` and `ctl_f16_head1` are independent checks.
 
@@ -227,6 +227,41 @@ Which rows constrain what: a one-cycle change of a constant moves this many rows
 sm_86: compiled FFMA loops of 1, 12, 16 and 32 bodies with the loop top moved in 16-byte steps by `bar.warp.sync` padding, `clock64` around a 4096-trip loop on one warp, min of 21 launches after 5 warm-ups, the SM clock read at 1282 MHz before and after and every row repeated exactly in a second run. The 24 loop rows are in `HardwareLoopsSm86`. A taken back-edge costs 10 cycles from the issue of the branch: the 1-body loop is 27.01 cycles, the same as sm_89's 27.02, and the 12, 16 and 32-body loops are 29.01, 28.01 and 46.01. The predicate latency is the encoded stall, and no condition latency or scalar delay exists beyond the encoding. A loop top in the last half of the 128-byte line moves the trip by at most 2 cycles, so `fetchLine` and `lineRedirect` stay unset, as on sm_89. Same-SMSP waves agree within 0.02 cycles per trip, so `issueOrder` is round robin.
 
 Which rows constrain what on sm_86: the four loop lengths with the branch redirect (27.01, 29.01, 28.01 and 46.01) fix the 10-cycle back edge; the padded rows (p1 to p5) are the layout check and no constant follows from them.
+
+## Open: issue from more than one wave (gfx1036)
+
+The card issues from two waves in one cycle and the model issues one instruction per partition per cycle, apart from an LDS read beside a scalar instruction. Cycles per trip of each wave on one SIMD, with 64 body and 3 control instructions (Ryzen 9 7950X integrated GPU, ROCm 7.1.1, 2026-12-24, median of 201 launches):
+
+| stream | 1 wave | 2 waves | 4 waves | 8 waves |
+|---|---|---|---|---|
+| `v_fma_f32` | 96 | 98, 146 | 101 to 277 | 101 to 534 |
+| `s_add_i32` | 96 | 96, 160 | 96 to 294 | 96 to 562 |
+| both, 32 each, alternating | 96 | 98, 98 | 100 to 168 | 100 to 310 |
+| `v_fma_f32` reading two SGPRs | 102 | 160, 160 | all 288 | 542 to 544 |
+
+One kind of instruction passes at one per cycle, and the mixed stream passes 134 instructions in 98 cycles. One wave alone does not issue two at once. Oldest-first holds in these streams and in a latency-limited chain, so the order does not rotate; `v_fma_f32` reading two SGPRs is shared evenly, for a reason not known.
+
+A separate vector slot and scalar slot, tried in the simulator, moves these rows the wrong way:
+
+| row | measured | one slot | two slots |
+|---|---|---|---|
+| `chain_ffma`, 16 warps | 3.98 | 3.22 | 2.37 |
+| `stream_ffma_8`, 16 warps | 4.11 | 3.31 | 2.00 |
+| `stream_ffma`, 16 warps | 5.16 | 5.31 | 4.00 |
+| `stream_ffma_8_wide`, 8 waves on one SIMD | 10.35 | 11.00 | 8.00 |
+
+The front-end constants delay the wave that pays them, and none says what a short loop costs the other waves of its SIMD; the single slot stands in for that cost. On the card, 8 waves of a loop of 8 `v_fma_f32` take 72 to 83 cycles per trip against 64 for vector issue alone, and 4 waves of the `stream_ffma_8` body take 64 against 46 for 1 wave. Neither cost is isolated. A refit needs a probe over body length, branch, and SGPR operands at 4 and 8 waves, then a joint fit with the front-end constants.
+
+`scalarAfter` of 3 for `Fma` is also not general: the alternating `v_fma_f32` and `s_add_i32` loop takes 96 cycles with 1 wave and the model gives 163.
+
+The model misses the finish order of `stream_ffma_8_wide`: the youngest of 4 and 8 waves ends 1.627 and 2.773 times after the oldest, against 1.004 and 1.452 on the card, and no test asserts it. Cycles per trip from the first wave's start to each wave's end, oldest first:
+
+| waves | cycles |
+|---|---|
+| 1 | 39.99 |
+| 2 | 40.00, 40.01 |
+| 4 | 42.57, 42.55, 42.59, 42.76 |
+| 8 | 57.02, 56.64, 56.56, 56.77, 58.91, 65.18, 73.83, 82.77 |
 
 ## Open decisions
 
