@@ -17,6 +17,12 @@ import net.kurobako.gemstone.vm.*
   * 202 launches per case. Cases whose slowest-wave time varies more than 10 percent between launches are not listed.
   * The MUFU and FP64 rows at 4, 8 and 16 warps run 8, 16 and 32 resident waves, all co-resident.
   *
+  * The gfx1036 `chain_ffma`, `stream_ffma`, `stream_dfma`, `mixed_ldg` and `reduce_tree` rows were measured again on
+  * 2026-12-24 on the Ryzen 9 7950X integrated GPU with ROCm 7.1.1 hipcc (HIP 7.1.52802, clang 20): one inline asm loop
+  * of the recorded instructions with its top on a 64-byte boundary, `s_memtime` as the first instruction of the block,
+  * 1024 iterations in two workgroups, 201 launches after 5 warm-ups. Stamped after the register set-up, the third and
+  * fourth waves of a SIMD start the clock late and the slowest wave reads under the FP64 pipe time.
+  *
   * The sweep and placement rows were measured on 2026-11-11 with 201 launches after 5 warm-ups: 4096 iterations per
   * launch on sm_89 at host load average 11.8 to 32.7, and 1024 iterations per launch on gfx1036 in two workgroups per
   * launch at host load average 6.9 to 8.6 on 32 threads. The gfx1036 values are shader cycles: `clock64` lowers to
@@ -205,25 +211,25 @@ class HardwareValidationSuite extends Suite {
   private val gfx1036Cases = Vec(
     Measured("chain_ffma", 1, 32.00, Some(Binding.Path)),
     Measured("chain_ffma", 2, 16.00, Some(Binding.Path)),
-    Measured("chain_ffma", 16, 3.97, None),
+    Measured("chain_ffma", 16, 3.98, None),
     Measured("stream_ffma", 1, 26.00, Some(Binding.Path)),
     Measured("stream_ffma", 2, 13.00, Some(Binding.Path)),
-    Measured("stream_ffma", 16, 5.33, Some(Binding.Issue)),
+    Measured("stream_ffma", 16, 5.16, Some(Binding.Issue)),
     Measured("stream_mufu", 1, 31.00, Some(Binding.Path)),
     Measured("stream_mufu", 2, 15.50, Some(Binding.Path)),
-    Measured("stream_dfma", 1, 69.02, Some(Binding.Arithmetic(Pipe.Fp64))),
-    Measured("stream_dfma", 2, 34.51, Some(Binding.Arithmetic(Pipe.Fp64))),
-    Measured("mixed_ldg", 1, 76.72, Some(Binding.Path)),
-    Measured("mixed_ldg", 2, 38.35, Some(Binding.Path)),
-    Measured("mixed_ldg", 16, 5.29, Some(Binding.Issue)),
-    Measured("reduce_tree", 1, 25.00, Some(Binding.Path)),
+    Measured("stream_dfma", 1, 69.01, Some(Binding.Arithmetic(Pipe.Fp64))),
+    Measured("stream_dfma", 2, 34.50, Some(Binding.Arithmetic(Pipe.Fp64))),
+    Measured("mixed_ldg", 1, 79.50, Some(Binding.Path)),
+    Measured("mixed_ldg", 2, 39.60, Some(Binding.Path)),
+    Measured("mixed_ldg", 16, 5.49, Some(Binding.Issue)),
+    Measured("reduce_tree", 1, 25.01, Some(Binding.Path)),
     Measured("reduce_tree", 2, 12.50, Some(Binding.Path)),
     Measured("stream_mufu", 4, 8.80, Some(Binding.Arithmetic(Pipe.Mufu))),
     Measured("stream_mufu", 8, 8.42, Some(Binding.Arithmetic(Pipe.Mufu))),
     Measured("stream_mufu", 16, 8.21, Some(Binding.Arithmetic(Pipe.Mufu))),
-    Measured("stream_dfma", 4, 32.10, Some(Binding.Arithmetic(Pipe.Fp64))),
-    Measured("stream_dfma", 8, 32.09, Some(Binding.Arithmetic(Pipe.Fp64))),
-    Measured("stream_dfma", 16, 32.08, Some(Binding.Arithmetic(Pipe.Fp64))),
+    Measured("stream_dfma", 4, 32.94, Some(Binding.Arithmetic(Pipe.Fp64))),
+    Measured("stream_dfma", 8, 32.51, Some(Binding.Arithmetic(Pipe.Fp64))),
+    Measured("stream_dfma", 16, 32.26, Some(Binding.Arithmetic(Pipe.Fp64))),
     Measured("stream_ffma_1", 1, 13.01, Some(Binding.Path)),
     Measured("stream_ffma_8", 1, 22.00, Some(Binding.Path)),
     Measured("stream_ffma_8", 4, 6.20, Some(Binding.Path)),
