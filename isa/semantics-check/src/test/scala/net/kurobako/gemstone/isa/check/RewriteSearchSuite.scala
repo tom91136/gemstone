@@ -32,16 +32,14 @@ class RewriteSearchSuite extends Suite {
     RewriteSearch.Measure(cycles, Architecture.Source.Estimate("a test"), noise)
 
   test("a cost difference inside the measured uncertainty of the mean is not a gain") {
-    // The noises are those the simulator measures for these blocks on the typed sm_89 launch.
-    assert(!RewriteSearch.gain(measure(13.25, 0.875), measure(13.06, 0.875)), "jacobi_step's MOV deletion")
-    assert(!RewriteSearch.gain(measure(6.90, 2.60), measure(6.80, 2.60)), "bitPackKernel's VABSDIFF replacement")
+    assert(!RewriteSearch.gain(measure(6.17, 0.0), measure(6.08, 0.179)), "bitPackKernel's refuted IADD3")
     assert(!RewriteSearch.gain(measure(3.00, 0.25), measure(2.90, 0.25)), "a one-pass block with close finishes")
     assert(!RewriteSearch.gain(measure(3.50, 0.0833), measure(3.45, 0.25)), "the larger noise bounds the difference")
   }
 
   test("a deleted instruction on the critical path survives the margin") {
-    assert(RewriteSearch.gain(measure(3.50, 0.0833), measure(3.25, 0.0833)), "div_kernel's MOV deletion")
-    assert(RewriteSearch.gain(measure(30.0, 0.0), measure(29.0, 0.0)))
+    assert(RewriteSearch.gain(measure(7.72, 0.0), measure(7.26, 0.0)), "bitPackKernel's confirmed ISETP deletion")
+    assert(RewriteSearch.gain(measure(30.0, 0.0), measure(29.0, 0.0)), "ctl_f4_dead's confirmed v_mov_b32 deletion")
   }
 
   private def windows(image: Vec[Byte], size: Int, function: String = kernel): Vec[Window] =
