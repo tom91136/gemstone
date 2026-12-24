@@ -496,6 +496,7 @@ object TimingReplay {
       probes: Vec[Probe.Point]
   ): Result = {
     val rates      = architecture.throughput
+    val pipes      = instructions.map(value => value.pipe.orElse(NvidiaLatency.operandPipe(architecture, value.text)))
     val partitions = architecture.limits.partitions.value
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
@@ -618,9 +619,10 @@ object TimingReplay {
 
     def claims(step: Step): Vec[Demand] = {
       val instruction = instructions(step.instruction)
-      val shared      = instruction.pipe.exists(pipe => architecture.sharedPipes.contains(pipe))
+      val used        = pipes(step.instruction)
+      val shared      = used.exists(pipe => architecture.sharedPipes.contains(pipe))
       val demands     = mutable.ArrayBuffer.empty[Demand]
-      instruction.pipe.foreach { pipe =>
+      used.foreach { pipe =>
         val rate = NvidiaLatency.operandRate(architecture, instruction.text).getOrElse(rates.rate(pipe))
         val per  = if (shared) 1 else partitions
         if (rate.value > 0.0)

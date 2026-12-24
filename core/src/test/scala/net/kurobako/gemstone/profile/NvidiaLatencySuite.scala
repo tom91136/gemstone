@@ -147,8 +147,7 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("FRND R1, c[0][0x28];"), Some(Frnd))
     assertEquals(NvidiaLatency.producer("POPC R0, 0x8;"), Some(Popc))
     assertEquals(NvidiaLatency.producer("FLO.U32.SH R7, R12;"), Some(FloSh))
-    assertEquals(NvidiaLatency.producer("FRND.F64 R4, R2;"), None)
-    assertEquals(NvidiaLatency.producer("FRND.F16 R4, R2;"), None)
+    assertEquals(NvidiaLatency.producer("FRND.BF16 R4, R2;"), None)
     assertEquals(NvidiaLatency.producer("UBREV UR4, UR5;"), None)
   }
 
@@ -166,9 +165,6 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("MUFU.RCP R8, R8;"), Some(Rcp32))
     assertEquals(NvidiaLatency.producer("F2I.FTZ.U32.TRUNC.NTZ R13, R12;"), Some(F2i32))
     assertEquals(NvidiaLatency.producer("F2I.TRUNC.NTZ R0, R2;"), Some(F2i32))
-    assertEquals(NvidiaLatency.producer("F2I.F64.TRUNC R4, R2;"), None)
-    assertEquals(NvidiaLatency.producer("F2I.U64.TRUNC R4, R2;"), None)
-    assertEquals(NvidiaLatency.producer("F2I.S64.F64.TRUNC R4, R2;"), None)
   }
 
   test("a special register read names its producer by the register it reads") {
@@ -188,6 +184,52 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("S2R R0, SR_NTID.X;"), None)
     assertEquals(NvidiaLatency.producer("S2UR UR4, SR_CLOCKLO;"), None)
     assertEquals(NvidiaLatency.producer("S2R R0;"), None)
+  }
+
+  test("a conversion with a 64-bit side names its producer by the number of 64-bit sides") {
+    assertEquals(NvidiaLatency.producer("F2I.F64 R4, R2;"), Some(F2iWide))
+    assertEquals(NvidiaLatency.producer("F2I.U32.F64.TRUNC R4, R2;"), Some(F2iWide))
+    assertEquals(NvidiaLatency.producer("F2I.U64.TRUNC R4, R2;"), Some(F2iWide))
+    assertEquals(NvidiaLatency.producer("F2I.S64.F64.TRUNC R4, R2;"), Some(F2iDouble))
+    assertEquals(NvidiaLatency.producer("FRND.F64.FLOOR R4, R2;"), Some(Frnd64))
+    assertEquals(NvidiaLatency.producer("FRND.F16.FLOOR R4, R2;"), Some(FrndF16))
+    assertEquals(NvidiaLatency.producer("FRND.FLOOR R4, R2;"), Some(Frnd))
+  }
+
+  test("wide conversions take the FP64 pipe at their probed rate on sm_89 only") {
+    Vec("F2I.F64 R4, R2;", "F2I.S64 R4, R2;", "FRND.F64 R4, R2;").foreach { text =>
+      assertEquals(NvidiaLatency.operandPipe(Architecture.sm89, text), Some(Pipe.Fp64), text)
+      assertEquals(NvidiaLatency.operandRate(Architecture.sm89, text).map(_.value), Some(2.0), text)
+      assertEquals(NvidiaLatency.operandPipe(Architecture.sm86, text), None, text)
+      assertEquals(NvidiaLatency.operandRate(Architecture.sm86, text), None, text)
+    }
+    assertEquals(NvidiaLatency.operandPipe(Architecture.sm89, "F2I.TRUNC.NTZ R0, R2;"), None)
+    assertEquals(NvidiaLatency.operandPipe(Architecture.sm89, "FRND.F16.FLOOR R0, R2;"), None)
+  }
+
+  test("forms whose cost no single latency describes, or that were not probed, have no producer") {
+    Vec(
+      "MATCH.ANY R4, R3;",
+      "MATCH.ANY.U64 R4, R2;",
+      "BMOV.32 B0, R4;",
+      "QSPC P0, RZ, [R2];",
+      "S2R R4, SR_EQMASK;",
+      "LDGDEPBAR;"
+    ).foreach(text => assertEquals(NvidiaLatency.producer(text), None, text))
+  }
+
+  test("sm_89 instruction form latencies are probed and belong to sm_89 alone") {
+    val values = Vec[(NvidiaLatency.Producer, Double)](
+      F2iWide   -> 42.0,
+      F2iDouble -> 44.0,
+      Frnd64    -> 44.0,
+      FrndF16   -> 17.0
+    )
+    values.foreach { (producer, value) =>
+      assertEquals(NvidiaLatency.measured(89, producer).map(_.value), Some(value), producer.toString)
+      assertEquals(NvidiaLatency.measured(89, producer).map(_.source.kind), Some("probed"), producer.toString)
+      assertEquals(NvidiaLatency.latency(Architecture.sm86, producer), None, producer.toString)
+    }
   }
 
   private val probedSm86 = Architecture.Source.Probed(

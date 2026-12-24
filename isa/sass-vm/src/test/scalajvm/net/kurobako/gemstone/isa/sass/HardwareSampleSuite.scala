@@ -35,11 +35,13 @@ class HardwareSampleSuite extends Suite {
       measured: Double
   )
 
-  private lazy val probes: Vec[ProbeRow] = table("probes.tsv").map {
+  private def probeRows(name: String): Vec[ProbeRow] = table(name).map {
     case Vec(name, warps, blockWarps, trips, predicted, measured) =>
       ProbeRow(name, warps.toInt, blockWarps.toInt, trips.toInt, predicted.toDouble, measured.toDouble)
     case other => fail(s"malformed probe row ${other.mkString("\t")}")
   }
+
+  private lazy val probes: Vec[ProbeRow] = probeRows("probes.tsv")
 
   private def rebuilt(path: String, body: String, threads: Int, resident: Option[Int] = None): HardwareSample.Probe =
     HardwareSample.rebuild(program(path), body, threads, resident).fold(reason => fail(s"$path: $reason"), identity)
@@ -87,6 +89,16 @@ class HardwareSampleSuite extends Suite {
     val several = probes.filter(row => row.warps > row.blockWarps && row.name.startsWith("bar"))
     assert(several.size == 7)
     several.foreach(row => tolerance((s"${row.name} x${row.warps / row.blockWarps}", wall(row), row.measured)))
+  }
+
+  test("every instruction form probe rebuilds to its committed prediction and is within tolerance of the card") {
+    val forms = probeRows("forms.tsv")
+    assert(forms.nonEmpty)
+    forms.foreach { row =>
+      val probe = rebuilt(s"forms/${row.name}.sass", "", row.blockWarps * 32)
+      assertEquals(probe.cycles, Some(row.predicted), row.name)
+      tolerance((s"${row.name} x${row.warps}", if (row.warps == 1) row.predicted else wall(row), row.measured))
+    }
   }
 
   private def wall(row: ProbeRow): Double = {

@@ -7,7 +7,7 @@ object NvidiaLatency {
   enum Producer derives CanEqual {
     case Fadd32, Fmul32, Ffma32, Iadd32, Imul32, Lop32, Shl32, I2f32, F2i32, Fma64, Rcp32, Ldg32, Lds32, Isetp,
       S2rThread, S2rBlock, S2ur, LdgConstant, ShflDown, Shfl, Dmul64, Dadd64, Rcp64H, Brev, Flo, FloSh, Frnd, Popc,
-      Mufu, Dsetp, Fchk, F2f
+      Mufu, Dsetp, Fchk, F2f, F2iWide, F2iDouble, Frnd64, FrndF16
   }
 
   import Producer.*
@@ -103,9 +103,7 @@ object NvidiaLatency {
 
   private val specialRegister = """\bSR_[A-Z]+""".r
 
-  private val wideF2i = Set("F64", "S64", "U64")
-
-  private val wideFrnd = Set("F64", "F16", "BF16")
+  private val wideF2iResult = Set("S64", "U64")
 
   def producer(text: String): Option[Producer] = {
     val opcode = text.trim.split("\\s+").dropWhile(_.startsWith("@")).headOption.getOrElse("")
@@ -113,12 +111,17 @@ object NvidiaLatency {
     specialRegister.findFirstIn(text).flatMap(register => specials.get(parts.head -> register))
       .orElse(mnemonics.get(parts.take(3).mkString(".")))
       .orElse(mnemonics.get(parts.take(2).mkString(".")))
-      .orElse(Option.when(parts.head == "F2I" && !parts.exists(wideF2i))(F2i32))
+      .orElse(Option.when(parts.head == "F2I")(f2i(parts.contains("F64"), parts.exists(wideF2iResult))))
       .orElse(Option.when(parts.head == "F2F")(F2f))
       .orElse(Option.when(parts.head == "FLO" && parts.contains("SH"))(FloSh))
-      .orElse(Option.when(parts.head == "FRND" && !parts.exists(wideFrnd))(Frnd))
+      .orElse(Option.when(parts.head == "FRND" && !parts.contains("BF16"))(frnd(parts.toSet)))
       .orElse(mnemonics.get(parts.head))
   }
+
+  private def f2i(wideSource: Boolean, wideResult: Boolean): Producer =
+    if (wideSource && wideResult) F2iDouble else if (wideSource || wideResult) F2iWide else F2i32
+
+  private def frnd(parts: Set[String]): Producer = if (parts("F64")) Frnd64 else if (parts("F16")) FrndF16 else Frnd
 
   def sm(architecture: Architecture): Option[Int] =
     Option.when(architecture.name.startsWith("sm_"))(architecture.name.drop(3).toIntOption).flatten
@@ -215,6 +218,22 @@ object NvidiaLatency {
     "CUDA 11.6 cuda.h, cuModuleLoadData"
   )
 
+  private val probedForm = Architecture.Source.Probed(
+    "hand-assembled cubin: a loop of the instruction and its first consumer timed between S2R SR_CLOCKLO reads, the " +
+      "cycles per trip less the 29 of the consumer and loop control, one warp, minimum of 20 launches in each of 2 runs",
+    "RTX 4060 Ti, sm_89, 34 SMs",
+    "NVIDIA 620.85.02",
+    "repository SASS assembler"
+  )
+
+  private val probedWideConversionRate = Architecture.Source.Probed(
+    "hand-assembled cubin: 128 independent F2I.F64 or FRND.F64 take 16 cycles each per multiprocessor at 4 to 32 " +
+      "warps, and their cycles add to those of DADD when the two are interleaved",
+    "RTX 4060 Ti, sm_89, 34 SMs",
+    "NVIDIA 620.85.02",
+    "repository SASS assembler"
+  )
+
   private val measured89: Map[Producer, Architecture.Sourced[Double]] = Map(
     Lds32       -> Architecture.Sourced(24.00, probed),
     Rcp32       -> Architecture.Sourced(28.00, probed),
@@ -233,7 +252,11 @@ object NvidiaLatency {
     Flo         -> Architecture.Sourced(16.00, probedSettle),
     FloSh       -> Architecture.Sourced(17.00, probedFloSh),
     Frnd        -> Architecture.Sourced(16.00, probedSettle),
-    Popc        -> Architecture.Sourced(16.00, probedSettle)
+    Popc        -> Architecture.Sourced(16.00, probedSettle),
+    F2iWide     -> Architecture.Sourced(42.00, probedForm),
+    F2iDouble   -> Architecture.Sourced(44.00, probedForm),
+    Frnd64      -> Architecture.Sourced(44.00, probedForm),
+    FrndF16     -> Architecture.Sourced(17.00, probedForm)
   )
 
   private val probedSm86 = Architecture.Source.Probed(
@@ -361,10 +384,18 @@ object NvidiaLatency {
   private def rounded(value: Architecture.Sourced[Double]): Architecture.Sourced[Int] =
     Architecture.Sourced(math.round(value.value).toInt, value.source)
 
+  private def convertsOnFp64(architecture: Architecture, text: String): Boolean =
+    sm(architecture).contains(89) && producer(text).exists(Set(F2iWide, F2iDouble, Frnd64))
+
+  def operandPipe(architecture: Architecture, text: String): Option[Pipe] =
+    Option.when(convertsOnFp64(architecture, text))(Pipe.Fp64)
+
   def operandRate(architecture: Architecture, text: String): Option[Architecture.Sourced[Double]] =
-    architecture.formRate(text).orElse(
-      Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(
-        architecture.throughput.fp64Constant
-      ).flatten
-    )
+    architecture.formRate(text)
+      .orElse(Option.when(convertsOnFp64(architecture, text))(Architecture.Sourced(2.0, probedWideConversionRate)))
+      .orElse(
+        Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(
+          architecture.throughput.fp64Constant
+        ).flatten
+      )
 }

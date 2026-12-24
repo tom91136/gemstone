@@ -368,7 +368,7 @@ object BlockAnalysis {
             Architecture.Sourced(cost.value + drain.fold(0)(_.value), drain.fold(cost.source)(_.source))
           )
           Op(
-            instruction.pipe,
+            instruction.pipe.orElse(NvidiaLatency.operandPipe(architecture, instruction.text)),
             lanesOf(counters),
             instruction.use.reads ++ (if (shared) Vec("mio") else Vec.empty),
             instruction.use.writes ++ (if (barrier.isDefined) Vec("mio") else Vec.empty),

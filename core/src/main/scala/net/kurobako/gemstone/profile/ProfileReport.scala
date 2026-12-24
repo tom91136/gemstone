@@ -303,8 +303,8 @@ object ProfileReport {
         ).flatten
         val terms = Vec(
           Some((Binding.Issue, issues / rates.issues.value, rates.issues.source)),
-          instruction.pipe.flatMap { pipe =>
-            val rate = architecture.formRate(instruction.text).getOrElse(rates.rate(pipe))
+          instruction.pipe.orElse(NvidiaLatency.operandPipe(architecture, instruction.text)).flatMap { pipe =>
+            val rate = NvidiaLatency.operandRate(architecture, instruction.text).getOrElse(rates.rate(pipe))
             term(Binding.Arithmetic(pipe), lanes, rate, rate.source)
           },
           term(Binding.LoadStore, sectors, rates.loadStore, sectorSource),
