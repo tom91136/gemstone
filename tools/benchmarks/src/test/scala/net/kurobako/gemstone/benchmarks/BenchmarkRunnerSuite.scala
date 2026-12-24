@@ -248,6 +248,44 @@ class BenchmarkRunnerSuite extends Suite {
     ),
     ("ptx-program-lifecycle", Vector("--entries", "2", "--images", "2", "--iterations", "3"), 3L, false),
     ("ptx-program-lifecycle", Vector("--operation", "launch", "--entries", "2", "--iterations", "3"), 3L, false),
+    (
+      "ptx-launch-time",
+      Vector(
+        "--kernel",
+        "empty",
+        "--groups",
+        "2",
+        "--lanes",
+        "1",
+        "--workers",
+        "2",
+        "--multiprocessors",
+        "4",
+        "--iterations",
+        "2"
+      ),
+      2L,
+      false
+    ),
+    (
+      "ptx-launch-time",
+      Vector(
+        "--kernel",
+        "barrier",
+        "--groups",
+        "2",
+        "--lanes",
+        "64",
+        "--workers",
+        "2",
+        "--multiprocessors",
+        "4",
+        "--iterations",
+        "2"
+      ),
+      2L,
+      false
+    ),
     ("ptx-cache", Vector("--workers", "2", "--images", "1", "--entries", "2", "--iterations", "2"), 4L, true),
     (
       "spirv-execution",
@@ -283,6 +321,44 @@ class BenchmarkRunnerSuite extends Suite {
       false
     ),
     ("amdgpu-atomic", Vector("--iterations", "3"), 3L, false),
+    (
+      "amdgpu-launch-time",
+      Vector(
+        "--kernel",
+        "empty",
+        "--groups",
+        "2",
+        "--lanes",
+        "1",
+        "--workers",
+        "2",
+        "--multiprocessors",
+        "4",
+        "--iterations",
+        "2"
+      ),
+      2L,
+      false
+    ),
+    (
+      "amdgpu-launch-time",
+      Vector(
+        "--kernel",
+        "barrier",
+        "--groups",
+        "2",
+        "--lanes",
+        "64",
+        "--workers",
+        "2",
+        "--multiprocessors",
+        "4",
+        "--iterations",
+        "2"
+      ),
+      2L,
+      false
+    ),
     ("amdgpu-dispatch-memory", Vector("--iterations", "37"), 37L, false),
     ("session-memory", Vector("--iterations", "17", "--allocations", "3", "--workers", "2"), 34L, true),
     ("session-memory", Vector("--iterations", "17", "--allocations", "3", "--workers", "2", "--shared"), 34L, true),
