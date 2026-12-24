@@ -546,4 +546,20 @@ if(NOT EXISTS "${sibling}/tree/src/lsqt-cuda/examples/fan/lattice/diffusive/para
   message(FATAL_ERROR "a sibling model's input directory named by an argument file was not staged")
 endif()
 
+set(bare "${directory}/bare")
+write("${bare}/benchmarks.yaml" "")
+write("${bare}/src/diamond-sycl/CMakeLists.txt" "")
+write("${bare}/src/diamond-sycl/Makefile" "run:\n\t./main blastx -q long.fastq.gz -d ARDB -o long_cur.m8\n")
+write("${bare}/src/diamond-sycl/main.cpp" "")
+write("${bare}/src/diamond-sycl/long.fastq.gz" "")
+write("${bare}/src/diamond-sycl/ARDB.dmnd" "")
+file(WRITE "${bare}/targets.txt" "diamond|diamond-sycl|hecbench_diamond|sycl\n")
+file(WRITE "${bare}/built.txt" "hecbench_diamond|/nonexistent/hecbench_diamond\n")
+file(MAKE_DIRECTORY "${bare}/tree")
+hecbench_generate_invocations("${bare}" "${bare}/targets.txt" "${bare}/built.txt" "${bare}/tree"
+  "${bare}/arguments.json" "${bare}/directories.json" "${bare}/missing.txt" "${bare}/unparsed.txt")
+if(NOT EXISTS "${bare}/tree/src/diamond-sycl/ARDB.dmnd")
+  message(FATAL_ERROR "a database named without its extension was not staged")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
