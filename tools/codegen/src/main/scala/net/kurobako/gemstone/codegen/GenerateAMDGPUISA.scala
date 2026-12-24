@@ -68,8 +68,10 @@ for name in sorted(module.instructions):
       kind: String,
       output: Boolean,
       implicitOperand: Boolean,
-      bits: Int
+      bits: Int,
+      float: String = ""
   )
+  private val FloatElements = Set("F16", "BF16", "F32", "F64")
   case class Instruction(
       name: String,
       isa: String,
@@ -1535,7 +1537,8 @@ for name in sorted(module.instructions):
               kind = requiredText(operand, "OperandType").stripPrefix("OPR_"),
               output = booleanAttribute(operand, "Output"),
               implicitOperand = booleanAttribute(operand, "IsImplicit"),
-              bits = requiredText(operand, "OperandSize").toInt
+              bits = requiredText(operand, "OperandSize").toInt,
+              float = optionalText(operand, "DataFormatName").map(_.split('_').last).filter(FloatElements).getOrElse("")
             )
           }
         val normalisedFormat   = if (format == "VOP2_VOP_SDWA_SDST_ENC") "VOP2_VOP_SDWA" else format
@@ -2037,7 +2040,9 @@ for name in sorted(module.instructions):
     val records = metadata.flatten
     val strings = records.flatMap { record =>
       Vector(record.isa, record.format) ++ record.groups ++ record.processors ++
-        record.operands.flatMap(operand => Vector(operand.kind) ++ Option.when(operand.field.nonEmpty)(operand.field))
+        record.operands.flatMap(operand =>
+          Vector(operand.kind) ++ Vector(operand.field, operand.float).filter(_.nonEmpty)
+        )
     }.distinct.sorted
     val stringIds = strings.zipWithIndex.toMap
     val schemas   = records.map(_.operands).distinct
@@ -2054,7 +2059,8 @@ for name in sorted(module.instructions):
       schemas.map { operands =>
         "    " + operands.map { operand =>
           val field = if (operand.field.nonEmpty) stringIds(operand.field) else -1
-          s"[$field,${stringIds(operand.kind)},${operand.implicitOperand},${operand.bits},${operand.output}]"
+          val float = if (operand.float.nonEmpty) stringIds(operand.float) else -1
+          s"[$field,${stringIds(operand.kind)},${operand.implicitOperand},${operand.bits},${operand.output},$float]"
         }.mkString("[", ",", "]")
       }.mkString(",\n"),
       "  ],",

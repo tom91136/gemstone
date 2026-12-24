@@ -116,7 +116,7 @@ class GenerateAMDGPUISASuite extends Suite {
   test("metadata catalogue JSON interns strings and schemas with stable offsets") {
     import GenerateAMDGPUISA.*
     val operands =
-      Vector(Operand("vdst", "VGPR", output = true, implicitOperand = false, bits = 32))
+      Vector(Operand("vdst", "VGPR", output = true, implicitOperand = false, bits = 32, float = "F32"))
     val metadata = Vector(
       Vector(Instruction("v_add_f32", "GFX6", "VOP2", 17, operands, Vector("VALU"))),
       Vector(Instruction(
@@ -134,15 +134,22 @@ class GenerateAMDGPUISASuite extends Suite {
     assertEquals(strings, strings.sorted)
     assertEquals(
       strings.toSet,
-      Set("RDNA3", "GFX6", "VOP2", "VGPR", "vdst", "VALU", "ARITHMETIC", "gfx1100")
+      Set("RDNA3", "GFX6", "VOP2", "VGPR", "vdst", "F32", "VALU", "ARITHMETIC", "gfx1100")
     )
     val schemas = json("schemas").arr.map(_.arr.map { operand =>
       val values = operand.arr
-      (values(0).num.toInt, values(1).num.toInt, values(2).bool, values(3).num.toInt, values(4).bool)
+      (
+        values(0).num.toInt,
+        values(1).num.toInt,
+        values(2).bool,
+        values(3).num.toInt,
+        values(4).bool,
+        values(5).num.toInt
+      )
     }.toVector).toVector
     assertEquals(
       schemas,
-      Vector(Vector((strings.indexOf("vdst"), strings.indexOf("VGPR"), false, 32, true)))
+      Vector(Vector((strings.indexOf("vdst"), strings.indexOf("VGPR"), false, 32, true, strings.indexOf("F32"))))
     )
     assertEquals(json("encodings").arr.size, 2)
     assertEquals(json("encodings").arr.map(row => strings(row("isa").num.toInt)).toVector, Vector("GFX6", "RDNA3"))

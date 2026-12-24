@@ -172,4 +172,33 @@ class AMDGPUEquivalenceSuite
   test("memory live-out is compared where memory is observed") {
     survives(Vec(sum("d", a, b)), Vec(sum("d", b, a)), LiveOut(Vec("d"), memory = true))
   }
+
+  private def rejectedOnVcc(left: String, right: String): Unit = {
+    def amd(text: String) = Vec(AMDGPUForms.of(Target("gfx906"), text).fold(fail(_), identity))
+    val executor          = Equivalence.vm(AMDGPUReference)
+    Equivalence.check(AMDGPUReference, executor, amd(left), amd(right), LiveOut(Vec("vcc_lo"), memory = false)) match {
+      case Verdict.Rejected(_) => ()
+      case other               => fail(s"expected $left and $right to differ, got $other")
+    }
+  }
+
+  test("a register read as binary32 is sampled at one, infinity and a signalling NaN") {
+    rejectedOnVcc("v_cmp_eq_f32_e32 vcc, 1.0, v1", "v_cmp_lt_f32_e32 vcc, v1, v1")
+    rejectedOnVcc("v_cmp_eq_f32_e32 vcc, 0x7f800000, v1", "v_cmp_lt_f32_e32 vcc, v1, v1")
+    rejectedOnVcc("v_cmp_class_f32_e64 vcc, v1, 1", "v_cmp_class_f32_e64 vcc, v1, 0")
+  }
+
+  test("a register read as binary32 is sampled at a negative subnormal") {
+    rejectedOnVcc("v_cmp_class_f32_e64 vcc, v1, 16", "v_cmp_class_f32_e64 vcc, v1, 0")
+  }
+
+  test("a register pair read as binary64 is sampled at one and a signalling NaN") {
+    rejectedOnVcc("v_cmp_eq_f64_e32 vcc, 1.0, v[2:3]", "v_cmp_lt_f64_e32 vcc, v[2:3], v[2:3]")
+    rejectedOnVcc("v_cmp_class_f64_e64 vcc, v[2:3], 1", "v_cmp_class_f64_e64 vcc, v[2:3], 0")
+  }
+
+  test("a register read as binary16 is sampled at one and a signalling NaN") {
+    rejectedOnVcc("v_cmp_eq_f16_e32 vcc, 1.0, v1", "v_cmp_lt_f16_e32 vcc, v1, v1")
+    rejectedOnVcc("v_cmp_class_f16_e64 vcc, v1, 1", "v_cmp_class_f16_e64 vcc, v1, 0")
+  }
 }

@@ -54,6 +54,10 @@ trait Reference[H, L <: Lookup] {
     */
   def lane: Option[Int] = None
 
+  /** The values `step` reads as floating point: the locations that hold each, low first, and the type of its elements.
+    */
+  def floats(@unused step: Form): Vec[(Vec[String], Type)] = Vec.empty
+
   /** The inputs of a run of `instance`: the edge-biased `sampled` ones, or others where the instance reads operands
     * that are seldom meaningful at random, such as resource descriptors.
     */

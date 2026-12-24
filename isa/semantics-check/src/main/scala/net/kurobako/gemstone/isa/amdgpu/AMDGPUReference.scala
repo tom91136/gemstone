@@ -44,6 +44,51 @@ private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spel
   override def allocate(harness: AMDGPUHarness, space: Space, bytes: Long): Unit =
     if (space == Space.Shared) harness.sharedBytes.resize(bytes)
 
+  private def element(format: OperandFloat): Type = format match {
+    case OperandFloat.F16  => Type.Float(Type.width(16))
+    case OperandFloat.BF16 => Type.Encoded(Minifloat.BFloat16)
+    case OperandFloat.F32  => Type.Float(Type.width(32))
+    case OperandFloat.F64  => Type.Float(Type.width(64))
+  }
+
+  private def spells(spellings: Vec[String], operand: asm.Operand): Boolean = operand match {
+    case asm.Operand.Negated(value)           => spells(spellings, value)
+    case asm.Operand.Absolute(value)          => spells(spellings, value)
+    case asm.Operand.SignExtended(value)      => spells(spellings, value)
+    case asm.Operand.Half(value, _)           => spells(spellings, value)
+    case asm.Operand.SpecialRegister(name)    => spellings.contains(name)
+    case asm.Operand.Register(file, first, _) =>
+      val letter = file match {
+        case asm.RegisterFile.Scalar         => Some('s')
+        case asm.RegisterFile.VectorRegister => Some('v')
+        case asm.RegisterFile.Accumulator    => Some('a')
+        case asm.RegisterFile.TrapTemporary  => None
+      }
+      letter.exists(letter => location(spellings).contains(Location.Register(letter, first)))
+    case _ => false
+  }
+
+  override def floats(step: Form): Vec[(Vec[String], Type)] = (for {
+    lookup      <- Some(step.kase.lookup).collect { case spellings: Lookup.Spellings => spellings }
+    target      <- step.kase.target.flatMap(_.refine[Target].toOption)
+    instruction <- AMDGPUForms.instruction(step.kase.instance).toOption
+  } yield {
+    val schemas = instruction.definition.encodings(target)
+      .flatMap(asm.InstructionCodec.operandSchema(instruction, target, _))
+      .filter(_.size == instruction.operands.size)
+    instruction.operands.zipWithIndex.flatMap { (operand, index) =>
+      for {
+        format    <- schemas.flatMap(_(index).float).headOption
+        parameter <- step.kase.definition.parameters.find(value => spells(names(lookup, value.name), operand))
+        locations <- step.parameters(parameter.name) match {
+          case Form.Operand.Location(name)    => Some(Vec(name))
+          case Form.Operand.Joined(locations) => Some(locations)
+          case Form.Operand.Immediate(_)      => None
+        }
+      } yield (locations, element(format))
+    }
+  }).getOrElse(Vec.empty)
+
   private val Single = raw"([sva])(\d+)".r
   private val Range  = raw"([sva])\[(\d+):(\d+)\]".r
 

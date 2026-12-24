@@ -1,7 +1,9 @@
 package net.kurobako.gemstone.isa.check
 
+import net.kurobako.gemstone.binary.IEEE754
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
+import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.amdgpu.LaneMasks
 import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.semantics.render.*
@@ -74,11 +76,14 @@ object Equivalence {
     case Right(types) =>
       val names  = types.keys.toVec.sorted
       val random = Random(0L)
+      val floats = (left ++ right).flatMap(reference.floats(_)).distinct
 
       @tailrec def loop(seed: Int, executed: Int): Verdict =
         if (seed == runs) Verdict.NotRejected(executed)
         else {
-          val sampled = names.map(name => (name, Edges.sample(types(name), random)))
+          val drawn   = names.map(name => (name, Edges.sample(types(name), random)))
+          val edged   = atEdges(drawn.toMap, floats, types, seed, random)
+          val sampled = names.map(name => (name, edged(name)))
           compare(reference, executor, left, right, liveOut, types, sampled, seed) match {
             case Outcome.Skipped                  => loop(seed + 1, executed)
             case Outcome.Agreed                   => loop(seed + 1, executed + 1)
@@ -90,6 +95,52 @@ object Equivalence {
         case Verdict.NotRejected(0) => Verdict.Undecided("unable to decide, no input ran on both sequences")
         case verdict                => verdict
       }
+  }
+
+  /** Zeros, ones, the smallest subnormals, the largest finite values and infinities of both signs, and a quiet and a
+    * signalling NaN, of `element`, which is IEEE 754 or bfloat16.
+    */
+  private def edges(element: Type): Vec[Long] = {
+    val (sign, infinity, quiet, one) = element match {
+      case Type.Float(width) =>
+        val bits = width.unsafe[Int in (16, 32, 64)]
+        (IEEE754.signBit(bits), IEEE754.infinity(bits), IEEE754.quietBit(bits), IEEE754.one(bits))
+      case _ => (0x8000L, 0x7f80L, 0x40L, 0x3f80L)
+    }
+    Vec(0L, one, 1L, infinity - 1L, infinity).flatMap(value => Vec(value, value | sign)) ++
+      Vec(infinity | quiet, infinity | 1L)
+  }
+
+  /** `drawn` with each element of `floats` at one of its edges: each edge in turn over the first runs, and then on
+    * every other draw.
+    */
+  private def atEdges(
+      drawn: Map[String, Long],
+      floats: Vec[(Vec[String], Type)],
+      types: Map[String, Type],
+      run: Int,
+      random: Random
+  ): Map[String, Long] = floats.flatMap { (locations, element) =>
+    val offsets = locations.scanLeft(0)((offset, name) => offset + types(name).bits)
+    Vec.tabulate(offsets.last / element.bits)(index =>
+      (locations.zip(offsets), edges(element), index * element.bits, element.bits)
+    )
+  }.zipWithIndex.foldLeft(drawn) { case (values, ((placed, choices, low, width), ordinal)) =>
+    val chosen =
+      if (run < choices.size) Some(choices((run + 5 * ordinal) % choices.size))
+      else Option.when(random.nextBoolean())(choices(random.nextInt(choices.size)))
+    chosen.fold(values)(edge =>
+      placed.foldLeft(values) { case (known, (name, offset)) =>
+        val from  = math.max(low, offset)
+        val until = math.min(low + width, offset + types(name).bits)
+        if (from >= until) known
+        else {
+          val mask = -1L >>> (64 - (until - from))
+          val kept = known(name) & ~(mask << (from - offset))
+          known.updated(name, types(name).represent(kept | (((edge >>> (from - low)) & mask) << (from - offset))))
+        }
+      }
+    )
   }
 
   /** The sequences on `inputs`, locations not named holding zero, and `memory` where it is set, as the filter runs
