@@ -5006,7 +5006,7 @@ TEST_CASE("Vulkan pipeline batches preserve partial success and roll back alloca
 }
 
 TEST_CASE("Vulkan graphics pipelines carry the preceding stage and refuse a rejected interface", "[vulkan][shader]") {
-  TestDevice runtime;
+  TestDevice const runtime;
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   fixture.shaderDescriptors({});
@@ -5054,8 +5054,8 @@ TEST_CASE("Vulkan graphics pipelines carry the preceding stage and refuse a reje
   VkPipelineMultisampleStateCreateInfo multisample{};
   multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
   multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-  VkViewport viewport{.x = 0.0F, .y = 0.0F, .width = 1.0F, .height = 1.0F, .minDepth = 0.0F, .maxDepth = 1.0F};
-  VkRect2D scissor{.offset = {.x = 0, .y = 0}, .extent = {.width = 1, .height = 1}};
+  const VkViewport viewport{.x = 0.0F, .y = 0.0F, .width = 1.0F, .height = 1.0F, .minDepth = 0.0F, .maxDepth = 1.0F};
+  const VkRect2D scissor{.offset = {.x = 0, .y = 0}, .extent = {.width = 1, .height = 1}};
   VkPipelineViewportStateCreateInfo viewportState{};
   viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
   viewportState.viewportCount = 1;
@@ -5087,8 +5087,9 @@ TEST_CASE("Vulkan graphics pipelines carry the preceding stage and refuse a reje
     REQUIRE(sent.size() == 1);
     REQUIRE(sent[0].kind == gemstone::execution::ShaderStageKind::Vertex);
     REQUIRE(sent[0].entry.value == "main");
-    REQUIRE(sent[0].image.size() == sizeof(vertexCode));
-    REQUIRE(std::memcmp(sent[0].image.data(), vertexCode, sizeof(vertexCode)) == 0);
+    constexpr size_t vertexSize = sizeof(vertexCode);
+    REQUIRE(sent[0].image.size() == vertexSize);
+    REQUIRE(std::memcmp(sent[0].image.data(), vertexCode, vertexSize) == 0);
     vkDestroyPipeline(runtime.device, pipeline, nullptr);
   }
   SECTION("a rejected pair refuses the pipeline") {
