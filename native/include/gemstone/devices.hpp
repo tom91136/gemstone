@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,6 +34,44 @@ inline uint32_t deviceCount() {
 /** Bytes of device memory charged to each emulated device. */
 class DeviceLedger {
 public:
+  /** Bytes charged to a device until this is released or destroyed. */
+  class Charge {
+  public:
+    Charge() = default;
+    Charge(const Charge &) = delete;
+    Charge &operator=(const Charge &) = delete;
+    Charge(Charge &&other) noexcept : ledger(std::exchange(other.ledger, nullptr)), device(other.device), bytes(other.bytes) {}
+    Charge &operator=(Charge &&other) noexcept {
+      if (this == &other) return *this;
+      release();
+      ledger = std::exchange(other.ledger, nullptr);
+      device = other.device;
+      bytes = other.bytes;
+      return *this;
+    }
+    ~Charge() { release(); }
+    // NOLINTNEXTLINE(bugprone-exception-escape)
+    void release() noexcept {
+      if (auto *const held = std::exchange(ledger, nullptr)) held->refund(device, bytes);
+    }
+
+  private:
+    friend class DeviceLedger;
+    Charge(DeviceLedger &ledger, uint32_t device, uint64_t bytes) : ledger(&ledger), device(device), bytes(bytes) {}
+    DeviceLedger *ledger = nullptr;
+    uint32_t device = 0;
+    uint64_t bytes = 0;
+  };
+
+  Charge hold(uint32_t device, uint64_t bytes) {
+    charge(device, bytes);
+    return {*this, device, bytes};
+  }
+  /** Holds `bytes` unless that would exceed `capacity`. */
+  std::optional<Charge> tryHold(uint32_t device, uint64_t bytes, uint64_t capacity) {
+    if (!tryCharge(device, bytes, capacity)) return std::nullopt;
+    return Charge(*this, device, bytes);
+  }
   void charge(uint32_t device, uint64_t bytes) {
     std::scoped_lock const lock(mutex);
     change(device, usedBytes[device] + bytes);

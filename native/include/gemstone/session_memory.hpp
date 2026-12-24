@@ -237,17 +237,20 @@ inline std::map<uint32_t, Usage> snapshot() {
   return processes;
 }
 
-inline std::vector<DeviceProcess> deviceProcesses(uint32_t device) {
+/** `own` is the caller's count, which holds even where it cannot be published. */
+inline std::vector<DeviceProcess> deviceProcesses(uint32_t device, DeviceProcess own = {}) {
   std::vector<DeviceProcess> processes;
   if (device >= environment::DeviceCountMaximum) return processes;
-  for (const auto &[pid, used] : snapshot())
+  auto recorded = snapshot();
+  if (own.bytes != 0) recorded[own.pid][device] = std::max(recorded[own.pid][device], own.bytes);
+  for (const auto &[pid, used] : recorded)
     if (used[device] != 0) processes.push_back({.pid = pid, .bytes = used[device]});
   return processes;
 }
 
-inline uint64_t deviceUsed(uint32_t device, uint64_t capacity = std::numeric_limits<uint64_t>::max()) {
+inline uint64_t deviceUsed(uint32_t device, uint64_t capacity = std::numeric_limits<uint64_t>::max(), DeviceProcess own = {}) {
   uint64_t total = 0;
-  for (const auto &process : deviceProcesses(device))
+  for (const auto &process : deviceProcesses(device, own))
     total += process.bytes;
   return std::min(total, capacity);
 }
