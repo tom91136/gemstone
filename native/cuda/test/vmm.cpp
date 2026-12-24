@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 
+#ifdef __linux__
+  #include <unistd.h>
+#endif
+
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 
@@ -178,9 +182,9 @@ TEST_CASE("CUDA virtual memory round-trips a mapped allocation", "[cuda][memory]
   CHECK(mapped == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
   void *host = nullptr;
   CHECK(cuPointerGetAttribute(&host, CU_POINTER_ATTRIBUTE_HOST_POINTER, address + 16) == CUDA_ERROR_INVALID_VALUE);
-  CUcontext queriedContext = nullptr;
+  CUcontext queriedContext = context.context;
   REQUIRE(cuPointerGetAttribute(&queriedContext, CU_POINTER_ATTRIBUTE_CONTEXT, address + 16) == CUDA_SUCCESS);
-  CHECK(queriedContext == context.context);
+  CHECK(queriedContext == nullptr);
   int ordinal = -1;
   REQUIRE(cuPointerGetAttribute(&ordinal, CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL, address + 16) == CUDA_SUCCESS);
   CHECK(ordinal == 0);
@@ -570,4 +574,65 @@ TEST_CASE("CUDA copies across the boundary of two adjacent mappings", "[cuda][me
   REQUIRE(cuMemAddressFree(address, 2 * AllocationGranularity) == CUDA_SUCCESS);
   REQUIRE(cuMemRelease(first) == CUDA_SUCCESS);
   REQUIRE(cuMemRelease(second) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA virtual memory outlives the context it was made in", "[cuda][memory][virtual]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext first = nullptr;
+  REQUIRE(cuCtxCreate_v2(&first, 0, 0) == CUDA_SUCCESS);
+  const auto address = reserve(AllocationGranularity);
+  const auto handle = create(AllocationGranularity);
+  REQUIRE(cuMemMap(address, AllocationGranularity, 0, handle, 0) == CUDA_SUCCESS);
+  const auto descriptor = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  REQUIRE(cuMemSetAccess(address, AllocationGranularity, &descriptor, 1) == CUDA_SUCCESS);
+  const uint32_t written = 0x1234;
+  REQUIRE(cuMemcpyHtoD(address, &written, sizeof(written)) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+
+  unsigned long long access = 0;
+  CHECK(cuMemGetAccess(&access, &descriptor.location, address) == CUDA_SUCCESS);
+  CHECK(access == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  CUcontext second = nullptr;
+  REQUIRE(cuCtxCreate_v2(&second, 0, 0) == CUDA_SUCCESS);
+  uint32_t read = 0;
+  CHECK(cuMemcpyDtoH(&read, address, sizeof(read)) == CUDA_SUCCESS);
+  CHECK(read == written);
+  REQUIRE(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+
+  CHECK(cuMemUnmap(address, AllocationGranularity) == CUDA_SUCCESS);
+  CHECK(cuMemAddressFree(address, AllocationGranularity) == CUDA_SUCCESS);
+  CHECK(cuMemRelease(handle) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA virtual memory needs no current context", "[cuda][memory][virtual]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext current = nullptr;
+  REQUIRE(cuCtxGetCurrent(&current) == CUDA_SUCCESS);
+  REQUIRE(current == nullptr);
+  auto prop = deviceAllocation();
+#ifdef __linux__
+  prop.requestedHandleTypes = CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR;
+#endif
+  CUmemGenericAllocationHandle handle = 0;
+  REQUIRE(cuMemCreate(&handle, AllocationGranularity, &prop, 0) == CUDA_SUCCESS);
+#ifdef __linux__
+  int descriptorHandle = -1;
+  REQUIRE(cuMemExportToShareableHandle(&descriptorHandle, handle, CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR, 0) == CUDA_SUCCESS);
+  CUmemGenericAllocationHandle imported = 0;
+  CHECK(cuMemImportFromShareableHandle(&imported, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptorHandle)),
+                                       CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR)
+        == CUDA_SUCCESS);
+  CHECK(cuMemRelease(imported) == CUDA_SUCCESS);
+  CHECK(close(descriptorHandle) == 0);
+#endif
+  const auto address = reserve(AllocationGranularity);
+  CHECK(cuMemMap(address, AllocationGranularity, 0, handle, 0) == CUDA_SUCCESS);
+  const auto descriptor = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  CHECK(cuMemSetAccess(address, AllocationGranularity, &descriptor, 1) == CUDA_SUCCESS);
+  CUmemGenericAllocationHandle retained = 0;
+  CHECK(cuMemRetainAllocationHandle(&retained, reinterpret_cast<void *>(address)) == CUDA_SUCCESS);
+  CHECK(cuMemRelease(retained) == CUDA_SUCCESS);
+  CHECK(cuMemUnmap(address, AllocationGranularity) == CUDA_SUCCESS);
+  CHECK(cuMemAddressFree(address, AllocationGranularity) == CUDA_SUCCESS);
+  CHECK(cuMemRelease(handle) == CUDA_SUCCESS);
 }
