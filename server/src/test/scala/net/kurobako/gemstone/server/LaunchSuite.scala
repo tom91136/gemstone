@@ -206,7 +206,7 @@ class LaunchSuite extends Suite {
 
   test("launcher library names match the native build outputs") {
     val host = HostPlatform.current
-    host.providers.foreach { api =>
+    API.values.foreach { api =>
       val library = native.directory.resolve(host.library(api.lib))
       assert(Files.isRegularFile(library), s"missing native library for $api: $library")
     }

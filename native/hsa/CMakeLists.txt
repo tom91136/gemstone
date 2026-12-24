@@ -50,6 +50,7 @@ gemstone_require_abi_implementations(
   PLATFORM hsakmt
   FORCE_INCLUDE
   EXPORT "hsaKmt*")
+gemstone_shim_output_name(gemstone_hsakmt hsakmt)
 
 add_library(gemstone_hsa_runtime SHARED
   src/runtime.cpp
@@ -67,6 +68,7 @@ if(APPLE)
     "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/include/host/darwin_libc.hpp")
 endif()
 set_target_properties(gemstone_hsa_runtime PROPERTIES OUTPUT_NAME "hsa-runtime64" SOVERSION 1)
+gemstone_shim_output_name(gemstone_hsa_runtime hsa)
 target_include_directories(gemstone_hsa_runtime SYSTEM PUBLIC ${HSA_INCLUDE_DIR})
 target_include_directories(gemstone_hsa_runtime PUBLIC include)
 target_compile_definitions(gemstone_hsa_runtime PRIVATE GEMSTONE_HSA_RUNTIME_LIBRARY=1)
