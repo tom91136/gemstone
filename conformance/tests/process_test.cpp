@@ -116,6 +116,10 @@ bool gone(int32_t id) {
 }
 } // namespace
 
+TEST_CASE("a listed test program names the host's executable file", "[process]") {
+  CHECK(conformance::programFile("artifact", "unified") == fs::path("artifact") / ("unified" + Fixture.extension().string()));
+}
+
 TEST_CASE("the process layer reports exit codes", "[process]") {
   CHECK(run({Fixture.string(), "--exit-with", "0"}, 30s).status == 0);
   CHECK(run({Fixture.string(), "--exit-with", "7"}, 30s).status == 7);

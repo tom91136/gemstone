@@ -32,6 +32,14 @@ inline void setEnvironment(char **environment) {
 #endif
 }
 
+inline std::filesystem::path programFile(const std::filesystem::path &directory, const std::string &name) {
+#ifdef _WIN32
+  return directory / (name + ".exe");
+#else
+  return directory / name;
+#endif
+}
+
 namespace process {
 
 struct ExitStatus {

@@ -49,6 +49,7 @@
 
 #include "conformance/device.hpp"
 #include "conformance/environment_keys.hpp"
+#include "conformance/platform.hpp"
 #include "conformance/sync_stream.hpp"
 
 #include "device_selector.hpp"
@@ -678,7 +679,7 @@ static std::vector<TestProgram> testPrograms(const fs::path &artifact, const Wor
     if (separator == std::string::npos) throw std::runtime_error("invalid test program manifest: " + manifest.string());
     auto name = line.substr(0, separator);
     if (!validIdentifier(name) || !names.insert(name).second) throw std::runtime_error("invalid test program name: " + name);
-    auto path = artifact / name;
+    auto path = programFile(artifact, name);
     if (!fs::is_regular_file(path)) throw std::runtime_error("missing conformance test program: " + path.string());
     const auto formatAt = line.find('\t', separator + 1);
     if (formatAt == std::string::npos) throw std::runtime_error("missing test program format: " + manifest.string());
