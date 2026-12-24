@@ -476,7 +476,7 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
       uint32_t guard;
     } word{.value = UINT32_MAX, .guard = 0xa5a5a5a5};
     REQUIRE((hsa_agent_get_info(gpu, static_cast<hsa_agent_info_t>(attribute), &word.value) == HSA_STATUS_SUCCESS));
-    REQUIRE((word.value == 0 && word.guard == 0xa5a5a5a5));
+    REQUIRE((word.value == (attribute == HSA_AMD_AGENT_INFO_DOMAIN ? gemstone::EmulatedPciDomain : 0U) && word.guard == 0xa5a5a5a5));
   }
   uint32_t bdfid = 0;
   REQUIRE((hsa_agent_get_info(gpu, static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_BDFID), &bdfid) == HSA_STATUS_SUCCESS));

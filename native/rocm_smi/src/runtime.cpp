@@ -158,7 +158,7 @@ rsmi_status_t rsmi_dev_market_name_get(uint32_t dvInd, char *name, uint32_t len)
 rsmi_status_t rsmi_dev_pci_id_get(uint32_t dvInd, uint64_t *bdfid) {
   if (!bdfid) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *bdfid = gemstone::devicePciAddress(dvInd).bdfid();
+  *bdfid = gemstone::devicePciAddress(dvInd).smiBdfid();
   return RSMI_STATUS_SUCCESS;
 }
 

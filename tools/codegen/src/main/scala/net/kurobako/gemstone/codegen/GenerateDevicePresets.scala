@@ -11,6 +11,8 @@ import net.kurobako.gemstone.profile.VramIdentity
 /** Renders the device presets for the native runtimes to report. */
 object GenerateDevicePresets {
 
+  private val EmulatedPciDomain = 0x7777
+
   private def hex16(value: Int): String = f"0x$value%04x"
 
   private def optional[A](value: Option[A])(render: A => String): String = value.fold("std::nullopt")(render)
@@ -138,9 +140,14 @@ object GenerateDevicePresets {
          |  uint32_t device;
          |  uint32_t function;
          |  constexpr uint32_t bdfid() const noexcept { return ((bus & 0xffU) << 8U) | ((device & 0x1fU) << 3U) | (function & 0x7U); }
+         |  constexpr uint64_t smiBdfid() const noexcept { return (uint64_t{domain} << 32U) | bdfid(); }
          |};
          |
-         |constexpr PciAddress devicePciAddress(uint32_t ordinal) noexcept { return {.domain = 0, .bus = ordinal, .device = 1, .function = 0}; }
+         |inline constexpr uint32_t EmulatedPciDomain = ${hex16(EmulatedPciDomain)};
+         |
+         |constexpr PciAddress devicePciAddress(uint32_t ordinal) noexcept {
+         |  return {.domain = EmulatedPciDomain, .bus = ordinal, .device = 1, .function = 0};
+         |}
          |
          |inline std::string devicePciBusId(uint32_t ordinal) {
          |  const auto address = devicePciAddress(ordinal);

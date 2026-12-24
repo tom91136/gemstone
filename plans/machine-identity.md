@@ -20,7 +20,7 @@ Gemstone stays at its layer. It provides the libraries the vendor driver provide
 
 ### Values
 
-- Identity: name, UUID, PCI domain, bus, device, and function, and driver and runtime version strings. The UUID and bus address derive from the device index, so every library computes the same value without sharing state.
+- Identity: name, UUID, PCI domain, bus, device, and function, and driver and runtime version strings. The UUID and bus address derive from the device index, so every library computes the same value without sharing state. All emulated devices sit in PCI domain 0x7777 (`EmulatedPciDomain`), so that a library or tool which looks an emulated address up in sysfs does not find a port or card of the host.
 - Capacity: total memory, multiprocessor count, clocks, bus width, and L2, from the preset.
 - Use: memory used and utilisation, from what the emulator is doing.
 - Sensors: temperature, fan, and power return the API's not-supported result, which the tools print as `N/A`. Inventing sensor values would mislead.

@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,6 +23,7 @@
 #include <hsakmt/hsakmt.h>
 #include <ze_api.h>
 
+#include <gemstone/environment.hpp>
 #include <gemstone/test_support.hpp>
 #include <gemstone_device_presets.hpp>
 
@@ -372,6 +374,16 @@ uint32_t publishedCudaCores(std::string_view name) {
 
 } // namespace
 
+#ifdef __linux__
+TEST_CASE("No emulated PCI address names a device of the host", "[preset][identity]") {
+  for (uint32_t ordinal = 0; ordinal < gemstone::environment::DeviceCountMaximum; ++ordinal) {
+    const auto address = gemstone::devicePciBusId(ordinal);
+    CAPTURE(address);
+    CHECK(!std::filesystem::exists("/sys/bus/pci/devices/" + address));
+  }
+}
+#endif
+
 TEST_CASE("Every runtime reports the same identity and capacity for every preset and device index", "[preset][identity]") {
   const size_t presetIndex = GENERATE(Catch::Generators::range(size_t{0}, std::size(gemstone::devicePresets)));
   const gemstone::DevicePreset expectedPreset = gemstone::devicePresets[presetIndex];
@@ -547,6 +559,7 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       CHECK(hsaBdfid == ref.pci.bdfid());
       HsaNodeProperties kmtProps{};
       REQUIRE(hsaKmtGetNodeProperties(1 + ordinal, &kmtProps) == HSAKMT_STATUS_SUCCESS);
+      CHECK(kmtProps.Domain == ref.pci.domain);
       CHECK(kmtProps.LocationId == ref.pci.bdfid());
       const auto rocmSmi = queryRocmSmi(ordinal);
       CHECK(rocmSmi.name == expectedPreset.name);
@@ -573,6 +586,10 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       CHECK(amdSmi.pci.bus == ref.pci.bus);
       CHECK(amdSmi.pci.device == ref.pci.device);
       CHECK(amdSmi.pciBusId == ref.pciBusId);
+      uint64_t amdSmiBdfId = 0;
+      REQUIRE(amdsmi_get_gpu_bdf_id(reinterpret_cast<amdsmi_processor_handle>(static_cast<uintptr_t>(ordinal + 1)), &amdSmiBdfId)
+              == AMDSMI_STATUS_SUCCESS);
+      CHECK(amdSmiBdfId >> 32 == ref.pci.domain);
       CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion(expectedPreset.target));
       CHECK(amdSmi.targetVersion == rocmSmi.targetVersion);
       CHECK(hsaAsicRevision == 0);

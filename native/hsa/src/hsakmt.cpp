@@ -626,7 +626,9 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeProperties(HSAuint32 node, HsaNodeProperti
   properties->NumCpQueues = 128;
   properties->NumXcc = 1;
   properties->KFDGpuID = node;
-  properties->LocationId = gemstone::devicePciAddress(node - FirstGpuNode).bdfid();
+  const auto address = gemstone::devicePciAddress(node - FirstGpuNode);
+  properties->LocationId = address.bdfid();
+  properties->Domain = address.domain;
   properties->UniqueID = node;
   properties->Capability.ui32.HSAMMUPresent = 1;
   properties->Capability.ui32.QueueSizePowerOfTwo = 1;

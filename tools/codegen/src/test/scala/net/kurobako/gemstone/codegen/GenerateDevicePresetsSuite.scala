@@ -120,7 +120,8 @@ class GenerateDevicePresetsSuite extends Suite {
   test("device UUID and PCI address derive from the device index in the generated header") {
     val rendered = GenerateDevicePresets.render(DevicePreset.all)
     assert(rendered.contains("constexpr PciAddress devicePciAddress(uint32_t ordinal) noexcept"))
-    assert(rendered.contains("return {.domain = 0, .bus = ordinal, .device = 1, .function = 0};"))
+    assert(rendered.contains("inline constexpr uint32_t EmulatedPciDomain = 0x7777;"))
+    assert(rendered.contains("return {.domain = EmulatedPciDomain, .bus = ordinal, .device = 1, .function = 0};"))
     assert(rendered.contains("inline std::string devicePciBusId(uint32_t ordinal)"))
     assert(rendered.contains("constexpr std::array<uint8_t, 16> deviceUuid(uint32_t ordinal) noexcept"))
     assert(rendered.contains("inline std::string deviceHsaUuid(uint32_t ordinal)"))

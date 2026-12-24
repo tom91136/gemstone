@@ -19,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "gemstone/test_support.hpp"
+#include <gemstone_device_presets.hpp>
 
 #include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
@@ -232,7 +233,7 @@ TEST_CASE("OpenCL facade launch and memory smoke test", "[opencl]") {
 
   cl_device_pci_bus_info_khr pci{};
   REQUIRE((clGetDeviceInfo(device, CL_DEVICE_PCI_BUS_INFO_KHR, sizeof(pci), &pci, nullptr) == CL_SUCCESS));
-  REQUIRE((pci.pci_domain == 0));
+  REQUIRE((pci.pci_domain == gemstone::EmulatedPciDomain));
   REQUIRE((pci.pci_bus == 0));
   REQUIRE((pci.pci_device == 1));
   REQUIRE((pci.pci_function == 0));

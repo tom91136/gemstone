@@ -24,6 +24,7 @@
 
 #include <gemstone/program_binary.hpp>
 #include <gemstone/test_support.hpp>
+#include <gemstone_device_presets.hpp>
 
 #include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
@@ -810,7 +811,7 @@ TEST_CASE("Level Zero facade smoke test", "[level-zero]") {
   ze_pci_ext_properties_t pciProperties{};
   pciProperties.stype = ZE_STRUCTURE_TYPE_PCI_EXT_PROPERTIES;
   REQUIRE((zeDevicePciGetPropertiesExt(device, &pciProperties) == ZE_RESULT_SUCCESS));
-  REQUIRE((pciProperties.address.domain == 0));
+  REQUIRE((pciProperties.address.domain == gemstone::EmulatedPciDomain));
   REQUIRE((pciProperties.address.bus == 0));
   REQUIRE((pciProperties.address.device == 1));
   REQUIRE((pciProperties.address.function == 0));

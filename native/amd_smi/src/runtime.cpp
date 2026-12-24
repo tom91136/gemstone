@@ -116,7 +116,7 @@ amdsmi_status_t amdsmi_get_gpu_device_bdf(amdsmi_processor_handle processorHandl
 amdsmi_status_t amdsmi_get_gpu_bdf_id(amdsmi_processor_handle processorHandle, uint64_t *bdfid) {
   if (!bdfid || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
   const uint32_t ordinal = toOrdinal(processorHandle);
-  *bdfid = gemstone::devicePciAddress(ordinal).bdfid();
+  *bdfid = gemstone::devicePciAddress(ordinal).smiBdfid();
   return AMDSMI_STATUS_SUCCESS;
 }
 
