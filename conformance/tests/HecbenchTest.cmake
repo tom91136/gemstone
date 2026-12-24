@@ -451,12 +451,18 @@ write("${inputs}/src/listing-cuda/examples/input.txt" "../listing-cuda/examples/
 write("${inputs}/src/listing-cuda/examples/lattice/para.in" "para\n")
 benchmark(header "./main" [=[#include "../data/queries.h"
 ]=])
+write("${inputs}/src/shared-cuda/TEM/input.dat" "payload\n")
+write("${inputs}/src/shared-hip/CMakeLists.txt" "")
+write("${inputs}/src/shared-hip/Makefile" "run:\n\t./main TEM/input.dat 7\n")
+write("${inputs}/src/shared-hip/main.cpp" "")
 set(target_lines)
 set(built_lines)
 foreach(name IN ITEMS search named suffix count writer reader deck parts nested scripted prefixed listing header)
   list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}|cuda")
   list(APPEND built_lines "hecbench_${name}|/nonexistent/hecbench_${name}")
 endforeach()
+list(APPEND target_lines "shared|shared-hip|hecbench_shared_hip|hip")
+list(APPEND built_lines "hecbench_shared_hip|/nonexistent/hecbench_shared_hip")
 list(JOIN target_lines "\n" target_text)
 list(JOIN built_lines "\n" built_text)
 file(WRITE "${inputs}/targets.txt" "${target_text}\n")
@@ -468,6 +474,9 @@ file(STRINGS "${inputs}/missing.txt" missing)
 if(missing MATCHES "hecbench_header")
   message(FATAL_ERROR "a source include directive was reported as missing data: ${missing}")
 endif()
+if(missing MATCHES "hecbench_shared_hip")
+  message(FATAL_ERROR "a file staged for a sibling model was reported missing: ${missing}")
+endif()
 set(expected
   "hecbench_named|out_desc.bin"
   "hecbench_suffix|QCLOUD.bin.f32.errctrl.1e-3"
@@ -477,7 +486,8 @@ if(NOT missing STREQUAL expected)
   message(FATAL_ERROR "missing inputs changed: expected [${expected}], got [${missing}]")
 endif()
 foreach(staged IN ITEMS parts-cuda/DATA/set.txt nested-cuda/data/image.ra deck-sycl/data/bm1/deck.in
-    scripted-cuda/dataset/weights/layer.tsv prefixed-cuda/data/si_pair.data listing-cuda/examples/lattice/para.in)
+    scripted-cuda/dataset/weights/layer.tsv prefixed-cuda/data/si_pair.data listing-cuda/examples/lattice/para.in
+    shared-hip/TEM/input.dat)
   if(NOT EXISTS "${inputs}/tree/src/${staged}")
     message(FATAL_ERROR "an input in the source tree was not staged: ${staged}")
   endif()
