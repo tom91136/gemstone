@@ -231,12 +231,8 @@ CI does not run the two failing cases. Its `xlong` workload excludes `[full-matr
 
 ## 26. Open image differences on `hip/gfx906`
 
-Not done. A Radeon VII rounds the row pitch of a linear image down to a multiple of 256 bytes, and the emulator uses the pitch in the descriptor.
+Not done. A Radeon VII returns dwords out of order when an image load and a buffer load read the same 64-byte L1 line, and the emulator does not model this.
 
-A Radeon VII also returns dwords out of order when an image load and a buffer load read the same 64-byte L1 line, and the emulator does not model this.
+On GFX9 the emulator now follows a Radeon VII in four other places, with gfx906 the only target measured. A linear row pitch rounds down to a multiple of 256 bytes. Each slice of a linear mipmapped image holds the whole mip chain, and `PITCH` counts the rows from one slice to the next, as Mesa's addrlib lays it out. The HIP shim builds mipmapped arrays the same way. `image_get_resinfo` returns 0 layers without `da`, and with `da` it counts from `BASE_ARRAY` and counts a cube in faces, never below one layer or six faces. With `da`, a resource that is not an array is addressed as one with a single layer.
 
-On a layered resource a Radeon VII's `image_get_resinfo` returns 0 layers without `da`, and with `da` counts from `BASE_ARRAY` and does not divide a cube's count by 6, while the emulator counts from layer 0 and divides a cube's count by 6 in both cases (gfx906 only measured).
-
-With `da` on a 2D resource that is not an array, a nonzero third address register makes `image_load` return 0 on a Radeon VII, and the emulator ignores that register (gfx906 only measured).
-
-In a linear 2D array with mip levels a Radeon VII puts level 1 one level-0 slice after the base, and the emulator puts it after every layer of level 0 (gfx906 only measured).
+GFX8 takes only the `BASE_ARRAY` and cube face counting, which Mesa also assumes for it. GFX10 and later are unchanged, because I have neither a card value nor a source that changes them.
