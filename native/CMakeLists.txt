@@ -489,12 +489,16 @@ if(BUILD_TESTING)
       "${HSA_INCLUDE_DIR}"
       "${LEVEL_ZERO_INCLUDE_DIR}"
       "${NVML_INCLUDE_DIR}"
+      "${OPENCL_INCLUDE_DIR}"
       "${ROCM_SMI_INCLUDE_DIR}"
-      "${AMD_SMI_INCLUDE_DIR}")
-    target_compile_definitions(gemstone_session_memory_test PRIVATE __HIP_PLATFORM_AMD__=1)
+      "${AMD_SMI_INCLUDE_DIR}"
+      "${VULKAN_INCLUDE_DIR}")
+    target_compile_definitions(gemstone_session_memory_test PRIVATE __HIP_PLATFORM_AMD__=1 CL_TARGET_OPENCL_VERSION=300)
     target_link_libraries(gemstone_session_memory_test PRIVATE
       gemstone_cuda
       gemstone_hip_runtime
+      gemstone_opencl
+      gemstone_vulkan
       ze_loader
       gemstone_nvml
       gemstone_rocm_smi

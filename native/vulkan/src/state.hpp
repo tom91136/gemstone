@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/devices.hpp>
 #include <gemstone/shared_handle.hpp>
 
 #include "commands.hpp"
@@ -45,6 +46,7 @@ struct Memory {
   std::span<uint8_t> bytes;
   // the file behind `bytes` of exportable and imported memory
   platform::SharedMemory descriptor = platform::InvalidSharedMemory;
+  DeviceLedger::Charge charge;
 
   static uint8_t *allocateBacking(size_t size) {
     host::Scope const deviceStorage(nullptr);
@@ -148,6 +150,7 @@ struct DescriptorLayout : std::vector<VkDescriptorSetLayoutBinding> {
 };
 extern std::map<VkDescriptorSetLayout, DescriptorLayout> descriptorLayouts;
 extern std::map<VkBuffer, BoundBuffer> buffers;
+extern DeviceLedger deviceLedger;
 extern std::map<VkDeviceMemory, std::unique_ptr<Memory>> memories;
 extern DescriptorState descriptorSets;
 extern std::map<VkDescriptorPool, DescriptorPoolState> descriptorPools;

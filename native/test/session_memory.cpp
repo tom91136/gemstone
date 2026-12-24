@@ -17,10 +17,13 @@
 #include <nvml.h>
 #include <unistd.h>
 
+#include <CL/cl.h>
+#include <CL/cl_ext.h>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <cuda.h>
 #include <hip/hip_runtime_api.h>
+#include <ze_api.h>
 #include <zes_api.h>
 
 #include "gemstone/session_holder.hpp"
@@ -36,6 +39,7 @@
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <vulkan/vulkan.h>
 
 namespace {
 
@@ -286,6 +290,89 @@ TEST_CASE("hold HIP memory", "[.hold-hip]") {
   gemstone_test::holdUntilReleased(hipUsed());
 }
 
+TEST_CASE("hold Level Zero memory", "[.hold-level-zero]") {
+  REQUIRE(zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS);
+  uint32_t count = 1;
+  ze_driver_handle_t driver = nullptr;
+  REQUIRE(zeDriverGet(&count, &driver) == ZE_RESULT_SUCCESS);
+  ze_device_handle_t device = nullptr;
+  REQUIRE(zeDeviceGet(driver, &count, &device) == ZE_RESULT_SUCCESS);
+  ze_context_desc_t contextDesc{};
+  contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  ze_context_handle_t context = nullptr;
+  REQUIRE(zeContextCreate(driver, &contextDesc, &context) == ZE_RESULT_SUCCESS);
+  ze_device_mem_alloc_desc_t allocationDesc{};
+  allocationDesc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE(zeMemAllocDevice(context, &allocationDesc, Held, 64, device, &memory) == ZE_RESULT_SUCCESS);
+  gemstone_test::holdUntilReleased(sysmanUsed(0));
+}
+
+TEST_CASE("hold OpenCL memory", "[.hold-opencl]") {
+  cl_platform_id platform = nullptr;
+  REQUIRE((clGetPlatformIDs(1, &platform, nullptr) == CL_SUCCESS));
+  cl_device_id device = nullptr;
+  REQUIRE((clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &device, nullptr) == CL_SUCCESS));
+  cl_int error = CL_SUCCESS;
+  auto *const context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
+  REQUIRE((context && error == CL_SUCCESS));
+  auto *const buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, Held, nullptr, &error);
+  REQUIRE((buffer && error == CL_SUCCESS));
+  gemstone_test::holdUntilReleased(Held);
+}
+
+TEST_CASE("hold OpenCL memory past the device", "[.hold-opencl-past]") {
+  const gemstone_test::Environment local(gemstone::environment::RpcEndpoint, nullptr);
+  cl_platform_id platform = nullptr;
+  REQUIRE((clGetPlatformIDs(1, &platform, nullptr) == CL_SUCCESS));
+  cl_device_id device = nullptr;
+  REQUIRE((clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &device, nullptr) == CL_SUCCESS));
+  cl_ulong total = 0;
+  cl_ulong largest = 0;
+  REQUIRE((clGetDeviceInfo(device, CL_DEVICE_GLOBAL_MEM_SIZE, sizeof(total), &total, nullptr) == CL_SUCCESS));
+  REQUIRE((clGetDeviceInfo(device, CL_DEVICE_MAX_MEM_ALLOC_SIZE, sizeof(largest), &largest, nullptr) == CL_SUCCESS));
+  cl_int error = CL_SUCCESS;
+  auto *const context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
+  REQUIRE((context && error == CL_SUCCESS));
+  uint64_t held = 0;
+  for (; held <= total; held += largest)
+    REQUIRE(clSVMAlloc(context, CL_MEM_READ_WRITE, largest, 0) != nullptr);
+  gemstone_test::holdUntilReleased(held);
+}
+
+TEST_CASE("hold Vulkan memory", "[.hold-vulkan]") {
+  VkInstanceCreateInfo instanceInfo{};
+  instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  VkInstance instance = VK_NULL_HANDLE;
+  REQUIRE(vkCreateInstance(&instanceInfo, nullptr, &instance) == VK_SUCCESS);
+  uint32_t count = 1;
+  VkPhysicalDevice physical = VK_NULL_HANDLE;
+  REQUIRE(vkEnumeratePhysicalDevices(instance, &count, &physical) >= VK_SUCCESS);
+  const float priority = 1.0F;
+  VkDeviceQueueCreateInfo queue{};
+  queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+  queue.queueCount = 1;
+  queue.pQueuePriorities = &priority;
+  VkDeviceCreateInfo deviceInfo{};
+  deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+  deviceInfo.queueCreateInfoCount = 1;
+  deviceInfo.pQueueCreateInfos = &queue;
+  VkDevice device = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDevice(physical, &deviceInfo, nullptr, &device) == VK_SUCCESS);
+  VkMemoryAllocateInfo allocation{};
+  allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+  allocation.allocationSize = Held;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  REQUIRE(vkAllocateMemory(device, &allocation, nullptr, &memory) == VK_SUCCESS);
+  VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+  budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+  VkPhysicalDeviceMemoryProperties2 properties{};
+  properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+  properties.pNext = &budget;
+  vkGetPhysicalDeviceMemoryProperties2(physical, &properties);
+  gemstone_test::holdUntilReleased(budget.heapUsage[0]);
+}
+
 TEST_CASE("sessions are summed for each device and listed once each", "[session-memory]") {
   const PrivateRuntimeDirectory runtime;
   const Session first(publishing({usage(40, 1), usage(24)}));
@@ -477,6 +564,63 @@ TEST_CASE("NVML and Level Zero Sysman report what other processes allocate with 
   }
   CHECK(nvmlUsed(1) == 0);
   REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
+
+TEST_CASE("NVML and Level Zero Sysman report what other processes hold through the other APIs", "[session-memory][nvml]") {
+  const PrivateRuntimeDirectory runtime;
+  const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 1080");
+  REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+  for (const char *test : {"hold Level Zero memory", "hold OpenCL memory", "hold Vulkan memory"}) {
+    INFO(test);
+    gemstone_test::Holder holder(executable(), test);
+    REQUIRE(holder.held() == Held);
+    CHECK(nvmlUsed(0) == Held);
+    CHECK(nvmlProcesses(0) == Listing{{holder.pid(), Held}});
+    CHECK(sysmanUsed(0) == Held);
+    CHECK(sysmanProcesses(0) == Listing{{holder.pid(), Held}});
+    CHECK(holder.release() == 0);
+    CHECK(nvmlProcesses(0).empty());
+  }
+  REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
+
+TEST_CASE("NVML and Level Zero Sysman cap what a process holds past the memory of the device", "[session-memory][nvml]") {
+  const PrivateRuntimeDirectory runtime;
+  const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 980");
+  REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+  nvmlMemory_t memory{};
+  REQUIRE(nvmlDeviceGetMemoryInfo(nvmlDevice(0), &memory) == NVML_SUCCESS);
+  gemstone_test::Holder holder(executable(), "hold OpenCL memory past the device");
+  REQUIRE(holder.held() > memory.total);
+  CHECK(nvmlUsed(0) == memory.total);
+  CHECK(nvmlProcesses(0) == Listing{{holder.pid(), holder.held()}});
+  CHECK(sysmanUsed(0) == memory.total);
+  CHECK(sysmanProcesses(0) == Listing{{holder.pid(), holder.held()}});
+  CHECK(holder.release() == 0);
+  REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
+
+TEST_CASE("ROCm SMI and AMD SMI cap what a process holds past the memory of the device", "[session-memory][amd]") {
+  const PrivateRuntimeDirectory runtime;
+  const gemstone_test::Environment preset(gemstone::environment::Device, "Radeon RX 9070 XT");
+  REQUIRE(rsmi_init(0) == RSMI_STATUS_SUCCESS);
+  REQUIRE(amdsmi_init(0) == AMDSMI_STATUS_SUCCESS);
+  auto *const handle = reinterpret_cast<amdsmi_processor_handle>(uintptr_t{1});
+  uint64_t total = 0;
+  REQUIRE(rsmi_dev_memory_total_get(0, RSMI_MEM_TYPE_VRAM, &total) == RSMI_STATUS_SUCCESS);
+  const Session session(publishing({usage(2 * total)}));
+
+  uint64_t used = 0;
+  REQUIRE(rsmi_dev_memory_usage_get(0, RSMI_MEM_TYPE_VRAM, &used) == RSMI_STATUS_SUCCESS);
+  CHECK(used == total);
+  used = 0;
+  REQUIRE(amdsmi_get_gpu_memory_usage(handle, AMDSMI_MEM_TYPE_VRAM, &used) == AMDSMI_STATUS_SUCCESS);
+  CHECK(used == total);
+  amdsmi_vram_usage_t vram{};
+  REQUIRE(amdsmi_get_gpu_vram_usage(handle, &vram) == AMDSMI_STATUS_SUCCESS);
+  CHECK(vram.vram_used == vram.vram_total);
+  REQUIRE(amdsmi_shut_down() == AMDSMI_STATUS_SUCCESS);
+  REQUIRE(rsmi_shut_down() == RSMI_STATUS_SUCCESS);
 }
 
 TEST_CASE("ROCm SMI and AMD SMI report what another process allocates with HIP", "[session-memory][amd]") {

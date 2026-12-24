@@ -171,10 +171,10 @@ void implVkGetPhysicalDeviceMemoryProperties(VkPhysicalDevice, VkPhysicalDeviceM
   fillMemoryProperties(properties);
 }
 
-void implVkGetPhysicalDeviceMemoryProperties2(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties2 *properties) {
+void implVkGetPhysicalDeviceMemoryProperties2(VkPhysicalDevice physicalDevice, VkPhysicalDeviceMemoryProperties2 *properties) {
   if (!properties) return;
   fillMemoryProperties(&properties->memoryProperties);
-  fillMemoryPropertyChain(properties->pNext);
+  fillMemoryPropertyChain(properties->pNext, deviceLedger.used(physicalDeviceOrdinal(physicalDevice)));
 }
 
 void implVkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *count, VkQueueFamilyProperties *properties) {

@@ -13,6 +13,7 @@
 #include "gemstone/environment.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_vulkan_adapter.hpp"
+#include <gemstone/devices.hpp>
 #include <gemstone/platform.hpp>
 #include <gemstone/shared_handle.hpp>
 #include <gemstone/trace.hpp>
@@ -45,6 +46,12 @@ VkResult implVkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info,
   const auto size = static_cast<size_t>(std::max<VkDeviceSize>(1, info->allocationSize));
   const auto *imported = findChained<VkImportMemoryFdInfoKHR>(info->pNext, VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR);
   const auto *exported = findChained<VkExportMemoryAllocateInfo>(info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
+  DeviceLedger::Charge charge;
+  if (!imported || imported->handleType == 0) {
+    auto held = deviceLedger.tryHold(deviceOrdinal(device), info->allocationSize, deviceMemoryBytes());
+    if (!held) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    charge = std::move(*held);
+  }
   std::unique_ptr<Memory> object;
   try {
     VkResult result = VK_SUCCESS;
@@ -55,6 +62,7 @@ VkResult implVkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info,
   } catch (const std::bad_alloc &) {
     return VK_ERROR_OUT_OF_HOST_MEMORY;
   }
+  object->charge = std::move(charge);
   *memory = makeHandle<VkDeviceMemory>();
   std::scoped_lock const lock(stateMutex);
   memories[*memory] = std::move(object);

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -257,6 +258,128 @@ TEST_CASE("Vulkan memory budget reports the selected preset", "[vulkan][multi-de
   CHECK(budget.heapBudget[0] == (VkDeviceSize{16} << 30));
   CHECK(budget.heapUsage[0] == 0);
 }
+
+namespace {
+
+constexpr VkDeviceSize MiB = VkDeviceSize{1} << 20;
+
+struct LogicalDevice {
+  VkDevice device = VK_NULL_HANDLE;
+  explicit LogicalDevice(VkPhysicalDevice physical, std::span<const char *const> extensions = {}) {
+    const float priority = 1.0F;
+    VkDeviceQueueCreateInfo queue{};
+    queue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    queue.queueCount = 1;
+    queue.pQueuePriorities = &priority;
+    VkDeviceCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    info.queueCreateInfoCount = 1;
+    info.pQueueCreateInfos = &queue;
+    info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    info.ppEnabledExtensionNames = extensions.data();
+    REQUIRE(vkCreateDevice(physical, &info, nullptr, &device) == VK_SUCCESS);
+  }
+  ~LogicalDevice() { vkDestroyDevice(device, nullptr); }
+  LogicalDevice(const LogicalDevice &) = delete;
+  LogicalDevice &operator=(const LogicalDevice &) = delete;
+
+  [[nodiscard]] VkDeviceMemory allocate(VkDeviceSize size, VkResult expected = VK_SUCCESS, const void *next = nullptr) const {
+    VkMemoryAllocateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    info.pNext = next;
+    info.allocationSize = size;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    CHECK(vkAllocateMemory(device, &info, nullptr, &memory) == expected);
+    return memory;
+  }
+  void free(VkDeviceMemory memory) const { vkFreeMemory(device, memory, nullptr); }
+};
+
+std::pair<VkDeviceSize, VkDeviceSize> budgetAndUsage(VkPhysicalDevice physical) {
+  VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+  budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+  VkPhysicalDeviceMemoryProperties2 memory{};
+  memory.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2;
+  memory.pNext = &budget;
+  vkGetPhysicalDeviceMemoryProperties2(physical, &memory);
+  return {budget.heapBudget[0], budget.heapUsage[0]};
+}
+
+} // namespace
+
+TEST_CASE("Vulkan memory budget counts what the program holds on each device", "[vulkan][multi-device][memory]") {
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+  const LogicalDevice first(physical[0]);
+  const LogicalDevice second(physical[1]);
+  const auto usage = [&] { return std::pair{budgetAndUsage(physical[0]).second, budgetAndUsage(physical[1]).second}; };
+
+  auto *const one = first.allocate(8 * MiB);
+  auto *const two = second.allocate(4 * MiB);
+  auto *const three = first.allocate(MiB);
+  CHECK(usage() == std::pair{9 * MiB, 4 * MiB});
+  first.free(one);
+  CHECK(usage() == std::pair{MiB, 4 * MiB});
+  second.free(two);
+  first.free(three);
+  CHECK(usage() == std::pair{VkDeviceSize{0}, VkDeviceSize{0}});
+}
+
+TEST_CASE("Vulkan refuses an allocation past the memory of the device", "[vulkan][multi-device][memory]") {
+  const gemstone_test::Environment capacity(gemstone::environment::DeviceMemoryBytes, "16777216");
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+  const LogicalDevice first(physical[0]);
+  const LogicalDevice second(physical[1]);
+  VkPhysicalDeviceMemoryProperties memory{};
+  vkGetPhysicalDeviceMemoryProperties(physical[0], &memory);
+  CHECK(memory.memoryHeaps[0].size == 16 * MiB);
+  CHECK(budgetAndUsage(physical[0]).first == 16 * MiB);
+
+  auto *const held = first.allocate(12 * MiB);
+  CHECK(first.allocate(8 * MiB, VK_ERROR_OUT_OF_DEVICE_MEMORY) == VK_NULL_HANDLE);
+  auto *const other = second.allocate(12 * MiB);
+  CHECK(budgetAndUsage(physical[0]) == std::pair{16 * MiB, 12 * MiB});
+  first.free(held);
+  auto *const after = first.allocate(16 * MiB);
+  first.free(after);
+  second.free(other);
+}
+
+#ifdef __linux__
+TEST_CASE("Vulkan counts exported memory once and imported memory never", "[vulkan][multi-device][memory]") {
+  const gemstone_test::Environment capacity(gemstone::environment::DeviceMemoryBytes, "16777216");
+  const Instance context;
+  const auto physical = enumerate(context.instance);
+  constexpr std::array extensions{VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME};
+  const LogicalDevice exporter(physical[0], extensions);
+  const LogicalDevice importer(physical[0], extensions);
+
+  VkExportMemoryAllocateInfo exported{};
+  exported.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
+  exported.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+  auto *const original = exporter.allocate(12 * MiB, VK_SUCCESS, &exported);
+  CHECK(budgetAndUsage(physical[0]).second == 12 * MiB);
+
+  VkMemoryGetFdInfoKHR request{};
+  request.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+  request.memory = original;
+  request.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+  const auto descriptorOf = reinterpret_cast<PFN_vkGetMemoryFdKHR>(vkGetDeviceProcAddr(exporter.device, "vkGetMemoryFdKHR"));
+  REQUIRE(descriptorOf != nullptr);
+  VkImportMemoryFdInfoKHR imported{};
+  imported.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
+  imported.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+  REQUIRE(descriptorOf(exporter.device, &request, &imported.fd) == VK_SUCCESS);
+  auto *const alias = importer.allocate(12 * MiB, VK_SUCCESS, &imported);
+  CHECK(budgetAndUsage(physical[0]).second == 12 * MiB);
+
+  importer.free(alias);
+  CHECK(budgetAndUsage(physical[0]).second == 12 * MiB);
+  exporter.free(original);
+  CHECK(budgetAndUsage(physical[0]).second == 0);
+}
+#endif
 
 TEST_CASE("Vulkan lists vendor device properties only for the preset's vendor", "[vulkan][multi-device]") {
   const Instance context;

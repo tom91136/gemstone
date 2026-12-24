@@ -45,11 +45,13 @@ ProfileIdentity profileIdentity() {
 
 uint32_t multiprocessors() { return static_cast<uint32_t>(gemstone::device_identity::spec().multiprocessors); }
 
+} // namespace
+
 VkDeviceSize deviceMemoryBytes() {
   const auto preset = gemstone::environment::selectedDevicePreset();
-  return preset ? static_cast<VkDeviceSize>(preset->memoryBytes) : (VkDeviceSize{64} << 30);
+  const auto configured = preset ? static_cast<VkDeviceSize>(preset->memoryBytes) : (VkDeviceSize{64} << 30);
+  return gemstone::environment::unsignedValue(gemstone::environment::DeviceMemoryBytes, configured, configured);
 }
-} // namespace
 
 uint32_t deviceVendorId() {
   const auto preset = gemstone::environment::selectedDevicePreset();
@@ -203,11 +205,13 @@ template <typename T> static void resetQueryPayload(VkBaseOutStructure *base) {
   base->pNext = next;
 }
 
-void fillMemoryPropertyChain(void *next) {
+void fillMemoryPropertyChain(void *next, uint64_t used) {
   for (auto *base = static_cast<VkBaseOutStructure *>(next); base; base = base->pNext) {
     if (base->sType != VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT) continue;
     resetQueryPayload<VkPhysicalDeviceMemoryBudgetPropertiesEXT>(base);
-    reinterpret_cast<VkPhysicalDeviceMemoryBudgetPropertiesEXT *>(base)->heapBudget[0] = deviceMemoryBytes();
+    auto *const budget = reinterpret_cast<VkPhysicalDeviceMemoryBudgetPropertiesEXT *>(base);
+    budget->heapBudget[0] = deviceMemoryBytes();
+    budget->heapUsage[0] = used;
   }
 }
 

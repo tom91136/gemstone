@@ -9,12 +9,14 @@
 #include <vector>
 
 #include "gemstone_execution_rpc.hpp"
+#include <gemstone/devices.hpp>
 
 namespace gemstone::vulkan {
 std::mutex stateMutex;
 std::mutex rpcExecutionMutex;
 std::map<VkDescriptorSetLayout, DescriptorLayout> descriptorLayouts;
 std::map<VkBuffer, BoundBuffer> buffers;
+DeviceLedger deviceLedger;
 std::map<VkDeviceMemory, std::unique_ptr<Memory>> memories;
 DescriptorState descriptorSets;
 std::map<VkDescriptorPool, DescriptorPoolState> descriptorPools;
