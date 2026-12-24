@@ -405,6 +405,32 @@ class VMMemoryAccessSuite extends Suite {
     }
   }
 
+  test("a generic vector access cannot leave a window through its base") {
+    Vec(sharedBase + 0x1000000L, 0x2000000L).foreach { edge =>
+      def outcomes(start: Long, elements: Int) = {
+        val registers = Vec.tabulate(elements)(index => r(index))
+        Vec(
+          Instruction.LoadVector(registers, Value.Immediate(start), 32, false, MemoryAccess.Generic(false)),
+          Instruction.StoreVector(
+            Value.Immediate(start),
+            Vec.tabulate(elements)(index => register(index)),
+            32,
+            MemoryAccess.Generic(false)
+          )
+        ).map(access => execute(Vec(access, Instruction.Return), ObservedMemory()))
+      }
+      assertEquals(outcomes(edge - 16L, 4), Vec(Right(()), Right(())))
+      assert(
+        outcomes(edge - 8L, 4).forall {
+          case Left(_: Fault.Misaligned) => true
+          case _                         => false
+        },
+        edge.toHexString
+      )
+      assert(outcomes(edge - 8L, 3).forall(_.isLeft), edge.toHexString)
+    }
+  }
+
   test("no host user-space address reaches parameter, constant, shared or global memory") {
     for (
       (accesses, samples) <- List(
