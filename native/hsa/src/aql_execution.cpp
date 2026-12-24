@@ -408,10 +408,8 @@ PacketResult AqlRuntime::dispatch(const AqlPacket &packet, bool cooperative, uin
   const bool awaited = awaitCompletion(*connection, completion, awaitError, &awaitKind);
   const bool queried = awaited && completionDirtyRanges(*connection, completion, dirty, queryError);
   std::string printError;
-  if (queried) {
-    (void)drainPrints(*connection, CompletionPrints{completion}, stdout, printError);
-    (void)drainPrints(*connection, CompletionErrorPrints{completion}, stderr, printError);
-  }
+  (void)drainPrints(*connection, CompletionPrints{completion}, stdout, printError);
+  (void)drainPrints(*connection, CompletionErrorPrints{completion}, stderr, printError);
   const auto released = connection->call(ReleaseCompletion{completion});
   if (trace)
     std::fprintf(stderr, "Gemstone completed AQL kernel=%s result=%d release=%d\n", found->name.c_str(), awaited ? 0 : -1,

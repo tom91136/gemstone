@@ -1139,6 +1139,7 @@ void assertionLaunch() {
   uint32_t seed = 1;
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
   fixture.failNextCompletion(gemstone::execution::FailureKind::AssertionFailed);
+  fixture.printOnCompletion("device assertion text\n");
   void *arguments[] = {&output, &seed};
   REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
   std::fprintf(stderr, "synchronise=%d\n", static_cast<int>(hipDeviceSynchronize()));
@@ -1154,6 +1155,7 @@ TEST_CASE("HIP device assertions print the execution failure", "[hip]") {
   CHECK(outcome.signal == 0);
   CHECK(outcome.exitCode == 0);
   CHECK(outcome.output.contains("completion failed"));
+  CHECK(outcome.output.contains("device assertion text"));
   CHECK(outcome.output.contains("synchronise=710"));
 }
 
