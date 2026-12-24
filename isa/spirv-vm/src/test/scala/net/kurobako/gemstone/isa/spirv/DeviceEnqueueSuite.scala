@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import fixtures.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.isa.ValidationOutcome
 import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
@@ -39,7 +40,6 @@ class DeviceEnqueueSuite extends Suite {
       |%sizes = OpTypeArray %ulong %uint_3
       |%ndrange_t = OpTypeStruct %uint %sizes %sizes %sizes
       |%uint_ptr = OpTypePointer CrossWorkgroup %uint
-      |%ndrange_ptr = OpTypePointer Function %ndrange_t
       |%event_ptr = OpTypePointer Function %event_t
       |%generic_event_ptr = OpTypePointer Generic %event_t
       |%generic_bytes = OpTypePointer Generic %uchar
@@ -49,6 +49,12 @@ class DeviceEnqueueSuite extends Suite {
       |%global_ids = OpVariable %v3ulong_ptr Input
       |%block_fn = OpTypeFunction %void %generic_bytes
       |""".stripMargin
+
+  private def strictValid(module: Module): Unit = {
+    val report = Validation.check(module, environment(module), Validation.Policy.Strict)
+    assertEquals(report.outcome, ValidationOutcome.Accepted)
+    assertEquals(report.warnings.map(_.message).toVector, Vector.empty[String])
+  }
 
   test("enqueued blocks run over their ND-range once the dispatch completes, with the captured literal") {
     val module = spv"""
@@ -68,18 +74,16 @@ class DeviceEnqueueSuite extends Suite {
       %parent = OpFunction %void None %parent_fn
       %out = OpFunctionParameter %uint_ptr
       %entry = OpLabel
-      %range = OpVariable %ndrange_ptr Function
       %literal = OpVariable %literal_ptr Function
       %queue = OpGetDefaultQueue %queue_t
       %built = OpBuildNDRange %ndrange_t %ulong_4 %ulong_0 %ulong_0
-      OpStore %range %built
       %captured_out = OpAccessChain %out_slot %literal %uint_0
       OpStore %captured_out %out
       %captured_value = OpAccessChain %value_slot %literal %uint_1
       OpStore %captured_value %uint_7
       %generic = OpPtrCastToGeneric %generic_literal %literal
       %bytes = OpBitcast %generic_bytes %generic
-      %status = OpEnqueueKernel %uint %queue %uint_0 %range %uint_0 %no_event %no_event %child %bytes %uint_16 %uint_8
+      %status = OpEnqueueKernel %uint %queue %uint_0 %built %uint_0 %no_event %no_event %child %bytes %uint_16 %uint_8
       %status_slot = OpPtrAccessChain %uint_ptr %out %ulong_9
       OpStore %status_slot %status
       %late = OpPtrAccessChain %uint_ptr %out %ulong_8
@@ -106,6 +110,7 @@ class DeviceEnqueueSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
+    strictValid(module)
     val memory = RegionMemory()
     val out    = memory.allocate(40L)
     writeWords(memory, out, 0, Seq.fill(10)(0xffffffffL)*)
@@ -134,13 +139,11 @@ class DeviceEnqueueSuite extends Suite {
       %parent = OpFunction %void None %parent_fn
       %out = OpFunctionParameter %uint_ptr
       %entry = OpLabel
-      %range = OpVariable %ndrange_ptr Function
       %gate = OpVariable %event_ptr Function
       %first = OpVariable %waiter_ptr Function
       %second = OpVariable %opener_ptr Function
       %queue = OpGetDefaultQueue %queue_t
       %built = OpBuildNDRange %ndrange_t %ulong_1 %ulong_0 %ulong_0
-      OpStore %range %built
       %event = OpCreateUserEvent %event_t
       OpStore %gate %event
       %waits = OpPtrCastToGeneric %generic_event_ptr %gate
@@ -148,14 +151,14 @@ class DeviceEnqueueSuite extends Suite {
       OpStore %first_out %out
       %first_generic = OpPtrCastToGeneric %generic_waiter %first
       %first_bytes = OpBitcast %generic_bytes %first_generic
-      %waited = OpEnqueueKernel %uint %queue %uint_0 %range %uint_1 %waits %no_event %waiter %first_bytes %uint_8 %uint_8
+      %waited = OpEnqueueKernel %uint %queue %uint_0 %built %uint_1 %waits %no_event %waiter %first_bytes %uint_8 %uint_8
       %second_out = OpAccessChain %out_slot %second %uint_0
       OpStore %second_out %out
       %second_event = OpAccessChain %event_slot %second %uint_1
       OpStore %second_event %event
       %second_generic = OpPtrCastToGeneric %generic_opener %second
       %second_bytes = OpBitcast %generic_bytes %second_generic
-      %opened = OpEnqueueKernel %uint %queue %uint_0 %range %uint_0 %no_event %no_event %opener %second_bytes %uint_16 %uint_8
+      %opened = OpEnqueueKernel %uint %queue %uint_0 %built %uint_0 %no_event %no_event %opener %second_bytes %uint_16 %uint_8
       OpReleaseEvent %event
       OpReturn
       OpFunctionEnd
@@ -184,6 +187,7 @@ class DeviceEnqueueSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
+    strictValid(module)
     val memory = RegionMemory()
     val out    = memory.allocate(8L)
     assertEquals(run(module, "parent", memory, Vec(buffer(out))), Right(()))
@@ -197,19 +201,19 @@ class DeviceEnqueueSuite extends Suite {
       OpEntryPoint Kernel %child "child"
       $types
       %literal_t = OpTypeStruct %uint_ptr %uint
-      %uniform_literal = OpTypePointer Uniform %literal_t
+      %global_literal = OpTypePointer CrossWorkgroup %literal_t
       %generic_literal = OpTypePointer Generic %literal_t
       %generic_out = OpTypePointer Generic %uint_ptr
       %generic_uint = OpTypePointer Generic %uint
-      %parent_fn = OpTypeFunction %void %uniform_literal
+      %parent_fn = OpTypeFunction %void %global_literal
       %parent = OpFunction %void None %parent_fn
-      %literal = OpFunctionParameter %uniform_literal
+      %literal = OpFunctionParameter %global_literal
       %entry = OpLabel
-      %range = OpVariable %ndrange_ptr Function
       %queue = OpGetDefaultQueue %queue_t
       %built = OpBuildNDRange %ndrange_t %ulong_4 %ulong_0 %ulong_0
-      OpStore %range %built
-      %status = OpEnqueueKernel %uint %queue %uint_0 %range %uint_0 %no_event %no_event %child %literal %uint_16 %uint_8
+      %generic_bits = OpPtrCastToGeneric %generic_literal %literal
+      %bytes = OpBitcast %generic_bytes %generic_bits
+      %status = OpEnqueueKernel %uint %queue %uint_0 %built %uint_0 %no_event %no_event %child %bytes %uint_16 %uint_8
       OpReturn
       OpFunctionEnd
       %child = OpFunction %void None %block_fn
@@ -225,6 +229,7 @@ class DeviceEnqueueSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
+    strictValid(module)
     val memory  = RegionMemory()
     val out     = memory.allocate(40L)
     val literal = memory.allocate(16L)
