@@ -704,7 +704,8 @@ function(hecbench_invocation_data source root directory tree output_paths output
   file(GLOB_RECURSE sources "${root}/*.cu" "${root}/*.cpp" "${root}/*.c" "${root}/*.h" "${root}/*.hpp")
   foreach(file IN LISTS sources)
     file(READ "${file}" content)
-    string(REGEX MATCHALL "\"([A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*)\"" literals "${content}")
+    string(REGEX REPLACE "#[ \t]*include[ \t]*[<\"][^>\"]*[>\"]" "" scanned "${content}")
+    string(REGEX MATCHALL "\"([A-Za-z0-9_./-]*/[A-Za-z0-9_./-]*)\"" literals "${scanned}")
     foreach(literal IN LISTS literals)
       string(REGEX REPLACE "^\"|\"$" "" literal "${literal}")
       if(literal MATCHES "\\.(dat|bin|txt|su|csv|raw|ppm|dds|mtx|gr|fasta|fa|fq|gz|bz2|zip|img|hdr|avi|mtx|p2i|macepipe|bmp|seq|out)$"

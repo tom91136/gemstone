@@ -449,9 +449,11 @@ write("${inputs}/src/prefixed-cuda/data/si_pair.data" "pair\n")
 benchmark(listing "./main examples/input.txt" "")
 write("${inputs}/src/listing-cuda/examples/input.txt" "../listing-cuda/examples/lattice\n../\n")
 write("${inputs}/src/listing-cuda/examples/lattice/para.in" "para\n")
+benchmark(header "./main" [=[#include "../data/queries.h"
+]=])
 set(target_lines)
 set(built_lines)
-foreach(name IN ITEMS search named suffix count writer reader deck parts nested scripted prefixed listing)
+foreach(name IN ITEMS search named suffix count writer reader deck parts nested scripted prefixed listing header)
   list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}|cuda")
   list(APPEND built_lines "hecbench_${name}|/nonexistent/hecbench_${name}")
 endforeach()
@@ -463,6 +465,9 @@ file(MAKE_DIRECTORY "${inputs}/tree")
 hecbench_generate_invocations("${inputs}" "${inputs}/targets.txt" "${inputs}/built.txt" "${inputs}/tree"
   "${inputs}/arguments.json" "${inputs}/directories.json" "${inputs}/missing.txt" "${inputs}/unparsed.txt")
 file(STRINGS "${inputs}/missing.txt" missing)
+if(missing MATCHES "hecbench_header")
+  message(FATAL_ERROR "a source include directive was reported as missing data: ${missing}")
+endif()
 set(expected
   "hecbench_named|out_desc.bin"
   "hecbench_suffix|QCLOUD.bin.f32.errctrl.1e-3"
