@@ -11012,8 +11012,10 @@ void __cudaUnregisterFatBinary(void **handle) {
 cudaError_t __cudaGetKernel(cudaKernel_t *kernel, const void *hostFunction) {
   if (!kernel || !hostFunction) return cudaErrorInvalidValue;
   CUfunction function = nullptr;
-  const auto status = registeredKernel(hostFunction, &function).value_or(CUDA_ERROR_INVALID_VALUE);
+  const auto registered = registeredKernel(hostFunction, &function);
+  const auto status = registered.value_or(CUDA_ERROR_INVALID_VALUE);
   if (status == CUDA_SUCCESS) *kernel = reinterpret_cast<cudaKernel_t>(function);
+  else if (registered) *kernel = reinterpret_cast<cudaKernel_t>(reinterpret_cast<uintptr_t>(hostFunction));
   return runtimeStatus(status);
 }
 
@@ -11033,9 +11035,13 @@ cudaError_t __cudaPopCallConfiguration(dim3 *grid, dim3 *block, size_t *sharedMe
 }
 
 cudaError_t __cudaLaunchKernel(cudaKernel_t kernel, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {
-  lastError = runtimeStatus(launchKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y, block.z,
-                                         static_cast<unsigned>(sharedMemory), stream, arguments, nullptr, std::nullopt));
-  return lastError;
+  auto status = launchKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y, block.z,
+                             static_cast<unsigned>(sharedMemory), stream, arguments, nullptr, std::nullopt);
+  if (status != CUDA_SUCCESS) {
+    CUfunction resolved = nullptr;
+    status = registeredKernel(kernel, &resolved).value_or(status);
+  }
+  return lastError = runtimeStatus(status);
 }
 
 cudaError_t cudaLaunchKernel(const void *function, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {

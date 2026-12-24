@@ -29,6 +29,7 @@
 #include <environment_keys.hpp>
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
+extern "C" cudaError_t __cudaGetKernel(cudaKernel_t *kernel, const void *hostFunction);
 extern "C" cudaError_t __cudaLaunchKernel(cudaKernel_t kernel, dim3 grid, dim3 block, void **arguments, size_t sharedMemory,
                                           cudaStream_t stream);
 #undef cuLinkCreate
@@ -784,6 +785,21 @@ TEST_CASE("CUDA registered variables keep the initialiser of the device image", 
   unsigned copied = 0;
   REQUIRE(cudaMemcpyFromSymbol(&copied, &hostShadow, sizeof(copied), 0, cudaMemcpyDeviceToHost) == cudaSuccess);
   CHECK(copied == 7);
+  __cudaUnregisterFatBinary(handle);
+}
+
+TEST_CASE("CUDA runtime launches of a kernel absent from the device image report a missing symbol", "[cuda][code-mode]") {
+  FailureSession session;
+  session.fixture.missingKernel("absent");
+  auto fatbin = ptxFatbin();
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  char hostProbe = 0;
+  __cudaRegisterFunction(handle, &hostProbe, nullptr, "absent", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  cudaKernel_t kernel = nullptr;
+  CHECK(__cudaGetKernel(&kernel, &hostProbe) == cudaErrorSymbolNotFound);
+  CHECK(__cudaLaunchKernel(kernel, dim3(1), dim3(1), nullptr, 0, nullptr) == cudaErrorSymbolNotFound);
+  CHECK(cudaGetLastError() == cudaErrorSymbolNotFound);
   __cudaUnregisterFatBinary(handle);
 }
 
