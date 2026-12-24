@@ -46,7 +46,6 @@ hecbench_ga = ['1000', '10', '11', '1']                                         
 hecbench_gabor = ['135', '240', '1']                                                   # 5.4 s, was 8640 15360 1000
 hecbench_gamma-correction = ['120', '67', '64', '1']                                   # 4.6 s, was 7680 4320 256 100
 hecbench_gaussian = ['-q', '-t', '-s', '16']                                           # 29.1 s, was -q -t -s 4096
-hecbench_gd = ['../gd-cuda/gisette_scale', '0.0001', '1', '1']                         # 40.6 s, was ../gd-cuda/gisette_scale 0.0001 10 100
 hecbench_geam = ['256', '256', '1']                                                    # 117.4 s, was 16384 16384 200
 hecbench_gels = ['1']                                                                  # 115.0 s completion, was 1000
 hecbench_gelu = ['64', '128', '64', '1']                                               # 3.4 s, was 512 8192 512 100
