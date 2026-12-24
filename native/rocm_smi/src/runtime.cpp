@@ -2,12 +2,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "gemstone_rocm_smi_api.h"
 #include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
+#include <gemstone/session_memory.hpp>
 #include <gemstone_device_presets.hpp>
 
 #include <rocm_smi/rocm_smi.h>
@@ -15,6 +18,37 @@
 namespace {
 
 bool validOrdinal(uint32_t ordinal) noexcept { return ordinal < gemstone::deviceCount(); }
+
+uint64_t visibleVramBytes(uint64_t total) noexcept { return std::min<uint64_t>(total, 256ULL * 1024ULL * 1024ULL); }
+
+rsmi_process_info_t processInfo(uint32_t pid, uint64_t vram) noexcept {
+  return {.process_id = pid, .pasid = 0, .vram_usage = vram, .sdma_usage = 0, .cu_occupancy = std::numeric_limits<uint32_t>::max()};
+}
+
+uint64_t heldBytes(const gemstone::session_memory::Usage &used) noexcept {
+  uint64_t total = 0;
+  for (uint32_t device = 0; device < gemstone::deviceCount(); ++device)
+    total += used[device];
+  return total;
+}
+
+std::vector<rsmi_process_info_t> computeProcesses() {
+  std::vector<rsmi_process_info_t> processes;
+  for (const auto &[pid, used] : gemstone::session_memory::snapshot())
+    if (const auto held = heldBytes(used); held != 0) processes.push_back(processInfo(pid, held));
+  return processes;
+}
+
+template <class T> rsmi_status_t copyOut(const std::vector<T> &values, T *destination, uint32_t *count) {
+  if (!destination) {
+    *count = static_cast<uint32_t>(values.size());
+    return RSMI_STATUS_SUCCESS;
+  }
+  const auto written = std::min<size_t>(*count, values.size());
+  std::copy_n(values.begin(), written, destination);
+  *count = static_cast<uint32_t>(written);
+  return written < values.size() ? RSMI_STATUS_INSUFFICIENT_SIZE : RSMI_STATUS_SUCCESS;
+}
 
 std::optional<gemstone::PciIdentity> pciIdentity() {
   const auto device = gemstone::amd_device::preset();
@@ -210,7 +244,7 @@ rsmi_status_t rsmi_dev_memory_total_get(uint32_t dvInd, rsmi_memory_type_t memTy
     return RSMI_STATUS_SUCCESS;
   }
   if (memType == RSMI_MEM_TYPE_VIS_VRAM) {
-    *total = std::min<uint64_t>(model.globalMemoryBytes, 256ULL * 1024ULL * 1024ULL);
+    *total = visibleVramBytes(model.globalMemoryBytes);
     return RSMI_STATUS_SUCCESS;
   }
   if (memType == RSMI_MEM_TYPE_GTT) {
@@ -223,7 +257,13 @@ rsmi_status_t rsmi_dev_memory_total_get(uint32_t dvInd, rsmi_memory_type_t memTy
 rsmi_status_t rsmi_dev_memory_usage_get(uint32_t dvInd, rsmi_memory_type_t memType, uint64_t *used) {
   if (!used) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  if (memType == RSMI_MEM_TYPE_VRAM || memType == RSMI_MEM_TYPE_VIS_VRAM || memType == RSMI_MEM_TYPE_GTT) {
+  const auto total = static_cast<uint64_t>(gemstone::amd_device::model().globalMemoryBytes);
+  if (memType == RSMI_MEM_TYPE_VRAM || memType == RSMI_MEM_TYPE_VIS_VRAM) {
+    const auto capacity = memType == RSMI_MEM_TYPE_VRAM ? total : visibleVramBytes(total);
+    *used = gemstone::session_memory::deviceUsed(dvInd, capacity);
+    return RSMI_STATUS_SUCCESS;
+  }
+  if (memType == RSMI_MEM_TYPE_GTT) {
     *used = 0;
     return RSMI_STATUS_SUCCESS;
   }
@@ -261,24 +301,41 @@ rsmi_status_t rsmi_dev_gpu_clk_freq_get(uint32_t dvInd, rsmi_clk_type_t clkType,
   return RSMI_STATUS_NOT_SUPPORTED;
 }
 
-rsmi_status_t rsmi_compute_process_info_get(rsmi_process_info_t * /*procs*/, uint32_t *numAllocated) {
+rsmi_status_t rsmi_compute_process_info_get(rsmi_process_info_t *procs, uint32_t *numAllocated) {
   if (!numAllocated) return RSMI_STATUS_INVALID_ARGS;
-  *numAllocated = 0;
-  return RSMI_STATUS_SUCCESS;
+  return copyOut(computeProcesses(), procs, numAllocated);
 }
 
-rsmi_status_t rsmi_compute_process_gpus_get(uint32_t /*pid*/, uint32_t * /*dv_indices*/, uint32_t *numDevices) {
+rsmi_status_t rsmi_compute_process_gpus_get(uint32_t pid, uint32_t *deviceIndices, uint32_t *numDevices) {
   if (!numDevices) return RSMI_STATUS_INVALID_ARGS;
-  *numDevices = 0;
-  return RSMI_STATUS_SUCCESS;
+  const auto processes = gemstone::session_memory::snapshot();
+  const auto found = processes.find(pid);
+  std::vector<uint32_t> devices;
+  for (uint32_t device = 0; found != processes.end() && device < gemstone::deviceCount(); ++device)
+    if (found->second[device] != 0) devices.push_back(device);
+  if (devices.empty()) return RSMI_STATUS_NOT_FOUND;
+  return copyOut(devices, deviceIndices, numDevices);
 }
 
-rsmi_status_t rsmi_compute_process_info_by_device_get(uint32_t dvInd, uint32_t /*numAllocated*/, rsmi_process_info_t * /*procs*/) {
+rsmi_status_t rsmi_compute_process_info_by_device_get(uint32_t pid, uint32_t dvInd, rsmi_process_info_t *proc) {
+  if (!proc) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
+  const auto processes = gemstone::session_memory::snapshot();
+  const auto found = processes.find(pid);
+  if (found == processes.end() || found->second[dvInd] == 0) return RSMI_STATUS_NOT_FOUND;
+  *proc = processInfo(pid, found->second[dvInd]);
   return RSMI_STATUS_SUCCESS;
 }
 
-rsmi_status_t rsmi_compute_process_info_by_pid_get(uint32_t /*pid*/, rsmi_process_info_t * /*procs*/) { return RSMI_STATUS_NOT_FOUND; }
+rsmi_status_t rsmi_compute_process_info_by_pid_get(uint32_t pid, rsmi_process_info_t *proc) {
+  if (!proc) return RSMI_STATUS_INVALID_ARGS;
+  const auto processes = gemstone::session_memory::snapshot();
+  const auto found = processes.find(pid);
+  const auto held = found == processes.end() ? 0 : heldBytes(found->second);
+  if (held == 0) return RSMI_STATUS_NOT_FOUND;
+  *proc = processInfo(pid, held);
+  return RSMI_STATUS_SUCCESS;
+}
 
 rsmi_status_t rsmi_dev_power_get(uint32_t dvInd, uint64_t * /*power*/, RSMI_POWER_TYPE * /*type*/) {
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;

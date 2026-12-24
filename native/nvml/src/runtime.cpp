@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -11,6 +12,7 @@
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
 #include <gemstone/export.h>
+#include <gemstone/session_memory.hpp>
 #include <gemstone_device_presets.hpp>
 
 namespace {
@@ -26,6 +28,26 @@ bool validDevice(nvmlDevice_t device) noexcept {
 uint32_t deviceOrdinal(nvmlDevice_t device) noexcept { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(device) - 1); }
 
 nvmlDevice_t toDevice(uint32_t ordinal) noexcept { return reinterpret_cast<nvmlDevice_t>(static_cast<uintptr_t>(ordinal + 1)); }
+
+template <class Info> nvmlReturn_t computeProcesses(nvmlDevice_t device, unsigned int *infoCount, Info *infos) {
+  if (!infoCount || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
+  const auto processes = gemstone::session_memory::deviceProcesses(deviceOrdinal(device));
+  const auto capacity = *infoCount;
+  *infoCount = static_cast<unsigned int>(processes.size());
+  if (processes.empty()) return NVML_SUCCESS;
+  if (!infos || capacity < processes.size()) return NVML_ERROR_INSUFFICIENT_SIZE;
+  for (size_t index = 0; index < processes.size(); ++index) {
+    auto &info = infos[index];
+    info = {};
+    info.pid = processes[index].pid;
+    info.usedGpuMemory = processes[index].bytes;
+    if constexpr (requires { info.gpuInstanceId; }) {
+      info.gpuInstanceId = std::numeric_limits<unsigned int>::max();
+      info.computeInstanceId = std::numeric_limits<unsigned int>::max();
+    }
+  }
+  return NVML_SUCCESS;
+}
 
 nvmlReturn_t copyString(char *destination, unsigned int length, std::string_view source) noexcept {
   if (!destination || length == 0) return NVML_ERROR_INVALID_ARGUMENT;
@@ -70,7 +92,10 @@ nvmlReturn_t nvmlSystemGetCudaDriverVersion(int *cudaDriverVersion) {
 
 nvmlReturn_t nvmlSystemGetCudaDriverVersion_v2(int *cudaDriverVersion) { return nvmlSystemGetCudaDriverVersion(cudaDriverVersion); }
 
-nvmlReturn_t nvmlSystemGetProcessName(unsigned int, char *name, unsigned int length) { return copyString(name, length, "unknown"); }
+nvmlReturn_t nvmlSystemGetProcessName(unsigned int pid, char *name, unsigned int length) {
+  const auto program = gemstone::session_memory::processName(pid);
+  return program ? copyString(name, length, *program) : NVML_ERROR_NOT_FOUND;
+}
 
 nvmlReturn_t nvmlDeviceGetCount(unsigned int *deviceCount) {
   if (!deviceCount) return NVML_ERROR_INVALID_ARGUMENT;
@@ -190,8 +215,8 @@ extern "C" GEMSTONE_PUBLIC_API nvmlReturn_t nvmlInternalGetExportTable(const voi
 nvmlReturn_t nvmlDeviceGetMemoryInfo(nvmlDevice_t device, nvmlMemory_t *memory) {
   if (!memory || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
   memory->total = static_cast<unsigned long long>(gemstone::device_identity::spec().totalGlobalMemoryBytes);
-  memory->used = 0;
-  memory->free = memory->total;
+  memory->used = gemstone::session_memory::deviceUsed(deviceOrdinal(device), memory->total);
+  memory->free = memory->total - memory->used;
   return NVML_SUCCESS;
 }
 
@@ -201,8 +226,8 @@ nvmlReturn_t nvmlDeviceGetMemoryInfo_v2(nvmlDevice_t device, nvmlMemory_v2_t *me
   memory->version = 2;
   memory->total = static_cast<unsigned long long>(spec.totalGlobalMemoryBytes);
   memory->reserved = 0;
-  memory->used = 0;
-  memory->free = memory->total;
+  memory->used = gemstone::session_memory::deviceUsed(deviceOrdinal(device), memory->total);
+  memory->free = memory->total - memory->used;
   return NVML_SUCCESS;
 }
 
@@ -259,22 +284,16 @@ nvmlReturn_t nvmlDeviceGetPerformanceState(nvmlDevice_t device, nvmlPstates_t *p
 
 nvmlReturn_t nvmlDeviceGetPowerState(nvmlDevice_t device, nvmlPstates_t *pState) { return nvmlDeviceGetPerformanceState(device, pState); }
 
-nvmlReturn_t nvmlDeviceGetComputeRunningProcesses(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_v1_t *) {
-  if (!infoCount || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  *infoCount = 0;
-  return NVML_SUCCESS;
+nvmlReturn_t nvmlDeviceGetComputeRunningProcesses(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_v1_t *infos) {
+  return computeProcesses(device, infoCount, infos);
 }
 
-nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v2(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_v2_t *) {
-  if (!infoCount || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  *infoCount = 0;
-  return NVML_SUCCESS;
+nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v2(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_v2_t *infos) {
+  return computeProcesses(device, infoCount, infos);
 }
 
-nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v3(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_t *) {
-  if (!infoCount || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  *infoCount = 0;
-  return NVML_SUCCESS;
+nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v3(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_t *infos) {
+  return computeProcesses(device, infoCount, infos);
 }
 
 nvmlReturn_t nvmlDeviceGetGraphicsRunningProcesses(nvmlDevice_t device, unsigned int *infoCount, nvmlProcessInfo_v1_t *) {

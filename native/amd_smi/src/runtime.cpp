@@ -5,11 +5,13 @@
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "gemstone_amd_smi_api.h"
 #include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
 #include <gemstone/export.h>
+#include <gemstone/session_memory.hpp>
 #include <gemstone_device_presets.hpp>
 
 #include <amd_smi/amdsmi.h>
@@ -34,6 +36,10 @@ amdsmi_vram_type_t vramType(std::string_view kind) noexcept {
   if (kind == "HBM3") return AMDSMI_VRAM_TYPE_HBM3;
   return AMDSMI_VRAM_TYPE_UNKNOWN;
 }
+
+uint64_t visibleVramBytes(uint64_t total) noexcept { return std::min<uint64_t>(total, 256ULL * 1024ULL * 1024ULL); }
+
+uint32_t mebibytes(uint64_t bytes) noexcept { return static_cast<uint32_t>(bytes >> 20U); }
 
 } // namespace
 
@@ -190,7 +196,7 @@ amdsmi_status_t amdsmi_get_gpu_vram_usage(amdsmi_processor_handle processorHandl
   const auto model = gemstone::amd_device::model();
   std::memset(vramUsage, 0, sizeof(*vramUsage));
   vramUsage->vram_total = static_cast<uint32_t>(model.globalMemoryBytes / (1024ULL * 1024ULL));
-  vramUsage->vram_used = 0;
+  vramUsage->vram_used = mebibytes(gemstone::session_memory::deviceUsed(toOrdinal(processorHandle), model.globalMemoryBytes));
   return AMDSMI_STATUS_SUCCESS;
 }
 
@@ -202,7 +208,7 @@ amdsmi_status_t amdsmi_get_gpu_memory_total(amdsmi_processor_handle processorHan
     return AMDSMI_STATUS_SUCCESS;
   }
   if (memType == AMDSMI_MEM_TYPE_VIS_VRAM) {
-    *total = std::min<uint64_t>(model.globalMemoryBytes, 256ULL * 1024ULL * 1024ULL);
+    *total = visibleVramBytes(model.globalMemoryBytes);
     return AMDSMI_STATUS_SUCCESS;
   }
   if (memType == AMDSMI_MEM_TYPE_GTT) {
@@ -214,7 +220,13 @@ amdsmi_status_t amdsmi_get_gpu_memory_total(amdsmi_processor_handle processorHan
 
 amdsmi_status_t amdsmi_get_gpu_memory_usage(amdsmi_processor_handle processorHandle, amdsmi_memory_type_t memType, uint64_t *used) {
   if (!used || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  if (memType == AMDSMI_MEM_TYPE_VRAM || memType == AMDSMI_MEM_TYPE_VIS_VRAM || memType == AMDSMI_MEM_TYPE_GTT) {
+  const auto total = static_cast<uint64_t>(gemstone::amd_device::model().globalMemoryBytes);
+  if (memType == AMDSMI_MEM_TYPE_VRAM || memType == AMDSMI_MEM_TYPE_VIS_VRAM) {
+    const auto capacity = memType == AMDSMI_MEM_TYPE_VRAM ? total : visibleVramBytes(total);
+    *used = gemstone::session_memory::deviceUsed(toOrdinal(processorHandle), capacity);
+    return AMDSMI_STATUS_SUCCESS;
+  }
+  if (memType == AMDSMI_MEM_TYPE_GTT) {
     *used = 0;
     return AMDSMI_STATUS_SUCCESS;
   }
@@ -265,17 +277,41 @@ amdsmi_status_t amdsmi_status_code_to_string(amdsmi_status_t status, const char 
   }
 }
 
-amdsmi_status_t amdsmi_get_gpu_compute_process_info(amdsmi_process_info_t * /*procs*/, uint32_t *numAllocated) {
+amdsmi_status_t amdsmi_get_gpu_compute_process_info(amdsmi_process_info_t *procs, uint32_t *numAllocated) {
   if (!numAllocated) return AMDSMI_STATUS_INVAL;
-  *numAllocated = 0;
+  std::vector<amdsmi_process_info_t> processes;
+  for (const auto &[pid, used] : gemstone::session_memory::snapshot()) {
+    uint64_t held = 0;
+    for (uint32_t device = 0; device < gemstone::deviceCount(); ++device)
+      held += used[device];
+    if (held != 0)
+      processes.push_back(
+          {.process_id = pid, .vram_usage = mebibytes(held), .sdma_usage = 0, .cu_occupancy = std::numeric_limits<uint32_t>::max()});
+  }
+  const auto written = procs ? std::min<size_t>(*numAllocated, processes.size()) : processes.size();
+  if (procs) std::copy_n(processes.begin(), written, procs);
+  *numAllocated = static_cast<uint32_t>(written);
   return AMDSMI_STATUS_SUCCESS;
 }
 
-amdsmi_status_t amdsmi_get_gpu_process_list(amdsmi_processor_handle processorHandle, uint32_t *numProcess,
-                                            amdsmi_proc_info_t * /*proc_list*/) {
+amdsmi_status_t amdsmi_get_gpu_process_list(amdsmi_processor_handle processorHandle, uint32_t *numProcess, amdsmi_proc_info_t *procList) {
   if (!numProcess || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  *numProcess = 0;
-  return AMDSMI_STATUS_SUCCESS;
+  const auto processes = gemstone::session_memory::deviceProcesses(toOrdinal(processorHandle));
+  const auto capacity = *numProcess;
+  if (capacity != 0 && !procList) return AMDSMI_STATUS_INVAL;
+  *numProcess = static_cast<uint32_t>(processes.size());
+  if (capacity == 0) return AMDSMI_STATUS_SUCCESS;
+  for (size_t index = 0; index < std::min<size_t>(capacity, processes.size()); ++index) {
+    auto &info = procList[index];
+    info = {};
+    const auto program = gemstone::session_memory::processName(processes[index].pid);
+    if (program) std::snprintf(info.name, sizeof(info.name), "%s", program->c_str());
+    info.pid = processes[index].pid;
+    info.mem = processes[index].bytes;
+    info.memory_usage.vram_mem = processes[index].bytes;
+    info.cu_occupancy = std::numeric_limits<uint32_t>::max();
+  }
+  return capacity < processes.size() ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_driver_info(amdsmi_processor_handle processorHandle, amdsmi_driver_info_t *info) {

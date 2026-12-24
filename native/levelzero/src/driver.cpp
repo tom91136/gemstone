@@ -48,6 +48,7 @@
 #include <gemstone/memory.hpp>
 #include <gemstone/platform.hpp>
 #include <gemstone/program_binary.hpp>
+#include <gemstone/session_memory.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
 
@@ -3810,8 +3811,17 @@ ze_result_t sysmanDeviceProcessesGetState(zes_device_handle_t handle, uint32_t *
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!count) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  (void)processes;
-  *count = 0;
+  const auto holding = gemstone::session_memory::deviceProcesses(ordinal);
+  const auto capacity = *count;
+  *count = static_cast<uint32_t>(holding.size());
+  if (capacity == 0 || !processes) return ZE_RESULT_SUCCESS;
+  if (capacity < holding.size()) return ZE_RESULT_ERROR_INVALID_SIZE;
+  for (size_t index = 0; index < holding.size(); ++index) {
+    clearPropertiesKeepHeader(&processes[index]);
+    processes[index].processId = holding[index].pid;
+    processes[index].memSize = holding[index].bytes;
+    processes[index].engines = ZES_ENGINE_TYPE_FLAG_COMPUTE;
+  }
   return ZE_RESULT_SUCCESS;
 }
 
@@ -3925,13 +3935,18 @@ ze_result_t sysmanDeviceEnumMemoryModules(zes_device_handle_t handle, uint32_t *
     *count = 1;
     return ZE_RESULT_SUCCESS;
   }
-  modules[0] = reinterpret_cast<zes_mem_handle_t>(uintptr_t{1});
+  modules[0] = reinterpret_cast<zes_mem_handle_t>(static_cast<uintptr_t>(ordinal) + 1);
   *count = 1;
   return ZE_RESULT_SUCCESS;
 }
 
+bool sysmanModule(zes_mem_handle_t handle) {
+  const auto value = reinterpret_cast<uintptr_t>(handle);
+  return value != 0 && value <= gemstone::deviceCount();
+}
+
 ze_result_t sysmanMemoryGetProperties(zes_mem_handle_t handle, zes_mem_properties_t *properties) {
-  if (reinterpret_cast<uintptr_t>(handle) != 1) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
+  if (!sysmanModule(handle)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   clearPropertiesKeepHeader(properties);
   const auto preset = sysmanPreset();
@@ -3945,18 +3960,18 @@ ze_result_t sysmanMemoryGetProperties(zes_mem_handle_t handle, zes_mem_propertie
 }
 
 ze_result_t sysmanMemoryGetState(zes_mem_handle_t handle, zes_mem_state_t *state) {
-  if (reinterpret_cast<uintptr_t>(handle) != 1) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
+  if (!sysmanModule(handle)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!state) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   clearPropertiesKeepHeader(state);
   const auto bytes = static_cast<uint64_t>(sysmanPreset().memoryBytes);
   state->health = ZES_MEM_HEALTH_OK;
-  state->free = bytes;
+  state->free = bytes - gemstone::session_memory::deviceUsed(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(handle) - 1), bytes);
   state->size = bytes;
   return ZE_RESULT_SUCCESS;
 }
 
 ze_result_t sysmanMemoryGetBandwidth(zes_mem_handle_t handle, zes_mem_bandwidth_t *bandwidth) {
-  if (reinterpret_cast<uintptr_t>(handle) != 1) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
+  if (!sysmanModule(handle)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!bandwidth) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   std::memset(bandwidth, 0, sizeof(*bandwidth));
   const auto preset = sysmanPreset();

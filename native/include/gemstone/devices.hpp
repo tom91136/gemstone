@@ -10,6 +10,7 @@
 #include <utility>
 
 #include <gemstone/environment.hpp>
+#include <gemstone/session_memory.hpp>
 
 namespace gemstone {
 
@@ -34,11 +35,11 @@ class DeviceLedger {
 public:
   void charge(uint32_t device, uint64_t bytes) {
     std::scoped_lock const lock(mutex);
-    usedBytes[device] += bytes;
+    change(device, usedBytes[device] + bytes);
   }
   void refund(uint32_t device, uint64_t bytes) {
     std::scoped_lock const lock(mutex);
-    usedBytes[device] -= std::min(bytes, usedBytes[device]);
+    change(device, usedBytes[device] - std::min(bytes, usedBytes[device]));
   }
   bool fits(uint32_t device, uint64_t bytes, uint64_t capacity) const {
     std::scoped_lock const lock(mutex);
@@ -48,7 +49,7 @@ public:
   bool tryCharge(uint32_t device, uint64_t bytes, uint64_t capacity) {
     std::scoped_lock const lock(mutex);
     if (bytes > capacity || usedBytes[device] > capacity - bytes) return false;
-    usedBytes[device] += bytes;
+    change(device, usedBytes[device] + bytes);
     return true;
   }
   uint64_t used(uint32_t device) const {
@@ -59,6 +60,13 @@ public:
 private:
   mutable std::mutex mutex;
   std::array<uint64_t, MaximumDeviceCount> usedBytes{};
+  session_memory::Publication publication;
+
+  void change(uint32_t device, uint64_t bytes) {
+    if (usedBytes[device] == bytes) return;
+    usedBytes[device] = bytes;
+    publication.publish(usedBytes);
+  }
 };
 
 template <typename Handles, typename Ordinal> uint32_t deviceMask(const Handles &devices, Ordinal ordinal) {

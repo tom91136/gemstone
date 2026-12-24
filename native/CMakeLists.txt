@@ -481,6 +481,34 @@ if(BUILD_TESTING)
       AND GEMSTONE_ENABLE_NVML AND GEMSTONE_ENABLE_ROCM_SMI AND GEMSTONE_ENABLE_AMD_SMI)
     set(gemstone_all_apis TRUE)
   endif()
+  if(gemstone_all_apis AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(gemstone_session_memory_test test/session_memory.cpp)
+    target_include_directories(gemstone_session_memory_test SYSTEM PRIVATE
+      "${CUDA_INCLUDE_DIR}"
+      "${HIP_INCLUDE_DIR}"
+      "${HSA_INCLUDE_DIR}"
+      "${LEVEL_ZERO_INCLUDE_DIR}"
+      "${NVML_INCLUDE_DIR}"
+      "${ROCM_SMI_INCLUDE_DIR}"
+      "${AMD_SMI_INCLUDE_DIR}")
+    target_compile_definitions(gemstone_session_memory_test PRIVATE __HIP_PLATFORM_AMD__=1)
+    target_link_libraries(gemstone_session_memory_test PRIVATE
+      gemstone_cuda
+      gemstone_hip_runtime
+      ze_loader
+      gemstone_nvml
+      gemstone_rocm_smi
+      gemstone_amd_smi)
+    add_dependencies(gemstone_session_memory_test level_zero_loader gemstone_levelzero)
+    set_target_properties(gemstone_session_memory_test PROPERTIES BUILD_RPATH "$ORIGIN")
+    gemstone_test_target(gemstone_session_memory_test)
+    gemstone_discover_tests(gemstone_session_memory_test
+      TEST_PREFIX "session-memory/"
+      DISCOVERY_MODE PRE_TEST
+      PROPERTIES TIMEOUT 60
+      ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
+  endif()
+
   if(gemstone_all_apis)
     add_executable(gemstone_tools_test test/tools.cpp)
     gemstone_test_target(gemstone_tools_test)
@@ -504,6 +532,11 @@ if(BUILD_TESTING)
       GEMSTONE_SANITIZER_PRELOAD="${GEMSTONE_SANITIZER_PRELOAD}")
     add_dependencies(gemstone_tools_test gemstone_cuda gemstone_hsa_runtime gemstone_hip_runtime gemstone_opencl gemstone_vulkan
       gemstone_levelzero level_zero_loader gemstone_nvml gemstone_rocm_smi gemstone_amd_smi)
+    if(TARGET gemstone_session_memory_test)
+      target_compile_definitions(gemstone_tools_test PRIVATE
+        GEMSTONE_SESSION_HOLDER="$<TARGET_FILE:gemstone_session_memory_test>")
+      add_dependencies(gemstone_tools_test gemstone_session_memory_test)
+    endif()
     gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "~[nvidia-smi]" DISCOVERY_MODE PRE_TEST
       PROPERTIES TIMEOUT 120 LABELS vendor-tool)
     gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "[nvidia-smi]" DISCOVERY_MODE PRE_TEST

@@ -20,6 +20,10 @@
 #include "../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
 
+#ifdef __linux__
+  #include "gemstone/session_holder.hpp"
+#endif
+
 namespace {
 
 using Catch::Matchers::ContainsSubstring;
@@ -126,6 +130,9 @@ gemstone_test::RpcFixture fixture;
 gemstone_test::RpcEnvironment rpc(fixture);
 
 class ToolEnvironment {
+  gemstone::TemporaryDirectory runtime{"gemstone-runtime-XXXXXX"};
+  std::string runtimePath = runtime.file("");
+  gemstone_test::Environment runtimeDirectory{"XDG_RUNTIME_DIR", runtimePath.c_str()};
   gemstone_test::Environment device;
   gemstone_test::Environment target;
   gemstone_test::Environment libraryPath;
@@ -366,6 +373,40 @@ TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools]
   REQUIRE_THAT(result.output, ContainsSubstring("Memory Physical Size: " + memoryMegabytes(preset)));
   REQUIRE_THAT(result.output, ContainsSubstring("Memory Bus Width: " + std::to_string(preset.busWidthBits)));
 }
+
+#ifdef __linux__
+TEST_CASE("rocm-smi lists the process that holds device memory", "[tools][rocm-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
+  const auto preset = radeon();
+  const ToolEnvironment environment(preset);
+  const std::vector<std::string> arguments{"--showmeminfo", "vram", "--showpids"};
+  {
+    const gemstone_test::Holder holder(GEMSTONE_SESSION_HOLDER, "hold HIP memory");
+    const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, arguments);
+    INFO(result.output);
+    REQUIRE(result.status == 0);
+    REQUIRE_THAT(result.output, ContainsSubstring("VRAM Total Used Memory (B): " + std::to_string(holder.held())));
+    REQUIRE_THAT(result.output, ContainsSubstring("\n" + std::to_string(holder.pid())));
+  }
+  const auto idle = runTool(GEMSTONE_TOOL_ROCM_SMI, arguments);
+  INFO(idle.output);
+  REQUIRE(idle.status == 0);
+  REQUIRE_THAT(idle.output, ContainsSubstring("VRAM Total Used Memory (B): 0"));
+  REQUIRE_THAT(idle.output, ContainsSubstring("No KFD PIDs currently running"));
+}
+
+TEST_CASE("amd-smi lists the process that holds device memory", "[tools][amd-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
+  const auto preset = radeon();
+  const ToolEnvironment environment(preset);
+  const gemstone_test::Holder holder(GEMSTONE_SESSION_HOLDER, "hold HIP memory");
+  const auto result = runTool(GEMSTONE_TOOL_AMD_SMI, {"process"});
+  INFO(result.output);
+  REQUIRE(result.status == 0);
+  REQUIRE_THAT(result.output, ContainsSubstring("PID: " + std::to_string(holder.pid())));
+  REQUIRE_THAT(result.output, ContainsSubstring("gemstone_session_memory_test"));
+}
+#endif
 
 TEST_CASE("AMD tools agree on the device unique ID", "[tools][rocminfo][rocm-smi][amd-smi]") {
   requireVendorTool(GEMSTONE_TOOL_ROCMINFO);
