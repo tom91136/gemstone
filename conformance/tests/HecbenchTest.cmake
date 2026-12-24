@@ -119,6 +119,15 @@ if(NOT model_arguments STREQUAL "")
   message(FATAL_ERROR "model flags forwarded when unset: ${model_arguments}")
 endif()
 
+set(CONFORMANCE_HECBENCH_MODEL omp)
+set(CONFORMANCE_HECBENCH_OMP_TARGET -fopenmp)
+hecbench_model_script_arguments(model_arguments)
+if(NOT "-DCONFORMANCE_HECBENCH_MODEL=omp" IN_LIST model_arguments)
+  message(FATAL_ERROR "model not forwarded to the nested build: ${model_arguments}")
+endif()
+unset(CONFORMANCE_HECBENCH_MODEL)
+unset(CONFORMANCE_HECBENCH_OMP_TARGET)
+
 write("${directory}/arguments.cmake" [=[
 foreach(index RANGE 0 ${CMAKE_ARGC})
   message("argument ${index}: [${CMAKE_ARGV${index}}]")

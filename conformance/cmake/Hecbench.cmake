@@ -926,7 +926,7 @@ endfunction()
 
 function(hecbench_model_script_arguments output)
   set(arguments)
-  foreach(variable IN ITEMS CONFORMANCE_HECBENCH_SYCL_TARGET CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND
+  foreach(variable IN ITEMS CONFORMANCE_HECBENCH_MODEL CONFORMANCE_HECBENCH_SYCL_TARGET CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND
       CONFORMANCE_HECBENCH_OMP_TARGET CONFORMANCE_HECBENCH_OMP_TARGET_BACKEND)
     if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
       string(REPLACE ";" "\\;" escaped "${${variable}}")
