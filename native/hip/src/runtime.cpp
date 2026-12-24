@@ -103,7 +103,7 @@ hipError_t stickyStatus(hipError_t status) {
 }
 
 hipError_t latchStatus(hipError_t status) {
-  if (status == hipErrorAssert) {
+  if (status == hipErrorLaunchFailure) {
     auto expected = hipSuccess;
     stickyError.compare_exchange_strong(expected, status);
   }
@@ -1049,7 +1049,7 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
       if (traceModules()) std::fprintf(stderr, "Gemstone HIP dispatch HSA status=%d\n", static_cast<int>(status));
       return dispatchError;
     }
-    if (completionValue == static_cast<int64_t>(gemstone::hsa::PacketFailure::AssertionFailed)) return latchStatus(hipErrorAssert);
+    if (completionValue == static_cast<int64_t>(gemstone::hsa::PacketFailure::AssertionFailed)) return latchStatus(hipErrorLaunchFailure);
     return mapHsa(destroyed);
   }));
 }
@@ -1851,7 +1851,7 @@ extern "C" hipError_t hipMemRetainAllocationHandle(hipMemGenericAllocationHandle
 extern "C" hipError_t hipDeviceReset() {
   stickyError.store(hipSuccess);
   lastError = hipSuccess;
-  if (const auto pending = static_cast<hipError_t>(commands().waitAll()); pending != hipSuccess && pending != hipErrorAssert)
+  if (const auto pending = static_cast<hipError_t>(commands().waitAll()); pending != hipSuccess && pending != hipErrorLaunchFailure)
     return remember(pending);
   releaseHipVirtualMemory();
   releaseExternalResources();

@@ -1096,7 +1096,7 @@ TEST_CASE("HIP queue fault aborts without any call observing it", "[hip]") {
   CHECK(outcome.output.contains("inactivated due to async error"));
 }
 
-TEST_CASE("HIP device assertions return hipErrorAssert until the device resets", "[hip]") {
+TEST_CASE("HIP device assertions return hipErrorLaunchFailure until the device resets", "[hip]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
@@ -1111,14 +1111,14 @@ TEST_CASE("HIP device assertions return hipErrorAssert until the device resets",
   fixture.failNextCompletion(gemstone::execution::FailureKind::AssertionFailed);
   void *arguments[] = {&output, &seed};
   REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
-  CHECK((hipDeviceSynchronize() == hipErrorAssert));
-  CHECK((hipDeviceSynchronize() == hipErrorAssert));
-  CHECK((hipStreamQuery(nullptr) == hipErrorAssert));
-  CHECK((hipPeekAtLastError() == hipErrorAssert));
-  CHECK((hipGetLastError() == hipErrorAssert));
-  CHECK((hipGetLastError() == hipErrorAssert));
-  CHECK((std::strcmp(hipGetErrorName(hipErrorAssert), "hipErrorAssert") == 0));
-  CHECK((hipFree(output) == hipErrorAssert));
+  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
+  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
+  CHECK((hipStreamQuery(nullptr) == hipErrorLaunchFailure));
+  CHECK((hipPeekAtLastError() == hipErrorLaunchFailure));
+  CHECK((hipGetLastError() == hipErrorLaunchFailure));
+  CHECK((hipGetLastError() == hipErrorLaunchFailure));
+  CHECK((std::strcmp(hipGetErrorName(hipErrorLaunchFailure), "hipErrorLaunchFailure") == 0));
+  CHECK((hipFree(output) == hipErrorLaunchFailure));
   REQUIRE((hipDeviceReset() == hipSuccess));
   CHECK((hipDeviceSynchronize() == hipSuccess));
   REQUIRE((hipModuleUnload(module) == hipSuccess));
@@ -1156,7 +1156,7 @@ TEST_CASE("HIP device assertions print the execution failure", "[hip]") {
   CHECK(outcome.exitCode == 0);
   CHECK(outcome.output.contains("completion failed"));
   CHECK(outcome.output.contains("device assertion text"));
-  CHECK(outcome.output.contains("synchronise=710"));
+  CHECK(outcome.output.contains("synchronise=719"));
 }
 
 TEST_CASE("HIP queue fault aborts silently when the queue fault message is disabled", "[hip]") {
