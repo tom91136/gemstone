@@ -236,3 +236,9 @@ Not done. A Radeon VII returns dwords out of order when an image load and a buff
 On GFX9 the emulator now follows a Radeon VII in four other places, with gfx906 the only target measured. A linear row pitch rounds down to a multiple of 256 bytes. Each slice of a linear mipmapped image holds the whole mip chain, and `PITCH` counts the rows from one slice to the next, as Mesa's addrlib lays it out. The HIP shim builds mipmapped arrays the same way. `image_get_resinfo` returns 0 layers without `da`, and with `da` it counts from `BASE_ARRAY` and counts a cube in faces, never below one layer or six faces. With `da`, a resource that is not an array is addressed as one with a single layer.
 
 GFX8 takes only the `BASE_ARRAY` and cube face counting, which Mesa also assumes for it. GFX10 and later are unchanged, because I have neither a card value nor a source that changes them.
+
+## 27. One wrong CloverLeaf result on `hip/gfx1033`
+
+Not explained, seen once. In CI run 50987846890 (46691d501) `cloverleaf_kokkos` ended with exit status 42 on gfx1033: the summary of every step showed the initial state, and no error was reported. The same case passed on gfx1033 in the two CI runs before and in run 51414050819 (c75881bba) after it. I ran the binaries of the failing run 93 times on a node, alone, beside other cases, and under seeded schedules with the race check, and every run passed. So the cause is unknown, and the bound from those runs is a failure rate below about 3 percent.
+
+The node had no memory pressure, while the CI runner was swapping. If it fails again, run the shard with `GEMSTONE_CHECKS=hsa.packets,hip.errors` and compare the launches with those of gfx1031. That tells whether the kernels did not run or the host read old bytes.
