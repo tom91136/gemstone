@@ -1,12 +1,12 @@
 # Cost model: decisions for the user
 
-Collected during the autonomous drive that started on 2026-11-03. Each item is a recommendation to approve or veto.
+Collected during the autonomous drive that started on 2026-11-03. Every recommendation was accepted on 2026-12-24.
 
 ## Observed AMDGPU benchmark cost
 
 `amdgpu-alu --observe` remains about 8 times slower than plain after the disassembler fixes, which gave about 1.1 times (operand-count table memoised per opcode, no cats `traverse` per operand, one schema computation). The benchmark compiles a fresh straight-line kernel and attaches a fresh recorder for every sample, so each sample pays the first sighting of every static instruction: interning its location and rendering its text. A real profile of one launch pays that once per static instruction.
 
-Recommendation: accept. The alternative is a per-program text cache that outlives the kernel and recorder. It would make the benchmark measure something a real profile never does, and it would add cross-launch state to the VM.
+Decided 2026-12-24: accepted as recommended. A per-program text cache that outlives the kernel and recorder would make the benchmark measure something a real profile never does, and would add cross-launch state to the VM.
 
 Two further decoder attempts on 2026-11-06 gave no measurable gain and were discarded: array-indexed layout field lookups, and one `Field.get` per field shared between `fields` and `mods` in `decodeOperands`. JFR shows the cost spread across `EncodingField` map hashing, per-candidate `fields` maps and `BigInt` construction, `ClassTag`-driven copies, and the `encodeFields` re-encode filter in `InstructionCodec.decode`. A gain would need a different representation of encodings and fields in `decode`, which was not tried.
 
@@ -16,19 +16,19 @@ Measured again on 2026-12-14 under the benchmark protocol (`amdgpu-alu --observe
 
 Removing the two unused `scalafix:CaseClassEquality` suppressions on `readOnly` and `globalMemory` exposed bonsai `unstable-equality` warnings, so the suppressions now name `bonsai:unstable-equality`. The existing comment still holds: kernels are never compared, and the arrays back VM memory without copying.
 
-Recommendation: accept. Making the fields an immutable wrapper would copy the code object images on load.
+Decided 2026-12-24: accepted as recommended. Making the fields an immutable wrapper would copy the code object images on load.
 
 ## sm_89 findings report `documented`
 
 Each finding now names the weakest source its cycles rest on. Sector and bank-conflict findings on `sm89` show `documented`, because the sector size, line size and bank layout come from the CUDA guide, even though the rates themselves were probed. Only idle-lane findings show `probed`.
 
-Recommendation: accept. This is the rule the plan set out: a finding is only as trusted as its least trusted input.
+Decided 2026-12-24: accepted as recommended. This is the rule the plan set out: a finding is only as trusted as its least trusted input.
 
 ## ptxas latency harvest stays out of the build
 
 Step 2 decodes the scheduling fields from each SASS instruction, so planned issue cycles need no table. The harvested ptxas table (1008 rows, `sm_35` to `sm_121`, ptxas 11.8.89 and 13.3.73) has no consumer yet. Its generator reproduces it byte for byte from the pinned containers. Turning it into an `sbt codegen` output would make codegen fetch CUDA packages, which is a new build-system rule.
 
-Recommendation: keep it out of the repository until a consumer exists, such as a PTX cost fallback or a PTX-to-SASS mapping. The generator and table are in `/tmp/gemstone-cost/harvest/sass-schedule/`; at the end of the drive they move into the Nextcloud probe kit.
+Decided 2026-12-24: keep it out of the repository until a consumer exists, such as a PTX cost fallback or a PTX-to-SASS mapping. The generator and table are in `/tmp/gemstone-cost/harvest/sass-schedule/`; at the end of the drive they move into the Nextcloud probe kit.
 
 ## bonsai `NamespaceImports` no longer flags test imports
 
@@ -66,7 +66,7 @@ The former `--dump-json` route peaked at 20.6 GiB resident (21635412 KiB, 29 s w
 
 RDNA issues a wave64 VALU instruction in two passes on a SIMD32. Scalar, memory, LDS, export and branch instructions issue once per wave. The first cut doubled everything.
 
-Recommendation: accept. Revisit VMEM and LDS address throughput when step 5 probes give a measurement.
+Decided 2026-12-24: accepted as recommended. Revisit VMEM and LDS address throughput when step 5 probes give a measurement.
 
 ## Profile stream format 4
 
@@ -129,9 +129,9 @@ Warp loads on sm_89 run at 0.5 per SM clock for up to 8 bytes per lane, and at 0
 
 ## Values kept as cited
 
-Volta `l1` 28 cites a Turing table, and no source read confirms the Volta figure. Recommendation: tag it `Estimate` naming that table, under the rule in Architecture audits. Approve or veto.
+Volta `l1` 28 cites a Turing table, and no source read confirms the Volta figure. Decided 2026-12-24: tag it `Estimate` naming that table, under the rule in Architecture audits. The source still has to change in a later code change.
 
-sm_75 `dram` keeps the T4 value of 296. An unnamed Turing figure of 434, with caching prevented, disagrees with it. Recommendation: keep 296. Approve or veto.
+sm_75 `dram` keeps the T4 value of 296. An unnamed Turing figure of 434, with caching prevented, disagrees with it. Decided 2026-12-24: keep 296.
 
 `gfx1150` tensor values stay on `gfx1150`. Inheriting them from `gfx1100` would be circular.
 
