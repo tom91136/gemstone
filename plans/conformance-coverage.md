@@ -51,7 +51,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 18 | Julia KernelInterface sub-group width failures | `isa/spirv-vm` | M | done 2026-12-14: the case passes with the in-step rule and batched rounds |
 | 19 | Julia oneMKL trmm!/trsm! mismatches | `isa/spirv-vm`, `native/levelzero` | M | done 2026-12-15: oneMKL's own fallback path, reproduced on the forced A750; no Gemstone defect |
 | 21 | Lanes in step for a fixed subgroup size | `isa/spirv-vm` | M | done; models instructions, not hardware timing |
-| 22 | OpenCL CTS bruteforce and select | `conformance/cts/opencl`, `native/opencl`, `isa/spirv-asm` | L | done 2026-12-15: both pass the driver's default sweep; non-wimpy sweep open |
+| 22 | OpenCL CTS bruteforce and select | `conformance/cts/opencl`, `native/opencl`, `isa/spirv-asm` | L | done 2026-12-15: both pass the driver's default sweep; 2026-12-24: non-wimpy at one width, 319 of 320 parts passed |
 | 23 | Julia AMDGPU cases on `hip/gfx803` | `isa/amdgpu-vm`, `native/hip`, `core/.../rpc` | S | measured 2026-12-16; updated 2026-12-22: one LLVM code-object defect; hip_rocarray/blas passes at 5 GiB; no Gemstone defect |
 | 24 | Vulkan sparse resources | `native/vulkan`, `isa/spirv-vm` `ImageOps` | M | done 2026-12-17 |
 | 25 | Wrong f16 matrix products on `hip/gfx906` | `isa/amdgpu-vm` | S | done 2026-12-23; one f16 case per target proposed for CI |
@@ -200,9 +200,25 @@ What the base run showed, and what fixed it:
 - `pow(1, y)` and `pow(-1, +-inf)` returned NaN from `Math.pow`, which does not follow C99 there; both are 1. Fixed in ffb052a12.
 - `rootn(-max, 3)` was 75 ulp from the correctly rounded cube root, because `pow(x, 1/3)` rounds the exponent 1/3 first. n = +-3 uses `cbrt` now (1f16c3cb4); the CTS tolerance is 16 ulp.
 
-Still open:
+The non-wimpy sweep ran on 2026-12-24 on the emulated `opencl` route, at one vector width for each function and type, with all 22 `select` cases. It used the build of eb08002ce (the argument forwarding landed as 13916dd65), selects one width and type per part with `CONFORMANCE_OPENCL_CTS_WIMPY_ON=0` and `CONFORMANCE_OPENCL_CTS_ARGUMENTS`, and ran one case per server in 30 Slurm shards. The other five widths were not run without wimpy mode. They keep only their quick run, which covers a small fraction of the inputs.
 
-- Wimpy mode is the CTS's reduced sweep and the CTS says it is "not sufficient to verify correctness". A non-wimpy sweep of both programs would cost about 32 times the wimpy case time (about 17 hours wall at 8 concurrent cases), beyond the 10 node-hour budget; the wimpy sweep found no wrong results at the head.
+Of the 320 parts, 319 passed, 1 reached its time limit, and none failed or hung. The shards used 46.5 slot hours and 215 CPU-hours over 17 hours of wall time.
+
+| Type | Passed | Time limit |
+|---|---|---|
+| `bruteforce` relaxed | 18 | 1 |
+| `bruteforce` fp32 | 103 | 0 |
+| `bruteforce` fp64 | 88 | 0 |
+| `bruteforce` fp16 | 88 | 0 |
+| `select` | 22 | 0 |
+
+Each passed `bruteforce` part prints its own function and type, tests only its width, and completes all 16 progress dots. A one-operand fp16 part prints one dot, because one job covers all 65536 inputs. No passed part prints a skip or failure line.
+
+- `atan` relaxed at width 3 reached its 1839 s limit after 13 of 16 dots, with no error line, in a shard that had been given 3 CPUs and was also running a `select` case. Run alone on 8 CPUs afterwards, it passed in 325 s with every result correctly rounded.
+- `math_edge_cases` passed, for float, half, and double. `sqrt_cr` and `divide_cr` skip themselves, because the device does not advertise correctly rounded divide and square root.
+- Shards s02 to s09 ran on 3 CPUs instead of 8, because the submission wrapper lowers the request from the history of earlier jobs. The longest `select` case took 14264 s of its 14400 s limit.
+
+An eight-case run on one server did not stall in 50 minutes, but `nan` and `fract` advanced at about 0.3 of the rate of the other six cases. Their launches of width 3 have 174763 work-items, a prime, so they run as groups of one work-item through the server's worker pool.
 
 `rootn` accuracy and the `conversions` argument were closed on 2026-12-23. `RootnAccuracySuite` compares `rootn` with a 50-digit reference over 191 degrees and 74 boundary and random values per format. `pow(x, 1/n)` was outside the 16 ulp tolerance for binary64 at degrees with `|n|` from 5 to 21, worst 69.4 ulp at n = 5, although the wimpy CTS case passed. `rootn` now adds the rounding error of 1/n back to the estimate, and the worst error is 1.18 ulp for binary64 and 0.5 ulp for binary32. The CTS `rootn`, `pown` and `powr` cases pass on the emulated `opencl` route at 0.96, 0.50 and 0.50 ulp. `pown` and `powr` round no exponent.
 
