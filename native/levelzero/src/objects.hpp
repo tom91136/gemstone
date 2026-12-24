@@ -19,6 +19,7 @@
 #include <ze_api.h>
 
 #include <gemstone/command_queue.hpp>
+#include <gemstone/devices.hpp>
 #include <gemstone/kernel_metadata.hpp>
 #include <gemstone/live_handles.hpp>
 
@@ -705,6 +706,7 @@ struct Allocation {
   std::optional<uint64_t> id;
   uint32_t device;
   bool handleOwned = false;
+  gemstone::DeviceLedger::Charge charge;
 };
 
 } // namespace gemstone::levelzero

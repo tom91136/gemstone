@@ -151,6 +151,206 @@ TEST_CASE("Level Zero refuses a device allocation larger than the memory of the 
   REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
 }
 
+namespace {
+
+constexpr uint64_t MiB = uint64_t{1} << 20;
+
+struct Sysman {
+  std::array<zes_device_handle_t, 2> devices{};
+
+  Sysman() {
+    REQUIRE(zesInit(0) == ZE_RESULT_SUCCESS);
+    uint32_t drivers = 1;
+    zes_driver_handle_t driver = nullptr;
+    REQUIRE(zesDriverGet(&drivers, &driver) == ZE_RESULT_SUCCESS);
+    uint32_t count = 2;
+    REQUIRE(zesDeviceGet(driver, &count, devices.data()) == ZE_RESULT_SUCCESS);
+  }
+
+  [[nodiscard]] zes_mem_state_t memory(uint32_t ordinal) const {
+    uint32_t count = 1;
+    zes_mem_handle_t module = nullptr;
+    REQUIRE(zesDeviceEnumMemoryModules(devices[ordinal], &count, &module) == ZE_RESULT_SUCCESS);
+    zes_mem_state_t state{};
+    state.stype = ZES_STRUCTURE_TYPE_MEM_STATE;
+    REQUIRE(zesMemoryGetState(module, &state) == ZE_RESULT_SUCCESS);
+    return state;
+  }
+
+  [[nodiscard]] uint64_t held(uint32_t ordinal) const {
+    uint32_t count = 0;
+    REQUIRE(zesDeviceProcessesGetState(devices[ordinal], &count, nullptr) == ZE_RESULT_SUCCESS);
+    if (count == 0) return 0;
+    REQUIRE(count == 1);
+    zes_process_state_t process{};
+    process.stype = ZES_STRUCTURE_TYPE_PROCESS_STATE;
+    REQUIRE(zesDeviceProcessesGetState(devices[ordinal], &count, &process) == ZE_RESULT_SUCCESS);
+    return process.memSize;
+  }
+
+  [[nodiscard]] std::array<uint64_t, 2> used() const {
+    std::array<uint64_t, 2> result{};
+    for (uint32_t ordinal = 0; ordinal < 2; ++ordinal) {
+      result[ordinal] = held(ordinal);
+      const auto state = memory(ordinal);
+      CHECK(state.size - state.free == result[ordinal]);
+    }
+    return result;
+  }
+};
+
+using Used = std::array<uint64_t, 2>;
+
+void *deviceMemory(ze_context_handle_t context, ze_device_handle_t device, size_t size, ze_result_t expected = ZE_RESULT_SUCCESS) {
+  ze_device_mem_alloc_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  CHECK(zeMemAllocDevice(context, &desc, size, 64, device, &memory) == expected);
+  return memory;
+}
+
+void *sharedMemory(ze_context_handle_t context, ze_device_handle_t device, size_t size, ze_result_t expected = ZE_RESULT_SUCCESS) {
+  ze_device_mem_alloc_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  ze_host_mem_alloc_desc_t host{};
+  host.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  CHECK(zeMemAllocShared(context, &desc, &host, size, 64, device, &memory) == expected);
+  return memory;
+}
+
+void *hostMemory(ze_context_handle_t context, size_t size) {
+  ze_host_mem_alloc_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  CHECK(zeMemAllocHost(context, &desc, size, 64, &memory) == ZE_RESULT_SUCCESS);
+  return memory;
+}
+
+ze_physical_mem_handle_t physicalMemory(ze_context_handle_t context, ze_device_handle_t device, size_t size, ze_physical_mem_flags_t flags,
+                                        ze_result_t expected = ZE_RESULT_SUCCESS) {
+  ze_physical_mem_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+  desc.flags = flags;
+  desc.size = size;
+  ze_physical_mem_handle_t memory = nullptr;
+  CHECK(zePhysicalMemCreate(context, device, &desc, &memory) == expected);
+  return memory;
+}
+
+ze_image_handle_t image(ze_context_handle_t context, ze_device_handle_t device, uint32_t megabytes,
+                        ze_result_t expected = ZE_RESULT_SUCCESS) {
+  ze_image_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_IMAGE_DESC;
+  desc.type = ZE_IMAGE_TYPE_2D;
+  desc.format = {.layout = ZE_IMAGE_FORMAT_LAYOUT_8_8_8_8,
+                 .type = ZE_IMAGE_FORMAT_TYPE_UINT,
+                 .x = ZE_IMAGE_FORMAT_SWIZZLE_R,
+                 .y = ZE_IMAGE_FORMAT_SWIZZLE_G,
+                 .z = ZE_IMAGE_FORMAT_SWIZZLE_B,
+                 .w = ZE_IMAGE_FORMAT_SWIZZLE_A};
+  desc.width = 1024;
+  desc.height = 256 * megabytes;
+  desc.depth = 1;
+  ze_image_handle_t result = nullptr;
+  CHECK(zeImageCreate(context, device, &desc, &result) == expected);
+  return result;
+}
+
+} // namespace
+
+TEST_CASE("Level Zero counts the device memory that the program holds", "[level-zero][multi-device][memory]") {
+  const gemstone_test::Environment preset(gemstone::environment::Device, "Radeon RX 9070 XT");
+  const gemstone_test::Environment unpublished("XDG_RUNTIME_DIR", nullptr);
+  const auto node = enumerate();
+  const Sysman sysman;
+  auto *const context = createContext(node.driver);
+  CHECK(sysman.used() == Used{0, 0});
+
+  auto *const device = deviceMemory(context, node.devices[0], 8 * MiB);
+  CHECK(sysman.used() == Used{8 * MiB, 0});
+  auto *const shared = sharedMemory(context, node.devices[1], 4 * MiB);
+  CHECK(sysman.used() == Used{8 * MiB, 4 * MiB});
+  auto *const unassociated = sharedMemory(context, nullptr, 2 * MiB);
+  CHECK(sysman.used() == Used{10 * MiB, 4 * MiB});
+  auto *const host = hostMemory(context, MiB);
+  CHECK(sysman.used() == Used{10 * MiB, 4 * MiB});
+
+  size_t page = 0;
+  REQUIRE(zeVirtualMemQueryPageSize(context, node.devices[0], MiB, &page) == ZE_RESULT_SUCCESS);
+  const size_t mapped = 4 * MiB / page * page;
+  REQUIRE(mapped == 4 * MiB);
+  void *reserved = nullptr;
+  REQUIRE(zeVirtualMemReserve(context, nullptr, mapped, &reserved) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{10 * MiB, 4 * MiB});
+  auto *const physical = physicalMemory(context, node.devices[1], mapped, ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_DEVICE);
+  CHECK(sysman.used() == Used{10 * MiB, 8 * MiB});
+  auto *const onHost = physicalMemory(context, node.devices[1], mapped, ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_HOST);
+  CHECK(sysman.used() == Used{10 * MiB, 8 * MiB});
+  REQUIRE(zeVirtualMemMap(context, reserved, mapped, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{10 * MiB, 8 * MiB});
+
+  auto *const texels = image(context, node.devices[0], 4);
+  CHECK(sysman.used() == Used{14 * MiB, 8 * MiB});
+  ze_sampler_desc_t samplerDesc{};
+  samplerDesc.stype = ZE_STRUCTURE_TYPE_SAMPLER_DESC;
+  ze_sampler_handle_t sampler = nullptr;
+  REQUIRE(zeSamplerCreate(context, node.devices[0], &samplerDesc, &sampler) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{14 * MiB, 8 * MiB});
+
+  REQUIRE(zeImageDestroy(texels) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{10 * MiB, 8 * MiB});
+  REQUIRE(zeVirtualMemUnmap(context, reserved, mapped) == ZE_RESULT_SUCCESS);
+  REQUIRE(zePhysicalMemDestroy(context, physical) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{10 * MiB, 4 * MiB});
+  REQUIRE(zePhysicalMemDestroy(context, onHost) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemFree(context, reserved, mapped) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeMemFree(context, device) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{2 * MiB, 4 * MiB});
+  ze_memory_free_ext_desc_t deferred{};
+  deferred.stype = ZE_STRUCTURE_TYPE_MEMORY_FREE_EXT_DESC;
+  deferred.freePolicy = ZE_DRIVER_MEMORY_FREE_POLICY_EXT_FLAG_DEFER_FREE;
+  REQUIRE(zeMemFreeExt(context, &deferred, shared) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{2 * MiB, 0});
+  REQUIRE(zeMemFree(context, host) == ZE_RESULT_SUCCESS);
+  CHECK(unassociated != nullptr);
+  REQUIRE(zeSamplerDestroy(sampler) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{0, 0});
+}
+
+TEST_CASE("Level Zero counts allocations past the memory of the device", "[level-zero][multi-device][memory]") {
+  const gemstone_test::Environment capacity(gemstone::environment::DeviceMemoryBytes, "16777216");
+  const gemstone_test::Environment unpublished("XDG_RUNTIME_DIR", nullptr);
+  const auto node = enumerate();
+  const Sysman sysman;
+  auto *const context = createContext(node.driver);
+  CHECK(sysman.memory(0).size == 16 * MiB);
+  CHECK(sysman.memory(0).free == 16 * MiB);
+
+  auto *const first = deviceMemory(context, node.devices[0], 12 * MiB);
+  CHECK(sysman.memory(0).free == 4 * MiB);
+  auto *const second = deviceMemory(context, node.devices[0], 8 * MiB);
+  auto *const shared = sharedMemory(context, node.devices[0], 8 * MiB);
+  auto *const physical = physicalMemory(context, node.devices[0], 8 * MiB, ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_DEVICE);
+  auto *const texels = image(context, node.devices[0], 8);
+  CHECK(sysman.held(0) == 44 * MiB);
+  CHECK(sysman.memory(0).size == 16 * MiB);
+  CHECK(sysman.memory(0).free == 0);
+  CHECK(sysman.memory(1).free == 16 * MiB);
+
+  CHECK(deviceMemory(context, node.devices[0], 17 * MiB, ZE_RESULT_ERROR_UNSUPPORTED_SIZE) == nullptr);
+  CHECK(image(context, node.devices[0], 17, ZE_RESULT_ERROR_OUT_OF_DEVICE_MEMORY) == nullptr);
+  CHECK(sysman.held(0) == 44 * MiB);
+
+  REQUIRE(zeImageDestroy(texels) == ZE_RESULT_SUCCESS);
+  REQUIRE(zePhysicalMemDestroy(context, physical) == ZE_RESULT_SUCCESS);
+  for (auto *const each : {first, second, shared})
+    REQUIRE(zeMemFree(context, each) == ZE_RESULT_SUCCESS);
+  CHECK(sysman.used() == Used{0, 0});
+  REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
+}
+
 TEST_CASE("Level Zero exposes peer access between root devices", "[level-zero][multi-device]") {
   const auto node = enumerate();
 

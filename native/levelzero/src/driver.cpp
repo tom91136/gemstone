@@ -86,6 +86,7 @@ void setBuildLog(ze_module_build_log_handle_t *log, const std::string &message) 
 Driver globalDriver;
 std::array<Device, gemstone::MaximumDeviceCount> globalDevices;
 
+gemstone::DeviceLedger deviceLedger;
 std::mutex allocationsMutex;
 std::map<void *, AllocationRef, std::less<>> allocations;
 std::map<void *, AllocationRef, std::less<>> deferredFrees;
@@ -103,6 +104,7 @@ struct PhysicalMemory final : Handle {
 
 std::mutex virtualMemoryMutex;
 gemstone::vm::Registry virtualMemory;
+std::map<uint64_t, gemstone::DeviceLedger::Charge> physicalCharges;
 
 ClientManager remote;
 
@@ -923,6 +925,7 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
         ++entry;
         continue;
       }
+      entry->second->charge.release();
       if (entry->second.use_count() != 1) {
         deferredFrees.emplace(entry->first, std::move(entry->second));
         entry = allocations.erase(entry);
@@ -950,6 +953,7 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
         ++entry;
         continue;
       }
+      physicalCharges.erase(entry->first);
       entry = virtualMemory.physicals.erase(entry);
     }
   }
@@ -1902,13 +1906,18 @@ void reapDeferredFrees(const Context *context) {
     (void)releaseAllocation(allocation);
 }
 
+enum class Owner { Program, Object, Descriptor };
+
 ze_result_t allocate(Context *context, Device *device, size_t size, size_t alignment, ze_memory_type_t type, void **result,
-                     bool handleOwned = false) {
+                     Owner owner = Owner::Program) {
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   reapDeferredFrees();
   if (!result) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   if (remote.mode() == ClientMode::Misconfigured) return ZE_RESULT_ERROR_UNINITIALIZED;
   if (type != ZE_MEMORY_TYPE_HOST && size > deviceMemorySize()) return ZE_RESULT_ERROR_UNSUPPORTED_SIZE;
+  gemstone::DeviceLedger::Charge charge;
+  if (type != ZE_MEMORY_TYPE_HOST && owner != Owner::Descriptor)
+    charge = deviceLedger.hold(deviceOrdinal(device ? device : context->devices.front()), size);
   const size_t backing = backingSize(std::max(size, size_t{1}), type);
   *result = alignedAllocate(backing, granularityAlignment(alignment, type));
   if (!*result) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
@@ -1939,7 +1948,8 @@ ze_result_t allocate(Context *context, Device *device, size_t size, size_t align
                                                                        .type = type,
                                                                        .id = allocationId,
                                                                        .device = ordinal,
-                                                                       .handleOwned = handleOwned}));
+                                                                       .handleOwned = owner != Owner::Program,
+                                                                       .charge = std::move(charge)}));
   return ZE_RESULT_SUCCESS;
 }
 
@@ -1972,6 +1982,7 @@ ze_result_t ZE_APICALL memFree(ze_context_handle_t contextHandle, void *pointer)
     if (found->second->context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
     allocation = std::move(found->second);
     allocations.erase(found);
+    allocation->charge.release();
     if (allocation.use_count() != 1) {
       deferredFrees.emplace(pointer, std::move(allocation));
       return ZE_RESULT_SUCCESS;
@@ -2119,6 +2130,7 @@ void releaseDriverAllocation(void *pointer) {
     if (found == allocations.end()) return;
     allocation = found->second;
     allocations.erase(found);
+    allocation->charge.release();
   }
   std::scoped_lock const rpcLock(rpcTransactionMutex);
   if (remote.mode() == ClientMode::Ready && allocation->id) {
@@ -2150,8 +2162,9 @@ ze_result_t ZE_APICALL imageCreate(ze_context_handle_t contextHandle, ze_device_
   image->rowBytes = static_cast<size_t>(geometry.width) * geometry.format.pixelBytes;
   image->sliceBytes = image->rowBytes * geometry.height;
   const size_t bytes = image->sliceBytes * geometry.slices;
-  auto status = allocate(context, device, bytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->texels, true);
-  if (status == ZE_RESULT_SUCCESS) status = allocate(context, device, ImageRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->record, true);
+  auto status = allocate(context, device, bytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->texels, Owner::Object);
+  if (status == ZE_RESULT_SUCCESS)
+    status = allocate(context, device, ImageRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->record, Owner::Descriptor);
   if (status != ZE_RESULT_SUCCESS) {
     releaseDriverAllocation(image->texels);
     delete image;
@@ -2209,7 +2222,7 @@ ze_result_t ZE_APICALL samplerCreate(ze_context_handle_t contextHandle, ze_devic
     return ZE_RESULT_ERROR_INVALID_ENUMERATION;
   auto *sampler = createHandle<Sampler>(context, device);
   if (!sampler) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
-  if (const auto status = allocate(context, device, SamplerRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &sampler->record, true);
+  if (const auto status = allocate(context, device, SamplerRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &sampler->record, Owner::Descriptor);
       status != ZE_RESULT_SUCCESS) {
     delete sampler;
     return status;
@@ -2458,7 +2471,8 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
                                                                 .size = size,
                                                                 .type = ZE_MEMORY_TYPE_DEVICE,
                                                                 .id = allocationId,
-                                                                .device = 0}));
+                                                                .device = 0,
+                                                                .charge = {}}));
   }
   virtualMemory.reservations[address].registration = allocationId.value_or(0);
   *result = reinterpret_cast<void *>(address);
@@ -2510,17 +2524,22 @@ ze_result_t ZE_APICALL physicalCreate(ze_context_handle_t contextHandle, ze_devi
       || (desc->flags & ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_HOST && desc->flags & ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_DEVICE))
     return ZE_RESULT_ERROR_INVALID_ENUMERATION;
   if (desc->size == 0 || desc->size % PageSize != 0) return ZE_RESULT_ERROR_UNSUPPORTED_SIZE;
+  gemstone::DeviceLedger::Charge charge;
+  if (!(desc->flags & ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_HOST))
+    charge = deviceLedger.hold(deviceOrdinal(cast<Device>(deviceHandle)), desc->size);
   uint64_t memory = 0;
   {
     std::scoped_lock const lock(virtualMemoryMutex);
     if (virtualMemory.create("gemstone-levelzero-physical", desc->size, reinterpret_cast<uintptr_t>(context), &memory)
         != gemstone::vm::Status::Success)
       return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
+    physicalCharges.emplace(memory, std::move(charge));
   }
   auto *created = createHandle<PhysicalMemory>(context, desc->size, desc->flags, memory);
   if (!created) {
     std::scoped_lock const lock(virtualMemoryMutex);
     (void)virtualMemory.release(memory, nullptr);
+    physicalCharges.erase(memory);
     return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
   }
   *result = reinterpret_cast<ze_physical_mem_handle_t>(created);
@@ -2542,6 +2561,7 @@ ze_result_t ZE_APICALL physicalDestroy(ze_context_handle_t contextHandle, ze_phy
   if (const auto status = destroyHandle(physical); status != ZE_RESULT_SUCCESS) return status;
   std::scoped_lock const lock(virtualMemoryMutex);
   (void)virtualMemory.release(memory, nullptr);
+  physicalCharges.erase(memory);
   return ZE_RESULT_SUCCESS;
 }
 
@@ -3268,7 +3288,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
   }
   const auto bytes = static_cast<size_t>(described.value().size.value);
   void *base = nullptr;
-  const auto result = allocate(module->context.get(), module->device, bytes, 0, ZE_MEMORY_TYPE_SHARED, &base, true);
+  const auto result = allocate(module->context.get(), module->device, bytes, 0, ZE_MEMORY_TYPE_SHARED, &base, Owner::Object);
   if (result != ZE_RESULT_SUCCESS) return result;
   const auto discard = [&] {
     std::optional<uint64_t> id;
@@ -3277,6 +3297,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
       const auto found = allocations.find(base);
       if (found != allocations.end()) {
         id = found->second->id;
+        found->second->charge.release();
         allocations.erase(found);
       }
     }
@@ -3349,6 +3370,7 @@ bool programTeardown(LoadedProgram &program) {
       if (found != allocations.end()) {
         allocation = found->second;
         allocations.erase(found);
+        allocation->charge.release();
       }
     }
     if (allocation) {
@@ -3807,11 +3829,15 @@ ze_result_t sysmanDeviceGetState(zes_device_handle_t handle, zes_device_state_t 
   return ZE_RESULT_SUCCESS;
 }
 
+gemstone::session_memory::DeviceProcess ownMemory(uint32_t ordinal) {
+  return {.pid = gemstone::platform::processId(), .bytes = deviceLedger.used(ordinal)};
+}
+
 ze_result_t sysmanDeviceProcessesGetState(zes_device_handle_t handle, uint32_t *count, zes_process_state_t *processes) {
   uint32_t ordinal = 0;
   if (!sysmanOrdinal(handle, ordinal)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!count) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto holding = gemstone::session_memory::deviceProcesses(ordinal);
+  const auto holding = gemstone::session_memory::deviceProcesses(ordinal, ownMemory(ordinal));
   const auto capacity = *count;
   *count = static_cast<uint32_t>(holding.size());
   if (capacity == 0 || !processes) return ZE_RESULT_SUCCESS;
@@ -3963,9 +3989,10 @@ ze_result_t sysmanMemoryGetState(zes_mem_handle_t handle, zes_mem_state_t *state
   if (!sysmanModule(handle)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!state) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   clearPropertiesKeepHeader(state);
-  const auto bytes = static_cast<uint64_t>(sysmanPreset().memoryBytes);
+  const auto bytes = std::min(deviceMemorySize(), static_cast<uint64_t>(sysmanPreset().memoryBytes));
+  const auto ordinal = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(handle) - 1);
   state->health = ZES_MEM_HEALTH_OK;
-  state->free = bytes - gemstone::session_memory::deviceUsed(static_cast<uint32_t>(reinterpret_cast<uintptr_t>(handle) - 1), bytes);
+  state->free = bytes - gemstone::session_memory::deviceUsed(ordinal, bytes, ownMemory(ordinal));
   state->size = bytes;
   return ZE_RESULT_SUCCESS;
 }

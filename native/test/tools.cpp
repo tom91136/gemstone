@@ -375,6 +375,22 @@ TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools]
 }
 
 #ifdef __linux__
+TEST_CASE("xpu-smi lists the process that holds Level Zero memory", "[tools][xpu-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_XPU_SMI);
+  const auto preset = radeon();
+  const ToolEnvironment environment(preset);
+  const gemstone_test::Holder holder(GEMSTONE_SESSION_HOLDER, "hold Level Zero memory");
+  const auto processes = runTool(GEMSTONE_TOOL_XPU_SMI, {"ps"});
+  INFO(processes.output);
+  REQUIRE(processes.status == 0);
+  REQUIRE_THAT(processes.output, ContainsSubstring(std::to_string(holder.pid())));
+  REQUIRE_THAT(processes.output, ContainsSubstring(" " + std::to_string(holder.held() >> 10)));
+  const auto statistics = runTool(GEMSTONE_TOOL_XPU_SMI, {"stats", "-d", "0"});
+  INFO(statistics.output);
+  REQUIRE(statistics.status == 0);
+  REQUIRE_THAT(statistics.output, ContainsSubstring("avg: " + std::to_string(holder.held() >> 20)));
+}
+
 TEST_CASE("nvidia-smi lists the process that holds device memory", "[tools][nvidia-smi]") {
   requireVendorTool(GEMSTONE_TOOL_NVIDIA_SMI);
   const auto preset = nvidiaPreset();
