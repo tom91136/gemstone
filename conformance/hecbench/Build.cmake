@@ -213,4 +213,5 @@ hecbench_generate_invocations("${SOURCE}" "${TARGETS}" "${BUILT}" "${DATA}/tree"
   "${DATA}/hecbench-arguments.json"
   "${DATA}/hecbench-directories.json"
   "${DATA}/hecbench-missing-data.txt"
-  "${DATA}/hecbench-unparsed-runs.txt")
+  "${DATA}/hecbench-unparsed-runs.txt"
+  "${DATA}/hecbench-environment.txt")

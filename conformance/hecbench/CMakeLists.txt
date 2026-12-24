@@ -186,6 +186,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/hecbench-arguments.json
   "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/hecbench-program-suffix.txt"
   "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/hecbench-missing-data.txt"
   "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/hecbench-unparsed-runs.txt"
+  "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/hecbench-environment.txt"
   DESTINATION data/hecbench COMPONENT support)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/hecbench-licences.csv"
   "${CMAKE_CURRENT_BINARY_DIR}/hecbench-excluded.txt"

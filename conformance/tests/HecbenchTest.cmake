@@ -403,7 +403,8 @@ hecbench_generate_invocations(
   "${directory}/runs/arguments.json"
   "${directory}/runs/directories.json"
   "${directory}/runs/missing.txt"
-  "${directory}/runs/unparsed.txt")
+  "${directory}/runs/unparsed.txt"
+  "${directory}/runs/environment.txt")
 set(ENV{PATH} "${path_before}")
 unset(ENV{MAKEFLAGS})
 unset(ENV{MAKELEVEL})
@@ -525,7 +526,7 @@ file(WRITE "${inputs}/targets.txt" "${target_text}\n")
 file(WRITE "${inputs}/built.txt" "${built_text}\n")
 file(MAKE_DIRECTORY "${inputs}/tree")
 hecbench_generate_invocations("${inputs}" "${inputs}/targets.txt" "${inputs}/built.txt" "${inputs}/tree"
-  "${inputs}/arguments.json" "${inputs}/directories.json" "${inputs}/missing.txt" "${inputs}/unparsed.txt")
+  "${inputs}/arguments.json" "${inputs}/directories.json" "${inputs}/missing.txt" "${inputs}/unparsed.txt" "${inputs}/environment.txt")
 file(STRINGS "${inputs}/missing.txt" missing)
 if(missing MATCHES "hecbench_header")
   message(FATAL_ERROR "a source include directive was reported as missing data: ${missing}")
@@ -580,7 +581,7 @@ file(WRITE "${sibling}/targets.txt" "lsqt|lsqt-omp|hecbench_lsqt|omp\n")
 file(WRITE "${sibling}/built.txt" "hecbench_lsqt|/nonexistent/hecbench_lsqt\n")
 file(MAKE_DIRECTORY "${sibling}/tree")
 hecbench_generate_invocations("${sibling}" "${sibling}/targets.txt" "${sibling}/built.txt" "${sibling}/tree"
-  "${sibling}/arguments.json" "${sibling}/directories.json" "${sibling}/missing.txt" "${sibling}/unparsed.txt")
+  "${sibling}/arguments.json" "${sibling}/directories.json" "${sibling}/missing.txt" "${sibling}/unparsed.txt" "${sibling}/environment.txt")
 file(STRINGS "${sibling}/missing.txt" sibling_missing)
 if(sibling_missing)
   message(FATAL_ERROR "a sibling model's input directory was reported missing: ${sibling_missing}")
@@ -600,7 +601,7 @@ file(WRITE "${bare}/targets.txt" "diamond|diamond-sycl|hecbench_diamond|sycl\n")
 file(WRITE "${bare}/built.txt" "hecbench_diamond|/nonexistent/hecbench_diamond\n")
 file(MAKE_DIRECTORY "${bare}/tree")
 hecbench_generate_invocations("${bare}" "${bare}/targets.txt" "${bare}/built.txt" "${bare}/tree"
-  "${bare}/arguments.json" "${bare}/directories.json" "${bare}/missing.txt" "${bare}/unparsed.txt")
+  "${bare}/arguments.json" "${bare}/directories.json" "${bare}/missing.txt" "${bare}/unparsed.txt" "${bare}/environment.txt")
 if(NOT EXISTS "${bare}/tree/src/diamond-sycl/ARDB.dmnd")
   message(FATAL_ERROR "a database named without its extension was not staged")
 endif()
@@ -616,7 +617,7 @@ file(WRITE "${geometry}/targets.txt" "xlqc|xlqc-omp|hecbench_xlqc|omp\n")
 file(WRITE "${geometry}/built.txt" "hecbench_xlqc|/nonexistent/hecbench_xlqc\n")
 file(MAKE_DIRECTORY "${geometry}/tree")
 hecbench_generate_invocations("${geometry}" "${geometry}/targets.txt" "${geometry}/built.txt" "${geometry}/tree"
-  "${geometry}/arguments.json" "${geometry}/directories.json" "${geometry}/missing.txt" "${geometry}/unparsed.txt")
+  "${geometry}/arguments.json" "${geometry}/directories.json" "${geometry}/missing.txt" "${geometry}/unparsed.txt" "${geometry}/environment.txt")
 if(NOT EXISTS "${geometry}/tree/src/xlqc-omp/example/geom.xyz")
   message(FATAL_ERROR "an input a sibling model's source opens from the run directory was not staged")
 endif()
@@ -632,7 +633,7 @@ file(WRITE "${filelist}/targets.txt" "extend2|extend2-omp|hecbench_extend2|omp\n
 file(WRITE "${filelist}/built.txt" "hecbench_extend2|/nonexistent/hecbench_extend2\n")
 file(MAKE_DIRECTORY "${filelist}/tree")
 hecbench_generate_invocations("${filelist}" "${filelist}/targets.txt" "${filelist}/built.txt" "${filelist}/tree"
-  "${filelist}/arguments.json" "${filelist}/directories.json" "${filelist}/missing.txt" "${filelist}/unparsed.txt")
+  "${filelist}/arguments.json" "${filelist}/directories.json" "${filelist}/missing.txt" "${filelist}/unparsed.txt" "${filelist}/environment.txt")
 if(NOT EXISTS "${filelist}/tree/src/extend2-sycl/testdata/extend2-qlen102-tlen297-tsc387439.bin")
   message(FATAL_ERROR "a data file named by an included list was not staged")
 endif()
@@ -651,7 +652,7 @@ file(WRITE "${snicit}/targets.txt" "snicit|snicit-sycl|hecbench_snicit_sycl|sycl
 file(WRITE "${snicit}/built.txt" "hecbench_snicit_sycl|/nonexistent/hecbench_snicit_sycl\n")
 file(MAKE_DIRECTORY "${snicit}/tree")
 hecbench_generate_invocations("${snicit}" "${snicit}/targets.txt" "${snicit}/built.txt" "${snicit}/tree"
-  "${snicit}/arguments.json" "${snicit}/directories.json" "${snicit}/missing.txt" "${snicit}/unparsed.txt")
+  "${snicit}/arguments.json" "${snicit}/directories.json" "${snicit}/missing.txt" "${snicit}/unparsed.txt" "${snicit}/environment.txt")
 if(NOT EXISTS "${snicit}/tree/src/snicit-cuda/dataset/beyond/networks/tsv_weights/n128-l18-acc94.94/l1-dense.tsv")
   message(FATAL_ERROR "a dataset named by an argument in a run script was not staged")
 endif()
@@ -665,9 +666,30 @@ file(WRITE "${lr}/targets.txt" "lr|lr-omp|hecbench_lr|omp\n")
 file(WRITE "${lr}/built.txt" "hecbench_lr|/nonexistent/hecbench_lr\n")
 file(MAKE_DIRECTORY "${lr}/tree")
 hecbench_generate_invocations("${lr}" "${lr}/targets.txt" "${lr}/built.txt" "${lr}/tree"
-  "${lr}/arguments.json" "${lr}/directories.json" "${lr}/missing.txt" "${lr}/unparsed.txt")
+  "${lr}/arguments.json" "${lr}/directories.json" "${lr}/missing.txt" "${lr}/unparsed.txt" "${lr}/environment.txt")
 if(NOT EXISTS "${lr}/tree/src/lr-sycl/assets/temperature.txt")
   message(FATAL_ERROR "a sibling model's asset named by a header was not staged")
+endif()
+
+set(environment "${directory}/environment")
+write("${environment}/benchmarks.yaml" "")
+write("${environment}/src/frna-omp/Makefile" "run: $(program)\n\t$(LAUNCHER) ./$(program)\n")
+write("${environment}/src/prna-omp/Makefile" "run: $(program)\n\t$(LAUNCHER) ./$(program)\n")
+write("${environment}/src/lr-omp/Makefile" "run: $(program)\n\t$(LAUNCHER) ./$(program) 100000 0\n")
+file(WRITE "${environment}/targets.txt"
+  "frna|frna-omp|hecbench_frna|omp\nprna|prna-omp|hecbench_prna|omp\nlr|lr-omp|hecbench_lr|omp\n")
+file(WRITE "${environment}/built.txt"
+  "hecbench_frna|/nonexistent/hecbench_frna\nhecbench_prna|/nonexistent/hecbench_prna\nhecbench_lr|/nonexistent/hecbench_lr\n")
+file(MAKE_DIRECTORY "${environment}/tree")
+hecbench_generate_invocations("${environment}" "${environment}/targets.txt" "${environment}/built.txt" "${environment}/tree"
+  "${environment}/arguments.json" "${environment}/directories.json" "${environment}/missing.txt" "${environment}/unparsed.txt"
+  "${environment}/environment.txt")
+if(NOT EXISTS "${environment}/environment.txt")
+  message(FATAL_ERROR "the program environment was not written")
+endif()
+file(READ "${environment}/environment.txt" environment_text)
+if(NOT environment_text STREQUAL "hecbench_frna|DATAPATH|../prna-cuda/data_tables\nhecbench_prna|DATAPATH|../prna-cuda/data_tables\n")
+  message(FATAL_ERROR "frna and prna need DATAPATH for the prna-cuda tables, got: ${environment_text}")
 endif()
 
 file(REMOVE_RECURSE "${directory}")
