@@ -22,6 +22,7 @@
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
 
+#include <gemstone/amd_device.hpp>
 #include <gemstone/bytes.hpp>
 #include <gemstone/child_test.hpp>
 #include <gemstone/hsa/device_model.hpp>
@@ -131,6 +132,49 @@ TEST_CASE("HIP device reports the shared memory opt-in limit", "[hip]") {
   int optin = 0;
   REQUIRE((hipDeviceGetAttribute(&optin, hipDeviceAttributeSharedMemPerBlockOptin, 0) == hipSuccess));
   CHECK((std::cmp_equal(optin, gemstone::hsa::GroupMemoryBytes)));
+}
+
+TEST_CASE("HIP refuses a device attribute it does not model", "[hip]") {
+  const auto unmodelled = {hipDeviceAttributeTccDriver, hipDeviceAttributeCudaCompatibleEnd};
+  for (const auto attribute : unmodelled) {
+    int value = -1;
+    INFO(static_cast<int>(attribute));
+    CHECK((hipDeviceGetAttribute(&value, attribute, 0) == hipErrorInvalidValue));
+    CHECK((value == -1));
+    CHECK((hipGetLastError() == hipErrorInvalidValue));
+  }
+}
+
+TEST_CASE("HIP answers the attributes that follow from the device model", "[hip]") {
+  for (const auto *name : {"gfx1030", "gfx1036", "gfx906"}) {
+    const gemstone_test::Environment target(gemstone::environment::TargetArch, name);
+    INFO(name);
+    const auto attribute = [](hipDeviceAttribute_t which) {
+      int value = -1;
+      CHECK((hipDeviceGetAttribute(&value, which, 0) == hipSuccess));
+      return value;
+    };
+    hipDeviceProp_tR0600 properties{};
+    REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+    const auto model = gemstone::hsa::deviceModel();
+    const auto preset = gemstone::amd_device::preset();
+    const int chip = preset && preset->pci ? static_cast<int>(preset->pci->deviceId) : 0;
+
+    CHECK((properties.memoryPoolsSupported == 1));
+    CHECK((attribute(hipDeviceAttributeMemoryPoolsSupported) == properties.memoryPoolsSupported));
+    CHECK((std::cmp_equal(attribute(hipDeviceAttributeMemoryPoolSupportedHandleTypes), properties.memoryPoolSupportedHandleTypes)));
+    CHECK((properties.maxBlocksPerMultiProcessor == properties.maxThreadsPerMultiProcessor / properties.warpSize));
+    CHECK((attribute(hipDeviceAttributeMaxBlocksPerMultiProcessor) == properties.maxBlocksPerMultiProcessor));
+    CHECK((properties.persistingL2CacheMaxSize == properties.l2CacheSize));
+    CHECK((attribute(hipDeviceAttributePersistingL2CacheMaxSize) == properties.persistingL2CacheMaxSize));
+    CHECK((std::cmp_equal(properties.sharedMemPerMultiprocessor, properties.maxSharedMemoryPerMultiProcessor)));
+    CHECK((std::cmp_equal(attribute(hipDeviceAttributeSharedMemPerMultiprocessor), properties.sharedMemPerMultiprocessor)));
+    CHECK((std::cmp_equal(attribute(hipDeviceAttributePhysicalMultiProcessorCount), model.computeUnits)));
+    CHECK((attribute(hipDeviceAttributeNumberOfXccs) == 1));
+    CHECK((attribute(hipDeviceAttributePciChipId) == chip));
+    CHECK((attribute(hipDeviceAttributeDirectManagedMemAccessFromHost) == properties.directManagedMemAccessFromHost));
+    CHECK((attribute(hipDeviceAttributeCooperativeMultiDeviceLaunch) == properties.cooperativeMultiDeviceLaunch));
+  }
 }
 
 TEST_CASE("HIP lists its unimplemented entry points beside the library", "[hip]") {

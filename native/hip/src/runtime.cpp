@@ -2305,6 +2305,11 @@ void describeDevice(hipDeviceProp_tR0600 &properties, int device) {
   properties.hostNativeAtomicSupported = 1;
   properties.concurrentManagedAccess = 1;
   properties.pageableMemoryAccess = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;
+  properties.memoryPoolsSupported = 1;
+  properties.memoryPoolSupportedHandleTypes = gemstone::platform::shareableSharedMemory() ? hipMemHandleTypePosixFileDescriptor : 0;
+  properties.maxBlocksPerMultiProcessor = properties.maxThreadsPerMultiProcessor / properties.warpSize;
+  properties.persistingL2CacheMaxSize = properties.l2CacheSize;
+  properties.sharedMemPerMultiprocessor = properties.maxSharedMemoryPerMultiProcessor;
 }
 
 } // namespace
@@ -2354,10 +2359,60 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
     case hipDeviceAttributeImageSupport: *value = model.imageInstructions ? 1 : 0; break;
     case hipDeviceAttributeMaxTexture2DGather: *value = model.imageGatherLod ? MaxTexture2DGatherDimension : 0; break;
     case hipDeviceAttributeVirtualMemoryManagementSupported: *value = 1; break;
-    case hipDeviceAttributeMemoryPoolSupportedHandleTypes:
-      *value = gemstone::platform::shareableSharedMemory() ? hipMemHandleTypePosixFileDescriptor : 0;
+    case hipDeviceAttributeMemoryPoolsSupported: *value = properties.memoryPoolsSupported; break;
+    case hipDeviceAttributeMemoryPoolSupportedHandleTypes: *value = static_cast<int>(properties.memoryPoolSupportedHandleTypes); break;
+    case hipDeviceAttributeAccessPolicyMaxWindowSize: *value = properties.accessPolicyMaxWindowSize; break;
+    case hipDeviceAttributeAsicRevision: *value = properties.asicRevision; break;
+    case hipDeviceAttributeAsyncEngineCount: *value = properties.asyncEngineCount; break;
+    case hipDeviceAttributeCanUseHostPointerForRegisteredMem: *value = properties.canUseHostPointerForRegisteredMem; break;
+    case hipDeviceAttributeComputeMode: *value = properties.computeMode; break;
+    case hipDeviceAttributeComputePreemptionSupported: *value = properties.computePreemptionSupported; break;
+    case hipDeviceAttributeConcurrentKernels: *value = properties.concurrentKernels; break;
+    case hipDeviceAttributeCooperativeMultiDeviceLaunch: *value = properties.cooperativeMultiDeviceLaunch; break;
+    case hipDeviceAttributeCooperativeMultiDeviceUnmatchedFunc: *value = properties.cooperativeMultiDeviceUnmatchedFunc; break;
+    case hipDeviceAttributeCooperativeMultiDeviceUnmatchedGridDim: *value = properties.cooperativeMultiDeviceUnmatchedGridDim; break;
+    case hipDeviceAttributeCooperativeMultiDeviceUnmatchedBlockDim: *value = properties.cooperativeMultiDeviceUnmatchedBlockDim; break;
+    case hipDeviceAttributeCooperativeMultiDeviceUnmatchedSharedMem: *value = properties.cooperativeMultiDeviceUnmatchedSharedMem; break;
+    case hipDeviceAttributeDeviceOverlap: *value = properties.asyncEngineCount > 0 ? 1 : 0; break;
+    case hipDeviceAttributeDirectManagedMemAccessFromHost: *value = properties.directManagedMemAccessFromHost; break;
+    case hipDeviceAttributeEccEnabled: *value = properties.ECCEnabled; break;
+    case hipDeviceAttributeGlobalL1CacheSupported: *value = properties.globalL1CacheSupported; break;
+    case hipDeviceAttributeIntegrated: *value = properties.integrated; break;
+    case hipDeviceAttributeIsLargeBar: *value = properties.isLargeBar; break;
+    case hipDeviceAttributeIsMultiGpuBoard: *value = properties.isMultiGpuBoard; break;
+    case hipDeviceAttributeKernelExecTimeout: *value = properties.kernelExecTimeoutEnabled; break;
+    case hipDeviceAttributeLocalL1CacheSupported: *value = properties.localL1CacheSupported; break;
+    case hipDeviceAttributeLuidDeviceNodeMask: *value = static_cast<int>(properties.luidDeviceNodeMask); break;
+    case hipDeviceAttributeMaxBlocksPerMultiProcessor: *value = properties.maxBlocksPerMultiProcessor; break;
+    case hipDeviceAttributeMaxPitch: *value = static_cast<int>(properties.memPitch); break;
+    case hipDeviceAttributeMaxSurface1D: *value = properties.maxSurface1D; break;
+    case hipDeviceAttributeMaxTexture1DLinear: *value = properties.maxTexture1DLinear; break;
+    case hipDeviceAttributeMaxTexture1DMipmap: *value = properties.maxTexture1DMipmap; break;
+    case hipDeviceAttributeMaxTexture1DWidth: *value = properties.maxTexture1D; break;
+    case hipDeviceAttributeMaxTexture2DHeight: *value = properties.maxTexture2D[1]; break;
+    case hipDeviceAttributeMaxTexture2DWidth: *value = properties.maxTexture2D[0]; break;
+    case hipDeviceAttributeMaxTexture3DDepth: *value = properties.maxTexture3D[2]; break;
+    case hipDeviceAttributeMaxTexture3DHeight: *value = properties.maxTexture3D[1]; break;
+    case hipDeviceAttributeMaxTexture3DWidth: *value = properties.maxTexture3D[0]; break;
+    case hipDeviceAttributeMaxTextureCubemap: *value = properties.maxTextureCubemap; break;
+    case hipDeviceAttributeMultiGpuBoardGroupID: *value = properties.multiGpuBoardGroupID; break;
+    case hipDeviceAttributePageableMemoryAccessUsesHostPageTables: *value = properties.pageableMemoryAccessUsesHostPageTables; break;
+    case hipDeviceAttributePersistingL2CacheMaxSize: *value = properties.persistingL2CacheMaxSize; break;
+    case hipDeviceAttributeReservedSharedMemPerBlock: *value = static_cast<int>(properties.reservedSharedMemPerBlock); break;
+    case hipDeviceAttributeSharedMemPerMultiprocessor: *value = static_cast<int>(properties.sharedMemPerMultiprocessor); break;
+    case hipDeviceAttributeStreamPrioritiesSupported: *value = properties.streamPrioritiesSupported; break;
+    case hipDeviceAttributeSurfaceAlignment: *value = static_cast<int>(properties.surfaceAlignment); break;
+    case hipDeviceAttributeTextureAlignment: *value = static_cast<int>(properties.textureAlignment); break;
+    case hipDeviceAttributeTexturePitchAlignment: *value = static_cast<int>(properties.texturePitchAlignment); break;
+    case hipDeviceAttributeTotalConstantMemory: *value = static_cast<int>(properties.totalConstMem); break;
+    case hipDeviceAttributePhysicalMultiProcessorCount: *value = static_cast<int>(model.computeUnits); break;
+    case hipDeviceAttributeNumberOfXccs: *value = 1; break;
+    case hipDeviceAttributePciChipId: {
+      const auto preset = gemstone::amd_device::preset();
+      *value = preset && preset->pci ? preset->pci->deviceId : 0;
       break;
-    default: *value = 0; break;
+    }
+    default: return remember(hipErrorInvalidValue);
   }
   return remember(hipSuccess);
 }
