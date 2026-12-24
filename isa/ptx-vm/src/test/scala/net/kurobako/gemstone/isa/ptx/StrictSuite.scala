@@ -242,6 +242,17 @@ class StrictSuite extends Suite {
     }
   }
 
+  test("a warp collective in a device function that both sides call reports nothing") {
+    val call =
+      "{ .param .u32 in; .param .u32 out; st.param.u32 [in],%v; call (out), f, (in); ld.param.u32 %v,[out]; }"
+    val (preamble, entry) = sites(call, call).splitAt(3)
+    val function          = ".func (.param .u32 out) f(.param .u32 in) { .reg .u32 %v; ld.param.u32 %v,[in]; " +
+      "shfl.sync.idx.b32 %v,%v,31,31,-1; st.param.u32 [out],%v; ret; }"
+    val (result, found) = findings(preamble ++ Vector(function) ++ entry, 32)
+    assertEquals(result, Right(()))
+    assertEquals(found, Vector.empty)
+  }
+
   test("two warp barrier sites whose masks overlap without being equal report the barrier") {
     val (_, found) = findings(sites("bar.warp.sync -1;", "bar.warp.sync 0xffff0000;"), 32)
     assert(found.exists(_.kind == StrictMonitor.Kind.MaskMismatch), found.map(_.describe).toString)

@@ -1194,18 +1194,23 @@ private[isa] object VMInterpreter {
       enqueue(Cohort(mintUnit(), Pc.Entry, call.lanes, frame, cohort.partition))
     }
 
-    private def synchroniseWarpInstruction(memberMask: Value, cohort: Cohort): (VMLaneMask, VMLaneMask) = {
+    private def synchroniseWarpInstruction(
+        memberMask: Value,
+        cohort: Cohort,
+        acrossCalls: Boolean
+    ): (VMLaneMask, VMLaneMask) = {
       context.frame = cohort.frame
       context.active = cohort.lanes
       var parkedWarp = -1
       var parked     = 0L
+      val gathered   = if (acrossCalls) live else cohort.frame.live
       val runnable   = cohort.lanes.filterLanes { lane =>
-        val expected = cohort.frame.live.warpBits(lane.raw) & live.warpBits(lane.raw) & context.read(lane, memberMask)
+        val expected = gathered.warpBits(lane.raw) & live.warpBits(lane.raw) & context.read(lane, memberMask)
         val missing  = expected & ~cohort.lanes.warpBits(lane.raw)
         missing == 0L || {
           if ((lane.raw & ~31) != parkedWarp) {
             parkedWarp = lane.raw & ~31
-            parked = converging(cohort.frame, lane.raw)
+            parked = if (acrossCalls) convergingLanes.warpBits(lane.raw) else converging(cohort.frame, lane.raw)
           }
           (missing & ~parked) == 0L
         }
@@ -1776,29 +1781,30 @@ private[isa] object VMInterpreter {
         exchange(issued.instruction).map(Site(cohort, issued, _))
       )
 
-    /** Runs `cohort` with the cohorts of its frame that wait at other sites of the same warp collective, as PTX defines
-      * it from sm_70, and says whether any lanes ran: those of each warp and mask whose named live lanes all arrived.
+    /** Runs `cohort` with the cohorts that wait at other sites of the same warp collective, in its call or another, as
+      * PTX defines it from sm_70, and says whether any lanes ran: those of each warp and mask whose named live lanes
+      * all arrived.
       */
     private def meet(cohort: Cohort)(using Run): Boolean = site(cohort).exists { own =>
       val others = Vec.from(
         ready.cohorts.filter(other =>
-          (other.frame eq cohort.frame) && other.pc != cohort.pc && other.partition == cohort.partition
+          ((other.frame ne cohort.frame) || other.pc != cohort.pc) && other.partition == cohort.partition
         ).flatMap(site(_)).filter(_.exchange.shared == own.exchange.shared)
       )
       others.nonEmpty && {
-        val sites = own +: others
-        val frame = cohort.frame
-        context.frame = frame
+        val sites  = own +: others
         val queued = sites.foldLeft(VMLaneMask.Empty)((all, at) => all.union(at.cohort.lanes)).intersect(live)
+        val parked = convergingLanes
         val met    = byWarp(queued) { lane =>
           sites.collectFirst {
             case at if at.cohort.lanes.contains(lane.toInt) =>
+              context.frame = at.cohort.frame
               context.pc = at.cohort.pc
               context.read(lane, at.exchange.memberMask)
           }.getOrElse(0L)
         }.foldLeft(VMLaneMask.Empty) { case (met, ((base, members), lanes)) =>
-          val missing = frame.live.warpBits(base.raw) & live.warpBits(base.raw) & members & ~lanes.warpBits(base.raw)
-          if ((missing & ~converging(frame, base.raw)) == 0L) met.union(lanes) else met
+          val missing = live.warpBits(base.raw) & members & ~lanes.warpBits(base.raw)
+          if ((missing & ~parked.warpBits(base.raw)) == 0L) met.union(lanes) else met
         }
         if (met.nonEmpty) runShared(sites, met)
         met.nonEmpty
@@ -1807,12 +1813,13 @@ private[isa] object VMInterpreter {
 
     /** Each lane of `met` passes the operands of its own site to the shared instruction, in a frame of its own. */
     private def runShared(sites: Vec[Site], met: VMLaneMask)(using Run): Unit = {
-      val frame   = sites.head.cohort.frame
-      val scratch = block.frames.acquire(frame.routine)
+      val first   = sites.head.cohort.frame
+      val scratch = block.frames.acquire(first.routine)
       val running = sites.filter(_.cohort.lanes.intersect(met).nonEmpty)
       warpSynchronised(met)
       val issues = running.map { at =>
-        val _ = ready.take(at.cohort.pc, frame, at.cohort.partition)
+        val frame = at.cohort.frame
+        val _     = ready.take(at.cohort.pc, frame, at.cohort.partition)
         enqueue(at.cohort.copy(lanes = at.cohort.lanes.subtract(met)))
         val cohort = at.cohort.copy(lanes = at.cohort.lanes.intersect(met))
         checkpoint(cohort)
@@ -1843,7 +1850,7 @@ private[isa] object VMInterpreter {
       }
       val active = issues.foldLeft(VMLaneMask.Empty) { case (all, (_, _, lanes, _)) => all.union(lanes) }
       val pc     = issues.head._2.pc
-      context.frame = VMFrame(frame.routine, scratch, frame.localBase, None, frame.live)
+      context.frame = VMFrame(first.routine, scratch, first.localBase, None, live)
       context.pc = pc
       context.active = active
       context.cohort = met
@@ -1851,8 +1858,9 @@ private[isa] object VMInterpreter {
       if (active.nonEmpty)
         check(VMSemantics.execute(sites.head.exchange.shared, LaneLoop(context))
           .flatMap(_ => effects.commit(scratch, workgroup, device.memory, pc))
-          .left.map(inFunction(_, frame.routine.name).at(location(frame, pc, active))))
+          .left.map(inFunction(_, first.routine.name).at(location(first, pc, active))))
       issues.foreach { (at, cohort, active, issue) =>
+        val frame = cohort.frame
         context.frame = frame
         context.pc = cohort.pc
         context.active = active
@@ -2062,7 +2070,12 @@ private[isa] object VMInterpreter {
           if (queued ne null) cohort = cohort.copy(lanes = cohort.lanes.union(queued.lanes))
           val (runnable, delayed) =
             if (warpgroupWide(instruction.instruction)) synchroniseWarpgroupInstruction(cohort)
-            else synchroniseWarpInstruction(memberMask, cohort)
+            else
+              synchroniseWarpInstruction(
+                memberMask,
+                cohort,
+                kernel.independentThreads && frame.continuation.nonEmpty && exchange(instruction.instruction).nonEmpty
+              )
           if (delayed.nonEmpty) {
             val waiting = cohort.copy(lanes = delayed)
             met = kernel.independentThreads && meet(waiting)

@@ -204,11 +204,12 @@ class WarpRaceSuite extends Suite {
   }
 
   /** The even lanes run `even` and the odd lanes run `odd`, two sites of one warp, and each lane stores `%result`. */
-  private def split(target: String, even: String, odd: String): String =
-    Vector(
+  private def split(target: String, even: String, odd: String, functions: Vector[String] = Vector.empty): String =
+    (Vector(
       ".version 8.0",
       s".target $target",
-      ".address_size 64",
+      ".address_size 64"
+    ) ++ functions ++ Vector(
       ".visible .entry exchange(.param .u64 out) {",
       ".reg .u64 %out,%offset,%dest;",
       ".reg .u32 %tid,%value,%from,%result;",
@@ -228,7 +229,7 @@ class WarpRaceSuite extends Suite {
       "st.global.u32 [%dest],%result;",
       "ret;",
       "}"
-    ).mkString("\n")
+    )).mkString("\n")
 
   private def lanes(even: Int => Int, odd: Int => Int): Vector[Int] =
     Vector.tabulate(32)(lane => if (lane % 2 == 0) even(lane) else odd(lane))
@@ -236,10 +237,16 @@ class WarpRaceSuite extends Suite {
   private def all(value: Int): Vector[Int] = Vector.fill(32)(value)
 
   /** `card` holds what an RTX 4060 Ti (sm_89) returned for the two sites. */
-  private def meet(even: String, odd: String, card: Vector[Int], targets: Seq[String])(using munit.Location): Unit = {
-    for (target <- targets) assertEquals(run(split(target, even, odd), None), card, target)
+  private def meet(
+      even: String,
+      odd: String,
+      card: Vector[Int],
+      targets: Seq[String],
+      functions: Vector[String] = Vector.empty
+  )(using munit.Location): Unit = {
+    for (target <- targets) assertEquals(run(split(target, even, odd, functions), None), card, target)
     val failed = schedules.flatMap { (name, schedule) =>
-      val result = run(split("sm_89", even, odd), None, schedule)
+      val result = run(split("sm_89", even, odd, functions), None, schedule)
       Option.when(result != card)(s"$name: $result")
     }
     assertEquals(failed.size, 0, s"${failed.size} of ${schedules.size} schedules failed, first: ${failed.take(3)}")
@@ -331,5 +338,83 @@ class WarpRaceSuite extends Suite {
   test("two warp collective sites do not meet on sm_60") {
     val shuffle = shuffled("100", "xor.b32 %from,%tid,1;")
     hangs("sm_60", shuffle, shuffle)
+  }
+
+  /** A device function that runs `body` on its argument in `%value` and returns `%result`. */
+  private def function(name: String, body: String): String =
+    s".func (.param .u32 out) $name(.param .u32 in) { .reg .u32 %tid,%value,%from,%result; .reg .pred %vote; " +
+      s"ld.param.u32 %value,[in]; $body st.param.u32 [out],%result; ret; }"
+
+  private def call(name: String): String =
+    s"{ .param .u32 in; .param .u32 out; st.param.u32 [in],%value; call (out), $name, (in); ld.param.u32 %result,[out]; }"
+
+  private val reduce = "redux.sync.add.s32 %result,%value,0xffffffff;"
+
+  test("a warp collective in a device function that both sides call gathers both calls on sm_70 and newer") {
+    val targets = Seq("sm_70", "sm_80", "sm_89", "sm_90")
+    def both(even: String, odd: String, body: String, card: Vector[Int], on: Seq[String] = targets): Unit =
+      meet(s"$even ${call("f")}", s"$odd ${call("f")}", card, on, Vector(function("f", body)))
+    both(
+      "add.u32 %value,%tid,1000;",
+      "add.u32 %value,%tid,2000;",
+      "mov.u32 %tid,%tid.x; xor.b32 %from,%tid,1; shfl.sync.idx.b32 %result,%value,%from,0x1f,0xffffffff;",
+      lanes(_ + 2001, _ + 999)
+    )
+    both(
+      "rem.u32 %value,%tid,3;",
+      "rem.u32 %value,%tid,5;",
+      "setp.eq.u32 %vote,%value,0; vote.sync.ballot.b32 %result,%vote,0xffffffff;",
+      all(0x43049061)
+    )
+    val pairs = "and.b32 %value,%tid,30;"
+    both(
+      pairs,
+      pairs,
+      "match.any.sync.b32 %result,%value,0xffffffff;",
+      Vector.tabulate(32)(lane => 3 << (lane & 30))
+    )
+    both("mov.u32 %value,1;", "mov.u32 %value,100;", reduce, all(1616), Seq("sm_80", "sm_89", "sm_90"))
+  }
+
+  test("sites of a warp collective meet whatever chain of calls reaches them") {
+    val descend = Vector(
+      ".func (.param .u32 out) h(.param .u32 in, .param .u32 depth) {",
+      ".reg .u32 %value,%left,%result;",
+      ".reg .pred %last;",
+      "ld.param.u32 %value,[in];",
+      "ld.param.u32 %left,[depth];",
+      "setp.eq.u32 %last,%left,0;",
+      "@%last bra LAST;",
+      "sub.u32 %left,%left,1;",
+      "{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],%left;",
+      "call (o), h, (i, d); ld.param.u32 %result,[o]; }",
+      "bra OUT;",
+      "LAST:",
+      reduce,
+      "OUT:",
+      "st.param.u32 [out],%result;",
+      "ret;",
+      "}"
+    ).mkString("\n")
+    def descending(depth: Int): String =
+      s"{ .param .u32 i; .param .u32 d; .param .u32 o; st.param.u32 [i],%value; st.param.u32 [d],$depth; " +
+        "call (o), h, (i, d); ld.param.u32 %result,[o]; }"
+    val f                                                                   = function("f", reduce)
+    def reduced(even: String, odd: String, functions: Vector[String]): Unit =
+      meet(s"mov.u32 %value,1; $even", s"mov.u32 %value,100; $odd", all(1616), Seq("sm_89"), functions)
+    reduced(call("f"), call("g"), Vector(f, function("g", reduce)))
+    reduced(reduce, call("f"), Vector(f))
+    reduced(call("f"), call("g"), Vector(f, function("g", call("f"))))
+    reduced(descending(0), descending(2), Vector(descend))
+  }
+
+  test("a warp collective in a device function does not wait for a side that never calls it, as on the card") {
+    meet(
+      s"mov.u32 %value,1; ${call("f")}",
+      "mov.u32 %result,0;",
+      lanes(_ => 16, _ => 0),
+      Seq("sm_89"),
+      Vector(function("f", reduce))
+    )
   }
 }
