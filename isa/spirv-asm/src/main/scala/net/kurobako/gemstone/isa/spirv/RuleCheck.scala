@@ -1064,6 +1064,19 @@ object RuleCheck {
           if (reached < 0) Truth.Unknown
           else truth(indexHolds(facts, operands(position), reached, strict))
         }
+      case TypeWalk.StructureIndex(base, pointee, indexesFrom) =>
+        val start = startType(facts, operands, base, pointee)
+        if (start < 0) Truth.Unknown
+        else {
+          val reached = walkType(facts, operands, start, indexesFrom, position, strict = false)
+          if (reached < 0) Truth.Unknown
+          else
+            facts.typeOf(reached) match {
+              case SPIRVType.Struct(members) => truth(structureIndexHolds(facts, operands(position), members.length))
+              case SPIRVType.Unknown         => Truth.Unknown
+              case _                         => Truth.True
+            }
+        }
       case TypeWalk.LastMember(base) =>
         facts.typeOf(typeIdOf(facts, idAt(operands, base))) match {
           case SPIRVType.Struct(members) => truth(Operand.unsigned(operands(position)) == members.length - 1)
@@ -1126,11 +1139,7 @@ object RuleCheck {
     if (!indexIsInteger(facts, operand)) true
     else
       facts.typeOf(currentType) match {
-        case SPIRVType.Struct(members) =>
-          indexIsConstant(facts, operand) && {
-            val value = indexValue(facts, operand)
-            value >= 0 && value < members.length
-          }
+        case SPIRVType.Struct(members)  => !strict || structureIndexHolds(facts, operand, members.length)
         case SPIRVType.Vector(_, count) => !strict || indexInRange(facts, operand, count)
         case SPIRVType.Matrix(_, count) => !strict || indexInRange(facts, operand, count)
         case SPIRVType.Array(_, length) => !strict || indexInArray(facts, operand, length)
@@ -1150,6 +1159,12 @@ object RuleCheck {
 
   private def indexIsConstant(facts: ModuleFacts, operand: Operand): Boolean =
     operand.kind == OperandKind.LiteralInteger || hasConstantValue(facts, Operand.id(operand))
+
+  private def structureIndexHolds(facts: ModuleFacts, operand: Operand, members: Int): Boolean =
+    !indexIsInteger(facts, operand) || (indexIsConstant(facts, operand) && {
+      val value = indexValue(facts, operand)
+      value >= 0 && value < members
+    })
 
   private def indexValue(facts: ModuleFacts, operand: Operand): Long =
     if (operand.kind == OperandKind.LiteralInteger) Operand.unsigned(operand)

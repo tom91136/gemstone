@@ -399,13 +399,15 @@ enum TypeWalk derives CanEqual {
   case Member(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
   case PointerMember(base: Int, pointee: Boolean, indexesFrom: Int)
   case Index(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+  case StructureIndex(base: Int, pointee: Boolean, indexesFrom: Int)
   case LastMember(base: Int)
 
   def describe: String = this match {
-    case Member(_, _, _, _)     => "the type selected by the indexes"
-    case PointerMember(_, _, _) => "a pointer to the type selected by the indexes"
-    case Index(_, _, _, _)      => "an index in bounds of the type it walks"
-    case LastMember(_)          => "the index of the last member of the type"
+    case Member(_, _, _, _)      => "the type selected by the indexes"
+    case PointerMember(_, _, _)  => "a pointer to the type selected by the indexes"
+    case Index(_, _, _, _)       => "an index in bounds of the type it walks"
+    case StructureIndex(_, _, _) => "an OpConstant index in bounds of the structure it walks"
+    case LastMember(_)           => "the index of the last member of the type"
   }
 }
 

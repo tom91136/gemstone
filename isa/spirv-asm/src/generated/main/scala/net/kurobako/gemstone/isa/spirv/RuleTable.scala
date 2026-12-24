@@ -36,16 +36,17 @@ object RuleTable {
     extensionUnique_2 ++ extensionUnique_3 ++ extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++
     extVariableLengthArray ++ ext2DBlockIO_0 ++ ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++
     extBindlessImages ++ extFunctionPointers ++ extFunctionVariants ++ extRawAccessChains ++ extQcomCooperativeMatrix ++
-    extTensorAddressing_0 ++ extTensorAddressing_1 ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
-    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
-    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
-    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
-    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
-    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
-    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
-    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
-    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
-    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
+    extTensorAddressing_0 ++ extTensorAddressing_1 ++ l2Composite ++ l2Memory ++ l2AccessChain_0 ++ l2AccessChain_1 ++
+    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
+    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
+    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
+    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
+    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
+    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
+    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
+    extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -12446,7 +12447,7 @@ object RuleTable {
     )
   )
 
-  private def l2AccessChain: Vec[Rule] = Vec(
+  private def l2AccessChain_0: Vec[Rule] = Vec(
     Rule(
       "OpAccessChain.IdResultType.Type",
       Rule.Target.Operand("OpAccessChain", 0, "IdResultType", OperandQuantifier.One),
@@ -12467,6 +12468,13 @@ object RuleTable {
       Predicate.Walk(TypeWalk.PointerMember(2, true, 3)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpAccessChain.Indexes.Structure",
+      Rule.Target.Operand("OpAccessChain", 3, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, true, 3)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"if indexing into a structure, must be an OpConstant whose value is in bounds for selecting a member\""
     ),
     Rule(
       "OpAccessChain.Indexes.Bounds",
@@ -12497,6 +12505,13 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
     ),
     Rule(
+      "OpInBoundsAccessChain.Indexes.Structure",
+      Rule.Target.Operand("OpInBoundsAccessChain", 3, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, true, 3)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"if indexing into a structure, must be an OpConstant whose value is in bounds for selecting a member\""
+    ),
+    Rule(
       "OpInBoundsAccessChain.Indexes.Bounds",
       Rule.Target.Operand("OpInBoundsAccessChain", 3, "Indexes", OperandQuantifier.Repeated),
       Predicate.Walk(TypeWalk.Index(2, true, 3, false)),
@@ -12525,6 +12540,13 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
     ),
     Rule(
+      "OpPtrAccessChain.Indexes.Structure",
+      Rule.Target.Operand("OpPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, true, 4)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"if indexing into a structure, must be an OpConstant whose value is in bounds for selecting a member\""
+    ),
+    Rule(
       "OpPtrAccessChain.Indexes.Bounds",
       Rule.Target.Operand("OpPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
       Predicate.Walk(TypeWalk.Index(2, true, 4, false)),
@@ -12537,7 +12559,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.TypedPointer)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"Result Type must be an OpTypePointer\""
-    ),
+    )
+  )
+
+  private def l2AccessChain_1: Vec[Rule] = Vec(
     Rule(
       "OpInBoundsPtrAccessChain.IdResultType.Storage",
       Rule.Target.Operand("OpInBoundsPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
@@ -12551,6 +12576,13 @@ object RuleTable {
       Predicate.Walk(TypeWalk.PointerMember(2, true, 4)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Indexes.Structure",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, true, 4)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpAccessChain: \"if indexing into a structure, must be an OpConstant whose value is in bounds for selecting a member\""
     ),
     Rule(
       "OpInBoundsPtrAccessChain.Indexes.Bounds",
@@ -12612,6 +12644,13 @@ object RuleTable {
       "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
     ),
     Rule(
+      "OpUntypedAccessChainKHR.Indexes.Structure",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, false, 4)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Has the same semantics as OpAccessChain\""
+    ),
+    Rule(
       "OpUntypedAccessChainKHR.Indexes.Walk",
       Rule.Target.Operand("OpUntypedAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
       Predicate.Walk(TypeWalk.Index(2, false, 4, false)),
@@ -12647,6 +12686,13 @@ object RuleTable {
       "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
     ),
     Rule(
+      "OpUntypedInBoundsAccessChainKHR.Indexes.Structure",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, false, 4)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Has the same semantics as OpAccessChain\""
+    ),
+    Rule(
       "OpUntypedInBoundsAccessChainKHR.Indexes.Walk",
       Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
       Predicate.Walk(TypeWalk.Index(2, false, 4, false)),
@@ -12659,7 +12705,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
-    ),
+    )
+  )
+
+  private def l2UntypedPointers_1: Vec[Rule] = Vec(
     Rule(
       "OpUntypedPtrAccessChainKHR.BaseType.Type",
       Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 2, "Base Type", OperandQuantifier.One),
@@ -12673,16 +12722,20 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Pointer)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"the type of Base must be a pointer type\""
-    )
-  )
-
-  private def l2UntypedPointers_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpUntypedPtrAccessChainKHR.IdResultType.Storage",
       Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
       Predicate.Relation(TypeRelation.StorageClassIs(3)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.Indexes.Structure",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 5, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, false, 5)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Has the same semantics as OpPtrAccessChain\""
     ),
     Rule(
       "OpUntypedPtrAccessChainKHR.Indexes.Walk",
@@ -12718,6 +12771,13 @@ object RuleTable {
       Predicate.Relation(TypeRelation.StorageClassIs(3)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.Indexes.Structure",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 5, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.StructureIndex(2, false, 5)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Has the same semantics as OpPtrAccessChain\""
     ),
     Rule(
       "OpUntypedInBoundsPtrAccessChainKHR.Indexes.Walk",

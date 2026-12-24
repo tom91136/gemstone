@@ -199,7 +199,7 @@ class TypeRulesSuite extends Suite {
     assertEquals(broken(inFunction(head + "%ac = OpUntypedAccessChainKHR %uptr %struct %u %one")), Vec.empty[String])
     assertEquals(
       broken(inFunction(head + "%ac = OpUntypedAccessChainKHR %uptr %struct %u %five")),
-      Vec("OpUntypedAccessChainKHR.Indexes.Walk")
+      Vec("OpUntypedAccessChainKHR.Indexes.Structure")
     )
   }
 

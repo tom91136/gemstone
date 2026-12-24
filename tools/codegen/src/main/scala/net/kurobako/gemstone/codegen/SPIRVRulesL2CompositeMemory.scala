@@ -36,6 +36,9 @@ object SPIRVRulesL2CompositeMemory {
   private def chainIndex(base: Int, pointee: Boolean, indexesFrom: Int): TypeWalk =
     TypeWalk.Index(base, pointee, indexesFrom, strict = false)
 
+  private def structureIndex(base: Int, pointee: Boolean, indexesFrom: Int): TypeWalk =
+    TypeWalk.StructureIndex(base, pointee, indexesFrom)
+
   private val pointer = Predicate.ValueOf(Vector(TypeClass.Pointer))
   private val integer = Predicate.ValueOf(Vector(TypeClass.Integer))
 
@@ -64,6 +67,17 @@ object SPIRVRulesL2CompositeMemory {
         "Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty"
       ),
       ".Walk"
+    ),
+    Rule(
+      opcode,
+      "Indexes",
+      Predicate.Walk(structureIndex(2, pointee = true, indexesFrom)),
+      core(
+        memory,
+        "OpAccessChain",
+        "if indexing into a structure, must be an OpConstant whose value is in bounds for selecting a member"
+      ),
+      ".Structure"
     ),
     Rule(
       opcode,
@@ -103,6 +117,17 @@ object SPIRVRulesL2CompositeMemory {
         Predicate.Relation(storageClass(3)),
         untyped(cited, "Its Storage Class operand must be the same Storage Class as Base"),
         ".Storage"
+      ),
+      Rule(
+        opcode,
+        "Indexes",
+        Predicate.Walk(structureIndex(2, pointee = false, indexesFrom)),
+        untyped(
+          cited,
+          if (element) "Has the same semantics as OpPtrAccessChain"
+          else "Has the same semantics as OpAccessChain"
+        ),
+        ".Structure"
       ),
       Rule(
         opcode,

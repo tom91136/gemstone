@@ -2964,19 +2964,27 @@ class RuleCoverageSuite extends Suite {
     Case("OpAccessChain.IdResultType.Type", "OpAccessChain", 0, "%int"),
     Case("OpAccessChain.IdResultType.Storage", "OpAccessChain", 0, "%pptr"),
     Case("OpAccessChain.IdResultType.Walk", "OpAccessChain", 0, "%fptr"),
-    Case("OpAccessChain.Indexes.Bounds", "OpAccessChain", 3, "%five"),
+    Case("OpAccessChain.Indexes.Bounds", "OpAccessChain", 3, "%zero %zero"),
+    Case("OpAccessChain.Indexes.Structure", "OpAccessChain", 3, "%five"),
+    Case("OpAccessChain.Indexes.Structure", "OpAccessChain", 3, "%specValue"),
     Case("OpInBoundsAccessChain.IdResultType.Type", "OpInBoundsAccessChain", 0, "%int"),
     Case("OpInBoundsAccessChain.IdResultType.Storage", "OpInBoundsAccessChain", 0, "%pptr"),
     Case("OpInBoundsAccessChain.IdResultType.Walk", "OpInBoundsAccessChain", 0, "%fptr"),
-    Case("OpInBoundsAccessChain.Indexes.Bounds", "OpInBoundsAccessChain", 3, "%five"),
+    Case("OpInBoundsAccessChain.Indexes.Bounds", "OpInBoundsAccessChain", 3, "%zero %zero"),
+    Case("OpInBoundsAccessChain.Indexes.Structure", "OpInBoundsAccessChain", 3, "%five"),
+    Case("OpInBoundsAccessChain.Indexes.Structure", "OpInBoundsAccessChain", 3, "%specValue"),
     Case("OpPtrAccessChain.IdResultType.Type", "OpPtrAccessChain", 0, "%int"),
     Case("OpPtrAccessChain.IdResultType.Storage", "OpPtrAccessChain", 0, "%pptr"),
     Case("OpPtrAccessChain.IdResultType.Walk", "OpPtrAccessChain", 0, "%fptr"),
-    Case("OpPtrAccessChain.Indexes.Bounds", "OpPtrAccessChain", 4, "%five"),
+    Case("OpPtrAccessChain.Indexes.Bounds", "OpPtrAccessChain", 4, "%zero %zero"),
+    Case("OpPtrAccessChain.Indexes.Structure", "OpPtrAccessChain", 4, "%five"),
+    Case("OpPtrAccessChain.Indexes.Structure", "OpPtrAccessChain", 4, "%specValue"),
     Case("OpInBoundsPtrAccessChain.IdResultType.Type", "OpInBoundsPtrAccessChain", 0, "%int"),
     Case("OpInBoundsPtrAccessChain.IdResultType.Storage", "OpInBoundsPtrAccessChain", 0, "%pptr"),
     Case("OpInBoundsPtrAccessChain.IdResultType.Walk", "OpInBoundsPtrAccessChain", 0, "%fptr"),
-    Case("OpInBoundsPtrAccessChain.Indexes.Bounds", "OpInBoundsPtrAccessChain", 4, "%five"),
+    Case("OpInBoundsPtrAccessChain.Indexes.Bounds", "OpInBoundsPtrAccessChain", 4, "%zero %zero"),
+    Case("OpInBoundsPtrAccessChain.Indexes.Structure", "OpInBoundsPtrAccessChain", 4, "%five"),
+    Case("OpInBoundsPtrAccessChain.Indexes.Structure", "OpInBoundsPtrAccessChain", 4, "%specValue"),
     Case("OpUntypedVariableKHR.IdResultType.Type", "OpUntypedVariableKHR", 0, "%ptr"),
     Case("OpUntypedVariableKHR.StorageClass.Storage", "OpUntypedVariableKHR", 2, "Private"),
     Case("OpUntypedVariableKHR.StorageClass.Generic", "OpUntypedVariableKHR", Vector(0 -> "%ugptr", 2 -> "Generic")),
@@ -2984,17 +2992,23 @@ class RuleCoverageSuite extends Suite {
     Case("OpUntypedAccessChainKHR.BaseType.Type", "OpUntypedAccessChainKHR", 2, "%sv"),
     Case("OpUntypedAccessChainKHR.Base.Type", "OpUntypedAccessChainKHR", 3, "%one"),
     Case("OpUntypedAccessChainKHR.IdResultType.Storage", "OpUntypedAccessChainKHR", 0, "%upriv"),
-    Case("OpUntypedAccessChainKHR.Indexes.Walk", "OpUntypedAccessChainKHR", 4, "%five"),
+    Case("OpUntypedAccessChainKHR.Indexes.Walk", "OpUntypedAccessChainKHR", 4, "%zero %zero"),
+    Case("OpUntypedAccessChainKHR.Indexes.Structure", "OpUntypedAccessChainKHR", 4, "%five"),
+    Case("OpUntypedAccessChainKHR.Indexes.Structure", "OpUntypedAccessChainKHR", 4, "%specValue"),
     Case("OpUntypedInBoundsAccessChainKHR.IdResultType.Type", "OpUntypedInBoundsAccessChainKHR", 0, "%ptr"),
     Case("OpUntypedInBoundsAccessChainKHR.BaseType.Type", "OpUntypedInBoundsAccessChainKHR", 2, "%sv"),
     Case("OpUntypedInBoundsAccessChainKHR.Base.Type", "OpUntypedInBoundsAccessChainKHR", 3, "%one"),
     Case("OpUntypedInBoundsAccessChainKHR.IdResultType.Storage", "OpUntypedInBoundsAccessChainKHR", 0, "%upriv"),
-    Case("OpUntypedInBoundsAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsAccessChainKHR", 4, "%five"),
+    Case("OpUntypedInBoundsAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsAccessChainKHR", 4, "%zero %zero"),
+    Case("OpUntypedInBoundsAccessChainKHR.Indexes.Structure", "OpUntypedInBoundsAccessChainKHR", 4, "%five"),
+    Case("OpUntypedInBoundsAccessChainKHR.Indexes.Structure", "OpUntypedInBoundsAccessChainKHR", 4, "%specValue"),
     Case("OpUntypedPtrAccessChainKHR.IdResultType.Type", "OpUntypedPtrAccessChainKHR", 0, "%ptr"),
     Case("OpUntypedPtrAccessChainKHR.BaseType.Type", "OpUntypedPtrAccessChainKHR", 2, "%sv"),
     Case("OpUntypedPtrAccessChainKHR.Base.Type", "OpUntypedPtrAccessChainKHR", 3, "%one"),
     Case("OpUntypedPtrAccessChainKHR.IdResultType.Storage", "OpUntypedPtrAccessChainKHR", 0, "%upriv"),
-    Case("OpUntypedPtrAccessChainKHR.Indexes.Walk", "OpUntypedPtrAccessChainKHR", 5, "%five"),
+    Case("OpUntypedPtrAccessChainKHR.Indexes.Walk", "OpUntypedPtrAccessChainKHR", 5, "%zero %zero"),
+    Case("OpUntypedPtrAccessChainKHR.Indexes.Structure", "OpUntypedPtrAccessChainKHR", 5, "%five"),
+    Case("OpUntypedPtrAccessChainKHR.Indexes.Structure", "OpUntypedPtrAccessChainKHR", 5, "%specValue"),
     Case("OpUntypedInBoundsPtrAccessChainKHR.IdResultType.Type", "OpUntypedInBoundsPtrAccessChainKHR", 0, "%ptr"),
     Case("OpUntypedInBoundsPtrAccessChainKHR.BaseType.Type", "OpUntypedInBoundsPtrAccessChainKHR", 2, "%sv"),
     Case("OpUntypedInBoundsPtrAccessChainKHR.Base.Type", "OpUntypedInBoundsPtrAccessChainKHR", 3, "%one"),
@@ -3004,7 +3018,19 @@ class RuleCoverageSuite extends Suite {
       0,
       "%upriv"
     ),
-    Case("OpUntypedInBoundsPtrAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsPtrAccessChainKHR", 5, "%five"),
+    Case("OpUntypedInBoundsPtrAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsPtrAccessChainKHR", 5, "%zero %zero"),
+    Case(
+      "OpUntypedInBoundsPtrAccessChainKHR.Indexes.Structure",
+      "OpUntypedInBoundsPtrAccessChainKHR",
+      5,
+      "%five"
+    ),
+    Case(
+      "OpUntypedInBoundsPtrAccessChainKHR.Indexes.Structure",
+      "OpUntypedInBoundsPtrAccessChainKHR",
+      5,
+      "%specValue"
+    ),
     Case("OpUntypedPrefetchKHR.PointerType.Storage", "OpUntypedPrefetchKHR", 0, "%ptr"),
     Case("OpUntypedPrefetchKHR.NumBytes.Type", "OpUntypedPrefetchKHR", 1, "%fval"),
     Case(
@@ -5214,6 +5240,96 @@ class RuleCoverageSuite extends Suite {
     }
 
     assertEquals(failures.result(), Vector.empty[String])
+  }
+
+  test("a structure access chain requires an OpConstant index in bounds") {
+    val prelude = openCLWith(
+      capabilities = "OpCapability UntypedPointersKHR",
+      extensions = "OpExtension \"SPV_KHR_untyped_pointers\""
+    )
+    def module(opcode: String, index: String): Module = {
+      val ptrChain = opcode.endsWith("PtrAccessChain") || opcode.endsWith("PtrAccessChainKHR")
+      val untyped  = opcode.startsWith("OpUntyped")
+      val target   = if (untyped) "%uptr %struct %uvar" else "%elem %svar"
+      val element  = if (ptrChain) " %zero" else ""
+      assemble(
+        s"""$prelude
+           |%void = OpTypeVoid
+           |%int = OpTypeInt 32 0
+           |%struct = OpTypeStruct %int %int
+           |%sptr = OpTypePointer Function %struct
+           |%uptr = OpTypeUntypedPointerKHR Function
+           |%elem = OpTypePointer Function %int
+           |%fn = OpTypeFunction %void
+           |%zero = OpConstant %int 0
+           |%specValue = OpSpecConstant %int 1
+           |%five = OpConstant %int 5
+           |%nullValue = OpConstantNull %int
+           |%main = OpFunction %void None %fn
+           |%entry = OpLabel
+           |%svar = OpVariable %sptr Function
+           |%uvar = OpUntypedVariableKHR %uptr Function %struct
+           |%ac = $opcode $target$element $index
+           |OpReturn
+           |OpFunctionEnd
+           |""".stripMargin
+      )
+    }
+    val opcodes = Vector(
+      "OpAccessChain",
+      "OpInBoundsAccessChain",
+      "OpPtrAccessChain",
+      "OpInBoundsPtrAccessChain",
+      "OpUntypedAccessChainKHR",
+      "OpUntypedInBoundsAccessChainKHR",
+      "OpUntypedPtrAccessChainKHR",
+      "OpUntypedInBoundsPtrAccessChainKHR"
+    )
+    opcodes.foreach { opcode =>
+      Vector("%specValue", "%five").foreach { index =>
+        val reported =
+          RuleCheck.violations(module(opcode, index), Validation.Environment.OpenCLCompute).map(_.rule).distinct
+        assertEquals(reported.toVector, Vector(s"$opcode.Indexes.Structure"), s"$opcode with $index")
+      }
+      val nullIndex = RuleCheck.violations(module(opcode, "%nullValue"), Validation.Environment.OpenCLCompute)
+      assertEquals(nullIndex.toVector, Vector.empty, s"$opcode with %nullValue")
+    }
+  }
+
+  test("access chain indexes into arrays, vectors and matrices get no bounds rule") {
+    val module = assemble(
+      s"""$openCL
+         |%void = OpTypeVoid
+         |%int = OpTypeInt 32 0
+         |%float = OpTypeFloat 32
+         |%fn = OpTypeFunction %void
+         |%one = OpConstant %int 1
+         |%specValue = OpSpecConstant %int 1
+         |%five = OpConstant %int 5
+         |%arr = OpTypeArray %int %one
+         |%aptr = OpTypePointer Function %arr
+         |%vi = OpTypeVector %int 2
+         |%vptr = OpTypePointer Function %vi
+         |%fv2 = OpTypeVector %float 2
+         |%mat = OpTypeMatrix %fv2 2
+         |%mptr = OpTypePointer Function %mat
+         |%elem = OpTypePointer Function %int
+         |%col = OpTypePointer Function %fv2
+         |%main = OpFunction %void None %fn
+         |%entry = OpLabel
+         |%avar = OpVariable %aptr Function
+         |%vvar = OpVariable %vptr Function
+         |%mvar = OpVariable %mptr Function
+         |%as = OpAccessChain %elem %avar %specValue
+         |%ao = OpAccessChain %elem %avar %five
+         |%vs = OpAccessChain %elem %vvar %specValue
+         |%mo = OpAccessChain %col %mvar %five
+         |OpReturn
+         |OpFunctionEnd
+         |""".stripMargin
+    )
+    val reported = RuleCheck.violations(module, Validation.Environment.OpenCLCompute).map(_.rule).distinct
+    assertEquals(reported.toVector, Vector.empty[String])
   }
 
   test("a large constant composite does not rescan its constituents") {

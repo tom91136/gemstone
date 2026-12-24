@@ -64,6 +64,7 @@ object SPIRVRules {
     case Member(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
     case PointerMember(base: Int, pointee: Boolean, indexesFrom: Int)
     case Index(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+    case StructureIndex(base: Int, pointee: Boolean, indexesFrom: Int)
     case LastMember(base: Int)
   }
 

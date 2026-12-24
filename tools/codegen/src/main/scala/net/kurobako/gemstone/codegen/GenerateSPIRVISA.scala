@@ -1620,6 +1620,8 @@ object GenerateSPIRVISA {
       s"TypeWalk.PointerMember($base, $pointee, $indexesFrom)"
     case SPIRVRules.TypeWalk.Index(base, pointee, indexesFrom, strict) =>
       s"TypeWalk.Index($base, $pointee, $indexesFrom, $strict)"
+    case SPIRVRules.TypeWalk.StructureIndex(base, pointee, indexesFrom) =>
+      s"TypeWalk.StructureIndex($base, $pointee, $indexesFrom)"
     case SPIRVRules.TypeWalk.LastMember(base) => s"TypeWalk.LastMember($base)"
   }
 
