@@ -228,3 +228,9 @@ The VM now decides by whether the target supports SRAM ECC. This changes buffer,
 All `blas/f16` and `edge/blas/f16` cases pass on emulated gfx906, gfx900, gfx950, and gfx1010. In each, `asum`, `copy`, `gemv`, `gemv_transpose`, `nrm2`, and `scal` skip because the suite has no f16 form of them.
 
 CI does not run the two failing cases. Its `xlong` workload excludes `[full-matrix]`, and the compact edge sizes have no 64. I propose adding `edge/blas/f16/full/beta_zero_gemm` for each `hip` target. It took 14 s on its own on emulated gfx906 with 6 CPUs, including JVM start and loading rocBLAS. This has not been done, and the cost over all targets has not been measured.
+
+## 26. Open image differences on `hip/gfx906`
+
+Not done. A Radeon VII rounds the row pitch of a linear image down to a multiple of 256 bytes, and the emulator uses the pitch in the descriptor.
+
+A Radeon VII also returns dwords out of order when an image load and a buffer load read the same 64-byte L1 line, and the emulator does not model this.
