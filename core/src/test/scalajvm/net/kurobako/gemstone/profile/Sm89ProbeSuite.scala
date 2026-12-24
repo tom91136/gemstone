@@ -81,6 +81,17 @@ class Sm89ProbeSuite extends Suite {
     assert(math.abs(a - b) <= a * 0.05, s"slot permutations differ: $a against $b")
   }
 
+  test("each reused source saves a bank read, down to one cycle an op") {
+    for {
+      parity <- Vec("even", "odd")
+      flags  <- 0 to 7
+    } {
+      val expected = math.max(1, 3 - Integer.bitCount(flags)).toDouble
+      val got      = partitionInterval(s"sd_reuse_${parity}_$flags", 32)
+      assert(math.abs(got - expected) <= expected * 0.1, s"$parity flags $flags: $got against $expected")
+    }
+  }
+
   test("four and eight banks do not fit the single-destination rows") {
     assert(partitionInterval("sd_m8_012", 32) > 1.5, "the mixed mod-8 triple took the one-bank time")
   }
