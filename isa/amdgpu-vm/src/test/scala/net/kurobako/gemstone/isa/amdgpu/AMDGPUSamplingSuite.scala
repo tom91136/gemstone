@@ -574,16 +574,17 @@ class AMDGPUSamplingSuite extends Suite {
       (base >>> 32) | (4L << 20) | (7L << 26),
       1L | (1L << 14),
       Identity | (9L << 28),
-      1L << 13,
+      63L << 13,
       0,
       0,
       0
     )
-    val out = sampled(
+    val rows = image2x2.grouped(2).flatMap(_.padTo(64, 0)).toSeq
+    val out  = sampled(
       legacy,
       sampler(filter = 1),
       Seq(at(1.25f, 1.0f), at(0.5f, 0.5f)),
-      image2x2,
+      rows,
       "image_sample_lz v2, v[0:1], s[16:23], s[24:27] dmask:0x1",
       gfx906
     )
@@ -592,7 +593,7 @@ class AMDGPUSamplingSuite extends Suite {
       legacy,
       sampler(filter = 1, unnormalised = false),
       Seq(at(0.625f, 0.5f), at(0.5f, 0.5f), at(0.25f, 0.25f)),
-      image2x2,
+      rows,
       "image_sample_lz v2, v[0:1], s[16:23], s[24:27] dmask:0x1",
       gfx906
     )
@@ -601,7 +602,7 @@ class AMDGPUSamplingSuite extends Suite {
       legacy,
       sampler(),
       Seq(at(1f, 1f)),
-      image2x2,
+      rows,
       "image_gather4_lz v[2:5], v[0:1], s[16:23], s[24:27] dmask:0x1",
       gfx906
     )
@@ -610,7 +611,7 @@ class AMDGPUSamplingSuite extends Suite {
       legacy,
       sampler(filter = 1, maxLod = 2f),
       Seq(Seq[Lane](1f, 1f, 3f)),
-      image2x2,
+      rows,
       "image_sample_l v2, v[0:2], s[16:23], s[24:27] dmask:0x1",
       gfx906
     )

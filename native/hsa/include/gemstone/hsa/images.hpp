@@ -59,22 +59,30 @@ constexpr size_t rowPitch(size_t width, uint32_t bytes) { return ((width * bytes
 
 /**
  * The eight-dword descriptor of a linear image at `base`, which must be 256-byte aligned, `depth` its depth or its
- * layer count, `pitch` its row pitch in bytes, and `levels` its mip levels, laid out as `level` places them.
+ * layer count, `pitch` its row pitch in bytes, and `levels` its mip levels, laid out as `level` places them. A GFX9
+ * descriptor of one of those levels names it in `only`.
  */
 std::array<uint32_t, 8> image(Generation generation, uint64_t base, const Format &format, ImageType type, size_t width, size_t height,
-                              size_t depth, size_t pitch, uint32_t levels = 1);
+                              size_t depth, size_t pitch, uint32_t levels = 1, std::optional<uint32_t> only = std::nullopt);
 
-/** Mip level `index` of a linear image: its dimensions, depth or layer count, row pitch, and byte offset from the base. */
+/**
+ * Mip level `index` of a linear image: its dimensions, depth or layer count, row pitch, byte offset from the base, and
+ * the rows from one of its slices to the next.
+ */
 struct Level {
-  size_t width, height, depth, pitch, offset;
+  size_t width, height, depth, pitch, offset, sliceRows;
 };
 
 /**
- * Level `index` of a linear image of level 0 `width` by `height` by `depth` (or layers), as the VM addresses levels:
- * each level's rows 256-byte aligned, its slices one after another, and each level 256-byte aligned after the last;
- * level `levels` gives the bytes the image spans.
+ * Level `index` of a linear image of `levels` mip levels, level 0 `width` by `height` by `depth` (or layers), as the VM
+ * addresses them. On GFX9 every level takes level 0's row pitch and each slice holds the whole mip chain; on other
+ * generations each level's rows are 256-byte aligned, its slices follow each other, and each level starts 256-byte
+ * aligned after the last.
  */
-Level level(const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t index);
+Level level(Generation generation, const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t levels,
+            uint32_t index);
+
+size_t bytes(Generation generation, const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t levels);
 
 /** The most mip levels an image of these dimensions has: down to a texel in each dimension. */
 uint32_t levels(ImageType type, size_t width, size_t height, size_t depth);

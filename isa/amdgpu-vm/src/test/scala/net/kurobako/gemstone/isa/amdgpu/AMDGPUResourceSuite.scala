@@ -31,7 +31,7 @@ class AMDGPUResourceSuite extends Suite {
     val memory = RegionMemory()
     val input  = AllocationId(1L)
     val output = AllocationId(2L)
-    memory.allocate(input, 4096)
+    memory.allocate(input, Math.max(4096, data.size * 4).unsafe[Int > 0])
     memory.allocate(output, 1024)
     data.zipWithIndex.foreach((value, index) => memory.putInt(input, (index * 4).unsafe[Int >= 0], value))
     val wave32 = target.isa.isRDNA
@@ -45,7 +45,7 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(executeKernel(compileKernel(source), task, memory), Right(()))
     def words(id: AllocationId, count: Int) =
       Vec.tabulate(count)(index => memory.getInt(id, (index * 4).unsafe[Int >= 0]))
-    (words(input, 1024), words(output, 256))
+    (words(input, Math.max(1024, data.size)), words(output, 256))
   }
 
   private def assemble(target: Target, text: String)(using munit.Location): Vec[Byte] = {
@@ -612,24 +612,28 @@ class AMDGPUResourceSuite extends Suite {
   /** Moves of a linear 2D image descriptor of the input, `width` by `height` texels, into s[16:23]. */
   private val gcnTargets = Seq(Target("gfx803"), Target("gfx906"))
 
-  /** A 32_UINT array resource, 64 texels wide, PITCH 64, four layers unless `depth` says otherwise. */
+  /** A 32_UINT array resource, 64 texels wide, PITCH 64, four layers, unless the fields say otherwise. */
   private def arrayed(
       target: Target,
       kind: Long,
       height: Long = 3,
       depth: Long = 3,
       baseArray: Long = 0,
-      lastLevel: Long = 0
+      lastLevel: Long = 0,
+      width: Long = 63,
+      pitch: Long = 63,
+      baseLevel: Long = 0,
+      maxMip: Long = 0
   ): Seq[Long] = {
     val base = address(1L) >>> 8
     val gfx8 = target.isa == ISA.GFX8
     Seq(
       base & 0xffffffffL,
       (base >>> 32) | (4L << 20) | (4L << 26),
-      63L | (height << 14),
-      Identity | (lastLevel << 16) | (if (gfx8) 8L << 20 else 0L) | (kind << 28),
-      depth | (63L << 13),
-      baseArray | (if (gfx8) depth << 13 else 0L),
+      width | (height << 14),
+      Identity | (baseLevel << 12) | (lastLevel << 16) | (if (gfx8) 8L << 20 else 0L) | (kind << 28),
+      depth | (pitch << 13),
+      baseArray | (if (gfx8) depth << 13 else 0L) | (maxMip << 28),
       0L,
       0L
     )
@@ -644,11 +648,12 @@ class AMDGPUResourceSuite extends Suite {
       words: Seq[Long],
       coordinates: Seq[Int],
       instruction: Vec[Byte],
-      sampler: Seq[Long] = nearest
+      sampler: Seq[Long] = nearest,
+      dwords: Int = 1024
   )(using munit.Location): (Vec[Int], Vec[Int]) = {
     val address = coordinates.zipWithIndex.map((value, index) => s"v_mov_b32 v$index, $value\n").mkString
     val before  = image(words ++ sampler) + descriptorOutput + clear + "v_mov_b32 v9, 5\n" + address
-    run(target, 1, Seq.tabulate(1024)(identity), imageProgram(target, before, instruction))
+    run(target, 1, Seq.tabulate(dwords)(identity), imageProgram(target, before, instruction))
   }
 
   private def splat(value: Int): Vec[Int] = Vec.fill(4)(value)
@@ -713,6 +718,102 @@ class AMDGPUResourceSuite extends Suite {
       val mipped = Seq(0x92L, 0xfff000L, 1L << 26, 0L)
       assertEquals(addressed(target, words, point, sample, mipped)._2.take(4), splat(0x41))
     }
+  }
+
+  test("GCN5 reads the slice of a non-array image with DA as of one layer, as a Radeon VII does") {
+    val gfx906 = Target("gfx906")
+    val plane  = arrayed(gfx906, 9)
+    val line   = arrayed(gfx906, 8, height = 0)
+    // image_load v[2:5], v[0:3], s[16:23] dmask:0xf unorm da
+    val load = bytes(0x00, 0x5f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    // image_store v9 and image_atomic_add v9, v[0:3], s[16:23] dmask:0x1 unorm da (glc)
+    val store = bytes(0x00, 0x51, 0x20, 0xf0, 0x00, 0x09, 0x04, 0x00)
+    val add   = bytes(0x00, 0x71, 0x48, 0xf0, 0x00, 0x09, 0x04, 0x00)
+    // image_sample_lz and image_gather4_lz v[2:5], v[0:3], s[16:23], s[24:27] da
+    val sample = bytes(0x00, 0x4f, 0x9c, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+    val gather = bytes(0x00, 0x41, 0x1c, 0xf1, 0x00, 0x02, 0xc4, 0x00)
+    Seq((plane, Seq(1, 2), 0x81), (line, Seq(1), 0x01)).foreach { (words, texel, dword) =>
+      assertEquals(addressed(gfx906, words, texel :+ 0, load)._2.take(4), splat(dword))
+      assertEquals(addressed(gfx906, words, texel :+ 2, load)._2.take(4), splat(0))
+      assertEquals(addressed(gfx906, words, texel :+ 0, store)._1(dword), 5)
+      assertEquals(addressed(gfx906, words, texel :+ 2, store)._1, Vec.tabulate(1024)(identity))
+      val (added, old) = addressed(gfx906, words, texel :+ 2, add ++ assemble(gfx906, "v_mov_b32 v2, v9\n"))
+      assertEquals((added, old(0)), (Vec.tabulate(1024)(identity), 0))
+    }
+    val point = Seq(float(1.5f), float(2.5f), float(2.0f))
+    assertEquals(addressed(gfx906, plane, point, sample)._2.take(4), splat(0x81))
+    assertEquals(addressed(gfx906, plane, point, gather)._2.take(4), Vec(0xc1, 0xc2, 0x82, 0x81))
+    assertEquals(addressed(gfx906, line, Seq(float(1.5f), float(2.0f)), sample)._2.take(4), splat(0x01))
+  }
+
+  test("GCN5 takes the level and LOD of a non-array image with DA after the slice") {
+    val gfx906 = Target("gfx906")
+    val plane  = arrayed(gfx906, 9, lastLevel = 1, maxMip = 1, pitch = 5)
+    val line   = arrayed(gfx906, 8, height = 0, lastLevel = 1, maxMip = 1, pitch = 1)
+    // image_load_mip v[2:5], v[0:3], s[16:23] dmask:0xf unorm da
+    val load                                             = bytes(0x00, 0x5f, 0x04, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    def at(words: Seq[Long], coordinates: Seq[Int]): Int =
+      addressed(gfx906, words, coordinates, load)._2.head
+    assertEquals(at(plane, Seq(1, 1, 0, 1)), 0x141)
+    assertEquals(at(plane, Seq(1, 1, 1, 0)), 0)
+    assertEquals(at(line, Seq(1, 0, 1)), 0x41)
+    assertEquals(at(line, Seq(1, 1, 0)), 0)
+    // image_sample_l v[2:5], v[0:3], s[16:23], s[24:27] da, normalised with point mip filtering
+    val sample = bytes(0x00, 0x4f, 0x90, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+    val mipped = Seq(0x92L, 0xfff000L, 1L << 26, 0L)
+    Seq((0.0f, 0.0f, 0x41), (0.0f, 1.0f, 0x100), (1.0f, 0.0f, 0x41), (1.0f, 1.0f, 0x100)).foreach {
+      (slice, lod, dword) =>
+        val point = Seq(float(1.5f / 64), float(1.5f / 4), float(slice), float(lod))
+        assertEquals(addressed(gfx906, plane, point, sample, mipped)._2.head, dword)
+    }
+    // image_get_resinfo v[2:5], v0, s[16:23] dmask:0xf unorm, without and with da
+    val plain                                           = bytes(0x00, 0x1f, 0x38, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    val declared                                        = bytes(0x00, 0x5f, 0x38, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    def query(words: Seq[Long], instruction: Vec[Byte]) = addressed(gfx906, words, Seq(0), instruction)._2.take(4)
+    assertEquals(query(arrayed(gfx906, 9), plain), Vec(64, 4, 0, 1))
+    assertEquals(query(arrayed(gfx906, 9), declared), Vec(64, 4, 1, 1))
+    assertEquals(query(arrayed(gfx906, 8, height = 0), plain), Vec(64, 0, 0, 1))
+    assertEquals(query(arrayed(gfx906, 8, height = 0), declared), Vec(64, 1, 0, 1))
+  }
+
+  test("GCN5 linear mipmapped images hold the whole mip chain in each slice, as a Radeon VII does") {
+    val gfx906 = Target("gfx906")
+    // image_load_mip v[2:5], v[0:3], s[16:23] dmask:0xf unorm da, and without da
+    val layered = bytes(0x00, 0x5f, 0x04, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    val single  = bytes(0x00, 0x1f, 0x04, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    def loads(words: Seq[Long], instruction: Vec[Byte], texels: (Seq[Int], Int)*)(using munit.Location): Unit =
+      texels.foreach { (coordinates, dword) =>
+        val (_, out) = addressed(gfx906, words, coordinates, instruction, dwords = 16384)
+        assertEquals(out.head, dword, coordinates.mkString(","))
+      }
+    val array   = arrayed(gfx906, 13, height = 4, lastLevel = 2, width = 255, pitch = 9, maxMip = 2)
+    loads(array, layered, Seq(1, 1, 1, 0)  -> 0xb01, Seq(1, 1, 0, 1) -> 0x601, Seq(1, 1, 1, 1) -> 0x1001)
+    loads(array, layered, Seq(1, 0, 3, 2)  -> 0x2601)
+    val longer  = arrayed(gfx906, 13, height = 4, lastLevel = 2, width = 255, pitch = 11, maxMip = 4)
+    loads(longer, layered, Seq(1, 1, 1, 0) -> 0xd01, Seq(1, 1, 1, 1) -> 0x1201)
+    val flat    = arrayed(gfx906, 13, height = 4, lastLevel = 2, width = 255, pitch = 255)
+    loads(flat, layered, Seq(1, 1, 1, 0)   -> 0x601, Seq(1, 1, 1, 1) -> 0xb01, Seq(1, 0, 1, 2) -> 0xd01)
+    val plane   = arrayed(gfx906, 9, height = 6, depth = 0, lastLevel = 2, width = 299, pitch = 12, maxMip = 2)
+    loads(plane, single, Seq(1, 6, 0)      -> 0x781, Seq(1, 1, 1)    -> 0xa01, Seq(1, 0, 2)    -> 0xdc1)
+    val volume  = arrayed(gfx906, 10, height = 4, lastLevel = 2, pitch = 9, maxMip = 2)
+    loads(volume, layered, Seq(1, 1, 1, 0) -> 0x2c1, Seq(1, 1, 1, 1) -> 0x401, Seq(1, 0, 0, 2) -> 0x201)
+    val lines   = arrayed(gfx906, 12, height = 0, depth = 2, lastLevel = 2, width = 299, pitch = 2, maxMip = 2)
+    loads(lines, layered, Seq(1, 1, 0)     -> 0x3c1, Seq(1, 1, 1)    -> 0x501)
+    // image_load v[2:5], v[0:3], s[16:23] dmask:0xf unorm da of the view from level 1
+    val view = arrayed(gfx906, 13, height = 4, lastLevel = 2, width = 255, pitch = 9, baseLevel = 1, maxMip = 2)
+    loads(view, bytes(0x00, 0x5f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00), Seq(1, 1, 1) -> 0x1001)
+    // image_store_mip v9, v[0:3], s[16:23] dmask:0x1 unorm da
+    val store       = bytes(0x00, 0x51, 0x24, 0xf0, 0x00, 0x09, 0x04, 0x00)
+    val (stored, _) = addressed(gfx906, array, Seq(1, 1, 1, 1), store, dwords = 16384)
+    assertEquals(
+      stored.zipWithIndex.filter((value, index) => value != index).map((value, index) => (index, value)),
+      Vec((0x1001, 5))
+    )
+    // image_sample_l v[2:5], v[0:3], s[16:23], s[24:27] da of level 1 in layer 1
+    val sample = bytes(0x00, 0x4f, 0x90, 0xf0, 0x00, 0x02, 0xc4, 0x00)
+    val point  = Seq(float(1.5f / 128), float(0.5f / 2), float(1.0f), float(1.0f))
+    val mipped = Seq(0x92L, 0xfff000L, 1L << 26, 0L)
+    assertEquals(addressed(gfx906, array, point, sample, mipped, dwords = 16384)._2.head, 0xf01)
   }
 
   private def image(words: Seq[Long]): String =
@@ -899,7 +1000,7 @@ class AMDGPUResourceSuite extends Suite {
         bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)
       )
     )
-    assertEquals(out.take(4), Vec(0x15, 0x16, 0x17, 0x18))
+    assertEquals(out.take(4), Vec(5, 6, 7, 8))
     // GFX12 moves FORMAT to bits 17-24 and widens WIDTH: image_load v[2:5], [v0, v1], s[16:23] dmask:0xf
     // dim:SQ_RSRC_IMG_2D
     val gfx1200 = Target("gfx1200")
@@ -951,17 +1052,19 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(old.take(4), Vec(1, 0x18171615, -1, -1))
   }
 
+  private val quads =
+    Seq(0x8765f1e2, 0x0badcafe) ++ Seq.tabulate(1022)(index => ((0x2002 + index) << 16) | (0x1002 + index))
+
   test("GCN5 image loads of four 16-bit channels read what a Radeon VII reads through the HIP runtime's descriptor") {
     val gfx906 = Target("gfx906")
     val base   = address(1L) >>> 8
     // 16_16_16_16 UINT, 4 by 4 texels, PITCH 32
     val words =
       Seq(base & 0xffffffffL, (base >>> 32) | (12L << 20) | (4L << 26), 0xc003L, 0x90000facL, 0x3e000L, 0, 0, 0)
-    val data = Seq(0x8765f1e2, 0x0badcafe) ++ Seq.tabulate(126)(index => ((0x2002 + index) << 16) | (0x1002 + index))
     def load(x: Int, y: Int, instruction: Vec[Byte]) = run(
       gfx906,
       1,
-      data,
+      quads,
       imageProgram(
         gfx906,
         image(words) + descriptorOutput + clear + s"v_mov_b32 v0, $x\nv_mov_b32 v1, $y\n",
@@ -980,6 +1083,61 @@ class AMDGPUResourceSuite extends Suite {
       assertEquals(load(x, y, bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x80)), packed)
       assertEquals(load(x, y, bytes(0x00, 0x1c, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)), Vec(texel(2), texel(3), -1, -1))
     }
+  }
+
+  test("GCN5 linear images round PITCH down to 256 bytes, as a Radeon VII does") {
+    val gfx906          = Target("gfx906")
+    val base            = address(1L) >>> 8
+    val first           = Vec(0xf1e2, 0x8765, 0xcafe, 0x0bad)
+    def row(dword: Int) = Vec(0x1000 + dword, 0x2000 + dword, 0x1001 + dword, 0x2001 + dword)
+    // image_load v[2:5], v[0:1], s[16:23] dmask:0xf unorm
+    Seq((4, 0, first), (4, 3, first), (4, 39, row(0x40)), (4, 62, row(0x40)), (4, 64, row(0x80)), (64, 31, row(0x40)))
+      .foreach { (width, pitch, texel) =>
+        val words = Seq(
+          base & 0xffffffffL,
+          (base >>> 32) | (12L << 20) | (4L << 26),
+          (width - 1L) | (3L << 14),
+          Identity | (9L << 28),
+          pitch.toLong << 13,
+          0L,
+          0L,
+          0L
+        )
+        val (_, out) = run(
+          gfx906,
+          1,
+          quads,
+          imageProgram(
+            gfx906,
+            image(words) + descriptorOutput + clear + "v_mov_b32 v0, 0\nv_mov_b32 v1, 1\n",
+            bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)
+          )
+        )
+        assertEquals(out.take(4), texel, s"width $width PITCH $pitch")
+      }
+  }
+
+  test("GCN image resinfo counts layers from BASE_ARRAY and a cube's in faces, on gfx906 only with DA") {
+    // image_get_resinfo v[2:5], v0, s[16:23] dmask:0xf unorm, without and with da
+    val plain    = bytes(0x00, 0x1f, 0x38, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    val declared = bytes(0x00, 0x5f, 0x38, 0xf0, 0x00, 0x02, 0x04, 0x00)
+    def query(target: Target, words: Seq[Long], instruction: Vec[Byte]) =
+      addressed(target, words, Seq(0), instruction)._2.take(4)
+    gcnTargets.foreach { target =>
+      assertEquals(query(target, arrayed(target, 13), declared), Vec(64, 4, 4, 1))
+      assertEquals(query(target, arrayed(target, 13, baseArray = 1), declared), Vec(64, 4, 3, 1))
+      assertEquals(query(target, arrayed(target, 11, depth = 5), declared), Vec(64, 4, 6, 1))
+      assertEquals(query(target, arrayed(target, 12, height = 0), declared), Vec(64, 4, 0, 1))
+      assertEquals(query(target, arrayed(target, 10), declared), Vec(64, 4, 4, 1))
+      assertEquals(query(target, arrayed(target, 10), plain), Vec(64, 4, 4, 1))
+    }
+    val gfx906 = Target("gfx906")
+    assertEquals(query(gfx906, arrayed(gfx906, 13), plain), Vec(64, 4, 0, 1))
+    assertEquals(query(gfx906, arrayed(gfx906, 11, depth = 5), plain), Vec(64, 4, 0, 1))
+    assertEquals(query(gfx906, arrayed(gfx906, 12, height = 0), plain), Vec(64, 0, 0, 1))
+    assertEquals(query(gfx906, arrayed(gfx906, 13, depth = 2, baseArray = 5), declared), Vec(64, 4, 1, 1))
+    assertEquals(query(gfx906, arrayed(gfx906, 11, depth = 2, baseArray = 2), declared), Vec(64, 4, 6, 1))
+    assertEquals(query(gfx906, arrayed(gfx906, 12, height = 0, depth = 2, baseArray = 5), declared), Vec(64, 1, 0, 1))
   }
 
   test("RDNA4 VBUFFER loads and atomics and RDNA3 buffer encodings address as RDNA2 does") {

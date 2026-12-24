@@ -3708,16 +3708,20 @@ extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {
     (void)hsa_memory_free(variable.base);
 }
 
-/** A linear image in device memory, 256-byte aligned as image descriptors address it, with its mip levels after it. */
+/** A linear image in device memory, 256-byte aligned as image descriptors address it, its mip levels as images::level
+ * places them. A level view of a GFX9 mipmapped array keeps the array it views.
+ */
 struct hipArray {
   void *allocation = nullptr;
   void *data = nullptr;
   hipChannelFormatDesc desc{};
   gemstone::hsa::images::Format format{};
   gemstone::hsa::images::ImageType type{};
-  size_t width = 0, height = 0, depth = 0, pitch = 0;
+  size_t width = 0, height = 0, depth = 0, pitch = 0, sliceRows = 0;
   unsigned flags = 0;
   uint32_t levels = 1;
+  const hipArray *chain = nullptr;
+  uint32_t level = 0;
 };
 
 namespace {
@@ -3750,11 +3754,14 @@ std::optional<images::Format> imageFormat(const hipChannelFormatDesc &desc, bool
 
 /** Allocates `image`'s levels, its fields but its storage set. */
 hipError_t allocateImage(hipArray &image) {
-  const size_t bytes = images::level(image.format, image.type, image.width, image.height, image.depth, image.levels).offset;
+  const auto generation = imageGeneration();
+  const size_t bytes = images::bytes(generation, image.format, image.type, image.width, image.height, image.depth, image.levels);
   if (const auto status = hipMalloc(&image.allocation, bytes + images::RowAlignment); status != hipSuccess) return status;
   const auto address = reinterpret_cast<uintptr_t>(image.allocation);
   image.data = reinterpret_cast<void *>((address + images::RowAlignment - 1) / images::RowAlignment * images::RowAlignment);
-  image.pitch = images::rowPitch(image.width, image.format.bytes);
+  const auto base = images::level(generation, image.format, image.type, image.width, image.height, image.depth, image.levels, 0);
+  image.pitch = base.pitch;
+  image.sliceRows = base.sliceRows;
   return hipSuccess;
 }
 
@@ -3792,6 +3799,24 @@ std::optional<images::ImageType> arrayType(const hipExtent &extent, unsigned fla
   return extent.height != 0 ? images::ImageType::Plane : images::ImageType::Line;
 }
 
+template <typename Byte>
+hipError_t copySlices(hipArray_const_t array, size_t x, size_t y, Byte *memory, size_t memoryPitch, size_t width, size_t rows,
+                      hipMemcpyKind kind) {
+  for (;;) {
+    const size_t row = y % array->height;
+    const size_t run = array->sliceRows == array->height ? rows : std::min(rows, array->height - row);
+    auto *image = static_cast<unsigned char *>(array->data) + ((((y / array->height) * array->sliceRows) + row) * array->pitch) + x;
+    hipError_t status{};
+    if constexpr (std::is_const_v<Byte>) status = copyPitched(image, array->pitch, 0, memory, memoryPitch, 0, width, run, 1, kind);
+    else status = copyPitched(memory, memoryPitch, 0, image, array->pitch, 0, width, run, 1, kind);
+    if (status != hipSuccess) return status;
+    y += run;
+    memory += run * memoryPitch;
+    rows -= run;
+    if (rows == 0) return hipSuccess;
+  }
+}
+
 /** Copies `bytes` row-major into `array` from const memory, or out of it otherwise, from byte `x` of row `y`, wrapping at
  * the end of each row: a partial first row, the whole rows, then a partial last row.
  */
@@ -3802,15 +3827,9 @@ template <typename Byte> hipError_t copyRows(hipArray_const_t array, size_t x, s
   const size_t whole = (bytes - head) / rowBytes;
   const size_t tail = (bytes - head) % rowBytes;
   if (bytes != 0 && y + 1 + whole + (tail != 0 ? 1 : 0) > array->height * array->depth) return hipErrorInvalidValue;
-  auto *image = static_cast<unsigned char *>(array->data) + (y * array->pitch);
-  const auto copy = [&](size_t offset, Byte *memory, size_t width, size_t height, size_t memoryPitch) {
-    if constexpr (std::is_const_v<Byte>)
-      return copyPitched(image + offset, array->pitch, 0, memory, memoryPitch, 0, width, height, 1, kind);
-    else return copyPitched(memory, memoryPitch, 0, image + offset, array->pitch, 0, width, height, 1, kind);
-  };
-  if (const auto status = copy(x, other, head, 1, head); status != hipSuccess) return status;
-  if (const auto status = copy(array->pitch, other + head, rowBytes, whole, rowBytes); status != hipSuccess) return status;
-  return copy((1 + whole) * array->pitch, other + head + (whole * rowBytes), tail, 1, tail);
+  if (const auto status = copySlices(array, x, y, other, head, head, 1, kind); status != hipSuccess) return status;
+  if (const auto status = copySlices(array, 0, y + 1, other + head, rowBytes, rowBytes, whole, kind); status != hipSuccess) return status;
+  return copySlices(array, 0, y + 1 + whole, other + head + (whole * rowBytes), tail, tail, 1, kind);
 }
 
 /** A device copy of `words`, the object handle HIP's device functions read descriptors through. */
@@ -3857,8 +3876,10 @@ images::Sampler samplerOf(const hipTextureDesc *desc, uint32_t levels) {
 
 /** An image object: the descriptor, then the channel type, channel order and width the device libraries read back, then the sampler. */
 std::array<uint32_t, HIP_TEXTURE_OBJECT_SIZE_DWORD> arrayObject(const hipArray &array, const hipTextureDesc *texture = nullptr) {
-  const auto descriptor = images::image(imageGeneration(), reinterpret_cast<uint64_t>(array.data), array.format, array.type, array.width,
-                                        array.height, array.depth, array.pitch, array.levels);
+  const hipArray &image = array.chain ? *array.chain : array;
+  const auto only = array.chain ? std::optional(array.level) : std::nullopt;
+  const auto descriptor = images::image(imageGeneration(), reinterpret_cast<uint64_t>(image.data), array.format, image.type, image.width,
+                                        image.height, image.depth, image.pitch, image.levels, only);
   std::array<uint32_t, HIP_TEXTURE_OBJECT_SIZE_DWORD> words{};
   std::copy(descriptor.begin(), descriptor.end(), words.begin());
   words[8] = array.format.channelType;
@@ -3904,7 +3925,8 @@ extern "C" hipError_t hipMallocMipmappedArray(hipMipmappedArray_t *mipmappedArra
   image->image = *described;
   if (const auto status = allocateImage(image->image); status != hipSuccess) return remember(status);
   for (uint32_t index = 0; index < image->image.levels; ++index) {
-    const auto found = images::level(image->image.format, *type, extent.width, height, depth, index);
+    const auto found =
+        images::level(imageGeneration(), image->image.format, *type, extent.width, height, depth, image->image.levels, index);
     auto view = std::make_unique<hipArray>(image->image);
     view->allocation = nullptr;
     view->data = static_cast<unsigned char *>(image->image.data) + found.offset;
@@ -3912,7 +3934,12 @@ extern "C" hipError_t hipMallocMipmappedArray(hipMipmappedArray_t *mipmappedArra
     view->height = found.height;
     view->depth = found.depth;
     view->pitch = found.pitch;
+    view->sliceRows = found.sliceRows;
     view->levels = 1;
+    if (imageGeneration() == images::Generation::GFX9) {
+      view->chain = &image->image;
+      view->level = index;
+    }
     image->levels.push_back(std::move(view));
   }
   auto *created = new hipMipmappedArray{};
@@ -3972,8 +3999,7 @@ extern "C" hipError_t hipArrayGetInfo(hipChannelFormatDesc *desc, hipExtent *ext
 extern "C" hipError_t hipMemcpy2DToArray(hipArray_t dst, size_t wOffset, size_t hOffset, const void *src, size_t spitch, size_t width,
                                          size_t height, hipMemcpyKind kind) {
   if (!dst || wOffset + width > dst->pitch || hOffset + height > dst->height * dst->depth) return remember(hipErrorInvalidValue);
-  return hipMemcpy2D(static_cast<unsigned char *>(dst->data) + (hOffset * dst->pitch) + wOffset, dst->pitch, src, spitch, width, height,
-                     kind);
+  return remember(copySlices(dst, wOffset, hOffset, static_cast<const unsigned char *>(src), spitch, width, height, kind));
 }
 
 extern "C" hipError_t hipMemcpy2DToArrayAsync(hipArray_t dst, size_t wOffset, size_t hOffset, const void *src, size_t spitch, size_t width,
@@ -3985,8 +4011,7 @@ extern "C" hipError_t hipMemcpy2DToArrayAsync(hipArray_t dst, size_t wOffset, si
 extern "C" hipError_t hipMemcpy2DFromArray(void *dst, size_t dpitch, hipArray_const_t src, size_t wOffset, size_t hOffset, size_t width,
                                            size_t height, hipMemcpyKind kind) {
   if (!src || wOffset + width > src->pitch || hOffset + height > src->height * src->depth) return remember(hipErrorInvalidValue);
-  return hipMemcpy2D(dst, dpitch, static_cast<const unsigned char *>(src->data) + (hOffset * src->pitch) + wOffset, src->pitch, width,
-                     height, kind);
+  return remember(copySlices(src, wOffset, hOffset, static_cast<unsigned char *>(dst), dpitch, width, height, kind));
 }
 
 extern "C" hipError_t hipMemcpy2DFromArrayAsync(void *dst, size_t dpitch, hipArray_const_t src, size_t wOffset, size_t hOffset,
@@ -4028,10 +4053,10 @@ struct CopySide {
 std::optional<CopySide> copySide(hipArray_t array, const hipPos &position, const hipPitchedPtr &pointer) {
   if (array) {
     const size_t element = array->format.bytes;
-    return CopySide{.base = static_cast<unsigned char *>(array->data) + (position.z * array->pitch * array->height)
+    return CopySide{.base = static_cast<unsigned char *>(array->data) + (position.z * array->pitch * array->sliceRows)
                             + (position.y * array->pitch) + (position.x * element),
                     .pitch = array->pitch,
-                    .slice = array->pitch * array->height,
+                    .slice = array->pitch * array->sliceRows,
                     .element = element};
   }
   if (!pointer.ptr) return std::nullopt;

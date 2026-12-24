@@ -57,6 +57,7 @@ private[isa] object ImageResource {
   private val Pitch9         = BitField(offset = 13, width = 16)
   private val PitchHighGFX12 = BitField(offset = 14, width = 2)
   private val PitchHigh      = BitField(offset = 13, width = 1)
+  private val MaxMip         = BitField(offset = 28, width = 4)
 
   /** The selects of a store that leaves each channel where it is. */
   val IdentitySelects: Long = 0xfacL
@@ -103,13 +104,17 @@ private[isa] object ImageResource {
       case ISA.RDNA2 | ISA.RDNA3 | ISA.RDNA3_5 | ISA.GFX11_7 | ISA.RDNA4 | ISA.CDNA5 => kind == Line || kind == Plane
       case _                                                                         => false
     }
-    val texelBytes = format.layout.bytes.toLong
-    val pitch      = generation match {
-      case GFX8                 => (Pitch8.of(words(4)) + 1L) * texelBytes
-      case GFX9                 => (Pitch9.of(words(4)) + 1L) * texelBytes
-      case GFX12 if customPitch => ((depthField | (PitchHighGFX12.of(words(4)) << 14)) + 1L) * texelBytes
-      case _ if customPitch     => ((depthField | (PitchHigh.of(words(4)) << 13)) + 1L) * texelBytes
-      case _                    => 0L
+    val texelBytes                   = format.layout.bytes.toLong
+    def orNatural(pitch: Long): Long = if (pitch < width * texelBytes) 0L else pitch
+    val (pitch, sliceRows)           = generation match {
+      case GFX9 if MaxMip.of(words(5)) == 0L =>
+        ((Pitch9.of(words(4)) + 1L) * texelBytes / RowAlignment * RowAlignment, height)
+      case GFX9                 => ((width * texelBytes).alignUp(RowAlignment), Pitch9.of(words(4)) + 1L)
+      case GFX8                 => (orNatural((Pitch8.of(words(4)) + 1L) * texelBytes), 0L)
+      case GFX12 if customPitch =>
+        (orNatural(((depthField | (PitchHighGFX12.of(words(4)) << 14)) + 1L) * texelBytes), 0L)
+      case _ if customPitch => (orNatural(((depthField | (PitchHigh.of(words(4)) << 13)) + 1L) * texelBytes), 0L)
+      case _                => (0L, 0L)
     }
     if (!linear) Left(s"tiled image layouts (swizzle mode $tiling) are not implemented")
     else if (!format.valid) Left("the image descriptor names no data format execution implements")
@@ -117,6 +122,7 @@ private[isa] object ImageResource {
     else {
       val depth = if (kind == Volume) depthField + 1L else 1L
       Right(ImageResource(
+        generation,
         base,
         format,
         width,
@@ -127,7 +133,8 @@ private[isa] object ImageResource {
         lastLevel,
         baseArray,
         lastArray,
-        if (pitch < width * texelBytes) 0L else pitch,
+        pitch,
+        sliceRows,
         selects
       ))
     }
@@ -168,12 +175,11 @@ private[isa] object ImageResource {
           case 3 => c3.toInt
           case _ => c4.toInt
         }
+    val sliced = resource.sliced(arrayIndex)
     resource.kind match {
-      case Line    => resource.texel(level, c0, 0L, 0L)
-      case Array1D => resource.texel(level, c0, 0L, if (arrayIndex) c1 else 0L)
-      case Plane   => resource.texel(level, c0, c1, 0L)
-      case Array2D => resource.texel(level, c0, c1, if (arrayIndex) c2 else 0L)
-      case _       => resource.texel(level, c0, c1, c2)
+      case Line | Array1D  => resource.texel(level, c0, 0L, if (sliced) c1 else 0L)
+      case Plane | Array2D => resource.texel(level, c0, c1, if (sliced) c2 else 0L)
+      case _               => resource.texel(level, c0, c1, c2)
     }
   }
 
@@ -280,12 +286,15 @@ private[isa] object ImageResource {
 
 /** An image resource descriptor (T#), eight dwords, of a linear image, as `generation` lays it out.
   *
-  * Execution reads linear images only: level 0 rows are `pitch` bytes apart, the descriptor's PITCH on GFX8 and GFX9
-  * and, on RDNA2 onwards, the DEPTH and PITCH_MSB fields of a one- or two-dimensional image without layers; otherwise,
-  * and for later levels, rows are 256-byte aligned. A level's slices follow each other and each level starts 256-byte
-  * aligned after the last. Coordinates and levels outside the image read zero and drop stores.
+  * Execution reads linear images only: level 0 rows are `pitch` bytes apart, the descriptor's PITCH on GFX8 and, on
+  * RDNA2 onwards, the DEPTH and PITCH_MSB fields of a one- or two-dimensional image without layers; otherwise, and for
+  * later levels, rows are 256-byte aligned. A level's slices follow each other and each level starts 256-byte aligned
+  * after the last. GFX9 instead has every level's rows `pitch` bytes apart and each slice holding the whole mip chain,
+  * `sliceRows` rows from one slice to the next, which is 0 on other generations. Coordinates and levels outside the
+  * image read zero and drop stores.
   */
 private[isa] case class ImageResource(
+    generation: ResourceGeneration,
     base: Long,
     format: TexelFormat,
     width: Long,
@@ -297,6 +306,7 @@ private[isa] case class ImageResource(
     baseArray: Long,
     lastArray: Long,
     pitch: Long,
+    sliceRows: Long,
     selects: Long
 ) {
   import ImageResource.*
@@ -313,6 +323,8 @@ private[isa] case class ImageResource(
   /** The slices a level holds: its depth, or the layers from the first. */
   def slices(level: Int): Long = if (volume) levelDepth(level) else if (layered) lastArray + 1L else 1L
 
+  def sliced(arrayIndex: Boolean): Boolean = arrayIndex && (layered || generation == ResourceGeneration.GFX9)
+
   private def rowBytes(level: Int): Long =
     if (level == 0 && pitch != 0L) pitch else (levelWidth(level) * texelBytes).alignUp(RowAlignment)
 
@@ -321,6 +333,12 @@ private[isa] case class ImageResource(
   private def levelOffset(level: Int): Long = {
     @tailrec def from(previous: Int, offset: Long): Long =
       if (previous >= level) offset else from(previous + 1, (offset + levelBytes(previous)).alignUp(LevelAlignment))
+    from(0, 0L)
+  }
+
+  private def chainRows(level: Int): Long = {
+    @tailrec def from(previous: Int, rows: Long): Long =
+      if (previous >= level) rows else from(previous + 1, rows + ((levelHeight(0) + (1L << previous) - 1L) >> previous))
     from(0, 0L)
   }
 
@@ -334,20 +352,27 @@ private[isa] case class ImageResource(
       level < 0 || absolute > lastLevel || x < 0L || y < 0L || slice < 0L || x >= levelWidth(absolute) ||
       y >= levelHeight(absolute) || layer >= limit
     ) -1L
-    else
-      base + levelOffset(absolute) + (layer * levelHeight(absolute) + y) * rowBytes(absolute) + x * texelBytes
+    else if (sliceRows != 0L) base + (layer * sliceRows + chainRows(absolute) + y) * pitch + x * texelBytes
+    else base + levelOffset(absolute) + (layer * levelHeight(absolute) + y) * rowBytes(absolute) + x * texelBytes
+  }
+
+  private def countedLayers(arrayIndex: Boolean): Long = {
+    def ranged = (lastArray - baseArray + 1L).max(if (kind == Cube) 6L else 1L)
+    generation match {
+      case ResourceGeneration.GFX8 => if (layered) ranged else 0L
+      case ResourceGeneration.GFX9 => if (!arrayIndex) 0L else if (layered) ranged else 1L
+      case _                       => if (!layered) 0L else if (kind == Cube) (lastArray + 1L) / 6L else lastArray + 1L
+    }
   }
 
   /** What GET_RESINFO returns for component `component` at `level`: width, height, depth or layers, and levels. */
-  def information(level: Int, component: Int): Long = {
+  def information(level: Int, component: Int, arrayIndex: Boolean): Long = {
     val absolute = baseLevel + level
+    val line     = kind == Line || kind == Array1D
     component match {
       case 0 => levelWidth(absolute)
-      case 1 => if (kind == Array1D) slices(absolute) else if (kind == Line) 0L else levelHeight(absolute)
-      case 2 =>
-        if (volume) levelDepth(absolute)
-        else if (kind == Array2D) slices(absolute)
-        else if (kind == Cube) slices(absolute) / 6L else 0L
+      case 1 => if (line) countedLayers(arrayIndex) else levelHeight(absolute)
+      case 2 => if (volume) levelDepth(absolute) else if (line) 0L else countedLayers(arrayIndex)
       case _ => (lastLevel - baseLevel + 1).toLong
     }
   }
@@ -356,10 +381,8 @@ private[isa] case class ImageResource(
     * an `arrayIndex`.
     */
   def coordinates(arrayIndex: Boolean): Int = kind match {
-    case Line    => 1
-    case Plane   => 2
-    case Array1D => if (arrayIndex) 2 else 1
-    case Array2D => if (arrayIndex) 3 else 2
-    case _       => 3
+    case Line | Array1D  => if (sliced(arrayIndex)) 2 else 1
+    case Plane | Array2D => if (sliced(arrayIndex)) 3 else 2
+    case _               => 3
   }
 }

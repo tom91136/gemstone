@@ -2298,7 +2298,7 @@ private object VMInterpreter {
                 image.data,
                 lane,
                 written,
-                resource.information(level, component),
+                resource.information(level, component, address.arrayIndex),
                 image.packing
               )
               written += 1

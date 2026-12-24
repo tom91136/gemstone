@@ -3122,7 +3122,8 @@ hsa_status_t describe(hsa_agent_t agent, const hsa_ext_image_descriptor_t *descr
 /** The bytes an image spans: its rows, or a buffer's elements. */
 size_t imageBytes(const Image &image) {
   const auto type = imageType(image.geometry);
-  return type ? images::level(image.format, *type, image.width, image.height, image.depth, 1).offset : image.pitch;
+  if (!type) return image.pitch;
+  return images::bytes(images::generation(gemstone::hsa::targetArch()), image.format, *type, image.width, image.height, image.depth, 1);
 }
 
 /** The descriptor words of an image object, then its channel type and order. */

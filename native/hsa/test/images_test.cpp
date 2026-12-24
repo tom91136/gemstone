@@ -44,16 +44,25 @@ TEST_CASE("image descriptors match the layouts the VM decodes", "[images]") {
 TEST_CASE("mip levels follow the layout the VM addresses", "[images]") {
   const auto floats = supported(images::format(images::Channels{.x = 32, .y = 0, .z = 0, .w = 0, .kind = images::Kind::Float}, false));
   // 70 by 9 texels: rows of 280, 140 and 68 bytes pad to 512, 256 and 256, and each level follows the last
-  const auto zero = images::level(floats, images::ImageType::Plane, 70, 9, 1, 0);
-  const auto one = images::level(floats, images::ImageType::Plane, 70, 9, 1, 1);
-  const auto two = images::level(floats, images::ImageType::Plane, 70, 9, 1, 2);
+  const auto at = [&](images::Generation generation, images::ImageType type, size_t width, size_t height, size_t depth, uint32_t index) {
+    return images::level(generation, floats, type, width, height, depth, 3, index);
+  };
+  const auto zero = at(images::Generation::GFX103, images::ImageType::Plane, 70, 9, 1, 0);
+  const auto one = at(images::Generation::GFX103, images::ImageType::Plane, 70, 9, 1, 1);
+  const auto two = at(images::Generation::GFX103, images::ImageType::Plane, 70, 9, 1, 2);
   REQUIRE((zero.offset == 0 && zero.width == 70 && zero.height == 9 && zero.pitch == 512));
   REQUIRE((one.offset == size_t{512} * 9 && one.width == 35 && one.height == 4 && one.pitch == 256));
   REQUIRE((two.offset == (size_t{512} * 9) + (size_t{256} * 4) && two.width == 17 && two.height == 2 && two.pitch == 256));
   REQUIRE(images::levels(images::ImageType::Plane, 70, 9, 1) == 7);
   // layers keep their count at every level; a line has one row
-  REQUIRE(images::level(floats, images::ImageType::Planes, 8, 8, 3, 2).depth == 3);
-  REQUIRE(images::level(floats, images::ImageType::Lines, 8, 1, 3, 1).offset == size_t{256} * 3);
+  REQUIRE(at(images::Generation::GFX103, images::ImageType::Planes, 8, 8, 3, 2).depth == 3);
+  REQUIRE(at(images::Generation::GFX103, images::ImageType::Lines, 8, 1, 3, 1).offset == size_t{256} * 3);
+  const auto chained = at(images::Generation::GFX9, images::ImageType::Planes, 70, 9, 3, 2);
+  REQUIRE((chained.offset == size_t{512} * 14 && chained.width == 17 && chained.height == 2 && chained.pitch == 512));
+  REQUIRE(chained.sliceRows == 17);
+  REQUIRE(images::bytes(images::Generation::GFX9, floats, images::ImageType::Planes, 70, 9, 3, 3) == size_t{512} * 17 * 3);
+  REQUIRE((images::image(images::Generation::GFX9, 0x12300, floats, images::ImageType::Plane, 70, 9, 1, 512, 3)
+           == std::array<uint32_t, 8>{0x123, 0x1c400000, 0x20045, 0x90020204, 16 << 13, 2 << 28, 0, 0}));
   // LAST_LEVEL holds the last of three levels
   REQUIRE(images::image(images::Generation::GFX103, 0x12300, floats, images::ImageType::Plane, 70, 9, 1, 512, 3)[3] == 0x90020204);
   REQUIRE(images::image(images::Generation::GFX12, 0x12300, floats, images::ImageType::Plane, 70, 9, 1, 512, 3)[3] == 0x90010204);

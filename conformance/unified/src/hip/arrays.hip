@@ -46,6 +46,12 @@ __device__ Int32x4 imageLoad3D(int mask, int x, int y, int z, Int32x8 resource, 
 __device__ Int32x4 imageLoad2D(int mask, int x, int y, Int32x8 resource, int fail, int policy) __asm("llvm.amdgcn.image.load.2d.v4i32.i32");
 __device__ Int32x4 imageLoadMip2D(int mask, int x, int y, int mip, Int32x8 resource, int fail,
                                   int policy) __asm("llvm.amdgcn.image.load.mip.2d.v4i32.i32");
+__device__ Int32x4 imageLoad2DArray(int mask, int x, int y, int slice, Int32x8 resource, int fail,
+                                    int policy) __asm("llvm.amdgcn.image.load.2darray.v4i32.i32");
+__device__ Int32x4 imageLoadMip2DArray(int mask, int x, int y, int slice, int mip, Int32x8 resource, int fail,
+                                       int policy) __asm("llvm.amdgcn.image.load.mip.2darray.v4i32.i32");
+__device__ Int32x4 imageLoadMip3D(int mask, int x, int y, int z, int mip, Int32x8 resource, int fail,
+                                  int policy) __asm("llvm.amdgcn.image.load.mip.3d.v4i32.i32");
 
 namespace {
 
@@ -80,6 +86,30 @@ __global__ void readLevels([[maybe_unused]] hipTextureObject_t texture, [[maybe_
   if (i >= count) return;
   const int *at = coordinates + (static_cast<size_t>(i) * 3);
   out[i] = static_cast<uint32_t>(imageLoadMip2D(0x1, at[0], at[1], at[2], descriptor(texture), 0, 0).x);
+#endif
+}
+
+__global__ void readSlices([[maybe_unused]] hipSurfaceObject_t surface, [[maybe_unused]] uint32_t *out, [[maybe_unused]] int width,
+                           [[maybe_unused]] int height, [[maybe_unused]] int slices, [[maybe_unused]] bool layered) {
+#if !__HIP_NO_IMAGE_SUPPORT
+  const int i = static_cast<int>((blockIdx.x * blockDim.x) + threadIdx.x);
+  if (i >= width * height * slices) return;
+  const int x = i % width, y = i / width % height, z = i / (width * height);
+  const Int32x8 resource = descriptor(surface);
+  out[i] = static_cast<uint32_t>((layered ? imageLoad2DArray(0x1, x, y, z, resource, 0, 0) : imageLoad3D(0x1, x, y, z, resource, 0, 0)).x);
+#endif
+}
+
+__global__ void readSliceLevels([[maybe_unused]] hipTextureObject_t texture, [[maybe_unused]] const int *coordinates,
+                                [[maybe_unused]] uint32_t *out, [[maybe_unused]] int count, [[maybe_unused]] bool layered) {
+#if !__HIP_NO_IMAGE_SUPPORT
+  const int i = static_cast<int>((blockIdx.x * blockDim.x) + threadIdx.x);
+  if (i >= count) return;
+  const int *at = coordinates + (static_cast<size_t>(i) * 4);
+  const Int32x8 resource = descriptor(texture);
+  out[i] = static_cast<uint32_t>((layered ? imageLoadMip2DArray(0x1, at[0], at[1], at[2], at[3], resource, 0, 0)
+                                          : imageLoadMip3D(0x1, at[0], at[1], at[2], at[3], resource, 0, 0))
+                                     .x);
 #endif
 }
 
@@ -278,4 +308,81 @@ TEST_CASE("resources/hip/mipmapped-array", "[unified][resources]") {
   check(hipFree(where), "free");
   check(hipDestroyTextureObject(texture), "destroy texture");
   check(hipFreeMipmappedArray(mipmapped), "free mipmapped array");
+}
+
+TEST_CASE("resources/hip/mipmapped-slices", "[unified][resources]") {
+  if (!imageSupport()) SKIP("the device has no image instructions");
+  constexpr int width = 100;
+  constexpr int height = 5;
+  constexpr int slices = 3;
+  constexpr int levels = 3;
+  const hipChannelFormatDesc desc = hipCreateChannelDesc<unsigned int>();
+  for (const bool layered : {true, false}) {
+    hipMipmappedArray_t mipmapped = nullptr;
+    const hipError_t allocated = hipMallocMipmappedArray(&mipmapped, &desc, make_hipExtent(width, height, slices), levels,
+                                                         layered ? hipArrayLayered : hipArrayDefault);
+    if (allocated == hipErrorNotSupported) {
+      (void)hipGetLastError();
+      SKIP("the runtime has no mipmapped arrays");
+    }
+    check(allocated, "mipmapped array");
+    std::vector<int> coordinates;
+    std::vector<uint32_t> expected;
+    for (int level = 0; level < levels; ++level) {
+      const int levelWidth = std::max(1, width >> level);
+      const int levelHeight = std::max(1, height >> level);
+      const int levelSlices = layered ? slices : std::max(1, slices >> level);
+      hipArray_t array = nullptr;
+      check(hipGetMipmappedArrayLevel(&array, mipmapped, static_cast<unsigned>(level)), "level");
+      std::vector<uint32_t> texels;
+      for (int z = 0; z < levelSlices; ++z)
+        for (int y = 0; y < levelHeight; ++y)
+          for (int x = 0; x < levelWidth; ++x) {
+            const auto value = static_cast<uint32_t>((level << 24) | (z << 16) | (y << 8) | x);
+            texels.push_back(value);
+            coordinates.insert(coordinates.end(), {x, y, z, level});
+            expected.push_back(value);
+          }
+      const size_t row = levelWidth * sizeof(uint32_t);
+      hipMemcpy3DParms up{};
+      up.srcPtr = make_hipPitchedPtr(texels.data(), row, levelWidth, levelHeight);
+      up.dstArray = array;
+      up.extent = make_hipExtent(levelWidth, levelHeight, levelSlices);
+      up.kind = hipMemcpyHostToDevice;
+      check(hipMemcpy3D(&up), "level upload");
+      std::vector<uint32_t> back(texels.size(), 0);
+      check(hipMemcpy2DFromArray(back.data(), row, array, 0, 0, row, static_cast<size_t>(levelHeight) * levelSlices, hipMemcpyDeviceToHost),
+            "level download");
+      expectEqual(back, texels, fmt::format("level {} rows", level));
+      auto *const surface = surfaceOf(array);
+      uint32_t *out = nullptr;
+      check(hipMalloc(reinterpret_cast<void **>(&out), texels.size() * sizeof(uint32_t)), "output");
+      const int count = static_cast<int>(texels.size());
+      readSlices<<<(count + 63) / 64, 64>>>(surface, out, levelWidth, levelHeight, levelSlices, layered);
+      finish("level read");
+      expectEqual(hostCopy(out, texels.size()), texels, fmt::format("level {} surface texels", level));
+      check(hipFree(out), "free");
+      check(hipDestroySurfaceObject(surface), "destroy surface");
+    }
+    hipResourceDesc resource{};
+    resource.resType = hipResourceTypeMipmappedArray;
+    resource.res.mipmap.mipmap = mipmapped;
+    hipTextureDesc textureDesc{};
+    textureDesc.readMode = hipReadModeElementType;
+    textureDesc.filterMode = hipFilterModePoint;
+    textureDesc.maxMipmapLevelClamp = static_cast<float>(levels - 1);
+    hipTextureObject_t texture{};
+    check(hipCreateTextureObject(&texture, &resource, &textureDesc, nullptr), "texture object");
+    const int count = static_cast<int>(expected.size());
+    int *where = deviceCopy(coordinates);
+    uint32_t *out = nullptr;
+    check(hipMalloc(reinterpret_cast<void **>(&out), expected.size() * sizeof(uint32_t)), "output");
+    readSliceLevels<<<(count + 63) / 64, 64>>>(texture, where, out, count, layered);
+    finish("mip level reads");
+    expectEqual(hostCopy(out, expected.size()), expected, "mip level texels");
+    check(hipFree(out), "free");
+    check(hipFree(where), "free");
+    check(hipDestroyTextureObject(texture), "destroy texture");
+    check(hipFreeMipmappedArray(mipmapped), "free mipmapped array");
+  }
 }

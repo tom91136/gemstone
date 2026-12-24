@@ -585,7 +585,8 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
               MachineCall(
                 "information",
                 Vec.empty,
-                machine ++ Vec((level, Some(Dword)), (Constant(s"component = $component"), None))
+                machine ++ Vec((level, Some(Dword)), (Constant(s"component = $component"), None)) ++
+                  Option.unless(address.arrayIndex)((Constant("arrayIndex = false"), None))
               ),
               Some(Dword)
             )

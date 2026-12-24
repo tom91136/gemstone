@@ -134,9 +134,10 @@ private[isa] object AMDGPUHarness {
         t6: UInt[32],
         t7: UInt[32],
         level: UInt[32],
-        component: Int
+        component: Int,
+        arrayIndex: Bool
     ): UInt[32] = fromRaw[UInt[32]](
-      resource(isa, t0, t1, t2, t3, t4, t5, t6, t7).information(level.raw.toInt, component)
+      resource(isa, t0, t1, t2, t3, t4, t5, t6, t7).information(level.raw.toInt, component, arrayIndex)
     )
   }
 

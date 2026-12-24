@@ -44,6 +44,7 @@ private[isa] trait Images {
       t6: UInt[32],
       t7: UInt[32],
       level: UInt[32],
-      component: Int
+      component: Int,
+      arrayIndex: Bool = true
   ): UInt[32]
 }

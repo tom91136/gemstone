@@ -228,7 +228,7 @@ std::array<uint8_t, 16> texel(const Format &format, const std::array<uint32_t, 4
 }
 
 std::array<uint32_t, 8> image(Generation generation, uint64_t base, const Format &format, ImageType type, size_t width, size_t height,
-                              size_t depth, size_t pitch, uint32_t levels) {
+                              size_t depth, size_t pitch, uint32_t levels, std::optional<uint32_t> only) {
   const uint64_t address = base >> 8;
   const uint32_t w = static_cast<uint32_t>(width - 1);
   const uint32_t h = static_cast<uint32_t>(height - 1);
@@ -239,7 +239,7 @@ std::array<uint32_t, 8> image(Generation generation, uint64_t base, const Format
   std::array<uint32_t, 8> words{};
   words[0] = static_cast<uint32_t>(address);
   words[1] = static_cast<uint32_t>(address >> 32) & 0xffU;
-  const uint32_t last = levels > 1 ? levels - 1 : 0;
+  const uint32_t last = only.value_or(levels > 1 ? levels - 1 : 0);
   words[3] = selects(format.channels) | (kind << 28) | (last << (generation == Generation::GFX12 ? 15 : 16));
   switch (generation) {
     case Generation::GFX8:
@@ -251,6 +251,11 @@ std::array<uint32_t, 8> image(Generation generation, uint64_t base, const Format
         words[3] |= 8U << 20;
         words[4] = (type == ImageType::Volume ? d : 0U) | (pitchTexels << 13);
         words[5] = plane || type == ImageType::Volume ? 0U : d << 13;
+      } else if (levels > 1) {
+        const size_t rows = level(generation, format, type, width, height, depth, levels, 0).sliceRows;
+        words[3] |= only.value_or(0) << 12;
+        words[4] = d | (static_cast<uint32_t>(rows - 1) << 13);
+        words[5] = (levels - 1) << 28;
       } else {
         words[4] = d | (pitchTexels << 13);
       }
@@ -275,7 +280,8 @@ std::array<uint32_t, 8> image(Generation generation, uint64_t base, const Format
   return words;
 }
 
-Level level(const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t index) {
+Level level(Generation generation, const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t levels,
+            uint32_t index) {
   const bool line = type == ImageType::Line || type == ImageType::Lines;
   const bool layered = type == ImageType::Lines || type == ImageType::Planes;
   const auto at = [&](uint32_t level) {
@@ -284,8 +290,27 @@ Level level(const Format &format, ImageType type, size_t width, size_t height, s
     size_t levelDepth = 1;
     if (type == ImageType::Volume) levelDepth = std::max<size_t>(1, depth >> level);
     else if (layered) levelDepth = depth;
-    return Level{.width = levelWidth, .height = levelHeight, .depth = levelDepth, .pitch = rowPitch(levelWidth, format.bytes), .offset = 0};
+    return Level{.width = levelWidth,
+                 .height = levelHeight,
+                 .depth = levelDepth,
+                 .pitch = rowPitch(levelWidth, format.bytes),
+                 .offset = 0,
+                 .sliceRows = levelHeight};
   };
+  if (generation == Generation::GFX9) {
+    const auto chainRows = [&](uint32_t level) {
+      const size_t rows = line ? 1 : height;
+      size_t before = 0;
+      for (uint32_t previous = 0; previous < level; ++previous)
+        before += (rows + (size_t{1} << previous) - 1) >> previous;
+      return before;
+    };
+    Level found = at(index);
+    found.pitch = rowPitch(width, format.bytes);
+    found.offset = found.pitch * chainRows(index);
+    found.sliceRows = chainRows(levels);
+    return found;
+  }
   size_t offset = 0;
   for (uint32_t previous = 0; previous < index; ++previous) {
     const Level found = at(previous);
@@ -294,6 +319,12 @@ Level level(const Format &format, ImageType type, size_t width, size_t height, s
   Level found = at(index);
   found.offset = offset;
   return found;
+}
+
+size_t bytes(Generation generation, const Format &format, ImageType type, size_t width, size_t height, size_t depth, uint32_t levels) {
+  if (generation != Generation::GFX9) return level(generation, format, type, width, height, depth, levels, levels).offset;
+  const Level base = level(generation, format, type, width, height, depth, levels, 0);
+  return base.pitch * base.sliceRows * base.depth;
 }
 
 uint32_t levels(ImageType type, size_t width, size_t height, size_t depth) {
