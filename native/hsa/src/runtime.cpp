@@ -2862,7 +2862,6 @@ extern "C" hsa_status_t hsa_amd_ipc_memory_attach(const hsa_amd_ipc_memory_t *ha
   if (!handle || !mapped || len == 0 || (numAgents != 0 && !mappingAgents)) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   for (uint32_t index = 0; index < numAgents; ++index)
     if (!validAgent(mappingAgents[index])) return HSA_STATUS_ERROR_INVALID_AGENT;
-  // the server takes the first half of its own 64 byte handle
   std::vector<uint8_t> exported(2 * sizeof(handle->handle));
   std::memcpy(exported.data(), handle->handle, sizeof(handle->handle));
   const auto imported = runtime.client->call(ImportAllocation{std::move(exported)});
@@ -3068,7 +3067,8 @@ extern "C" hsa_status_t hsa_amd_pointer_info(const void *ptr, hsa_amd_pointer_in
     info->type = HSA_EXT_POINTER_TYPE_UNKNOWN;
     return HSA_STATUS_SUCCESS;
   }
-  info->type = allocation->imported ? HSA_EXT_POINTER_TYPE_IPC : allocation->owned ? HSA_EXT_POINTER_TYPE_HSA : HSA_EXT_POINTER_TYPE_LOCKED;
+  info->type = allocation->owned ? HSA_EXT_POINTER_TYPE_HSA : HSA_EXT_POINTER_TYPE_LOCKED;
+  if (allocation->imported) info->type = HSA_EXT_POINTER_TYPE_IPC;
   info->agentBaseAddress = view ? reinterpret_cast<void *>(view->range.base) : allocation->start;
   info->hostBaseAddress = info->agentBaseAddress;
   info->sizeInBytes =

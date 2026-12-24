@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -11,6 +12,8 @@
 
 #include "gemstone/command_queue.hpp"
 #include "gemstone_vulkan_adapter.hpp"
+#include <gemstone/platform.hpp>
+#include <gemstone/shared_handle.hpp>
 
 #include "resources.hpp"
 #include "state.hpp"
@@ -23,7 +26,7 @@ namespace {
 constexpr uint64_t PayloadPollNanoseconds = 100'000;
 
 template <class Ready>
-bool waitPoints(std::unique_lock<std::mutex> &lock, const std::vector<SemaphorePoint> &points, uint64_t nanoseconds, Ready &&ready) {
+bool waitPoints(std::unique_lock<std::mutex> &lock, const std::vector<SemaphorePoint> &points, uint64_t nanoseconds, const Ready &ready) {
   if (!(points ^ exists([](const auto &point) { return point.semaphore->counter() != nullptr; })))
     return waitWithin(stateChanged, lock, nanoseconds, ready);
   const auto deadline = deadlineAfter(nanoseconds);
@@ -559,8 +562,9 @@ VkResult implVkImportSemaphoreFdKHR(VkDevice, const VkImportSemaphoreFdInfoKHR *
   const auto found = semaphores.find(info->semaphore);
   if (found == semaphores.end() || counter->timeline() != (found->second->type == VK_SEMAPHORE_TYPE_TIMELINE))
     return VK_ERROR_INVALID_EXTERNAL_HANDLE;
-  if (info->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) found->second->temporary = std::move(counter);
-  else {
+  if (info->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) {
+    found->second->temporary = std::move(counter);
+  } else {
     found->second->external = std::move(counter);
     found->second->temporary.reset();
   }

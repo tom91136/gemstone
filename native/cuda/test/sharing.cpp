@@ -1,14 +1,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <string>
-#include <vector>
 
 #ifdef __linux__
   #include <fcntl.h>
   #include <unistd.h>
+
+  #include <sys/mman.h>
 #endif
 
 #include <catch2/catch_test_macros.hpp>
@@ -220,7 +220,7 @@ TEST_CASE("CUDA peer imports a shared memory pool", "[.peer]") {
 
 TEST_CASE("CUDA shares a memory pool with a second process", "[cuda][sharing]") {
   const Context context;
-  const auto pool = createPool();
+  auto *const pool = createPool();
   CHECK(poolAttribute(pool, CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES) == FileDescriptor);
   const auto address = poolBlock(pool);
   setWord(address, 0xaaaa0001);
@@ -245,7 +245,7 @@ TEST_CASE("CUDA shares a memory pool with a second process", "[cuda][sharing]") 
 
 TEST_CASE("CUDA imports its own memory pool as an imported pool", "[cuda][sharing]") {
   const Context context;
-  const auto pool = createPool();
+  auto *const pool = createPool();
   const auto address = poolBlock(pool);
   setWord(address, 0x12345678);
   const int descriptor = exported(pool);
@@ -282,9 +282,9 @@ TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda
   const auto foreign = poolProperties(CU_MEM_HANDLE_TYPE_WIN32);
   CHECK(cuMemPoolCreate(&refused, &foreign) == CUDA_ERROR_INVALID_VALUE);
 
-  const auto pool = createPool();
-  const auto other = createPool();
-  const auto plain = createPool(CU_MEM_HANDLE_TYPE_NONE);
+  auto *const pool = createPool();
+  auto *const other = createPool();
+  auto *const plain = createPool(CU_MEM_HANDLE_TYPE_NONE);
   CHECK(poolAttribute(plain, CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES) == CU_MEM_HANDLE_TYPE_NONE);
   CUmemoryPool fallback = nullptr;
   REQUIRE(cuDeviceGetDefaultMemPool(&fallback, 0) == CUDA_SUCCESS);
@@ -303,8 +303,8 @@ TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda
   REQUIRE(cuMemAlloc(&direct, Block) == CUDA_SUCCESS);
   CUmemPoolPtrExportData data{};
   CHECK(cuMemPoolExportPointer(&data, address) == CUDA_ERROR_INVALID_VALUE);
-  const int shared = exported(pool);
-  const int otherShared = exported(other);
+  const int poolDescriptor = exported(pool);
+  const int otherDescriptor = exported(other);
   CHECK(cuMemPoolExportPointer(&data, unshared) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuMemPoolExportPointer(&data, direct) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuMemPoolExportPointer(&data, address + 4) == CUDA_ERROR_INVALID_VALUE);
@@ -313,19 +313,19 @@ TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda
   REQUIRE(cuMemPoolExportPointer(&data, address) == CUDA_SUCCESS);
 
   CUmemoryPool imported = nullptr;
-  CHECK(importPool(nullptr, shared) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&imported, shared, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&imported, shared, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&imported, shared, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importPool(nullptr, poolDescriptor) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, poolDescriptor, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, poolDescriptor, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&imported, poolDescriptor, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(importPool(&imported, 9999) == CUDA_ERROR_UNKNOWN);
   const auto physical = create();
   const int memory = exported(physical);
   CHECK(importPool(&imported, memory) == CUDA_ERROR_NOT_SUPPORTED);
   CUmemGenericAllocationHandle wrong = 0;
-  CHECK(import(&wrong, shared) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(import(&wrong, poolDescriptor) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(imported == nullptr);
 
-  REQUIRE(importPool(&imported, otherShared) == CUDA_SUCCESS);
+  REQUIRE(importPool(&imported, otherDescriptor) == CUDA_SUCCESS);
   CUdeviceptr view = 0;
   CHECK(cuMemPoolImportPointer(&view, imported, &data) == CUDA_ERROR_INVALID_VALUE);
   CUmemPoolPtrExportData garbage{};
@@ -335,8 +335,8 @@ TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda
   CHECK(cuMemPoolImportPointer(&view, imported, nullptr) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(cuMemPoolDestroy(imported) == CUDA_SUCCESS);
 
-  REQUIRE(close(shared) == 0);
-  REQUIRE(close(otherShared) == 0);
+  REQUIRE(close(poolDescriptor) == 0);
+  REQUIRE(close(otherDescriptor) == 0);
   REQUIRE(close(memory) == 0);
   REQUIRE(cuMemRelease(physical) == CUDA_SUCCESS);
   REQUIRE(cuMemFree(direct) == CUDA_SUCCESS);
@@ -348,10 +348,10 @@ TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda
 }
 
 TEST_CASE("CUDA runtime shares a memory pool", "[cuda][sharing]") {
-  constexpr auto Handle = cudaMemHandleTypePosixFileDescriptor;
+  constexpr auto handle = cudaMemHandleTypePosixFileDescriptor;
   cudaMemPoolProps properties{};
   properties.allocType = cudaMemAllocationTypePinned;
-  properties.handleTypes = Handle;
+  properties.handleTypes = handle;
   properties.location = {.type = cudaMemLocationTypeDevice, .id = 0};
   cudaMemPool_t pool = nullptr;
   REQUIRE(cudaMemPoolCreate(&pool, &properties) == cudaSuccess);
@@ -360,11 +360,11 @@ TEST_CASE("CUDA runtime shares a memory pool", "[cuda][sharing]") {
   const uint32_t written = 0x0badf00d;
   REQUIRE(cudaMemcpy(address, &written, sizeof(written), cudaMemcpyHostToDevice) == cudaSuccess);
   int descriptor = -1;
-  REQUIRE(cudaMemPoolExportToShareableHandle(&descriptor, pool, Handle, 0) == cudaSuccess);
+  REQUIRE(cudaMemPoolExportToShareableHandle(&descriptor, pool, handle, 0) == cudaSuccess);
   cudaMemPoolPtrExportData data{};
   REQUIRE(cudaMemPoolExportPointer(&data, address) == cudaSuccess);
   cudaMemPool_t imported = nullptr;
-  REQUIRE(cudaMemPoolImportFromShareableHandle(&imported, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), Handle, 0)
+  REQUIRE(cudaMemPoolImportFromShareableHandle(&imported, reinterpret_cast<void *>(static_cast<uintptr_t>(descriptor)), handle, 0)
           == cudaSuccess);
   void *view = nullptr;
   REQUIRE(cudaMemPoolImportPointer(&view, imported, &data) == cudaSuccess);
@@ -492,11 +492,11 @@ TEST_CASE("CUDA refuses shareable handles that cannot be exported or imported", 
   CHECK(import(&imported, shared, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(import(&imported, 0) == CUDA_ERROR_INVALID_VALUE);
   CHECK(import(&imported, 9999) == CUDA_ERROR_UNKNOWN);
-  FILE *const file = tmpfile();
-  REQUIRE(file != nullptr);
-  REQUIRE(ftruncate(fileno(file), static_cast<off_t>(Size)) == 0);
-  CHECK(import(&imported, fileno(file)) == CUDA_ERROR_UNKNOWN);
-  REQUIRE(std::fclose(file) == 0);
+  const int foreign = memfd_create("foreign", 0);
+  REQUIRE(foreign >= 0);
+  REQUIRE(ftruncate(foreign, long{Size}) == 0);
+  CHECK(import(&imported, foreign) == CUDA_ERROR_UNKNOWN);
+  REQUIRE(close(foreign) == 0);
   CHECK(imported == 0);
 
   REQUIRE(close(shared) == 0);

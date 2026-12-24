@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <vector>
 
 #ifdef __linux__
   #include <unistd.h>
@@ -11,9 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <hip/hip_runtime_api.h>
 
-#include <gemstone/bytes.hpp>
 #include <gemstone/peer_test.hpp>
-#include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "kernel_exchange.hpp"
@@ -204,7 +201,7 @@ TEST_CASE("HIP refuses memory pools and pointers that cannot be shared", "[hip][
   hipMemPool_t imported = nullptr;
   hipMemPool_t again = nullptr;
   CHECK((importPool(&imported, 9999) == hipErrorUnknown));
-  const auto physical = create();
+  auto *const physical = create();
   const int memory = exported(physical);
   CHECK((importPool(&imported, memory) == hipErrorNotSupported));
   CHECK((imported == nullptr));
@@ -271,7 +268,7 @@ TEST_CASE("HIP shares a physical allocation with a second process", "[hip][shari
   const gemstone_test::RpcEnvironment environment(fixture);
   gemstone_test::describeKernel(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const auto handle = create();
+  auto *const handle = create();
   auto *const address = mapped(handle);
   setWord(address, 0xaaaa0001);
   const int descriptor = exported(handle);
@@ -294,8 +291,8 @@ TEST_CASE("HIP refuses shareable handles that cannot be exported or imported", "
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const auto plain = create(hipMemHandleTypeNone);
-  const auto handle = create();
+  auto *const plain = create(hipMemHandleTypeNone);
+  auto *const handle = create();
   int descriptor = -1;
   CHECK((hipMemExportToShareableHandle(&descriptor, plain, FileDescriptor, 0) == hipErrorInvalidValue));
   CHECK((hipMemExportToShareableHandle(&descriptor, handle, FileDescriptor, 1) == hipErrorInvalidValue));

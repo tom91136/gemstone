@@ -53,7 +53,7 @@ public:
 
   void sendBytes(const void *bytes, size_t size, int descriptor = -1) const {
     std::vector<char> payload(static_cast<const char *>(bytes), static_cast<const char *>(bytes) + size);
-    iovec io{payload.data(), size};
+    iovec io{.iov_base = payload.data(), .iov_len = size};
     alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
     msghdr message{};
     message.msg_iov = &io;
@@ -73,7 +73,7 @@ public:
   /** False when the other process is gone or silent. */
   bool receiveBytes(void *bytes, size_t size, int *descriptor = nullptr) const {
     if (!readable(socket, scaled(std::chrono::seconds(60)))) return false;
-    iovec io{bytes, size};
+    iovec io{.iov_base = bytes, .iov_len = size};
     alignas(cmsghdr) char control[CMSG_SPACE(sizeof(int))] = {};
     msghdr message{};
     message.msg_iov = &io;
@@ -101,7 +101,7 @@ public:
 inline Peer connectPeer() {
   const auto path = gemstone::environment::text(PeerSocketVariable);
   REQUIRE(path.has_value());
-  const auto address = peerAddress(*path);
+  const auto address = peerAddress(path.value_or(std::string{}));
   const int socket = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   REQUIRE(socket >= 0);
   REQUIRE(connect(socket, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0);

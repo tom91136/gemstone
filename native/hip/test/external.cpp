@@ -1,16 +1,16 @@
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 
 #ifdef __linux__
   #include <fcntl.h>
   #include <unistd.h>
+
+  #include <sys/mman.h>
 #endif
 
 #include <catch2/catch_test_macros.hpp>
 #include <hip/hip_runtime_api.h>
 
-#include <gemstone/test_support.hpp>
 #include <gemstone/vulkan_producer.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
@@ -78,11 +78,11 @@ TEST_CASE("HIP maps memory exported by Vulkan", "[hip][external]") {
   gemstone_test::describeKernel(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
   gemstone_test::VulkanProducer producer;
-  const auto exported = producer.allocate(Size);
+  auto *const exported = producer.allocate(Size);
   auto *const words = producer.words(exported);
   words[0] = 7;
-  constexpr size_t Offset = 4100;
-  words[Offset / sizeof(uint32_t)] = 8;
+  constexpr size_t offset = 4100;
+  words[offset / sizeof(uint32_t)] = 8;
 
   const int descriptor = producer.descriptor(exported);
   hipExternalMemory_t memory = nullptr;
@@ -92,7 +92,7 @@ TEST_CASE("HIP maps memory exported by Vulkan", "[hip][external]") {
   void *whole = nullptr;
   void *part = nullptr;
   REQUIRE((mapBuffer(&whole, memory, 0, Size) == hipSuccess));
-  REQUIRE((mapBuffer(&part, memory, Offset, 64) == hipSuccess));
+  REQUIRE((mapBuffer(&part, memory, offset, 64) == hipSuccess));
   REQUIRE((whole != part));
   REQUIRE((word(whole) == 7));
   REQUIRE((word(part) == 8));
@@ -101,7 +101,7 @@ TEST_CASE("HIP maps memory exported by Vulkan", "[hip][external]") {
   words[0] = 10;
   REQUIRE((word(whole) == 10));
   setWord(part, 12);
-  REQUIRE(words[Offset / sizeof(uint32_t)] == 12);
+  REQUIRE(words[offset / sizeof(uint32_t)] == 12);
 
   words[0] = 11;
   auto *const shared = static_cast<uint32_t *>(whole);
@@ -120,10 +120,12 @@ TEST_CASE("HIP and Vulkan signal each other through exported semaphores", "[hip]
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
   gemstone_test::VulkanProducer producer;
-  const auto timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
-  const auto toHip = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
-  const auto toVulkan = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
-  hipExternalSemaphore_t counter = nullptr, waited = nullptr, signalled = nullptr;
+  auto *const timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
+  auto *const toHip = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
+  auto *const toVulkan = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
+  hipExternalSemaphore_t counter = nullptr;
+  hipExternalSemaphore_t waited = nullptr;
+  hipExternalSemaphore_t signalled = nullptr;
   REQUIRE((importSemaphore(&counter, producer.descriptor(timeline), hipExternalSemaphoreHandleTypeTimelineSemaphoreFd) == hipSuccess));
   REQUIRE((importSemaphore(&waited, producer.descriptor(toHip), hipExternalSemaphoreHandleTypeOpaqueFd) == hipSuccess));
   REQUIRE((importSemaphore(&signalled, producer.descriptor(toVulkan), hipExternalSemaphoreHandleTypeOpaqueFd) == hipSuccess));
@@ -142,7 +144,7 @@ TEST_CASE("HIP and Vulkan signal each other through exported semaphores", "[hip]
   REQUIRE((signal(signalled, stream) == hipSuccess));
   REQUIRE((hipStreamQuery(stream) == hipErrorNotReady));
   producer.signal(toHip);
-  const auto fence = producer.wait(toVulkan);
+  auto *const fence = producer.wait(toVulkan);
   REQUIRE(producer.completed(fence, gemstone_test::VulkanProducer::Limit) == VK_SUCCESS);
   REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
 
@@ -157,11 +159,11 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
   gemstone_test::VulkanProducer producer;
-  const auto exported = producer.allocate(Size);
+  auto *const exported = producer.allocate(Size);
   const int descriptor = producer.descriptor(exported);
   const int counter = producer.descriptor(producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE));
-  std::FILE *const file = std::tmpfile();
-  REQUIRE((file != nullptr));
+  const int foreign = memfd_create("foreign", 0);
+  REQUIRE((foreign >= 0));
 
   hipExternalMemory_t memory = nullptr;
   REQUIRE((importMemory(nullptr, descriptor, Size) == hipErrorInvalidValue));
@@ -170,7 +172,7 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
   REQUIRE((importMemory(&memory, descriptor, Size, hipExternalMemoryHandleTypeD3D12Heap) == hipErrorNotSupported));
   REQUIRE((importMemory(&memory, descriptor, 0) == hipErrorInvalidValue));
   REQUIRE((importMemory(&memory, 9999, Size) == hipErrorUnknown));
-  REQUIRE((importMemory(&memory, fileno(file), Size) == hipErrorUnknown));
+  REQUIRE((importMemory(&memory, foreign, Size) == hipErrorUnknown));
   REQUIRE((importMemory(&memory, counter, Size) == hipErrorUnknown));
   REQUIRE(isOpen(descriptor));
 
@@ -188,20 +190,20 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
   REQUIRE((mapBuffer(&address, memory, 0, 16) == hipErrorInvalidHandle));
 
   hipExternalSemaphore_t semaphore = nullptr;
-  constexpr int Opaque = hipExternalSemaphoreHandleTypeOpaqueFd;
-  REQUIRE((importSemaphore(nullptr, counter, Opaque) == hipErrorInvalidValue));
+  constexpr int opaque = hipExternalSemaphoreHandleTypeOpaqueFd;
+  REQUIRE((importSemaphore(nullptr, counter, opaque) == hipErrorInvalidValue));
   REQUIRE((importSemaphore(&semaphore, counter, 0) == hipErrorInvalidValue));
   REQUIRE((importSemaphore(&semaphore, counter, hipExternalSemaphoreHandleTypeD3D12Fence) == hipErrorNotSupported));
-  REQUIRE((importSemaphore(&semaphore, counter, Opaque, 1) == hipErrorInvalidValue));
-  REQUIRE((importSemaphore(&semaphore, 9999, Opaque) == hipErrorUnknown));
-  REQUIRE((importSemaphore(&semaphore, fileno(file), Opaque) == hipErrorUnknown));
-  REQUIRE((importSemaphore(&semaphore, counter, Opaque) == hipSuccess));
-  hipExternalSemaphoreSignalParams params{};
+  REQUIRE((importSemaphore(&semaphore, counter, opaque, 1) == hipErrorInvalidValue));
+  REQUIRE((importSemaphore(&semaphore, 9999, opaque) == hipErrorUnknown));
+  REQUIRE((importSemaphore(&semaphore, foreign, opaque) == hipErrorUnknown));
+  REQUIRE((importSemaphore(&semaphore, counter, opaque) == hipSuccess));
+  const hipExternalSemaphoreSignalParams params{};
   REQUIRE((hipSignalExternalSemaphoresAsync(&semaphore, &params, 0, nullptr) == hipErrorInvalidValue));
   REQUIRE((hipSignalExternalSemaphoresAsync(nullptr, &params, 1, nullptr) == hipErrorInvalidValue));
   REQUIRE((signal(semaphore, nullptr, 1, 0x80) == hipErrorInvalidValue));
   REQUIRE((hipDestroyExternalSemaphore(semaphore) == hipSuccess));
   REQUIRE((hipDestroyExternalSemaphore(semaphore) == hipErrorInvalidHandle));
-  REQUIRE((std::fclose(file) == 0));
+  REQUIRE((close(foreign) == 0));
 }
 #endif

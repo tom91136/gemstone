@@ -1,10 +1,12 @@
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
+#include <string>
 
 #ifdef __linux__
   #include <fcntl.h>
   #include <unistd.h>
+
+  #include <sys/mman.h>
 #endif
 
 #include <catch2/catch_test_macros.hpp>
@@ -97,20 +99,21 @@ void setWord(CUdeviceptr address, uint32_t value) { REQUIRE(cuMemcpyHtoD(address
 TEST_CASE("CUDA maps memory exported by Vulkan", "[cuda][external]") {
   Context const context;
   gemstone_test::VulkanProducer producer;
-  const auto exported = producer.allocate(Size);
+  auto *const exported = producer.allocate(Size);
   auto *const words = producer.words(exported);
   words[0] = 7;
-  constexpr size_t Offset = 4100;
-  words[Offset / sizeof(uint32_t)] = 8;
+  constexpr size_t offset = 4100;
+  words[offset / sizeof(uint32_t)] = 8;
 
   const int descriptor = producer.descriptor(exported);
   CUexternalMemory memory = nullptr;
   REQUIRE(importMemory(&memory, descriptor, Size) == CUDA_SUCCESS);
   REQUIRE_FALSE(isOpen(descriptor));
 
-  CUdeviceptr whole = 0, part = 0;
+  CUdeviceptr whole = 0;
+  CUdeviceptr part = 0;
   REQUIRE(mapBuffer(&whole, memory, 0, Size) == CUDA_SUCCESS);
-  REQUIRE(mapBuffer(&part, memory, Offset, 64) == CUDA_SUCCESS);
+  REQUIRE(mapBuffer(&part, memory, offset, 64) == CUDA_SUCCESS);
   REQUIRE(whole != part);
   REQUIRE(word(whole) == 7);
   REQUIRE(word(part) == 8);
@@ -119,8 +122,8 @@ TEST_CASE("CUDA maps memory exported by Vulkan", "[cuda][external]") {
   words[0] = 10;
   REQUIRE(word(whole) == 10);
   setWord(part, 12);
-  REQUIRE(word(whole + Offset) == 12);
-  REQUIRE(words[Offset / sizeof(uint32_t)] == 12);
+  REQUIRE(word(whole + offset) == 12);
+  REQUIRE(words[offset / sizeof(uint32_t)] == 12);
 
   CUdeviceptr base = 0;
   size_t extent = 0;
@@ -145,7 +148,7 @@ TEST_CASE("CUDA maps memory exported by Vulkan", "[cuda][external]") {
 TEST_CASE("CUDA and Vulkan signal each other through timeline semaphores", "[cuda][external]") {
   Context const context;
   gemstone_test::VulkanProducer producer;
-  const auto timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
+  auto *const timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
 
   for (const int type : {CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD}) {
     const uint64_t first = producer.counter(timeline) + 1;
@@ -170,9 +173,10 @@ TEST_CASE("CUDA and Vulkan signal each other through timeline semaphores", "[cud
 TEST_CASE("CUDA and Vulkan signal each other through binary semaphores", "[cuda][external]") {
   Context const context;
   gemstone_test::VulkanProducer producer;
-  const auto toCuda = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
-  const auto toVulkan = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
-  CUexternalSemaphore waited = nullptr, signalled = nullptr;
+  auto *const toCuda = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
+  auto *const toVulkan = producer.semaphore(VK_SEMAPHORE_TYPE_BINARY);
+  CUexternalSemaphore waited = nullptr;
+  CUexternalSemaphore signalled = nullptr;
   REQUIRE(importSemaphore(&waited, producer.descriptor(toCuda), CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD) == CUDA_SUCCESS);
   REQUIRE(importSemaphore(&signalled, producer.descriptor(toVulkan), CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD) == CUDA_SUCCESS);
   CUstream stream = nullptr;
@@ -183,7 +187,7 @@ TEST_CASE("CUDA and Vulkan signal each other through binary semaphores", "[cuda]
     REQUIRE(signal(signalled, stream) == CUDA_SUCCESS);
     REQUIRE(cuStreamQuery(stream) == CUDA_ERROR_NOT_READY);
     producer.signal(toCuda);
-    const auto fence = producer.wait(toVulkan);
+    auto *const fence = producer.wait(toVulkan);
     REQUIRE(producer.completed(fence, gemstone_test::VulkanProducer::Limit) == VK_SUCCESS);
     REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
   }
@@ -196,11 +200,11 @@ TEST_CASE("CUDA and Vulkan signal each other through binary semaphores", "[cuda]
 TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][external]") {
   Context const context;
   gemstone_test::VulkanProducer producer;
-  const auto exported = producer.allocate(Size);
+  auto *const exported = producer.allocate(Size);
   const int descriptor = producer.descriptor(exported);
   const int counter = producer.descriptor(producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE));
-  std::FILE *const file = std::tmpfile();
-  REQUIRE(file != nullptr);
+  const int foreign = memfd_create("foreign", 0);
+  REQUIRE(foreign >= 0);
 
   CUexternalMemory memory = nullptr;
   REQUIRE(importMemory(nullptr, descriptor, Size) == CUDA_ERROR_INVALID_VALUE);
@@ -209,10 +213,10 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
   REQUIRE(importMemory(&memory, descriptor, Size, CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_HEAP) == CUDA_ERROR_NOT_SUPPORTED);
   REQUIRE(importMemory(&memory, descriptor, 0) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(importMemory(&memory, 9999, Size) == CUDA_ERROR_UNKNOWN);
-  REQUIRE(importMemory(&memory, fileno(file), Size) == CUDA_ERROR_UNKNOWN);
+  REQUIRE(importMemory(&memory, foreign, Size) == CUDA_ERROR_UNKNOWN);
   REQUIRE(importMemory(&memory, counter, Size) == CUDA_ERROR_UNKNOWN);
   REQUIRE(isOpen(descriptor));
-  REQUIRE(isOpen(fileno(file)));
+  REQUIRE(isOpen(foreign));
 
   REQUIRE(importMemory(&memory, descriptor, Size * 2) == CUDA_SUCCESS);
   CUdeviceptr address = 0;
@@ -230,18 +234,18 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
   REQUIRE(mapBuffer(&address, memory, 0, 16) == CUDA_ERROR_INVALID_HANDLE);
 
   CUexternalSemaphore semaphore = nullptr;
-  constexpr int Opaque = CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD;
-  REQUIRE(importSemaphore(nullptr, counter, Opaque) == CUDA_ERROR_INVALID_VALUE);
+  constexpr int opaque = CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD;
+  REQUIRE(importSemaphore(nullptr, counter, opaque) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(cuImportExternalSemaphore(&semaphore, nullptr) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(importSemaphore(&semaphore, counter, 0) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(importSemaphore(&semaphore, counter, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE) == CUDA_ERROR_NOT_SUPPORTED);
-  REQUIRE(importSemaphore(&semaphore, counter, Opaque, 1) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(importSemaphore(&semaphore, 9999, Opaque) == CUDA_ERROR_UNKNOWN);
-  REQUIRE(importSemaphore(&semaphore, fileno(file), Opaque) == CUDA_ERROR_UNKNOWN);
+  REQUIRE(importSemaphore(&semaphore, counter, opaque, 1) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(importSemaphore(&semaphore, 9999, opaque) == CUDA_ERROR_UNKNOWN);
+  REQUIRE(importSemaphore(&semaphore, foreign, opaque) == CUDA_ERROR_UNKNOWN);
   REQUIRE(isOpen(counter));
 
   REQUIRE(importSemaphore(&semaphore, counter, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD) == CUDA_SUCCESS);
-  CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS params{};
+  const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS params{};
   REQUIRE(cuSignalExternalSemaphoresAsync(&semaphore, &params, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(cuSignalExternalSemaphoresAsync(nullptr, &params, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(cuSignalExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
@@ -249,15 +253,15 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
   REQUIRE(cuDestroyExternalSemaphore(semaphore) == CUDA_SUCCESS);
   REQUIRE(cuDestroyExternalSemaphore(semaphore) == CUDA_ERROR_INVALID_HANDLE);
   REQUIRE(signal(semaphore, nullptr, 1) == CUDA_ERROR_INVALID_HANDLE);
-  REQUIRE(std::fclose(file) == 0);
+  REQUIRE(close(foreign) == 0);
 }
 
 TEST_CASE("CUDA runtime imports external memory and semaphores", "[cuda][external]") {
   gemstone_test::VulkanProducer producer;
-  const auto exported = producer.allocate(Size);
+  auto *const exported = producer.allocate(Size);
   auto *const words = producer.words(exported);
   words[0] = 7;
-  const auto timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
+  auto *const timeline = producer.semaphore(VK_SEMAPHORE_TYPE_TIMELINE);
 
   cudaExternalMemoryHandleDesc memoryDesc{};
   memoryDesc.type = cudaExternalMemoryHandleTypeOpaqueFd;

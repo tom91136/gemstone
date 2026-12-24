@@ -4899,8 +4899,8 @@ struct MemoryPool {
   uint64_t releaseThreshold = 0;
   bool destroyed = false;
   CUmemAllocationHandleType handleTypes = CU_MEM_HANDLE_TYPE_NONE;
-  uint64_t identity = 0; // set once the pool is exported or imported
-  unsigned imports = 0;  // non-zero for an imported pool
+  uint64_t identity = 0;
+  unsigned imports = 0;
   std::vector<PoolBlock> idle;
   std::vector<PoolGhost> ghosts;
   std::map<int, CUmemAccess_flags> access;
@@ -5233,7 +5233,6 @@ CUmemAllocationHandleType poolHandleTypes(CUdeviceptr pointer) {
   return found == poolAllocations.end() ? CU_MEM_HANDLE_TYPE_NONE : memoryPools.at(found->second.pool).handleTypes;
 }
 
-// destroying a context untracks its imports without passing through here
 void pruneImportedBlocks() {
   std::erase_if(importedBlocks, [](const auto &entry) {
     const auto metadata = pointerMetadata(entry.first);
@@ -5256,6 +5255,7 @@ std::optional<CUresult> releaseImportedBlock(CUdeviceptr pointer) {
     return CUDA_SUCCESS;
   }
   const auto allocation = pointerMetadata(pointer);
+  if (!allocation) return CUDA_ERROR_INVALID_VALUE;
   if (!client->call(CloseImportedAllocation{AllocationId{static_cast<int64_t>(allocation->id)}})) return CUDA_ERROR_UNKNOWN;
   untrackDevice(pointer);
   importedBlocks.erase(found);
@@ -6521,7 +6521,7 @@ CUresult cuImportExternalMemory(CUexternalMemory *memory, const CUDA_EXTERNAL_ME
   if (!memory || !desc) return CUDA_ERROR_INVALID_VALUE;
   if (desc->type != CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD)
     return desc->type > 0 && desc->type <= CU_EXTERNAL_MEMORY_HANDLE_TYPE_NVSCIBUF ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
-  if (desc->size == 0 || (desc->flags & ~static_cast<unsigned>(CUDA_EXTERNAL_MEMORY_DEDICATED))) return CUDA_ERROR_INVALID_VALUE;
+  if (desc->size == 0 || (desc->flags & ~unsigned{CUDA_EXTERNAL_MEMORY_DEDICATED})) return CUDA_ERROR_INVALID_VALUE;
   if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
   if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
   const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
@@ -6606,7 +6606,7 @@ CUresult cuSignalExternalSemaphoresAsync(const CUexternalSemaphore *semaphores, 
   if (!semaphores || !params || count == 0) return CUDA_ERROR_INVALID_VALUE;
   std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
   for (unsigned i = 0; i < count; ++i) {
-    if (params[i].flags & ~static_cast<unsigned>(CUDA_EXTERNAL_SEMAPHORE_SIGNAL_SKIP_NVSCIBUF_MEMSYNC)) return CUDA_ERROR_INVALID_VALUE;
+    if (params[i].flags & ~unsigned{CUDA_EXTERNAL_SEMAPHORE_SIGNAL_SKIP_NVSCIBUF_MEMSYNC}) return CUDA_ERROR_INVALID_VALUE;
     auto counter = externalCounter(semaphores[i]);
     if (!counter) return CUDA_ERROR_INVALID_HANDLE;
     points.emplace_back(std::move(counter), params[i].params.fence.value);
@@ -6623,7 +6623,7 @@ CUresult cuWaitExternalSemaphoresAsync(const CUexternalSemaphore *semaphores, co
   if (!semaphores || !params || count == 0) return CUDA_ERROR_INVALID_VALUE;
   std::vector<std::pair<std::shared_ptr<gemstone::shared::Counter>, uint64_t>> points;
   for (unsigned i = 0; i < count; ++i) {
-    if (params[i].flags & ~static_cast<unsigned>(CUDA_EXTERNAL_SEMAPHORE_WAIT_SKIP_NVSCIBUF_MEMSYNC)) return CUDA_ERROR_INVALID_VALUE;
+    if (params[i].flags & ~unsigned{CUDA_EXTERNAL_SEMAPHORE_WAIT_SKIP_NVSCIBUF_MEMSYNC}) return CUDA_ERROR_INVALID_VALUE;
     auto counter = externalCounter(semaphores[i]);
     if (!counter) return CUDA_ERROR_INVALID_HANDLE;
     points.emplace_back(std::move(counter), params[i].params.fence.value);
@@ -6948,7 +6948,6 @@ CUresult cuMemPoolExportPointer(CUmemPoolPtrExportData *data, CUdeviceptr pointe
   if (identity == 0 || !metadata) return CUDA_ERROR_INVALID_VALUE;
   const auto exported = client->call(ExportAllocation{AllocationId{static_cast<int64_t>(metadata->id)}});
   if (!exported || exported.value().size() != sizeof(data->reserved)) return CUDA_ERROR_INVALID_VALUE;
-  // the server ignores the second half of its handle, which carries the pool
   std::memcpy(data->reserved, exported.value().data(), sizeof(data->reserved));
   std::memcpy(data->reserved + PoolExportKeyBytes, &identity, sizeof(identity));
   return CUDA_SUCCESS;

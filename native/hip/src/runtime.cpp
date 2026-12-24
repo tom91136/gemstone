@@ -336,8 +336,8 @@ struct MemoryPool {
   bool internalDependencies = true;
   std::map<int, hipMemAccessFlags> access;
   hipMemAllocationHandleType handleTypes = hipMemHandleTypeNone;
-  uint64_t identity = 0; // set once the pool is exported or imported
-  unsigned imports = 0;  // non-zero for an imported pool
+  uint64_t identity = 0;
+  unsigned imports = 0;
 };
 
 constexpr size_t PoolExportKeyBytes = sizeof(hsa_amd_ipc_memory_t::handle);
@@ -1593,7 +1593,7 @@ extern "C" hipError_t hipImportExternalMemory(hipExternalMemory_t *memory, const
   if (!memory || !desc) return remember(hipErrorInvalidValue);
   if (desc->type != hipExternalMemoryHandleTypeOpaqueFd)
     return remember(desc->type > 0 && desc->type <= hipExternalMemoryHandleTypeNvSciBuf ? hipErrorNotSupported : hipErrorInvalidValue);
-  if (desc->size == 0 || (desc->flags & ~static_cast<unsigned>(hipExternalMemoryDedicated))) return remember(hipErrorInvalidValue);
+  if (desc->size == 0 || (desc->flags & ~unsigned{hipExternalMemoryDedicated})) return remember(hipErrorInvalidValue);
   if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);

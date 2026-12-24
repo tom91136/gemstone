@@ -48,7 +48,7 @@ VkResult implVkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info,
   std::unique_ptr<Memory> object;
   try {
     VkResult result = VK_SUCCESS;
-    if (imported && imported->handleType) result = importMemory(*imported, size, object);
+    if (imported && imported->handleType != 0) result = importMemory(*imported, size, object);
     else if (exported && exported->handleTypes) result = exportableMemory(device, exported->handleTypes, size, object);
     else object = std::make_unique<Memory>(size);
     if (result != VK_SUCCESS) return result;

@@ -18,6 +18,7 @@
 #include "gemstone_vulkan_adapter.hpp"
 #include "gemstone_vulkan_graphics.hpp"
 #include <gemstone/devices.hpp>
+#include <gemstone/platform.hpp>
 
 #include "resources.hpp"
 #include "state.hpp"

@@ -11,7 +11,7 @@
 
 namespace gemstone_test {
 
-inline constexpr const char *kernelSource =
+inline constexpr const char *KernelSource =
     ".version 8.0\n"
     ".target sm_90\n"
     ".address_size 64\n"
@@ -40,7 +40,7 @@ inline void kernelExchange(gemstone_test::RpcFixture &fixture, CUdeviceptr share
   fixture.expectIndirectInput(reinterpret_cast<const void *>(table), expected);
   CUmodule module = nullptr;
   CUfunction function = nullptr;
-  REQUIRE(cuModuleLoadData(&module, kernelSource) == CUDA_SUCCESS);
+  REQUIRE(cuModuleLoadData(&module, KernelSource) == CUDA_SUCCESS);
   REQUIRE(cuModuleGetFunction(&function, module, "read_word") == CUDA_SUCCESS);
   CUdeviceptr output = 0;
   REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);

@@ -9,7 +9,6 @@
 
 #include <gemstone/platform.hpp>
 
-// A shareable handle is a file of the payload rounded to whole pages and one further page that describes it.
 namespace gemstone::shared {
 
 enum class Kind : uint32_t { Memory = 1, MemoryPool = 2, Semaphore = 3 };
@@ -37,7 +36,7 @@ inline uintptr_t map(platform::SharedMemory memory, size_t offset, size_t size) 
 inline void unmap(uintptr_t address, size_t size) { platform::unmapRange(address, wholePages(size)); }
 
 namespace detail {
-template <class Use> bool withPage(platform::SharedMemory memory, size_t offset, platform::Protection protection, Use &&use) {
+template <class Use> bool withPage(platform::SharedMemory memory, size_t offset, platform::Protection protection, const Use &use) {
   const auto page = platform::pageSize();
   const auto address = platform::reserveAny(page);
   if (address == 0) return false;
@@ -93,8 +92,10 @@ public:
   /** Takes ownership of `memory`, also on failure, which is a descriptor that holds no semaphore. */
   static std::shared_ptr<Counter> open(platform::SharedMemory memory) {
     const auto header = inspect(memory);
-    const auto address = header && header->kind == Kind::Semaphore ? map(memory, 0, sizeof(Header) + sizeof(uint64_t)) : uintptr_t{0};
-    if (address != 0) return std::shared_ptr<Counter>(new Counter(memory, address, header->identity != 0));
+    if (header && header->kind == Kind::Semaphore) {
+      const auto address = map(memory, 0, sizeof(Header) + sizeof(uint64_t));
+      if (address != 0) return std::shared_ptr<Counter>(new Counter(memory, address, header->identity != 0));
+    }
     platform::closeSharedMemory(memory);
     return nullptr;
   }

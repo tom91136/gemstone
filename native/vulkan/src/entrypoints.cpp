@@ -8,6 +8,7 @@
 
 #include "gemstone_vulkan_adapter.hpp"
 #include <gemstone/boundary.hpp>
+#include <gemstone/platform.hpp>
 
 #include "state.hpp"
 
