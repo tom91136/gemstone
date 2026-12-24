@@ -54,6 +54,7 @@ private object VMLoader {
     val descriptorSets          = mutable.HashMap.empty[Int, Int >= 0]
     val descriptorSlots         = mutable.HashMap.empty[Int, Int >= 0]
     val builtins                = mutable.HashMap.empty[Int, Int]
+    val alignmentDecorations    = mutable.HashMap.empty[Int, Long]
     val arrayStrides            = mutable.HashMap.empty[Int, Int > 0]
     val memberOffsets           = mutable.HashMap.empty[(Int, Int), Int >= 0]
     val matrixStrides           = mutable.HashMap.empty[(Int, Int), Int > 0]
@@ -449,7 +450,9 @@ private object VMLoader {
         case Decorated(target, decoration) if decoration.words.length >= 2 =>
           val argument = decoration.words(1)
           unsigned(decoration) match {
-            case Decoration.BuiltIn                                      => builtins.update(id(target), argument.raw)
+            case Decoration.BuiltIn   => builtins.update(id(target), argument.raw)
+            case Decoration.Alignment =>
+              alignmentDecorations.update(id(target), argument.toUnsigned.toLong)
             case index @ (Decoration.Binding | Decoration.DescriptorSet) =>
               val (kind, table) =
                 if (index == Decoration.Binding) ("binding", descriptorSlots) else ("set", descriptorSets)
@@ -861,6 +864,7 @@ private object VMLoader {
         descriptorSets.get(variable).map(set => variable -> (set -> slot))
       }.toMap,
       builtins = builtins.toMap,
+      alignmentDecorations = alignmentDecorations.toMap,
       arrayStrides = arrayStrides.toMap,
       memberOffsets = memberOffsets.toMap,
       memberMatrixLayouts = matrixStrides.map { case (key, stride) =>

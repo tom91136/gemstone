@@ -80,7 +80,7 @@ private object VMInterpreter {
               memory.address(binding.region, binding.offset).map(address =>
                 Pointer(address.raw, pointee, global.storageClass)
               )
-            case None => layout.append(image.bytes, program.typeAlignment(pointee)).map { address =>
+            case None => layout.append(image.bytes, program.variableAlignment(image.variable, pointee)).map { address =>
                 if (global.storageClass == StorageClass.Private && global.initialiser.isEmpty)
                   layout.uninitialised(address, image.bytes.length)
                 if (global.storageClass == StorageClass.Workgroup && global.initialiser.isDefined)
@@ -640,7 +640,7 @@ private object VMInterpreter {
         interfaces.contains(variable))
     }.traverse { case (variable, global) =>
       val pointee = program.pointerPointee(global.pointerType)
-      layout.reserve(program.typeSize(pointee).toLong, program.typeAlignment(pointee)).map(address =>
+      layout.reserve(program.typeSize(pointee).toLong, program.variableAlignment(variable, pointee)).map(address =>
         (
           variable -> VMValue.Address(global.pointerType, Pointer(address, pointee, global.storageClass)),
           PrivateBuiltin(offsetOf(address), pointee, program.builtins(variable))

@@ -802,7 +802,7 @@ private object InvocationMachine {
     val program = execution.values.program
     val pointee = program.pointerPointee(typeId)
     val size    = program.typeSize(pointee).raw
-    execution.storage.allocate(size, program.typeAlignment(pointee)) match {
+    execution.storage.allocate(size, program.variableAlignment(target, pointee)) match {
       case Left(error)    => Left(error)
       case Right(address) =>
         val bounded = program.vulkan && (storageClass == StorageClass.Private || storageClass == StorageClass.Function)
@@ -835,7 +835,7 @@ private object InvocationMachine {
     val bytes   = length * size
     if (length < 0L || bytes > Int.MaxValue.toLong)
       Left(Fault.InvalidRequest(s"OpVariableLengthArrayINTEL length $length is outside private storage"))
-    else execution.storage.allocate(bytes.toInt, program.typeAlignment(element)) match {
+    else execution.storage.allocate(bytes.toInt, program.variableAlignment(target, element)) match {
       case Left(error)    => Left(error)
       case Right(address) =>
         execution.values.update(target, VMValue.Address(typeId, Pointer(address, element, StorageClass.Function)))

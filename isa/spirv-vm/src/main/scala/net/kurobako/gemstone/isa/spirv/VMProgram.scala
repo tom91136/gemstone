@@ -146,6 +146,7 @@ private object VMProgram {
       globals: Map[Int, Global],
       descriptorBindings: Map[Int, (Int >= 0, Int >= 0)],
       builtins: Map[Int, Int],
+      alignmentDecorations: Map[Int, Long],
       arrayStrides: Map[Int, Int > 0],
       memberOffsets: Map[(Int, Int), Int >= 0],
       memberMatrixLayouts: Map[(Int, Int), MatrixLayout],
@@ -495,6 +496,18 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   def typeSize(id: Int): Int >= 0 = typeSizeOf(id)
 
   def typeAlignment(id: Int): Int > 0 = typeAlignmentOf(id)
+
+  private val decoratedAlignments: Array[Long] = {
+    val table = new Array[Long](idBound)
+    alignmentDecorations.foreach { case (id, alignment) => if (inBounds(id)) table(id) = alignment }
+    table
+  }
+
+  /** The alignment of a variable holding `pointee`: that of the type, or its `Alignment` decoration when larger. */
+  def variableAlignment(variable: Int, pointee: Int): Long > 0 = {
+    val decorated = if (inBounds(variable)) decoratedAlignments(variable) else 0L
+    math.max(typeAlignment(pointee).raw.toLong, decorated).unsafe[Long > 0]
+  }
 
   private def typeSizeOf(id: Int): Int >= 0 =
     if (inBounds(id) && sizes(id) >= 0) sizes(id).unsafe[Int >= 0]

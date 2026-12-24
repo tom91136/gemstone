@@ -551,7 +551,7 @@ private object MemoryOps {
         case KernelTask.Argument.Scalar(_) =>
           val copy = Array.ofDim[Byte](math.max(program.typeSize(pointee), bytes.length))
           Array.copy(bytes, 0, copy, 0, bytes.length)
-          privateImage.append(Vec.unsafeWrapArray(copy), program.typeAlignment(pointee)).map(pointer(_))
+          privateImage.append(Vec.unsafeWrapArray(copy), program.typeAlignment(pointee).raw.toLong).map(pointer(_))
         case KernelTask.Argument.Local(_) =>
           local.toRight(Fault.InvalidRequest("SPIR-V local parameter has no workgroup storage")).map(pointer(_))
         case KernelTask.Argument.Descriptor =>

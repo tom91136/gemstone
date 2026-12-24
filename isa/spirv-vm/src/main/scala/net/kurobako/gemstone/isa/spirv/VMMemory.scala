@@ -111,14 +111,16 @@ private object VMMemory {
     case _                 => StorageClass.CrossWorkgroup
   }
 
-  private def aligned(offset: Int, alignment: Int): Int = {
-    val boundary = math.max(Alignment, alignment)
-    (offset + boundary - 1) & -boundary
+  private def aligned(offset: Long, alignment: Long, base: Long): Long = {
+    val boundary  = math.max(Alignment.toLong, alignment)
+    val remainder = java.lang.Math.floorMod(base + offset, boundary)
+    if (remainder == 0L) offset else offset + boundary - remainder
   }
 
   /** Lays out the dispatch-owned variables of one aperture into an initial image. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   class Layout(aperture: Long) {
+    private val base      = apertureAddress(aperture, 0)
     private val image     = mutable.ArrayBuilder.ofByte()
     private val patches   = mutable.ArrayBuffer.empty[(Int, Array[Byte])]
     private val unwritten = mutable.ArrayBuffer.empty[(Int, Int)]
@@ -135,20 +137,23 @@ private object VMMemory {
 
     def initialisedRanges(): Vector[(Int, Int)] = written.toVector
 
-    def append(bytes: Vec[Byte], alignment: Int): Either[Fault, Long] = {
-      val start = aligned(size, alignment)
-      if (start < size || bytes.length > Int.MaxValue - alignment - start)
-        Left(Fault.InvalidRequest(s"SPIR-V storage of ${start.toLong + bytes.length} bytes exceeds its aperture"))
+    def append(bytes: Vec[Byte], alignment: Long): Either[Fault, Long] = {
+      val start = aligned(size.toLong, alignment, base)
+      if (start < size.toLong || start > Int.MaxValue.toLong - bytes.length.toLong)
+        Left(Fault.InvalidRequest(
+          s"SPIR-V storage of ${start + bytes.length} bytes exceeds its aperture (alignment $alignment needs offset $start)"
+        ))
       else {
-        (size until start).foreach(_ => image += 0)
+        val at = start.toInt
+        (size until at).foreach(_ => image += 0)
         image.addAll(bytes)
-        size = start + bytes.length
-        Right(apertureAddress(aperture, start))
+        size = at + bytes.length
+        Right(apertureAddress(aperture, at))
       }
     }
 
-    def reserve(bytes: Long, alignment: Int): Either[Fault, Long] =
-      if (bytes < 0L || bytes > Int.MaxValue - Alignment - size)
+    def reserve(bytes: Long, alignment: Long): Either[Fault, Long] =
+      if (bytes < 0L || bytes > Int.MaxValue.toLong - Alignment - size.toLong)
         Left(Fault.InvalidRequest(s"invalid SPIR-V storage size $bytes"))
       else append(Vec.unsafeWrapArray(Array.ofDim[Byte](bytes.toInt)), alignment)
 
@@ -180,16 +185,19 @@ private object VMMemory {
       if (pointers.nonEmpty) pointers.clear()
     }
 
-    def allocate(size: Int, alignment: Int): Either[Fault, Long] = {
-      val start = aligned(top, alignment)
-      if (size < 0 || size > Int.MaxValue - alignment - start)
-        Left(Fault.InvalidRequest(s"SPIR-V private storage of ${start.toLong + size} bytes exceeds its aperture"))
+    def allocate(size: Int, alignment: Long): Either[Fault, Long] = {
+      val start = aligned(top.toLong, alignment, apertureAddress(PrivateAperture, 0))
+      if (size < 0 || start > Int.MaxValue.toLong - size.toLong)
+        Left(Fault.InvalidRequest(
+          s"SPIR-V private storage of ${start + size} bytes exceeds its aperture (alignment $alignment needs offset $start)"
+        ))
       else {
-        reserve(start + size)
-        java.util.Arrays.fill(bytes, start, start + size, 0.toByte)
-        if (init != null) init.nn.clear(start.toLong, size)
-        top = start + size
-        Right(apertureAddress(PrivateAperture, start))
+        val at = start.toInt
+        reserve(at + size)
+        java.util.Arrays.fill(bytes, at, at + size, 0.toByte)
+        if (init != null) init.nn.clear(at.toLong, size)
+        top = at + size
+        Right(apertureAddress(PrivateAperture, at))
       }
     }
 
