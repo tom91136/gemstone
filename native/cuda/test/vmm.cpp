@@ -122,7 +122,11 @@ TEST_CASE("CUDA reports allocation granularity for device memory", "[cuda][memor
   REQUIRE(cuDeviceGetAttribute(&supported, CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED, 0) == CUDA_SUCCESS);
   CHECK(supported == 1);
   REQUIRE(cuDeviceGetAttribute(&supported, CU_DEVICE_ATTRIBUTE_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR_SUPPORTED, 0) == CUDA_SUCCESS);
+#ifdef __linux__
+  CHECK(supported == 1);
+#else
   CHECK(supported == 0);
+#endif
 
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
@@ -303,7 +307,7 @@ TEST_CASE("CUDA release keeps a mapped virtual allocation until unmap", "[cuda][
   REQUIRE(cuMemAddressFree(address, size) == CUDA_SUCCESS);
 }
 
-TEST_CASE("CUDA virtual memory accepts a file descriptor handle type without exporting it", "[cuda][memory][virtual]") {
+TEST_CASE("CUDA virtual memory records a requested file descriptor handle type", "[cuda][memory][virtual]") {
   const Context context;
   auto prop = deviceAllocation();
   prop.requestedHandleTypes = CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR;
@@ -312,8 +316,10 @@ TEST_CASE("CUDA virtual memory accepts a file descriptor handle type without exp
   CUmemAllocationProp properties{};
   REQUIRE(cuMemGetAllocationPropertiesFromHandle(&properties, handle) == CUDA_SUCCESS);
   CHECK(properties.requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR);
+#ifndef __linux__
   int descriptor = -1;
   CHECK(cuMemExportToShareableHandle(&descriptor, handle, CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR, 0) == CUDA_ERROR_NOT_SUPPORTED);
+#endif
   REQUIRE(cuMemRelease(handle) == CUDA_SUCCESS);
 }
 

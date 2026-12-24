@@ -179,6 +179,12 @@ void closeSharedMemory(SharedMemory memory) {
   if (memory != InvalidSharedMemory) (void)CloseHandle(reinterpret_cast<HANDLE>(memory));
 }
 
+bool shareableSharedMemory() { return false; }
+
+SharedMemory duplicateSharedMemory(SharedMemory) { return InvalidSharedMemory; }
+
+std::optional<size_t> sharedMemorySize(SharedMemory) { return std::nullopt; }
+
 ReserveResult reserveRange(uint64_t base, uint64_t size) {
   if (base % allocationGranularity() != 0 || size % allocationGranularity() != 0)
     return {.outcome = ReserveOutcome::Failed, .error = "the range is not at the allocation granularity"};

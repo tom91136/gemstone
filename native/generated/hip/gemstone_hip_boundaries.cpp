@@ -508,6 +508,10 @@ hipError_t gemstone_boundary_hipMemCreate(hipMemGenericAllocationHandle_t * p0, 
   try { return hipMemCreate(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipMemExportToShareableHandle(void * p0, hipMemGenericAllocationHandle_t p1, hipMemAllocationHandleType p2, unsigned long long p3) noexcept {
+  try { return hipMemExportToShareableHandle(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipMemGetAccess(unsigned long long * p0, const hipMemLocation * p1, void * p2) noexcept {
   try { return hipMemGetAccess(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
@@ -522,6 +526,10 @@ hipError_t gemstone_boundary_hipMemGetAllocationPropertiesFromHandle(hipMemAlloc
 
 hipError_t gemstone_boundary_hipMemGetInfo(size_t * p0, size_t * p1) noexcept {
   try { return hipMemGetInfo(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipMemImportFromShareableHandle(hipMemGenericAllocationHandle_t * p0, void * p1, hipMemAllocationHandleType p2) noexcept {
+  try { return hipMemImportFromShareableHandle(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipMemMap(void * p0, size_t p1, size_t p2, hipMemGenericAllocationHandle_t p3, unsigned long long p4) noexcept {

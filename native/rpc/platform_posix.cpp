@@ -138,6 +138,25 @@ void closeSharedMemory(SharedMemory memory) {
   if (memory != InvalidSharedMemory) (void)::close(static_cast<int>(memory));
 }
 
+bool shareableSharedMemory() {
+#ifdef __linux__
+  return true;
+#else
+  return false;
+#endif
+}
+
+SharedMemory duplicateSharedMemory(SharedMemory memory) {
+  const int duplicate = fcntl(static_cast<int>(memory), F_DUPFD_CLOEXEC, 0);
+  return duplicate < 0 ? InvalidSharedMemory : duplicate;
+}
+
+std::optional<size_t> sharedMemorySize(SharedMemory memory) {
+  struct stat status{};
+  if (fstat(static_cast<int>(memory), &status) != 0 || !S_ISREG(status.st_mode)) return std::nullopt;
+  return static_cast<size_t>(status.st_size);
+}
+
 std::string addressSpaceLimit() {
   rlimit limit{};
   if (getrlimit(RLIMIT_AS, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return "RLIMIT_AS is unlimited";

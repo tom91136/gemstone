@@ -134,10 +134,12 @@ hipError_t hipMemAddressFree(void *, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemsto
 hipError_t hipMemAddressReserve(void **, size_t, size_t, void *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemAddressReserve");
 hipError_t hipMemAdvise(const void *, size_t, hipMemoryAdvise, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemAdvise");
 hipError_t hipMemCreate(hipMemGenericAllocationHandle_t *, size_t, const hipMemAllocationProp *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemCreate");
+hipError_t hipMemExportToShareableHandle(void *, hipMemGenericAllocationHandle_t, hipMemAllocationHandleType, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemExportToShareableHandle");
 hipError_t hipMemGetAccess(unsigned long long *, const hipMemLocation *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemGetAccess");
 hipError_t hipMemGetAllocationGranularity(size_t *, const hipMemAllocationProp *, hipMemAllocationGranularity_flags) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemGetAllocationGranularity");
 hipError_t hipMemGetAllocationPropertiesFromHandle(hipMemAllocationProp *, hipMemGenericAllocationHandle_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemGetAllocationPropertiesFromHandle");
 hipError_t hipMemGetInfo(size_t *, size_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemGetInfo");
+hipError_t hipMemImportFromShareableHandle(hipMemGenericAllocationHandle_t *, void *, hipMemAllocationHandleType) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemImportFromShareableHandle");
 hipError_t hipMemMap(void *, size_t, size_t, hipMemGenericAllocationHandle_t, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemMap");
 hipError_t hipMemPoolCreate(hipMemPool_t *, const hipMemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolCreate");
 hipError_t hipMemPoolDestroy(hipMemPool_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemPoolDestroy");

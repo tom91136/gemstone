@@ -59,6 +59,9 @@ inline constexpr SharedMemory InvalidSharedMemory = -1;
 SharedMemory createSharedMemory(std::string_view name, size_t size);
 bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection);
 void closeSharedMemory(SharedMemory memory);
+bool shareableSharedMemory();
+SharedMemory duplicateSharedMemory(SharedMemory memory);
+std::optional<size_t> sharedMemorySize(SharedMemory memory);
 
 uint64_t virtualBytes();
 std::string addressSpaceLimit();

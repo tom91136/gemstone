@@ -171,6 +171,7 @@ CUresult gemstone_boundary_cuMemAllocManaged(CUdeviceptr *, size_t, unsigned int
 CUresult gemstone_boundary_cuMemAllocPitch_v2(CUdeviceptr *, size_t *, size_t, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAllocPitch_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemAlloc_v2(CUdeviceptr *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAlloc_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemCreate") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemExportToShareableHandle(void *, CUmemGenericAllocationHandle, CUmemAllocationHandleType, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemExportToShareableHandle") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemFreeAsync(CUdeviceptr, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemFreeAsync") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemFreeHost(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemFreeHost") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemFree_v2(CUdeviceptr) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemFree_v2") GEMSTONE_PUBLIC_API;
@@ -186,6 +187,7 @@ CUresult gemstone_boundary_cuMemHostGetDevicePointer_v2(CUdeviceptr *, void *, u
 CUresult gemstone_boundary_cuMemHostGetFlags(unsigned int *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemHostGetFlags") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemHostRegister_v2(void *, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemHostRegister_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemHostUnregister(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemHostUnregister") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemImportFromShareableHandle(CUmemGenericAllocationHandle *, void *, CUmemAllocationHandleType) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemImportFromShareableHandle") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemMap") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemPoolCreate") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemPoolDestroy(CUmemoryPool) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemPoolDestroy") GEMSTONE_PUBLIC_API;

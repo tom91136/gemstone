@@ -67,6 +67,7 @@
 #include <gemstone/lz4.hpp>
 #include <gemstone/memory.hpp>
 #include <gemstone/platform.hpp>
+#include <gemstone/shared_handle.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
@@ -6360,7 +6361,13 @@ CUresult cuMemCreate(CUmemGenericAllocationHandle *handle, size_t size, const CU
   if (!deviceLedger.tryCharge(physical, size, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
   std::scoped_lock const lock{virtualMemoryMutex};
   uint64_t id = 0;
-  if (virtualMemory.create("gemstone-cuda-physical", size, virtualOwner(), &id) != gemstone::vm::Status::Success) {
+  const bool exportable =
+      prop->requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR && gemstone::platform::shareableSharedMemory();
+  const auto status = exportable ? virtualMemory.adopt(gemstone::shared::create("gemstone-cuda-physical", gemstone::shared::Kind::Memory,
+                                                                                static_cast<int32_t>(physical), size),
+                                                       size, virtualOwner(), &id)
+                                 : virtualMemory.create("gemstone-cuda-physical", size, virtualOwner(), &id);
+  if (status != gemstone::vm::Status::Success) {
     deviceLedger.refund(physical, size);
     return CUDA_ERROR_OUT_OF_MEMORY;
   }
@@ -6376,6 +6383,50 @@ CUresult cuMemRelease(CUmemGenericAllocationHandle handle) {
   bool freed = false;
   if (virtualMemory.release(handle, &freed) != gemstone::vm::Status::Success) return CUDA_ERROR_INVALID_VALUE;
   if (freed) refundVirtualPhysical(handle);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemExportToShareableHandle(void *shareableHandle, CUmemGenericAllocationHandle handle, CUmemAllocationHandleType handleType,
+                                      unsigned long long flags) {
+  if (!shareableHandle || flags != 0 || handleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto found = virtualPhysicalRecords.find(handle);
+  const auto *record = virtualMemory.physical(handle);
+  if (found == virtualPhysicalRecords.end() || !record || record->references == 0
+      || found->second.properties.requestedHandleTypes != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR)
+    return CUDA_ERROR_INVALID_VALUE;
+  const auto descriptor = gemstone::platform::duplicateSharedMemory(record->descriptor);
+  if (descriptor == gemstone::platform::InvalidSharedMemory) return CUDA_ERROR_OPERATING_SYSTEM;
+  *static_cast<int *>(shareableHandle) = static_cast<int>(descriptor);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemImportFromShareableHandle(CUmemGenericAllocationHandle *handle, void *osHandle, CUmemAllocationHandleType handleType) {
+  if (!handle) return CUDA_ERROR_INVALID_VALUE;
+  if (handleType == CU_MEM_HANDLE_TYPE_WIN32 || handleType == CU_MEM_HANDLE_TYPE_WIN32_KMT) return CUDA_ERROR_NOT_SUPPORTED;
+  if (handleType != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR || !osHandle) return CUDA_ERROR_INVALID_VALUE;
+  if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  const auto source = static_cast<gemstone::platform::SharedMemory>(reinterpret_cast<intptr_t>(osHandle));
+  const auto header = gemstone::shared::inspect(source);
+  if (!header) return CUDA_ERROR_UNKNOWN;
+  if (header->kind != gemstone::shared::Kind::Memory) return CUDA_ERROR_NOT_SUPPORTED;
+  const auto visible = visibleDevices();
+  const auto ordinal = std::find(visible.begin(), visible.end(), static_cast<uint32_t>(header->device));
+  if (ordinal == visible.end()) return CUDA_ERROR_INVALID_DEVICE;
+  CUmemAllocationProp properties{};
+  properties.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+  properties.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  properties.location.id = static_cast<int>(ordinal - visible.begin());
+  std::scoped_lock const lock{virtualMemoryMutex};
+  uint64_t id = 0;
+  if (virtualMemory.adopt(gemstone::platform::duplicateSharedMemory(source), header->size, virtualOwner(), &id)
+      != gemstone::vm::Status::Success)
+    return CUDA_ERROR_OPERATING_SYSTEM;
+  virtualPhysicalRecords.emplace(
+      id, VirtualPhysical{.properties = properties, .device = properties.location.id, .physical = header->device, .charged = 0});
+  *handle = id;
   return CUDA_SUCCESS;
 }
 
@@ -9913,6 +9964,10 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
   if (!value || !validDevice(device)) return cudaErrorInvalidValue;
   if (static_cast<int>(attribute) == 102) {
     *value = 1;
+    return cudaSuccess;
+  }
+  if (static_cast<int>(attribute) == CU_DEVICE_ATTRIBUTE_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR_SUPPORTED) {
+    *value = gemstone::platform::shareableSharedMemory() ? 1 : 0;
     return cudaSuccess;
   }
   using namespace device_limits;

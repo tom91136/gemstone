@@ -2692,6 +2692,13 @@ struct cuMemCreate_params {
   unsigned long long flags;
 };
 
+struct cuMemExportToShareableHandle_params {
+  void *shareableHandle;
+  CUmemGenericAllocationHandle handle;
+  CUmemAllocationHandleType handleType;
+  unsigned long long flags;
+};
+
 struct cuMemFreeAsync_params {
   CUdeviceptr dptr;
   CUstream hStream;
@@ -2781,6 +2788,12 @@ struct cuMemHostRegister_v2_params {
 
 struct cuMemHostUnregister_params {
   void *p;
+};
+
+struct cuMemImportFromShareableHandle_params {
+  CUmemGenericAllocationHandle *handle;
+  void *osHandle;
+  CUmemAllocationHandleType shHandleType;
 };
 
 struct cuMemMap_params {

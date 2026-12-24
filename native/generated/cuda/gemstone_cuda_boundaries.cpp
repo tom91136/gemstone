@@ -2194,6 +2194,20 @@ CUresult gemstone_boundary_cuMemCreate(CUmemGenericAllocationHandle * p0, size_t
   }
 }
 
+CUresult gemstone_boundary_cuMemExportToShareableHandle(void * p0, CUmemGenericAllocationHandle p1, CUmemAllocationHandleType p2, unsigned long long p3) noexcept {
+  gemstone::cuda::cupti::cuMemExportToShareableHandle_params params{.shareableHandle = p0, .handle = p1, .handleType = p2, .flags = p3};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemExportToShareableHandle, &params};
+  try {
+    const CUresult status = cuMemExportToShareableHandle(p0, p1, p2, p3);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuMemFreeAsync(CUdeviceptr p0, CUstream p1) noexcept {
   gemstone::cuda::cupti::cuMemFreeAsync_params params{.dptr = p0, .hStream = p1};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemFreeAsync, &params};
@@ -2395,6 +2409,20 @@ CUresult gemstone_boundary_cuMemHostUnregister(void * p0) noexcept {
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemHostUnregister, &params};
   try {
     const CUresult status = cuMemHostUnregister(p0);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
+CUresult gemstone_boundary_cuMemImportFromShareableHandle(CUmemGenericAllocationHandle * p0, void * p1, CUmemAllocationHandleType p2) noexcept {
+  gemstone::cuda::cupti::cuMemImportFromShareableHandle_params params{.handle = p0, .osHandle = p1, .shHandleType = p2};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemImportFromShareableHandle, &params};
+  try {
+    const CUresult status = cuMemImportFromShareableHandle(p0, p1, p2);
     call.returned(status);
     return status;
   } catch (...) {

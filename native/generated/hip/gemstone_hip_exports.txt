@@ -287,14 +287,14 @@ hipMemAdvise_v2	stub
 hipMemAllocHost	stub
 hipMemAllocPitch	stub
 hipMemCreate	boundary
-hipMemExportToShareableHandle	stub
+hipMemExportToShareableHandle	boundary
 hipMemGetAccess	boundary
 hipMemGetAddressRange	stub
 hipMemGetAllocationGranularity	boundary
 hipMemGetAllocationPropertiesFromHandle	boundary
 hipMemGetHandleForAddressRange	stub
 hipMemGetInfo	boundary
-hipMemImportFromShareableHandle	stub
+hipMemImportFromShareableHandle	boundary
 hipMemMap	boundary
 hipMemMapArrayAsync	stub
 hipMemPoolCreate	boundary

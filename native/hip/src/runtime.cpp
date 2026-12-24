@@ -68,6 +68,7 @@
 #include <gemstone/graph.hpp>
 #include <gemstone/memory.hpp>
 #include <gemstone/platform.hpp>
+#include <gemstone/shared_handle.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
@@ -1458,8 +1459,12 @@ extern "C" hipError_t hipMemCreate(hipMemGenericAllocationHandle_t *handle, size
   if (size == 0 || size % hipVirtualGranularity() != 0) return remember(hipErrorInvalidValue);
   std::scoped_lock const guard{hipVirtualMutex};
   uint64_t id = 0;
-  if (hipVirtualMemory.create("gemstone-hip-physical", size, hipVirtualOwner(), &id) != gemstone::vm::Status::Success)
-    return remember(hipErrorOutOfMemory);
+  const bool exportable = prop->requestedHandleTypes == hipMemHandleTypePosixFileDescriptor && gemstone::platform::shareableSharedMemory();
+  const auto status = exportable ? hipVirtualMemory.adopt(gemstone::shared::create("gemstone-hip-physical", gemstone::shared::Kind::Memory,
+                                                                                   prop->location.id, size),
+                                                          size, hipVirtualOwner(), &id)
+                                 : hipVirtualMemory.create("gemstone-hip-physical", size, hipVirtualOwner(), &id);
+  if (status != gemstone::vm::Status::Success) return remember(hipErrorOutOfMemory);
   hipVirtualProperties.emplace(id, *prop);
   *handle = hipVirtualHandle(id);
   return remember(hipSuccess);
@@ -1470,6 +1475,48 @@ extern "C" hipError_t hipMemRelease(hipMemGenericAllocationHandle_t handle) {
   bool last = false;
   if (hipVirtualMemory.release(hipVirtualId(handle), &last) != gemstone::vm::Status::Success) return remember(hipErrorInvalidValue);
   if (last) hipVirtualProperties.erase(hipVirtualId(handle));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemExportToShareableHandle(void *shareableHandle, hipMemGenericAllocationHandle_t handle,
+                                                    hipMemAllocationHandleType handleType, unsigned long long flags) {
+  if (!shareableHandle || flags != 0 || handleType != hipMemHandleTypePosixFileDescriptor) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto found = hipVirtualProperties.find(hipVirtualId(handle));
+  const auto *record = hipVirtualMemory.physical(hipVirtualId(handle));
+  if (found == hipVirtualProperties.end() || !record || record->references == 0
+      || found->second.requestedHandleTypes != hipMemHandleTypePosixFileDescriptor)
+    return remember(hipErrorInvalidValue);
+  const auto descriptor = gemstone::platform::duplicateSharedMemory(record->descriptor);
+  if (descriptor == gemstone::platform::InvalidSharedMemory) return remember(hipErrorOperatingSystem);
+  *static_cast<int *>(shareableHandle) = static_cast<int>(descriptor);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemImportFromShareableHandle(hipMemGenericAllocationHandle_t *handle, void *osHandle,
+                                                      hipMemAllocationHandleType handleType) {
+  if (!handle) return remember(hipErrorInvalidValue);
+  if (handleType == hipMemHandleTypeWin32 || handleType == hipMemHandleTypeWin32Kmt) return remember(hipErrorNotSupported);
+  if (handleType != hipMemHandleTypePosixFileDescriptor || !osHandle) return remember(hipErrorInvalidValue);
+  if (!gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto source = static_cast<gemstone::platform::SharedMemory>(reinterpret_cast<intptr_t>(osHandle));
+  const auto header = gemstone::shared::inspect(source);
+  if (!header) return remember(hipErrorUnknown);
+  if (header->kind != gemstone::shared::Kind::Memory) return remember(hipErrorNotSupported);
+  if (!validDevice(header->device)) return remember(hipErrorInvalidDevice);
+  hipMemAllocationProp properties{};
+  properties.type = hipMemAllocationTypePinned;
+  properties.location.type = hipMemLocationTypeDevice;
+  properties.location.id = header->device;
+  std::scoped_lock const guard{hipVirtualMutex};
+  uint64_t id = 0;
+  if (hipVirtualMemory.adopt(gemstone::platform::duplicateSharedMemory(source), header->size, hipVirtualOwner(), &id)
+      != gemstone::vm::Status::Success)
+    return remember(hipErrorOperatingSystem);
+  hipVirtualProperties.emplace(id, properties);
+  *handle = hipVirtualHandle(id);
   return remember(hipSuccess);
 }
 

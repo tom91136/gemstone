@@ -167,7 +167,10 @@ struct Registry {
 
   Status create(const char *name, size_t size, uintptr_t owner, uint64_t *handle) {
     if (!handle || size == 0) return Status::InvalidValue;
-    const auto descriptor = gemstone::platform::createSharedMemory(name, size);
+    return adopt(gemstone::platform::createSharedMemory(name, size), size, owner, handle);
+  }
+
+  Status adopt(gemstone::platform::SharedMemory descriptor, size_t size, uintptr_t owner, uint64_t *handle) {
     if (descriptor == gemstone::platform::InvalidSharedMemory) return Status::OutOfMemory;
     auto record = std::make_unique<Physical>();
     record->descriptor = descriptor;

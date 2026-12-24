@@ -336,6 +336,8 @@ CUresult gemstone_fault_cuMemAlloc_v2(CUdeviceptr *, size_t) __asm__(GEMSTONE_AS
 CUresult gemstone_fault_cuMemAlloc_v2(CUdeviceptr *, size_t) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemCreate");
 CUresult gemstone_fault_cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemExportToShareableHandle(void *, CUmemGenericAllocationHandle, CUmemAllocationHandleType, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemExportToShareableHandle");
+CUresult gemstone_fault_cuMemExportToShareableHandle(void *, CUmemGenericAllocationHandle, CUmemAllocationHandleType, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemFreeAsync(CUdeviceptr, CUstream) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemFreeAsync");
 CUresult gemstone_fault_cuMemFreeAsync(CUdeviceptr, CUstream) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemFreeHost(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemFreeHost");
@@ -366,6 +368,8 @@ CUresult gemstone_fault_cuMemHostRegister_v2(void *, size_t, unsigned int) __asm
 CUresult gemstone_fault_cuMemHostRegister_v2(void *, size_t, unsigned int) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemHostUnregister");
 CUresult gemstone_fault_cuMemHostUnregister(void *) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemImportFromShareableHandle(CUmemGenericAllocationHandle *, void *, CUmemAllocationHandleType) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemImportFromShareableHandle");
+CUresult gemstone_fault_cuMemImportFromShareableHandle(CUmemGenericAllocationHandle *, void *, CUmemAllocationHandleType) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemMap");
 CUresult gemstone_fault_cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolCreate");

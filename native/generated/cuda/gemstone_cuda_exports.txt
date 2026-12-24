@@ -320,7 +320,7 @@ cuMemBatchDecompressAsync	stub
 cuMemCreate	boundary
 cuMemDiscardAndPrefetchBatchAsync	stub
 cuMemDiscardBatchAsync	stub
-cuMemExportToShareableHandle	stub
+cuMemExportToShareableHandle	boundary
 cuMemFreeAsync	boundary
 cuMemFreeHost	boundary
 cuMemFree_v2	boundary
@@ -339,7 +339,7 @@ cuMemHostGetFlags	boundary
 cuMemHostRegister	boundary
 cuMemHostRegister_v2	boundary
 cuMemHostUnregister	boundary
-cuMemImportFromShareableHandle	stub
+cuMemImportFromShareableHandle	boundary
 cuMemMap	boundary
 cuMemMapArrayAsync	stub
 cuMemPoolCreate	boundary
