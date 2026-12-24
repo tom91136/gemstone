@@ -8,6 +8,7 @@ import net.kurobako.gemstone.testing.files.*
 
 class GenerateOfficialAPIManifestSuite extends Suite {
   private val cuda = """
+#pragma once
 typedef int (*Notify)(const char *, int);
 extern int cuFixture(const char *name, Notify callback, int);
 extern int cuFixture(const char *renamed, Notify notify, int count);
@@ -27,6 +28,23 @@ typedef int (*PFN_cuFixture_v7000_ptds)(const char *, Notify, int);
 typedef int (*PFN_cuOther_v11040)(void);
 typedef int (*cuUnversioned)(void);
 """,
+      "nvidia/cuda/include/cudaGL.h" -> """
+#include <cuda.h>
+#include <GL/gl.h>
+extern int cuGLFixture(GLuint, GLenum);
+#if defined(_WIN32)
+extern int cuWGLFixture(void *);
+#endif
+""",
+      "nvidia/cuda/include/cudaGLTypedefs.h"          -> "typedef int (*PFN_cuGLFixture_v2000)(void);",
+      "nvidia/cuda/include/cudaProfiler.h"            -> "extern int cuProfilerFixture(void);",
+      "nvidia/cuda/include/cudaProfilerTypedefs.h"    -> "",
+      "nvidia/cuda/include/cudaD3D9.h"                -> "",
+      "nvidia/cuda/include/cudaD3D9Typedefs.h"        -> "",
+      "nvidia/cuda/include/cudaD3D10.h"               -> "",
+      "nvidia/cuda/include/cudaD3D10Typedefs.h"       -> "",
+      "nvidia/cuda/include/cudaD3D11.h"               -> "extern int cuD3D11Fixture(ID3D11Device *, UINT);",
+      "nvidia/cuda/include/cudaD3D11Typedefs.h"       -> "typedef int (*PFN_cuD3D11Fixture_v3000)(void);",
       "nvidia/cuda/include/cuda_runtime_api.h"        -> "extern void cudaFixture(void);",
       "nvidia/nvml/include/nvml.h"                    -> "extern int nvmlFixture(void);",
       "amd/hip/include/hip/hip_runtime_api.h"         -> "extern void hipFixture(void);",
@@ -101,6 +119,26 @@ extern int clFixture(void);
         )
       )
       assert(!surfaces("cuda-runtime").obj.contains("entryPoints"))
+    }
+  }
+
+  test("a foreign surface declares what its headers add to their context, from stand-in platform headers") {
+    inDirectory { root =>
+      val input  = references(root.resolve("headers"))
+      val output = root.resolve("manifest.json")
+      generate(input, output)
+      val surfaces = ujson.read(Files.readString(output))("surfaces").arr.map(s => s("name").str -> s).toMap
+      def names(surface: String): Set[String] = surfaces(surface)("functions").arr.map(_("name").str).toSet
+      assertEquals(names("cuda-driver-interop"), Set("cuGLFixture", "cuProfilerFixture"))
+      assertEquals(names("cuda-driver-windows"), Set("cuD3D11Fixture", "cuGLFixture", "cuWGLFixture"))
+      assertEquals(
+        surfaces("cuda-driver-interop")("entryPoints"),
+        ujson.Arr(ujson.Obj("name" -> "cuGLFixture", "versions" -> ujson.Arr(2000)))
+      )
+      assertEquals(
+        surfaces("cuda-driver-windows")("entryPoints"),
+        ujson.Arr(ujson.Obj("name" -> "cuD3D11Fixture", "versions" -> ujson.Arr(3000)))
+      )
     }
   }
 

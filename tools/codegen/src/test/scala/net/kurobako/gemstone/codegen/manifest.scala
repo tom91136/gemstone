@@ -16,10 +16,12 @@ private object manifest {
   def manifest(): ujson.Obj = ujson.Obj(
     "format"   -> 6,
     "surfaces" -> ujson.Arr.from(NativeAPIs.platforms.flatMap(_.surfaces).map { surface =>
+      val declared = Option.when(surface.foreign.isEmpty)(
+        function(if (surface.name == "opencl") "clFixture" else "fixture", "int", "int (void)")
+      )
       ujson.Obj(
-        "name"      -> surface.name,
-        "functions" ->
-          ujson.Arr(function(if (surface.name == "opencl") "clFixture" else "fixture", "int", "int (void)")),
+        "name"          -> surface.name,
+        "functions"     -> ujson.Arr.from(declared),
         "dispatchTable" -> surface.dispatchTable.fold(ujson.Null)(name =>
           ujson.Obj(
             "name"   -> name,

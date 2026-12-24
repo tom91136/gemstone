@@ -8,7 +8,7 @@ import scala.util.Using
 /** The native API surfaces: pinned headers to probe, and how each facade covers the declared functions. */
 object NativeAPIs {
 
-  /** `entryPointHeader` declares a `PFN_<name>_v<version>` typedef for each revision of a versioned entry point. */
+  /** `entryPointHeaders` declare a `PFN_<name>_v<version>` typedef for each revision of a versioned entry point. */
   class Surface(
       val name: String,
       val headers: Vector[String],
@@ -16,9 +16,16 @@ object NativeAPIs {
       val accepts: String => Boolean,
       val defines: Vector[String] = Vector.empty,
       val dispatchTable: Option[String] = None,
-      val entryPointHeader: Option[String] = None,
-      val dispatchTables: String => Boolean = _ => false
+      val entryPointHeaders: Vector[String] = Vector.empty,
+      val dispatchTables: String => Boolean = _ => false,
+      val foreign: Option[Foreign] = None
   )
+
+  /** Headers the native build never compiles, so their functions are exported by name as status stubs, and only on
+    * Windows when `windows` is set. `context` headers come first and their declarations are not part of the surface.
+    * `standins` replace the platform headers that the vendor headers expect.
+    */
+  case class Foreign(context: Vector[String], standins: Vector[(String, String)], windows: Boolean = false)
 
   /** A not-supported result; unimplemented functions returning `cType` alias the internal `stub`. */
   case class Status(cType: String, value: String, stub: String)
@@ -94,9 +101,11 @@ object NativeAPIs {
   )
 
   case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
-    def preamble: Vector[String] =
-      surfaces.flatMap(_.defines).distinct.map(define => s"#define ${define.replace('=', ' ')}") ++
-        surfaces.flatMap(_.headers).distinct.map(header => s"#include <$header>")
+    def preamble: Vector[String] = {
+      val compiled = surfaces.filter(_.foreign.isEmpty)
+      compiled.flatMap(_.defines).distinct.map(define => s"#define ${define.replace('=', ' ')}") ++
+        compiled.flatMap(_.headers).distinct.map(header => s"#include <$header>")
+    }
   }
 
   private def names(text: String): Set[String] = text.trim.split("\\s+").toSet
@@ -121,6 +130,20 @@ object NativeAPIs {
   private val rocmSmiInclude: Path => Path = _.resolve("amd/rocm_smi/include")
   private val amdSmiInclude: Path => Path  = _.resolve("amd/amd_smi/include")
 
+  private val GLStandin: (String, String) = "GL/gl.h" -> "typedef unsigned int GLuint;\ntypedef unsigned int GLenum;\n"
+
+  private val Direct3DStandin: (String, String) = "d3d.h" ->
+    (Vector(
+      "IDXGIAdapter",
+      "IDirect3DDevice9",
+      "IDirect3DResource9",
+      "IDirect3DVertexBuffer9",
+      "ID3D10Device",
+      "ID3D10Resource",
+      "ID3D11Device",
+      "ID3D11Resource"
+    ).map(name => s"typedef struct $name $name;\n").mkString + "typedef unsigned int UINT;\n")
+
   val platforms: Vector[Platform] = Vector(
     Platform(
       "cuda",
@@ -130,9 +153,27 @@ object NativeAPIs {
           Vector("cuda.h"),
           cudaInclude,
           upperCamelAfter("cu"),
-          entryPointHeader = Some("cudaTypedefs.h")
+          entryPointHeaders = Vector("cudaTypedefs.h")
         ),
-        Surface("cuda-runtime", Vector("cuda_runtime_api.h"), cudaInclude, upperCamelAfter("cuda"))
+        Surface("cuda-runtime", Vector("cuda_runtime_api.h"), cudaInclude, upperCamelAfter("cuda")),
+        Surface(
+          "cuda-driver-interop",
+          Vector("cudaGL.h", "cudaProfiler.h"),
+          cudaInclude,
+          upperCamelAfter("cu"),
+          defines = Vector("__CUDA_API_VERSION_INTERNAL=1"),
+          entryPointHeaders = Vector("cudaGLTypedefs.h", "cudaProfilerTypedefs.h"),
+          foreign = Some(Foreign(Vector("cuda.h"), Vector(GLStandin)))
+        ),
+        Surface(
+          "cuda-driver-windows",
+          Vector("cudaD3D9.h", "cudaD3D10.h", "cudaD3D11.h", "cudaGL.h"),
+          cudaInclude,
+          upperCamelAfter("cu"),
+          defines = Vector("__CUDA_API_VERSION_INTERNAL=1", "_WIN32=1"),
+          entryPointHeaders = Vector("cudaD3D9Typedefs.h", "cudaD3D10Typedefs.h", "cudaD3D11Typedefs.h"),
+          foreign = Some(Foreign(Vector("d3d.h", "cuda.h"), Vector(GLStandin, Direct3DStandin), windows = true))
+        )
       ),
       Coverage.Partial(
         Vector(

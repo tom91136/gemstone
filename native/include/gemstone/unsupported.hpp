@@ -36,3 +36,9 @@
   #define GEMSTONE_UNSUPPORTED(symbol, target)                                                                                             \
     extern "C" GEMSTONE_PUBLIC_API decltype(symbol) gemstone_unsupported_##symbol __asm__(#symbol) __attribute__((alias(#target)));
 #endif
+
+#ifdef _WIN32
+  #define GEMSTONE_UNSUPPORTED_WINDOWS_AS(type, symbol, target) GEMSTONE_UNSUPPORTED_AS(type, symbol, target)
+#else
+  #define GEMSTONE_UNSUPPORTED_WINDOWS_AS(type, symbol, target)
+#endif

@@ -49,8 +49,8 @@ object GenerateNativeBindings {
       platform: Platform,
       cupti: Option[(Map[String, Int], Map[String, String])]
   ): Vector[GeneratedFile] = {
-    val byName   = manifest.surfaces.map(surface => surface.name.raw -> surface).toMap
-    val surfaces = platform.surfaces.map { surface =>
+    val byName = manifest.surfaces.map(surface => surface.name.raw -> surface).toMap
+    val probed = platform.surfaces.map { surface =>
       val found = byName.getOrElse(
         surface.name,
         throw IllegalArgumentException(s"official API manifest is missing ${surface.name}")
@@ -59,20 +59,31 @@ object GenerateNativeBindings {
         if (!found.dispatchTable.exists(_.name.raw == table))
           throw IllegalArgumentException(s"official API manifest ${surface.name} is missing dispatch table $table")
       )
-      found
+      surface.foreign -> found
     }
+    val surfaces  = probed.collect { case (None, found) => found }
+    val foreign   = probed.collect { case (Some(from), found) => from.windows -> found }
     val functions = Function.merge(surfaces.flatMap(_.functions)).sortBy(_.name.raw)
     val prefix    = s"gemstone_${platform.name}"
-    val coverage  = platform.coverage match {
+    val provided  = functions.map(_.name.raw).toSet ++
+      platform.boundary.toVector.flatMap(_.extras.map(extra => extra.symbol.getOrElse(extra.name)))
+    def foreignFunctions(windows: Boolean): Vector[Function] =
+      Function.merge(foreign.filter(_._1 == windows).flatMap(_._2.functions))
+    val portable    = foreignFunctions(false).filterNot(function => provided(function.name.raw))
+    val windowsOnly = foreignFunctions(true).filterNot(function =>
+      provided(function.name.raw) || portable.exists(_.name == function.name)
+    )
+    val coverage = platform.coverage match {
       case Coverage.Complete         => Vector.empty
       case partial: Coverage.Partial =>
-        Vector(s"${prefix}_unsupported.cpp" -> unsupported(platform, functions, partial))
+        Vector(s"${prefix}_unsupported.cpp" -> unsupported(platform, functions, portable, windowsOnly, partial))
       case Coverage.Vulkan => VulkanAdapter.render(functions)
     }
     val (implemented, stubs) = platform.coverage match {
       case partial: Coverage.Partial =>
-        val names = functions.map(_.name.raw)
-        (partial.implemented, names.filterNot(partial.implemented).toSet ++ partial.legacy.map(_._1))
+        val names   = functions.map(_.name.raw)
+        val stubbed = names.filterNot(partial.implemented) ++ partial.legacy.map(_._1) ++ portable.map(_.name.raw)
+        (partial.implemented, stubbed.toSet)
       case Coverage.Complete => (functions.map(_.name.raw).toSet, Set.empty[String])
       case Coverage.Vulkan   => (Set.empty[String], Set.empty[String])
     }
@@ -82,7 +93,7 @@ object GenerateNativeBindings {
     val dispatch = surfaces.flatMap(_.dispatchTable).map(
       s"${prefix}_dispatch.hpp" -> dispatchTable(platform, functions, _, boundaryNames)
     )
-    val entryPoints = surfaces.flatMap(_.entryPoints).sortBy(_.name.raw)
+    val entryPoints = probed.flatMap(_._2.entryPoints).sortBy(_.name.raw)
     val history     =
       Option.when(entryPoints.nonEmpty)(s"${prefix}_entry_points.hpp" -> entryPointHistory(platform, entryPoints))
     val driverCalls =
@@ -91,7 +102,16 @@ object GenerateNativeBindings {
         GenerateCuptiCallbacks.instrumented(platform, functions, ids, structs)
       }
     val boundary = platform.boundary.toVector.flatMap(
-      NativeBoundary.render(platform, functions, implemented, stubs, surfaces.flatMap(_.dispatchTables), _, driverCalls)
+      NativeBoundary.render(
+        platform,
+        functions,
+        implemented,
+        stubs,
+        surfaces.flatMap(_.dispatchTables),
+        _,
+        driverCalls,
+        windowsOnly.map(_.name.raw).toSet
+      )
     )
     val sources = Vector(
       s"${prefix}_api.h"    -> publicHeader(platform, functions),
@@ -154,7 +174,13 @@ object GenerateNativeBindings {
        |""".stripMargin
   }
 
-  private def unsupported(platform: Platform, functions: Vector[Function], coverage: Coverage.Partial): String = {
+  private def unsupported(
+      platform: Platform,
+      functions: Vector[Function],
+      portable: Vector[Function],
+      windowsOnly: Vector[Function],
+      coverage: Coverage.Partial
+  ): String = {
     val names = functions.map(_.name.raw).toSet
     val stale = coverage.implemented -- names
     require(
@@ -194,7 +220,18 @@ object GenerateNativeBindings {
       else s"GEMSTONE_UNSUPPORTED(${function.name}, ${status.stub})"
     } ++ coverage.legacy.map((name, aliasType) =>
       s"GEMSTONE_UNSUPPORTED_AS($aliasType, $name, ${coverage.statuses.head.stub})"
-    )
+    ) ++ Vector("GEMSTONE_UNSUPPORTED_AS" -> portable, "GEMSTONE_UNSUPPORTED_WINDOWS_AS" -> windowsOnly).flatMap {
+      (macroName, undeclared) =>
+        undeclared.map { function =>
+          val status = statuses.getOrElse(
+            function.returnType.raw,
+            throw IllegalArgumentException(
+              s"${platform.name}: no status for ${function.returnType} ${function.name}"
+            )
+          )
+          s"$macroName(${status.cType}(), ${function.name}, ${status.stub})"
+        }
+    }
     s"""#include "gemstone_${platform.name}_api.h"
        |#include <gemstone/unsupported.hpp>
        |

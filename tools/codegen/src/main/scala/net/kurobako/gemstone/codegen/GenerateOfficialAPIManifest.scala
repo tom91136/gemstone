@@ -6,11 +6,13 @@ import com.monovore.decline.Opts
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Comparator
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.pickler.given
 import scala.collection.mutable
 import scala.sys.process.Process
 import scala.sys.process.ProcessLogger
+import scala.util.Using
 import upickle.default.ReadWriter
 import upickle.default.read
 import upickle.default.write
@@ -78,11 +80,16 @@ object GenerateOfficialAPIManifest {
     surfaces.foreach(surface => Console.out.println(s"probed ${surface.functions.size} ${surface.name} declarations"))
   }
 
-  private def probe(surface: NativeAPIs.Surface, references: Path, clang: String): Surface = {
+  private def parse(
+      surface: NativeAPIs.Surface,
+      includes: Vector[Path],
+      headers: Vector[String],
+      clang: String
+  ): Vector[Node] = {
     val command = Vector(clang, "-x", "c", "-Xclang", "-ast-dump=json", "-fsyntax-only", "-Wno-visibility") ++
-      Vector(s"-I${surface.include(references)}") ++
+      includes.map(include => s"-I$include") ++
       surface.defines.map(define => s"-D$define") ++
-      surface.headers.flatMap(header => Vector("-include", header)) ++ Vector("-")
+      headers.flatMap(header => Vector("-include", header)) ++ Vector("-")
     val diagnostics = mutable.StringBuilder()
     val output      = try
       Process(command).#<(ByteArrayInputStream(Array.emptyByteArray)).!!(
@@ -94,10 +101,32 @@ object GenerateOfficialAPIManifest {
       case error: RuntimeException =>
         throw IllegalStateException(s"${surface.name}: clang failed:\n${diagnostics.result()}", error)
     }
-    val nodes     = read[Node](output).descendants
+    read[Node](output).descendants
+  }
+
+  private def withStandins[A](standins: Vector[(String, String)])(body: Path => A): A = {
+    val directory = Files.createTempDirectory("gemstone-standins")
+    try {
+      standins.foreach((name, content) => GeneratedFiles.write(directory.resolve(name), content))
+      body(directory)
+    } finally
+      Using.resource(Files.walk(directory))(_.sorted(Comparator.reverseOrder()).forEach(path => Files.delete(path)))
+  }
+
+  private def probe(surface: NativeAPIs.Surface, references: Path, clang: String): Surface = {
+    val include          = surface.include(references)
+    val (nodes, context) = surface.foreign.fold(
+      parse(surface, Vector(include), surface.headers, clang) -> Set.empty[String]
+    ) { foreign =>
+      withStandins(foreign.standins) { standins =>
+        def parsed(headers: Vector[String]) = parse(surface, Vector(standins, include), headers, clang)
+        parsed(foreign.context ++ surface.headers) ->
+          parsed(foreign.context).filter(_.kind.contains("FunctionDecl")).flatMap(_.name).toSet
+      }
+    }
     val functions = nodes.collect {
       case node @ Node(Some("FunctionDecl"), Some(name), Some(TypeInfo(functionType)), _, storageClass, _)
-          if node.explicit && !storageClass.contains("static") && surface.accepts(name) =>
+          if node.explicit && !storageClass.contains("static") && surface.accepts(name) && !context(name) =>
         val boundary = functionType.indexOf('(')
         if (boundary <= 0) throw IllegalArgumentException(s"cannot split C function type: $functionType")
         Function(
@@ -145,9 +174,9 @@ object GenerateOfficialAPIManifest {
       nonEmpty(surface.name, "surface"),
       functions.distinctBy(_.name).sortBy(_.name.raw),
       dispatchTable,
-      surface.entryPointHeader.fold(Vector.empty)(header =>
-        entryPoints(surface, Files.readString(surface.include(references).resolve(header)))
-      ),
+      surface.entryPointHeaders.flatMap(header =>
+        entryPoints(surface, Files.readString(include.resolve(header)))
+      ).sortBy(_.name.raw),
       dispatchTables
     )
   }

@@ -140,7 +140,7 @@ object GenerateCuptiCallbacks {
   private def functionsOf(manifest: Path, platform: Platform): Vector[Function] = {
     val parsed   = read[Manifest](Files.readString(manifest, StandardCharsets.UTF_8))
     val byName   = parsed.surfaces.map(surface => surface.name.raw -> surface).toMap
-    val surfaces = platform.surfaces.map { surface =>
+    val surfaces = platform.surfaces.filter(_.foreign.isEmpty).map { surface =>
       byName.getOrElse(
         surface.name,
         throw IllegalArgumentException(s"official API manifest is missing ${surface.name}")

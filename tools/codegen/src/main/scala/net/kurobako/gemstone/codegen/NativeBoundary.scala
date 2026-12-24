@@ -200,7 +200,7 @@ object NativeBoundary {
   }
 
   /** The generated sources of the boundary, keyed by file name. `stubs` are the exported functions that are generated
-    * not-supported definitions rather than boundaries.
+    * not-supported definitions rather than boundaries, and `windowsStubs` those that only Windows libraries export.
     */
   def render(
       platform: Platform,
@@ -209,7 +209,8 @@ object NativeBoundary {
       stubs: Set[String],
       tables: Vector[GenerateOfficialAPIManifest.DispatchTable],
       policy: Boundary,
-      driverCalls: Map[String, GenerateCuptiCallbacks.Instrumentation] = Map.empty
+      driverCalls: Map[String, GenerateCuptiCallbacks.Instrumentation] = Map.empty,
+      windowsStubs: Set[String] = Set.empty
   ): Vector[(String, String)] = {
     val prefix      = s"gemstone_${platform.name}"
     val definitions = this.definitions(functions, implemented, policy)
@@ -230,7 +231,8 @@ object NativeBoundary {
     val signatures = definitions.map(signature => signature.exported -> signature).toMap
     val exports    = definitions.map(signature => signature.exported -> (if (signature.libc) "libc" else "boundary")) ++
       policy.aliases.map((alias, _) => alias -> (if (driverCalls.contains(alias)) "boundary" else "alias")) ++
-      stubs.toVector.map(_ -> "stub")
+      stubs.toVector.map(_ -> "stub") ++
+      windowsStubs.toVector.map(_ -> "windows")
     val macros   = policy.renamed.map(name => s"#define $name ${implName(name)}")
     val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
 

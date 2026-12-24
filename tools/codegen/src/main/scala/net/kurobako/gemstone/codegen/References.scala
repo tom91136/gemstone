@@ -57,22 +57,25 @@ object References {
 
   val LlvmVersion: String = "23.1.0"
 
-  private val MesaVersion               = "26.2.1"
-  private val CudaPTXVersion            = "13.3.0"
-  private val CudaAPIPackage            = "13.3.29-1"
-  private val CudaCRTPackage            = "13.3.33-1"
-  private val CudaCUPTIPackage          = "13.3.35-1"
-  private val HipVersionPatch           = "52802"
-  private val AmdXMLVersion             = "2026_08_06"
-  private val SpirvHeadersVersion       = "vulkan-sdk-1.4.357.0"
-  private val SpirvToolsHeadersRevision = "ad9184e76a66b1001c29db9b0a3e87f646c64de0"
-  private val SpirvDocsCommit           = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
-  private val SpirvRegistryCommit       = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
-  private val OpenCLRegistryCommit      = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
-  private val IntelLlvmCommit           = "01ce96c913fdba06ed7c37c82ff040942c366da8"
-  private val CudaRepository            = "https://developer.download.nvidia.com/compute/cuda/repos"
-  private val CudaPackage               = CudaAPIVersion.replace('.', '-')
-  private val CudaTarget                = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
+  private val MesaVersion                = "26.2.1"
+  private val CudaPTXVersion             = "13.3.0"
+  private val CudaAPIPackage             = "13.3.29-1"
+  private val CudaCRTPackage             = "13.3.33-1"
+  private val CudaCUPTIPackage           = "13.3.35-1"
+  private val CudartWindowsVersion       = "13.3.29"
+  private val CudaProfilerWindowsVersion = "13.3.27"
+  private val HipVersionPatch            = "52802"
+  private val AmdXMLVersion              = "2026_08_06"
+  private val SpirvHeadersVersion        = "vulkan-sdk-1.4.357.0"
+  private val SpirvToolsHeadersRevision  = "ad9184e76a66b1001c29db9b0a3e87f646c64de0"
+  private val SpirvDocsCommit            = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
+  private val SpirvRegistryCommit        = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
+  private val OpenCLRegistryCommit       = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
+  private val IntelLlvmCommit            = "01ce96c913fdba06ed7c37c82ff040942c366da8"
+  private val CudaRepository             = "https://developer.download.nvidia.com/compute/cuda/repos"
+  private val CudaRedistribution         = "https://developer.download.nvidia.com/compute/cuda/redist"
+  private val CudaPackage                = CudaAPIVersion.replace('.', '-')
+  private val CudaTarget                 = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
 
   val Nvdisasm: Vector[(String, String, Artifact, String)] = Vector(
     (
@@ -113,6 +116,11 @@ object References {
     sha256
   )
 
+  private def cudaWindows(id: String, name: String, version: String, sha256: String): Artifact = {
+    val file = s"$name-windows-x86_64-$version-archive.zip"
+    Artifact(id, file, s"$CudaRedistribution/$name/windows-x86_64/$file", sha256)
+  }
+
   val API: Bundle = Bundle(
     "api-native",
     Vector(
@@ -137,6 +145,28 @@ object References {
         "nvidia/cuda",
         CudaTarget,
         Vector("include/**")
+      ),
+      Source(
+        cudaWindows(
+          "nvidia-cuda-runtime-windows",
+          "cuda_cudart",
+          CudartWindowsVersion,
+          "1feb7dd266813ffe8dbc24e115183a5ac35a4795c8d34aca0df85ab616b64d9c"
+        ),
+        "nvidia/cuda",
+        s"cuda_cudart-windows-x86_64-$CudartWindowsVersion-archive",
+        Vector("include/cudaD3D*.h")
+      ),
+      Source(
+        cudaWindows(
+          "nvidia-cuda-profiler-api-windows",
+          "cuda_profiler_api",
+          CudaProfilerWindowsVersion,
+          "b41e9634dee36a7c31e121f636c43ba8b461de03de678bcb918060bd352fa2b8"
+        ),
+        "nvidia/cuda",
+        s"cuda_profiler_api-windows-x86_64-$CudaProfilerWindowsVersion-archive",
+        Vector("include/cudaProfiler.h")
       ),
       Source(
         cuda(
@@ -282,6 +312,8 @@ object References {
     Vector(
       Expect("nvidia/cuda/include/cuda.h"),
       Expect("nvidia/cuda/include/cuda_runtime_api.h"),
+      Expect("nvidia/cuda/include/cudaD3D11.h"),
+      Expect("nvidia/cuda/include/cudaProfiler.h"),
       Expect("amd/hip/include/hip/hip_runtime_api.h"),
       Expect("amd/hip/include/hip/amd_detail/host_defines.h"),
       Expect("amd/hsa/runtime/hsa-runtime/inc/hsa.h"),

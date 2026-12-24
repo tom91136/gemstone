@@ -174,6 +174,41 @@ class GenerateNativeBindingsSuite extends Suite {
     leading = Vector("#define LEGACY 1")
   )
 
+  test("functions only a foreign surface declares are status stubs, on Windows alone for Windows headers") {
+    val input                              = manifest()
+    def cuda(name: String)                 = function(name, "CUresult", "CUresult (int)", "int")
+    def declare(name: String*)(to: String) = surface(input, to)("functions") = ujson.Arr.from(name.map(cuda))
+    declare("cuDone")("cuda-driver")
+    declare("cuDone", "cuGLInit", "cuLegacy")("cuda-driver-interop")
+    declare("cuD3D11GetDevice", "cuGLInit", "cuWGLGetDevice")("cuda-driver-windows")
+    fixture(input) { (manifest, output) =>
+      val coverage: Coverage.Partial = Coverage.Partial(boundaryStatuses, Set("cuDone"))
+      generate(manifest, output, partial(coverage, Some(policy(Vector.empty))))
+      val files = snapshot(output)
+      val stubs = files("cuda/gemstone_cuda_unsupported.cpp")
+      for (
+        expected <- Vector(
+          "GEMSTONE_UNSUPPORTED_AS(CUresult(), cuGLInit, driverStub)",
+          "GEMSTONE_UNSUPPORTED_WINDOWS_AS(CUresult(), cuD3D11GetDevice, driverStub)",
+          "GEMSTONE_UNSUPPORTED_WINDOWS_AS(CUresult(), cuWGLGetDevice, driverStub)"
+        )
+      ) assert(stubs.contains(expected), stubs)
+      assert(!stubs.contains("cuLegacy") && !stubs.contains("cuDone"), stubs)
+      val exports = files("cuda/gemstone_cuda_exports.txt").linesIterator.toSet
+      for (
+        expected <- Vector(
+          "cuGLInit\tstub",
+          "cuD3D11GetDevice\twindows",
+          "cuWGLGetDevice\twindows",
+          "cuLegacy\tboundary"
+        )
+      ) assert(exports(expected), exports)
+      val header = files("cuda/gemstone_cuda_api.h")
+      assert(!header.contains("cuGLInit") && !header.contains("cuD3D11GetDevice"), header)
+      assert(!header.contains("cudaGL.h") && !header.contains("_WIN32"), header)
+    }
+  }
+
   test("each dispatch table of a bounded facade gets a guard over its function pointers") {
     val input = manifest()
     surface(input, "level-zero-ddi")("dispatchTables") = ujson.Arr(
