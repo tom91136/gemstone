@@ -329,6 +329,7 @@ uint64_t processIncarnation() {
 }
 
 uint32_t processId() { return static_cast<uint32_t>(GetCurrentProcessId()); }
+uint32_t currentThreadId() { return static_cast<uint32_t>(GetCurrentThreadId()); }
 
 std::string executablePath() {
   for (DWORD capacity = MAX_PATH;; capacity *= 2) {

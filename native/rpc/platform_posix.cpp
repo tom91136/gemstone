@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -18,6 +19,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
 #include <unistd.h>
 
 #include "gemstone/platform.hpp"
@@ -164,6 +166,7 @@ std::string addressSpaceLimit() {
 }
 
 uint32_t processId() { return static_cast<uint32_t>(getpid()); }
+uint32_t currentThreadId() { return static_cast<uint32_t>(std::bit_cast<uintptr_t>(pthread_self())); }
 
 void initialiseSockets() {}
 

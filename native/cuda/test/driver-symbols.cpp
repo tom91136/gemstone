@@ -1,8 +1,11 @@
 #include <array>
+#include <cstdint>
+#include <cstring>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 
+#include <gemstone/cudart_handshake.hpp>
 #include <gemstone/platform.hpp>
 
 namespace {
@@ -190,6 +193,48 @@ TEST_CASE("CUDA driver identifies a device by LUID on Windows alone", "[cuda]") 
 #else
   CHECK(cuDeviceGetLuid(luid.data(), &mask, 0) == CUDA_ERROR_NOT_SUPPORTED);
 #endif
+}
+
+TEST_CASE("CUDA driver answers the runtime's integrity check for the calling thread", "[cuda]") {
+  constexpr std::array<unsigned char, 16> handshakeId{0xd4, 0x08, 0x20, 0x55, 0xbd, 0xe6, 0x70, 0x4b,
+                                                      0x8d, 0x34, 0xba, 0x12, 0x3c, 0x66, 0xe1, 0xf2};
+  constexpr std::array<unsigned char, 16> runtimeId{0x6b, 0xd5, 0xfb, 0x6c, 0x5b, 0xf4, 0xe7, 0x4a,
+                                                    0x89, 0x87, 0xd9, 0x39, 0x12, 0xfd, 0x9d, 0xf9};
+  constexpr uint32_t computedRevision = 12092;
+  constexpr uint64_t seconds = 1798000000;
+  static_cast<void>(cuInit(0));
+  const void *handshake = nullptr;
+  const void *runtime = nullptr;
+  REQUIRE(cuGetExportTable(&handshake, reinterpret_cast<const CUuuid *>(handshakeId.data())) == CUDA_SUCCESS);
+  REQUIRE(cuGetExportTable(&runtime, reinterpret_cast<const CUuuid *>(runtimeId.data())) == CUDA_SUCCESS);
+  using Check = CUresult (*)(uint32_t, uint64_t, uint64_t *);
+  const auto check = static_cast<const Check *>(handshake)[1];
+
+  int version = 0;
+  CUdevice device = 0;
+  CUuuid uuid{};
+  gemstone::cuda::CudartHandshakeDevice identity{};
+  REQUIRE(cuDriverGetVersion(&version) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetUuid(&uuid, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDomain, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciBus, CU_DEVICE_ATTRIBUTE_PCI_BUS_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDevice, CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID, device) == CUDA_SUCCESS);
+  std::memcpy(identity.uuid, uuid.bytes, sizeof(identity.uuid));
+
+  std::array<uint64_t, 2> answered{};
+  REQUIRE(check(computedRevision, seconds, answered.data()) == CUDA_SUCCESS);
+  std::array<uint64_t, 2> expected{};
+  gemstone::cuda::cudartHandshakeTransform({.driverVersion = static_cast<uint32_t>(version),
+                                            .version = computedRevision,
+                                            .currentProcess = gemstone::platform::processId(),
+                                            .currentThread = gemstone::platform::currentThreadId(),
+                                            .cudartTable = runtime,
+                                            .handshakeTable = handshake,
+                                            .handshakeFunction = reinterpret_cast<const void *>(check),
+                                            .unixSeconds = seconds},
+                                           identity, reinterpret_cast<uint8_t *>(expected.data()));
+  CHECK(answered == expected);
 }
 
 TEST_CASE("CUDA driver exports every symbol the libomptarget plugin resolves", "[cuda]") {

@@ -67,6 +67,7 @@ uint64_t virtualBytes();
 std::string addressSpaceLimit();
 uint64_t processIncarnation();
 uint32_t processId();
+uint32_t currentThreadId();
 std::string executablePath();
 size_t readableExtent(uintptr_t address, size_t size);
 bool addressInLoadedImage(uintptr_t address);
