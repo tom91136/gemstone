@@ -738,7 +738,7 @@ endif()
 
 set(conformance_offload_libraries)
 set(conformance_offload_excludes)
-if(CONFORMANCE_COMPILER STREQUAL "clang" AND CONFORMANCE_BUILD_MINIAPPS)
+if(CONFORMANCE_COMPILER STREQUAL "clang" AND (CONFORMANCE_BUILD_MINIAPPS OR CONFORMANCE_BUILD_HECBENCH))
   execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-file-name=libomp.so
     OUTPUT_VARIABLE libomp OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
   get_filename_component(libomp "${libomp}" REALPATH)
