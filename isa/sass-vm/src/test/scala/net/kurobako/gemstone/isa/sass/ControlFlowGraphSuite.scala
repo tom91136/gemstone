@@ -21,6 +21,12 @@ class ControlFlowGraphSuite extends Suite {
     assertEquals(flow.immediateDominator(2), Some(1))
   }
 
+  test("a modern space query for shared memory does not end its block") {
+    val function = program(89, "QSPC.E.S P0, RZ, [R2]; SEL R4, R5, R6, P0; EXIT").function
+    val flow     = SASSControlFlowGraph.of(89, function)
+    assertEquals(flow.blocks.map(block => (block.first, block.last, block.open)), Vec((0, 2, false)))
+  }
+
   test("a compiled kernel computes its control flow graph once") {
     val kernel   = program(60, "PBK 0x30; MOV R4, 1; BRK; EXIT")
     val image    = kernel.module(Vec.empty[Int])

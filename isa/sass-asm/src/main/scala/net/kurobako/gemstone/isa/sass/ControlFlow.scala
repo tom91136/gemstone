@@ -54,7 +54,7 @@ private object ControlFlow {
       case _: Form.Bra | _: Form.Jmp                    => target.map(t => Vec(t) ++ resumes)
       case _: Form.Exit | _: Form.Kill                  => Some(resumes)
       case _: Form.Bssy | _: Form.Bsync | _: Form.Yield => Some(next)
-      case _ if transfers(instruction)                  => None
+      case _ if leaves(instruction)                     => None
       case _                                            => Some(next)
     }
   }
