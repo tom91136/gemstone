@@ -489,7 +489,7 @@ object RegisterUses {
         writeRegister(destination)
       case Instruction.ReturnStackSave(source) =>
         readRegister(source)
-      case Instruction.WarpBarrier(memberMask, _) =>
+      case Instruction.WarpBarrier(memberMask, _, _) =>
         readValue(memberMask)
       case Instruction.Call(function, _, _) =>
         readValue(function)

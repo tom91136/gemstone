@@ -211,7 +211,7 @@ private object VMSemantics {
         MachineSemantics.mbarrierTest(machine)(destination, address, phase, blocking, parity, timeout)
       case Instruction.MBarrierPending(destination, token) =>
         MachineSemantics.mbarrierPending(Execute, machine)(destination, token)
-      case Instruction.WarpBarrier(memberMask, exclusive) =>
+      case Instruction.WarpBarrier(memberMask, exclusive, _) =>
         if (exclusive) machine.warpPartition(memberMask) else machine.warpSync(memberMask)
       case Instruction.ClusterBarrier(arrive)     => machine.clusterBarrier(arrive)
       case Instruction.GridBarrier(flags, handle) =>

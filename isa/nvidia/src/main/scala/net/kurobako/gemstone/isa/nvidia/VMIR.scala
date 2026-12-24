@@ -1766,7 +1766,7 @@ private[isa] object VMIR {
     case ReturnStackPush(address: Long)
     case ReturnStackPop(destination: Register)
     case ReturnStackSave(source: Register)
-    case WarpBarrier(memberMask: Value, exclusive: Boolean = false)
+    case WarpBarrier(memberMask: Value, exclusive: Boolean = false, atOneAddress: Boolean = false)
     case Call(function: Value, returnParameters: Vec[Parameter], parameters: Vec[Parameter])
     case CallBuiltin(builtin: Builtin, returnParameters: Vec[Parameter], parameters: Vec[Parameter])
     case Trap

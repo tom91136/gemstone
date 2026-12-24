@@ -68,7 +68,7 @@ private[isa] object MachineRendering {
       case Instruction.BarrierArrive(id, count) => Some(barrierArrive(Render, machine)(id, count))
       case Instruction.BarrierReduce(result, id, predicate, count, negated) =>
         Some(barrierReduce(Render, machine)(result, id, predicate, count, negated))
-      case Instruction.WarpBarrier(memberMask, exclusive) =>
+      case Instruction.WarpBarrier(memberMask, exclusive, _) =>
         Some(if (exclusive) machine.warpPartition(memberMask) else machine.warpSync(memberMask))
       case Instruction.MBarrierLoad(address)        => Some(mbarrierLoad(machine)(address))
       case Instruction.MBarrierInit(address, count) => Some(mbarrierInit(machine)(address, count))

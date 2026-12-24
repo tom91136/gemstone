@@ -1991,8 +1991,12 @@ private[isa] object VMInterpreter {
         case Right(Step.WarpSync(memberMask, exclusive)) =>
           advance(cohort, skipped)
           val groups = byWarp(active)(context.read(_, memberMask))
-          val site   = Option.when(!kernel.independentThreads)(cohort.pc)
-          val scope  = if (kernel.independentThreads) root else frame
+          val pinned = instruction.instruction match {
+            case Instruction.WarpBarrier(_, _, atOneAddress) => atOneAddress
+            case _                                           => false
+          }
+          val site  = Option.when(pinned || !kernel.independentThreads)(cohort.pc)
+          val scope = if (kernel.independentThreads) root else frame
           groups.foreach { case ((base, members), lanes) =>
             if (context.strict != null) checkWarpMask(cohort, base, site, scope, members, lanes, groups)
             val arrival =

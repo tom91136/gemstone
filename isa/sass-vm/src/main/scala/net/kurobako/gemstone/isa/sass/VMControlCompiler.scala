@@ -137,7 +137,7 @@ private object VMControlCompiler {
             requireOperands(1, "WARPSYNC requires a member mask")
             source(operands.head)
           }
-        emit(WarpBarrier(mask, modifiers.contains(Modifier.EXCLUSIVE)))
+        emit(WarpBarrier(mask, modifiers.contains(Modifier.EXCLUSIVE), atOneAddress = modifiers.isEmpty))
         true
       case _: Form.Bar =>
         blockBarrier()

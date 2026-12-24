@@ -159,35 +159,89 @@ class WarpRaceSuite extends Suite {
 
   private val twoSitesResult = Vector.tabulate(32)(lane => if (lane < 16) 0L else lane - 15L)
 
-  test("two WARPSYNC sites with one mask meet on sm_70 and newer, and the high half reads what the low half stored") {
-    for (sm <- Seq(70, 80, 86, 90))
+  /** Both paths call one WARPSYNC routine, as ptxas compiles two `bar.warp.sync` sites below sm_90. */
+  private val oneRoutine: String =
+    """S2R R0, SR_TID.X
+      |IMAD R1, R0, 0x4, RZ
+      |IADD3 R6, R0, 0x1, RZ
+      |IADD3 R5, R1, -0x40, RZ
+      |ISETP.GE.U32.AND P0, PT, R0, 16, PT
+      |MOV R4, RZ
+      |MOV R9, -1
+      |@P0 BRA 0xc0
+      |STS [R1], R6
+      |MOV R8, 0xb0
+      |CALL.REL.NOINC 0x130
+      |BRA 0xf0
+      |MOV R8, 0xe0
+      |CALL.REL.NOINC 0x130
+      |LDS R4, [R5]
+      |LDC.64 R2, c[0x0][0x160]
+      |IMAD.WIDE.U32 R2, R0, 0x4, R2
+      |STG.E [R2.64], R4
+      |EXIT
+      |WARPSYNC R9
+      |RET.REL.NODEC R8 0x0
+      |""".stripMargin
+
+  private def hangs(sm: Int, text: String)(using munit.Location): Unit =
+    program(sm, text, shared = 256).run(32)(Arg.zeros(128)) match {
+      case Left(Fault.Hang(_)) => ()
+      case other               => fail(s"sm_$sm: the two sites met: ${other.map(_.words(0).take(32).toVector)}")
+    }
+
+  test("two WARPSYNC sites with one mask do not meet on any target, as the card hangs") {
+    for (sm <- Seq(60, 70, 80, 86, 89, 90)) hangs(sm, twoSites)
+  }
+
+  test("two WARPSYNC sites with one mask do not meet under 200 random and 50 pct schedules") {
+    val met = schedules.flatMap { (name, schedule) =>
+      program(86, twoSites, shared = 256).run(32, schedule = schedule)(Arg.zeros(128)) match {
+        case Left(Fault.Hang(_)) => None
+        case _                   => Some(name)
+      }
+    }
+    assertEquals(met.size, 0, s"${met.size} of ${schedules.size} schedules did not hang, first: ${met.take(3)}")
+  }
+
+  test("an any vote and an all vote behind their own WARPSYNC do not meet, as the card hangs") {
+    hangs(
+      89,
+      """S2R R0, SR_TID.X
+        |ISETP.GE.U32.AND P0, PT, R0, 16, PT
+        |MOV R9, -1
+        |@P0 BRA 0x70
+        |WARPSYNC R9
+        |VOTE.ANY R4, PT, P0
+        |EXIT
+        |WARPSYNC R9
+        |VOTE.ALL R4, PT, P0
+        |EXIT
+        |""".stripMargin
+    )
+  }
+
+  test("paths that call one WARPSYNC routine meet, and the high half reads what the low half stored") {
+    for (sm <- Seq(75, 80, 86, 89))
       assertEquals(
-        program(sm, twoSites, shared = 256).launch(32)(Arg.zeros(128)).words(0).take(32).toVector,
+        program(sm, oneRoutine, shared = 256).launch(32)(Arg.zeros(128)).words(0).take(32).toVector,
         twoSitesResult,
         s"sm_$sm"
       )
-  }
-
-  test("two WARPSYNC sites with one mask meet under 200 random and 50 pct schedules") {
     val failed = schedules.flatMap { (name, schedule) =>
-      val words = program(86, twoSites, shared = 256).run(32, schedule = schedule)(Arg.zeros(128))
+      val words = program(86, oneRoutine, shared = 256).run(32, schedule = schedule)(Arg.zeros(128))
         .map(_.words(0).take(32).toVector)
       Option.when(words != Right(twoSitesResult))(s"$name: $words")
     }
     assertEquals(failed.size, 0, s"${failed.size} of ${schedules.size} schedules failed, first: ${failed.take(3)}")
   }
 
-  test("two WARPSYNC sites with one mask report no race on the exchange") {
+  test("paths that call one WARPSYNC routine report no race on the exchange") {
     val checked = RaceMonitor(_ => Right(()))
-    val result  = program(86, twoSites, shared = 256).launch(32, control = TaskControl(races = Some(checked)))(
+    val result  = program(86, oneRoutine, shared = 256).launch(32, control = TaskControl(races = Some(checked)))(
       Arg.zeros(128)
     )
     assertEquals(result.words(0).take(32).toVector, twoSitesResult)
     assertEquals(checked.reports.map(_.describe).toVector, Vector.empty[String])
-  }
-
-  test("two WARPSYNC sites do not meet on sm_60, where all threads must execute the same instruction") {
-    val outcome = program(60, twoSites, shared = 256).run(32)(Arg.zeros(128))
-    assert(outcome.isLeft, "the two sites met")
   }
 }
