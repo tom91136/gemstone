@@ -157,6 +157,16 @@ def preload_support_blas():
             ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
 
 
+def preloaded_runtime(library):
+    entries = os.environ.get("LD_PRELOAD", "").split(":")
+    return next((path for path in entries if os.path.basename(path).startswith(library)), None)
+
+
+def unimplemented_entry_points(library):
+    with open(library + ".stubs") as handle:
+        return set(handle.read().split())
+
+
 def inventory():
     import torch
 
@@ -167,14 +177,16 @@ def inventory():
         report("package mismatch")
         raise SystemExit("torch.cuda.is_available() is false")
     torch.cuda.init()
-    library = ctypes.CDLL(backend["library"])
+    preloaded = preloaded_runtime(backend["library"]) if BACKEND == "amd" else None
+    library_name = preloaded or backend["library"]
+    library = ctypes.CDLL(library_name)
     version = ctypes.c_int()
     query_name = "hipRuntimeGetVersion" if BACKEND == "amd" else "cuDriverGetVersion"
     status = getattr(library, query_name)(ctypes.byref(version))
     if status != 0:
         report("emulator defect")
         raise SystemExit(f"{query_name} failed: {status}")
-    print(f"{backend['library']}: driver API {version.value}")
+    print(f"{library_name}: driver API {version.value}")
     for name in loaded_libraries():
         print(f"loaded: {name}")
     referenced = driver_entry_points()
@@ -183,7 +195,8 @@ def inventory():
     if BACKEND == "cuda":
         driver = [name for name in referenced if not name.startswith("cuFile")]
         cufile = [name for name in referenced if name.startswith("cuFile")]
-    missing = [name for name in driver if not hasattr(library, name)]
+    stubs = unimplemented_entry_points(preloaded) if preloaded else set()
+    missing = [name for name in driver if name in stubs or not hasattr(library, name)]
     print(f"driver entry points referenced by torch: {len(driver)}")
     if cufile:
         print(f"cuFile entry points referenced by torch: {len(cufile)}")

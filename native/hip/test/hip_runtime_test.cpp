@@ -133,6 +133,30 @@ TEST_CASE("HIP device reports the shared memory opt-in limit", "[hip]") {
   CHECK((std::cmp_equal(optin, gemstone::hsa::GroupMemoryBytes)));
 }
 
+TEST_CASE("HIP lists its unimplemented entry points beside the library", "[hip]") {
+  const auto images = gemstone::platform::loadedImages();
+  const auto shim = std::find_if(images.begin(), images.end(), [](const std::string &image) {
+    return std::filesystem::path(image).filename().string().contains("amdhip64");
+  });
+  REQUIRE((shim != images.end()));
+  std::ifstream list(*shim + ".stubs");
+  REQUIRE((list.is_open()));
+  std::vector<std::string> stubs;
+  for (std::string name; std::getline(list, name);)
+    stubs.push_back(name);
+  const auto listed = [&](const char *name) { return std::find(stubs.begin(), stubs.end(), name) != stubs.end(); };
+  CHECK((listed("hipExtLaunchKernel")));
+  CHECK((listed("hipApiName")));
+  CHECK_FALSE(listed("hipMalloc"));
+  CHECK_FALSE(listed("hipDeviceGetAttribute"));
+  auto *const library = gemstone::platform::openLibrary(*shim);
+  REQUIRE((library != gemstone::platform::InvalidLibrary));
+  for (const auto &name : stubs) {
+    INFO(name);
+    CHECK((gemstone::platform::librarySymbol(library, name) != nullptr));
+  }
+}
+
 TEST_CASE("HIP module function lookups of a missing symbol report it not found", "[hip]") {
   // gfx1036 (ROCm 7.1.1): hipModuleGetFunction of a name the loaded code object lacks returns hipErrorNotFound, which
   // hipGetLastError then reports too.

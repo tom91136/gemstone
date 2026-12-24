@@ -40,6 +40,12 @@ gemstone_require_abi_implementations(
   PLATFORM hip
   EXPORT "hip*" "__hip*"
   COMPAT_EXPORT __hipRegisterManagedVar)
+set(hip_exports "${CMAKE_CURRENT_LIST_DIR}/../generated/hip/gemstone_hip_exports.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hip_exports}")
+file(STRINGS "${hip_exports}" hip_stubs REGEX "\tstub$")
+list(TRANSFORM hip_stubs REPLACE "\t.*$" "")
+list(JOIN hip_stubs "\n" hip_stubs)
+file(GENERATE OUTPUT "$<TARGET_FILE:gemstone_hip_runtime>.stubs" CONTENT "${hip_stubs}\n")
 
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM hip CASES hipCases INCLUDE_DIRECTORIES "${HIP_INCLUDE_DIR}" "${HSA_INCLUDE_DIR}")
