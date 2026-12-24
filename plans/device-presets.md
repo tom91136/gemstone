@@ -1,6 +1,6 @@
 # Device presets
 
-Status: steps 1 to 3 are done for name, target, memory, and memory data rate. CUDA, HIP, HSA, and OpenCL report the selected card, `GEMSTONE_DEVICE` or `gemstone run --device` selects it, and allocation limits follow its memory. The remaining items move to `machine-identity.md` step 1: multiprocessor count, clocks, bus width, and L2 per card, launch capacity from the multiprocessor count, and Level Zero and Vulkan reporting.
+Status: steps 1 to 3 are done for name, target, memory, and memory data rate. CUDA, HIP, HSA, and OpenCL report the selected card, `GEMSTONE_DEVICE` or `gemstone run --device` selects it, and allocation limits follow its memory. The reporting items moved to `machine-identity.md` step 1 are done there: multiprocessor count, clocks, bus width, and L2 per card, launch residency from the multiprocessor count, Level Zero and Vulkan reporting, and launch-time measurement recorded in the launch-capacity bullet there.
 
 ## Goal
 
@@ -39,6 +39,6 @@ A preset changes what the device reports. It does not change costs, latency, or 
 - Modelling every shipping card. The table holds the cards someone needs.
 - Per-card performance, including DRAM bandwidth limits and FP64 product-line limits.
 
-## Open decisions
+## Decisions
 
-- Whether `--device` also reports PCI identifiers and driver strings. Recommendation: name and capacity first, and identifiers only if a real program needs them.
+- PCI identifiers come from the preset (`PciIdentity`) and are reported by the runtimes; driver strings stay as each API reports them.
