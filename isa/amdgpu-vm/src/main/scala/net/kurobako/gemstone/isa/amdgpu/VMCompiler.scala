@@ -1584,7 +1584,8 @@ private object VMCompiler {
         SCbranchCdbgsys | SCbranchCdbguser | SCbranchCdbgsysOrUser | SCbranchCdbgsysAndUser | SVersion |
         SDcacheWb | SDcacheWbVol | SDcacheDiscard | SDcacheDiscardX2 | SAtcProbe |
         SAtcProbeBuffer | SBufferPrefetchData | DsNop | VNop | VClrexcp | VPipeflush | SSleepVar | SPrefetchData |
-        SPrefetchInst | SPrefetchDataPcRel | SPrefetchInstPcRel | SSingleuseVdst | SSetValuCoexecMode =>
+        SPrefetchInst | SPrefetchDataPcRel | SPrefetchInstPcRel | SSingleuseVdst | SSetValuCoexecMode |
+        GlobalPrefetchB8 | FlatPrefetchB8 =>
       Some(Instruction.Wait)
     case SSethalt | SSetkill if (machine(EncodingField.SIMM16) & 1L) == 0L => Some(Instruction.Wait)
     case SSetkill                                                          => Some(Instruction.End)
@@ -2020,15 +2021,13 @@ private object VMCompiler {
         case SBarrierJoin if namedBarriers(target)     => Right(Instruction.BarrierJoin(src, fromM0(machine)))
         case SGetBarrierState if namedBarriers(target) =>
           Left[NonEmpty[String], Instruction](
-            "s_get_barrier_state is not implemented: no public document lays out the barrier state it returns"
+            "s_get_barrier_state is not implemented: no public document says which named barriers its " +
+              "NUM_NAMED_BARRIERS field counts"
           )
-        case SWakeupBarrier =>
-          Left[NonEmpty[String], Instruction](
-            "s_wakeup_barrier is not implemented: no public document says what a wave woken from a barrier does"
-          )
-        case SMovB32  => Right(Instruction.SMove(destination, src))
-        case SMovB64  => Right(Instruction.SMove64(destination, src))
-        case SCmovB32 =>
+        case SWakeupBarrier if namedBarriers(target) => Right(Instruction.Wait)
+        case SMovB32                                 => Right(Instruction.SMove(destination, src))
+        case SMovB64                                 => Right(Instruction.SMove64(destination, src))
+        case SCmovB32                                =>
           Right(Instruction.SCSelect(destination, src, InstructionSource.Scalar(destination), 32))
         case SCmovB64 =>
           Right(Instruction.SCSelect(destination, src, InstructionSource.Scalar(destination), 64))

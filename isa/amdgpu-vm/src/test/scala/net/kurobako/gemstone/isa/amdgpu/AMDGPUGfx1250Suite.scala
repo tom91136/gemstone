@@ -125,6 +125,18 @@ class AMDGPUGfx1250Suite extends Suite {
 
   private val mode = TargetMode(gfx1250, 32)
 
+  test("the prefetches fault on no address and a named barrier wakeup changes nothing") {
+    val code = Vec(
+      0x06, 0x40, 0x17, 0xee, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x7c, 0x40, 0x17, 0xec, 0x00, 0x00, 0x00,
+      0x00, 0x04, 0x00, 0x00, 0x00, 0x81, 0x57, 0x80, 0xbe, 0x7d, 0x57, 0x80, 0xbe
+    )
+    val inputs = Vec.tabulate(32)(lane => Vec(100L + lane, 0L, 0L, 0L))
+    assertEquals(
+      laneResults(gfx1250, inputs, program(gfx1250, octets(code*))),
+      Vec.tabulate(32)(lane => 100L + lane)
+    )
+  }
+
   test("the assembler writes what decodes as LLVM's bytes") {
     val bad = encodings.keys.filter(text =>
       decoded(gfx1250, asm.Assembler.encode(asm.Parser.parse(text).value, mode).value) != decoded(gfx1250, code(text))

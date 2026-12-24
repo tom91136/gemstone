@@ -479,17 +479,16 @@ AMDGPU	(gfx940|gfx941|gfx942)	v_mov_b64	CDNA3\ VOP1_VOP_SDWA	NotModelled	LLVM de
 AMDGPU	gfx950	v_mov_b64	CDNA4\ VOP1_VOP_SDWA	NotModelled	LLVM defines no SDWA variant of v_mov_b64, as SDWA selects bytes and words within a dword and the move takes a register pair, so no toolchain writes it
 AMDGPU	.*	v_screen_partition_4se_b32	.*	NotModelled	it looks up the rasteriser's table of shader-engine masks to partition the screen across four shader engines
 AMDGPU	.*	(cluster_load_async_to_lds_b128|cluster_load_async_to_lds_b32|cluster_load_async_to_lds_b64|cluster_load_async_to_lds_b8|cluster_load_b128|cluster_load_b32)	.*	NotImplemented	VMEM execution is not implemented
-AMDGPU	.*	(cluster_load_b64|flat_load_monitor_b128|flat_load_monitor_b32|flat_load_monitor_b64|flat_prefetch_b8|global_load_async_to_lds_b128|global_load_async_to_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
+AMDGPU	.*	(cluster_load_b64|flat_load_monitor_b128|flat_load_monitor_b32|flat_load_monitor_b64|global_load_async_to_lds_b128|global_load_async_to_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	.*	(ds_atomic_async_barrier_arrive_b64|ds_atomic_barrier_arrive_rtn_b64|ds_load_tr6_b96)	.*	NotImplemented	DS execution is not implemented
 AMDGPU	.*	global_atomic_ordered_add_b64	.*	NotImplemented	it increments the value of an (ID, value) pair in memory where the ID matches the shader's, and LLVM selects it for llvm.amdgcn.global.atomic.ordered.add.b64
 AMDGPU	.*	(global_load_async_to_lds_b64|global_load_async_to_lds_b8|global_load_monitor_b128|global_load_monitor_b32|global_load_monitor_b64)	.*	NotImplemented	VMEM execution is not implemented
-AMDGPU	.*	(global_load_tr6_b96|global_prefetch_b8|global_store_async_from_lds_b128|global_store_async_from_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
+AMDGPU	.*	(global_load_tr6_b96|global_store_async_from_lds_b128|global_store_async_from_lds_b32)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	.*	(global_store_async_from_lds_b64|global_store_async_from_lds_b8|tensor_save|tensor_stop)	.*	NotImplemented	VMEM execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	s_get_barrier_state	.*	NotImplemented	it is not implemented: no public document lays out the barrier state it returns
 AMDGPU	.*	s_waitcnt	RDNA4 SOPP	NotModelled	RDNA4 keeps the legacy RDNA3.5 encoding, which ROCm-built kernels still execute, but documents no operand split for it, so no instance can be written; the VM runs it as a plain wait
 AMDGPU	.*	(s_scratch_load_dword|s_scratch_load_dwordx2|s_scratch_load_dwordx4|s_scratch_store_dword|s_scratch_store_dwordx2|s_scratch_store_dwordx4)	.*	NotImplemented	it reaches the wave's scratch through the scalar scratch aperture, which LLVM defines but never selects
 AMDGPU	.*	s_sendmsg_rtn_b32	.*	NotImplemented	the VM answers only MSG_RTN_GET_REALTIME and MSG_RTN_GET_DOORBELL, and no public source gives the other replies
-AMDGPU	.*	s_wakeup_barrier	.*	NotImplemented	it is not implemented: no public document says what a wave woken from a barrier does
 AMDGPU	.*	(tensor_load_to_lds|tensor_store_from_lds)	.*	NotImplemented	it belongs to the tensor data mover, which copies tiles between global memory and LDS by descriptors in SGPRs
 AMDGPU	(gfx1250|gfx1251)	(v_cos_bf16|v_exp_bf16|v_log_bf16|v_rcp_bf16|v_rsq_bf16|v_sin_bf16|v_sqrt_bf16|v_tanh_bf16|v_tanh_f16|v_tanh_f32)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions, LLVM 23.1 VOP1Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_cos_bf16|v_exp_bf16|v_log_bf16|v_rcp_bf16|v_rsq_bf16|v_sin_bf16|v_sqrt_bf16|v_tanh_bf16|v_tanh_f16|v_tanh_f32)	.*	Unverified	AMD CDNA5 ISA XML 2026-08-06 descriptions, LLVM 23.1 VOP1Instructions.td; no gfx1250 hardware
@@ -504,6 +503,7 @@ AMDGPU	(gfx1250|gfx1251)	(v_permlane_bcast_b32|v_permlane_down_b32|v_permlane_id
 AMDGPU	(gfx1250|gfx1251)	(v_perm_pk16_b4_u4|v_perm_pk16_b6_u4|v_perm_pk16_b8_u4)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 pseudocode, LLVM 23.1 VOP3Instructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(v_pk_add_bf16|v_pk_fma_bf16|v_pk_max_num_bf16|v_pk_min_num_bf16|v_pk_mul_bf16)	.*	Unverified	AMD CDNA5 ISA Reference Guide 15 expressions, LLVM 23.1 VOP3PInstructions.td; no gfx1250 hardware
 AMDGPU	(gfx1250|gfx1251)	(ds_load_tr16_b128|ds_load_tr4_b64|ds_load_tr8_b64|global_load_tr16_b128|global_load_tr4_b64|global_load_tr8_b64)	.*	Unverified	AMD ROCm blog on MI450 LDS transposed loads, CK load_tile_transpose.hpp, AMD CDNA5 ISA Reference Guide 10.9 and 11.2.4; no gfx1250 hardware
+AMDGPU	(gfx1250|gfx1251)	(flat_prefetch_b8|global_prefetch_b8|s_wakeup_barrier)	.*	Unverified	AMD CDNA5 ISA Reference Guide 10.5 and S_WAKEUP_BARRIER; no gfx1250 hardware
 AMDGPU	.*	(global_load_block|global_store_block|scratch_load_block|scratch_store_block)	.*	Unverified	AMD CDNA5 ISA Reference Guide 10.6, LLVM 23.1 SIFrameLowering.cpp; no hardware evidence
 AMDGPU	(gfx1250|gfx1251)	(v_div_fixup_f64|v_div_fmas_f64)	CDNA5\ VOP3_VOP_DPP16	NotImplemented	DPP execution is not implemented
 AMDGPU	(gfx1250|gfx1251)	v_div_scale_f64	CDNA5\ VOP3_SDST_ENC_VOP_DPP16	NotImplemented	DPP execution is not implemented
