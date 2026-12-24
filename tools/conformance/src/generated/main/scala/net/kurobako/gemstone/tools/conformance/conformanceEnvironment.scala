@@ -17,6 +17,7 @@ object conformanceEnvironment {
   val JobCount: String = "CONFORMANCE_JOB_COUNT"
   val MemoryBudgetMegabytes: String = "CONFORMANCE_MEMORY_BUDGET_MEGABYTES"
   val NativeDir: String = "CONFORMANCE_NATIVE_DIR"
+  val OpenclCtsArguments: String = "CONFORMANCE_OPENCL_CTS_ARGUMENTS"
   val OpenclCtsAtomicIterationCount: String = "CONFORMANCE_OPENCL_CTS_ATOMIC_ITERATION_COUNT"
   val OpenclCtsAtomicThreadCount: String = "CONFORMANCE_OPENCL_CTS_ATOMIC_THREAD_COUNT"
   val OpenclCtsElementCount: String = "CONFORMANCE_OPENCL_CTS_ELEMENT_COUNT"
