@@ -232,3 +232,7 @@ hecbench_snake_hip = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.tx
 hecbench_snake_sycl = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.txt', '468', '1'] # same as cuda, sibling dataset path
 hecbench_snake_omp = ['16', '../snake-cuda/Datasets/ERR240727_1_E2_30000Pairs.txt', '468', '1'] # same as cuda, sibling dataset path
 hecbench_swiglu-oai_omp = ['64', '64', '1']                                            # OpenMP takes three numeric arguments
+
+hecbench_blas-gemmEx2_sycl = ['720', '720', '720', '1']                                # 253.5 s completion, was 8192 8192 8192 100
+hecbench_heun_sycl = ['1', '1', '1', '92', '92', '18']                                 # 242.7 s, was 100 1 99 512 640 18
+hecbench_mlp_sycl = ['3', '54', '256', '256', '10', '0', '0', '1']                     # 233.3 s, was 3 128 784 512 10 1 1 100
