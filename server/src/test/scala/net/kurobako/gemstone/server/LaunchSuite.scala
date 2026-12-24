@@ -120,6 +120,18 @@ class LaunchSuite extends Suite {
       assertEquals(environment.set(env.RpcClientId), s"$client")
     }
 
+  test("the inherited Windows search path is kept whatever the case of its name") {
+    val environment = Launch.prepareEnvironment(
+      selected(API.CUDA),
+      root,
+      endpoint,
+      client,
+      Map("Path" -> "/vendor/lib"),
+      HostPlatform.Windows
+    )
+    assertEquals(environment.set("PATH"), s"$root;/vendor/lib")
+  }
+
   for (host <- hosts)
     test(s"a Level Zero only environment interposes nothing on $host") {
       val environment = Launch.prepareEnvironment(selected(API.LevelZero), root, endpoint, client, Map.empty, host)

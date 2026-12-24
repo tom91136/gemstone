@@ -173,7 +173,7 @@ object Launch {
       .flatMap(path => Option(path.getParent))
       .distinct
     val inheritedPreload     = host.preloadVariable.toVector.flatMap(name => inherited.get(name).filter(_.nonEmpty))
-    val inheritedLibraryPath = inherited.get(host.libraryPathVariable).filter(_.nonEmpty).toVector
+    val inheritedLibraryPath = host.variable(inherited, host.libraryPathVariable).filter(_.nonEmpty).toVector
     val common               = Map[String, String](
       env.RpcEndpoint -> endpoint.toString,
       env.RpcClientId -> s"$client"

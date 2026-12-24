@@ -14,6 +14,11 @@ enum HostPlatform derives CanEqual {
     case _       => name
   }
 
+  def variable(environment: Map[String, String], name: String): Option[String] = this match {
+    case Windows => environment.collectFirst { case (key, value) if key.equalsIgnoreCase(name) => value }
+    case _       => environment.get(name)
+  }
+
   def preloadVariable: Option[String] = this match {
     case Linux   => Some("LD_PRELOAD")
     case Darwin  => Some("DYLD_INSERT_LIBRARIES")
