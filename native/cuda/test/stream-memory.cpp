@@ -26,6 +26,7 @@
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
@@ -1795,6 +1796,39 @@ TEST_CASE("cuMemFree_v2 frees a pool block outside the pool accounting", "[cuda]
     REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
     if (kind < 2) REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
   }
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a managed pool block whose pages cannot be committed again reports out of memory", "[cuda][memory-pool][managed]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  constexpr size_t bytes = 4096;
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&pointer, bytes, pool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+  const auto length = gemstone::platform::allocationGranularity();
+  gemstone::platform::unmapRange(pointer, length);
+
+  CUdeviceptr next = 0;
+  CHECK(cuMemAllocFromPoolAsync(&next, bytes, pool, stream) == CUDA_ERROR_OUT_OF_MEMORY);
+
+  REQUIRE(gemstone::platform::mapRange(pointer, length, gemstone::platform::Protection::None));
+  REQUIRE(cuMemAllocFromPoolAsync(&next, bytes, pool, stream) == CUDA_SUCCESS);
+  CHECK(next == pointer);
+  std::memset(reinterpret_cast<void *>(next), 0x5A, bytes); // NOLINT(clang-analyzer-core.NonNullParamChecker)
+  REQUIRE(cuMemFreeAsync(next, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

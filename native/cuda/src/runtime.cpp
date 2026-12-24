@@ -4983,7 +4983,7 @@ CUresult detachPoolMirror(CUdeviceptr pointer, uint64_t *flags) {
 
 CUresult reattachPoolMirror(CUdeviceptr pointer, size_t size, uint64_t flags) {
   if (!gemstone::platform::commitRange(pointer, poolMappingLength(size), gemstone::platform::Protection::ReadWrite))
-    return CUDA_ERROR_UNKNOWN;
+    return CUDA_ERROR_OUT_OF_MEMORY;
   if (const auto status = registerMirror(pointer, size, false); status != CUDA_SUCCESS) return status;
   bool added = false;
   {
