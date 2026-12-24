@@ -35,27 +35,9 @@ private object LegacyFlowGraph {
     case _                            => Set.empty
   }
 
-  def wideModifier(instruction: DecodedInstruction): Boolean = instruction.modifiers.exists(
-    PartialFunction.cond(_) {
-      case Instruction.Modifier.`64` | Instruction.Modifier.`128` | Instruction.Modifier.F64 |
-          Instruction.Modifier.S64 | Instruction.Modifier.U64 => true
-    }
-  )
-
   type Slot = Either[Int, Int]
 
   private val predicates: Set[Slot] = (0 until VMRegisters.PhysicalPredicateCount).map[Slot](Right(_)).toSet
-
-  private def words(instruction: DecodedInstruction): Int = {
-    val modifiers = instruction.modifiers
-    val double    = instruction.operation.form match {
-      case _: Form.Dadd | _: Form.Dmul | _: Form.Dfma | _: Form.Dsetp | _: Form.Dset | _: Form.Dmnmx => true
-      case _                                                                                         => false
-    }
-    if (modifiers.contains(Instruction.Modifier.`128`)) 4
-    else if (modifiers.contains(Instruction.Modifier.WIDE) || wideModifier(instruction) || double) 2
-    else 1
-  }
 
   private def slots(operand: Operand, width: Int): Set[Slot] = OperandQueries.base(operand) match {
     case Operand.Predicate(Some(index), _, _)  => Set[Slot](Right(index))
@@ -82,7 +64,7 @@ private object LegacyFlowGraph {
   }
 
   def written(instruction: DecodedInstruction): Set[Slot] = {
-    val width = words(instruction)
+    val width = OperandQueries.words(instruction.operation)
     val bank  = instruction.operation.form match {
       case _: Form.R2p => predicates
       case _           => Set.empty[Slot]
@@ -91,7 +73,7 @@ private object LegacyFlowGraph {
   }
 
   def uses(instruction: DecodedInstruction): Set[Slot] = {
-    val width = words(instruction)
+    val width = OperandQueries.words(instruction.operation)
     val guard = instruction.guard.toSet.flatMap { case Instruction.Guard(predicate) => slots(predicate, 1) }
     val bank  = instruction.operation.form match {
       case _: Form.P2r => predicates
@@ -134,12 +116,12 @@ private class LegacyFlowGraph(instructions: Vec[DecodedInstruction]) {
   def framed(index: Int, frames: List[Int]): Option[Vec[(Int, List[Int])]] = {
     val instruction = instructions(index)
     val next        = Vec(index + 1)
-    val fallthrough = if (LegacyControlFlow.terminates(instruction)) Vec.empty[Int] else next
+    val fallthrough = if (ControlFlow.terminates(instruction.operation)) Vec.empty[Int] else next
     def kept(indices: Vec[Int]): Vec[(Int, List[Int])]    = indices.map(_ -> frames)
     def unknown(indices: Vec[Int]): Vec[(Int, List[Int])] = indices.map(_ -> List.empty[Int])
     def skipped: Vec[(Int, List[Int])]                    =
       if (instruction.guard.isEmpty) Vec.empty else kept(next)
-    if (LegacyControlFlow.never(instruction)) Some(kept(next))
+    if (ControlFlow.never(instruction.operation)) Some(kept(next))
     else instruction.operation.form match {
       case _
           if instruction.modifiers.contains(Instruction.Modifier.`S`) && !ControlFlow.leaves(instruction.operation) =>

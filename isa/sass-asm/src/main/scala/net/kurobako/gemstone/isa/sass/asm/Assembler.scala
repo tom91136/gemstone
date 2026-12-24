@@ -327,11 +327,12 @@ class Assembler(target: Target) {
 
   /** `program` laid out afresh after instructions were inserted or removed: each preserved encoding moves to the
     * address its position now gives it, and PC-relative encodings are re-encoded for their new address, following
-    * preserved instructions whose own addresses moved.
+    * preserved instructions whose own addresses moved. Immediates that name a moved instruction and reach a
+    * register-indirect transfer follow it too, and a layout that cannot tell what such a transfer reads is refused.
     */
   def relaid(program: Program): Either[Error, Program] = for {
     layout <- locate(program)
-    (operations, _, _) = layout
+    (operations, labels, _) = layout
     addresses <- operations.indices.toVec.traverse(addressOf(_))
     moved = operations.zip(addresses).collect { case (Operation(_, Some(preserved), _), address) =>
       BigInt(preserved.address) -> BigInt(address)
@@ -366,7 +367,61 @@ class Assembler(target: Target) {
           }
         case (result, statement) => result.map((statements, index) => (statements :+ statement, index))
       }
-  } yield program.copy(statements = rebuilt._1)
+    shifted = moved.exists((old, address) => old % generation.instructionBytes.raw == 0 && old != address)
+    statements <-
+      if (shifted) followed(rebuilt._1, operations.map(_.preserved), labels, addresses) else Right(rebuilt._1)
+  } yield program.copy(statements = statements)
+
+  private def followed(
+      statements: Vec[Program.Statement],
+      decoded: Vec[Option[DecodedInstruction]],
+      labels: Map[String, Int >= 0],
+      addresses: Vec[Int >= 0]
+  ): Either[Error, Vec[Program.Statement]] = {
+    val operations = statements.collect { case operation: Operation => operation }
+    for {
+      instructions <- operations.traverse(resolve(_, labels))
+      patches      <- CodeAddresses.patches(
+        instructions,
+        decoded,
+        addresses.map(_.raw),
+        generation.instructionBytes.raw,
+        generation.slots == 1
+      ).left.map(assembly(_))
+      patched <- patches.traverse(patch => repointed(operations(patch.index), patch).map(patch.index -> _))
+    } yield {
+      val replaced = patched.toMap
+      statements.foldLeft(Vec.empty[Program.Statement] -> 0) {
+        case ((held, index), operation: Operation) => (held :+ replaced.getOrElse(index, operation)) -> (index + 1)
+        case ((held, index), statement)            => (held :+ statement)                            -> index
+      }._1
+    }
+  }
+
+  private def repointed(operation: Operation, patch: CodeAddresses.Patch): Either[Error, Operation] = {
+    val instruction = operation.instruction
+    val operand     = instruction.operands(patch.operand) match {
+      case Operand.Bits(_, width) => Operand.Bits(patch.value, width)
+      case _                      => Operand.Integer(patch.value)
+    }
+    def refused = assembly(s"cannot re-encode ${instruction.mnemonic.raw} for the moved code address ${patch.value}")
+    for {
+      updated <- InstructionDefinitions.decode(
+        instruction.mnemonic.raw,
+        instruction.modifiers,
+        instruction.operands.updated(patch.operand, operand),
+        instruction.guard
+      ).left.map(assembly(_))
+      old     <- operation.preserved.toRight(refused)
+      machine <- old.machine.toRight(refused)
+      encoded <- machine.bindings.iterator.collect { case (name, patch.`previous`) =>
+        old.copy(
+          operation = updated,
+          machine = Some(machine.copy(bindings = machine.bindings.updated(name, patch.value)))
+        )
+      }.find(Assembler.encodeCanonical(_).isRight).toRight(refused)
+    } yield operation.copy(instruction = updated, preserved = Some(encoded))
+  }
 
   private def addressOf(index: Int): Either[Error, Int >= 0] = {
     val slots   = generation.slots

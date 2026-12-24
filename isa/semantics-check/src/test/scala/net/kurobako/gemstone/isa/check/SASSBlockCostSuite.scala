@@ -89,19 +89,28 @@ class SASSBlockCostSuite extends Suite {
   private def assertAnchored(result: Either[String, AMDGPUBlockCost.Cost]): Unit =
     assert(result.left.exists(_.contains("relative to the program counter")), result)
 
-  test("a return to a call-return address keeps reaching it across a shift") {
-    val word  = encoded("ret__REL", "RET", "RET.REL.NODEC,R4 0x40", 6 * 16)
-    val image = laidOver(
-      """IADD3 R2, R2, 0x1, RZ ;
-        |IADD3 R4, R2, 0x2, RZ ;
-        |IADD3 R0, RZ, 0x40, RZ ;
-        |CALL.REL.NOINC 0x50 ;
-        |EXIT ;
-        |IADD3 R1, R2, 0x3, RZ ;
-        |""".stripMargin,
+  private def returningThrough(load: String): Vec[Byte] = {
+    val word = encoded("ret__REL", "RET", "RET.REL.NODEC,R4 0x40", 6 * 16)
+    laidOver(
+      s"""IADD3 R2, R2, 0x1, RZ ;
+         |$load ;
+         |IADD3 R0, RZ, 0x40, RZ ;
+         |CALL.REL.NOINC 0x50 ;
+         |EXIT ;
+         |IADD3 R1, R2, 0x3, RZ ;
+         |""".stripMargin,
       Some(word)
     )
+  }
+
+  test("a return to a call-return address keeps reaching it across a shift") {
+    val image = returningThrough("IMAD.U32 R4, RZ, RZ, 0x0")
     assert(shrunk(image, 0, 1).isRight, shrunk(image, 0, 1))
+  }
+
+  test("a return through a computed register is refused across a shift") {
+    val result = shrunk(returningThrough("IADD3 R4, R2, 0x2, RZ"), 0, 1)
+    assert(result.left.exists(_.contains("IADD3 R4, R2, 0x2, RZ")), result)
   }
 
   test("a program-counter read that names an instruction keeps that target as an anchor") {

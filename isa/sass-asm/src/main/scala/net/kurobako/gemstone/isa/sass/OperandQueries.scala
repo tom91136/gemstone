@@ -91,6 +91,25 @@ private object OperandQueries {
     case _                                        => None
   }
 
+  def wideModifier(instruction: Instruction): Boolean = instruction.modifiers.exists(
+    PartialFunction.cond(_) {
+      case Instruction.Modifier.`64` | Instruction.Modifier.`128` | Instruction.Modifier.F64 |
+          Instruction.Modifier.S64 | Instruction.Modifier.U64 => true
+    }
+  )
+
+  /** The registers a value of the instruction occupies. */
+  def words(instruction: Instruction): Int = {
+    val modifiers = instruction.modifiers
+    val double    = instruction.form match {
+      case _: Form.Dadd | _: Form.Dmul | _: Form.Dfma | _: Form.Dsetp | _: Form.Dset | _: Form.Dmnmx => true
+      case _                                                                                         => false
+    }
+    if (modifiers.contains(Instruction.Modifier.`128`)) 4
+    else if (modifiers.contains(Instruction.Modifier.WIDE) || wideModifier(instruction) || double) 2
+    else 1
+  }
+
   def negative(value: Operand): Boolean = value match {
     case Operand.Unary(negative = true) => true
     case _                              => false

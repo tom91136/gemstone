@@ -313,7 +313,7 @@ private object VMCompiler {
             instruction.rewrite(SASSInstruction(Form.ExitNoOperands(), guard = instruction.guard))
           case None => instruction
         }
-        val never  = LegacyControlFlow.never(instruction)
+        val never  = ControlFlow.never(instruction.operation)
         val branch = transfer.toVec.flatMap { token =>
           val guarded =
             instruction.guard.map(_ => ExecutionPredicate(VMRegisters.Predicate.Guard.slot, negated = false))

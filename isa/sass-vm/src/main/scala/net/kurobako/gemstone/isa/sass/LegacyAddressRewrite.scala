@@ -267,7 +267,7 @@ private object LegacyAddressRewrite {
           case Instruction.Modifier.`U32` | Instruction.Modifier.`S32` => true
         })
       case _: Form.Popc                => mods.isEmpty && args.size == 2
-      case _: Form.I2f                 => args.size == 2 && !LegacyFlowGraph.wideModifier(instruction)
+      case _: Form.I2f                 => args.size == 2 && !OperandQueries.wideModifier(instruction.operation)
       case _: Form.Bfi | _: Form.Prmt  => mods.isEmpty && args.size == 4
       case _: Form.Xmad                => args.size == 4 && !isCarryWriter(instruction)
       case _: Form.Fadd | _: Form.Fmul => mods.isEmpty && args.size == 3

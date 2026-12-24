@@ -48,22 +48,6 @@ private object LegacyControlFlow {
         VMConditionCodeForms.isConditionCode(modifier) && VMConditionCodeForms.zeroFlagCondition(modifier).isEmpty
       )
 
-  def never(instruction: DecodedInstruction): Boolean =
-    instruction.guard.exists(guard => OperandQueries.isNeverPredicate(guard.predicate))
-
-  /** Branches, returns, exits, kills and traps that never continue at the following instruction. A condition code makes
-    * a branch conditional and a breakpoint without `TRAP` resumes; control-stack transfers are classified separately.
-    */
-  def terminates(instruction: DecodedInstruction): Boolean = instruction.guard.isEmpty &&
-    (instruction.operation.form match {
-      case _: Form.Bra =>
-        !instruction.modifiers.contains(Instruction.Modifier.`CC`) && instruction.operands.size == 1
-      case _: Form.Jmp | _: Form.Exit | _: Form.Ret | _: Form.Kill | _: Form.Brx |
-          _: Form.Brxu | _: Form.Jmx => true
-      case _: Form.Bpt => instruction.modifiers == Vec(Instruction.Modifier.TRAP)
-      case _           => false
-    })
-
   /** `PRET` of the following instruction, then `BRX`: a call through a register. */
   def isIndirectCall(instructions: Vec[DecodedInstruction], index: Int): Boolean =
     index > 0 && index + 1 < instructions.size && instructions(index).guard.isEmpty &&
@@ -79,7 +63,7 @@ private object LegacyControlFlow {
     if (!instructions.indices.exists(isIndirectCall(instructions, _))) Vec.empty
     else instructions.indices.drop(1).toVec.filter(index =>
       !instructions.drop(index).forall(instruction => OperandQueries.is[Form.Nop](instruction.operation)) &&
-        terminates(instructions(index - 1))
+        ControlFlow.terminates(instructions(index - 1).operation)
     )
 
   /** Stands in a joined stack for the tokens only some of the joined paths hold. */
@@ -196,7 +180,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       val routine                             = routines(index)
       def follow(index: Int, path: List[Int]) = reach(index, path, skipped, routine)
       def next(path: List[Int] = stack): Unit = if (index + 1 < instructions.size) follow(index + 1, path)
-      if (never(instruction)) next()
+      if (ControlFlow.never(instruction.operation)) next()
       else (setupKind(instruction), transferKind(instruction)) match {
         case (Some(kind), _) =>
           tokens(index) = (kind, target(instruction))
@@ -217,7 +201,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
               )
             case _ => ()
           }
-          if (!terminates(instruction)) next()
+          if (!ControlFlow.terminates(instruction.operation)) next()
       }
     }
     def drain(): Unit = while (pending.nonEmpty) step(pending.removeHead())
@@ -350,7 +334,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
   val setups: Vec[Setup] = analysis.fold(Vec.empty[Setup])(_.setups.toVec.sortBy(_._1).map(_._2))
 
   private def popped(instruction: DecodedInstruction): Option[(Setup, Vec[Setup])] =
-    transferKind(instruction).filterNot(_ => never(instruction)).flatMap(kind =>
+    transferKind(instruction).filterNot(_ => ControlFlow.never(instruction.operation)).flatMap(kind =>
       analysis.map { result =>
         val stack    = result.stacks(indices(instruction.address))
         val position = stack.indexWhere(token => token != Divergent && result.setups(token).kind == kind)
