@@ -6,10 +6,10 @@ typed|scale/block@0x2c0|block|members=9|not executed
 typed|scale/block@0x350|block|members=1|not executed
 typed|scale/block@0x360|block|members=10|not executed
 sass-branches|switchy|switchy/block@0x0|block|members=6|executed|cycles=3ff8a6b29aca6b2a|binding=Issue|noise=0|entries=36|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
-sass-branches|switchy|switchy/block@0x60|block|members=5|executed|cycles=4009555555555555|binding=Path|noise=4015555555555555|entries=30|steady=false|source=Estimate(a static view records no accesses; assumed a first-level hit at the 39.97 cycle latency of the target table)
+sass-branches|switchy|switchy/block@0x60|block|members=5|executed|cycles=4005555555555555|binding=Path|noise=4011555555555555|entries=30|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
 sass-branches|switchy|switchy/block@0xb0|block|members=3|executed|cycles=3fe8000000000000|binding=Issue|noise=0|entries=18|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
 sass-branches|switchy|switchy/block@0xe0|block|members=3|executed|cycles=3fe8000000000000|binding=Issue|noise=0|entries=18|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
-sass-branches|switchy|switchy/block@0x110|block|members=6|executed|cycles=400d555555555555|binding=Path|noise=4019555555555555|entries=36|steady=false|source=Estimate(a static view records no accesses; assumed a first-level hit at the 39.97 cycle latency of the target table)
+sass-branches|switchy|switchy/block@0x110|block|members=6|executed|cycles=4009555555555555|binding=Path|noise=4015555555555555|entries=36|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
 sass-branches|switchy|switchy/block@0x170|block|members=2|executed|cycles=3fe8000000000000|binding=Path|noise=3fe0000000000000|entries=12|steady=false|source=Estimate(no table latency; the planned issue cycles as a floor)
 sass-branches|switchy|switchy/block@0x190|block|members=29|executed|cycles=40246aaaaaaaaaab|binding=Path|noise=402a7fffffffffff|entries=174|steady=false|source=Estimate(a static view records no accesses; assumed a first-level hit at the 39.97 cycle latency of the target table)
 sass-branches|switchy|switchy/block@0x360|block|members=3|executed|cycles=4001555555555555|binding=Path|noise=400eaaaaaaaaaaaa|entries=18|steady=false|source=Estimate(a static view records no accesses; assumed a first-level hit at the 39.97 cycle latency of the target table)

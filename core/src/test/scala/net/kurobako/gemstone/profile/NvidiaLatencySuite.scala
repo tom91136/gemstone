@@ -224,6 +224,7 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("MATCH.ALL.U64 P0, R4, R2;"), Some(MatchAll64))
     assertEquals(NvidiaLatency.producer("BMOV.32.CLEAR R4, B0;"), Some(BmovClear))
     assertEquals(NvidiaLatency.producer("MOVM.16.MT88 R4, R3;"), Some(Movm))
+    assertEquals(NvidiaLatency.producer("LDC.64 R4, c[0x0][R6+0x160];"), Some(Ldc))
   }
 
   test("forms whose cost no single latency describes, or that were not probed, have no producer") {
@@ -252,7 +253,8 @@ class NvidiaLatencySuite extends Suite {
       MatchAll   -> 34.0,
       MatchAll64 -> 38.0,
       BmovClear  -> 18.0,
-      Movm       -> 25.0
+      Movm       -> 25.0,
+      Ldc        -> 28.0
     )
     values.foreach { (producer, value) =>
       assertEquals(NvidiaLatency.measured(89, producer).map(_.value), Some(value), producer.toString)
