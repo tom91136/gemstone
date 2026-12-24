@@ -835,6 +835,77 @@ private[isa] object VMInterpreter {
     case _                                                                              => false
   }
 
+  /** A warp collective as the `shared` instruction that every site with its qualifiers runs: each lane passes the mask
+    * and `operands` in registers from 0 and its vote in predicate 0, and takes `results` and `flags` back.
+    */
+  private case class Exchange(
+      shared: Instruction,
+      memberMask: Value,
+      operands: Vec[Value] = Vec.empty,
+      voter: Option[(Predicate, Boolean)] = None,
+      results: Vec[(Register, Register)] = Vec.empty,
+      flags: Vec[(Predicate, Predicate)] = Vec.empty
+  )
+
+  private case class Site(cohort: Cohort, issued: PredicatedInstruction, exchange: Exchange)
+
+  private def exchange(instruction: Instruction): Option[Exchange] = {
+    val mask   = Value.Register(Register(0))
+    val first  = Value.Register(Register(1))
+    val second = Value.Register(Register(2))
+    val third  = Value.Register(Register(3))
+    val result = Register(4)
+    val vote   = Predicate(0)
+    val flag   = Predicate(1)
+    instruction match {
+      case Instruction.Shuffle(mode, destination, validity, source, lane, clamp, memberMask, width) =>
+        Some(Exchange(
+          Instruction.Shuffle(mode, result, Some(flag), first, second, third, mask, width),
+          memberMask,
+          operands = Vec(source, lane, clamp),
+          results = Vec(destination -> result),
+          flags = Vec.from(validity.map(_ -> flag))
+        ))
+      case Instruction.VoteBallot(destination, predicate, memberMask, negated) =>
+        Some(Exchange(
+          Instruction.VoteBallot(result, vote, mask),
+          memberMask,
+          voter = Some(predicate -> negated),
+          results = Vec(destination -> result)
+        ))
+      case Instruction.VotePredicate(destination, predicate, memberMask, operation, negated) =>
+        Some(Exchange(
+          Instruction.VotePredicate(flag, vote, mask, operation),
+          memberMask,
+          voter = Some(predicate -> negated),
+          flags = Vec(destination -> flag)
+        ))
+      case Instruction.WarpMatch(destination, predicate, source, memberMask, width, all) =>
+        Some(Exchange(
+          Instruction.WarpMatch(Some(result), Some(flag), first, mask, width, all),
+          memberMask,
+          operands = Vec(source),
+          results = Vec.from(destination.map(_ -> result)),
+          flags = Vec.from(predicate.map(_ -> flag))
+        ))
+      case Instruction.WarpReduce(destination, source, memberMask, operation, width) =>
+        Some(Exchange(
+          Instruction.WarpReduce(result, first, mask, operation, width),
+          memberMask,
+          operands = Vec(source),
+          results = Vec(destination -> result)
+        ))
+      case Instruction.WarpReduceFloat(destination, source, memberMask, maximum, absolute, propagateNaN) =>
+        Some(Exchange(
+          Instruction.WarpReduceFloat(result, first, mask, maximum, absolute, propagateNaN),
+          memberMask,
+          operands = Vec(source),
+          results = Vec(destination -> result)
+        ))
+      case _ => None
+    }
+  }
+
   private def inFunction(fault: Fault, name: NonEmpty[String]): Fault = fault match {
     case Fault.Memory(detail)             => Fault.Memory(s"$name: $detail")
     case Fault.Backend(detail)            => Fault.Backend(s"$name: $detail")
@@ -1680,25 +1751,142 @@ private[isa] object VMInterpreter {
       }
     }
 
-    private def step(cohort: Cohort, instruction: PredicatedInstruction)(using Run): Unit = {
-      val frame = cohort.frame
-      cohort.lanes.positiveSize match {
-        case Some(size) => check(device.control.checkpoint(size.widen[Int > 0]))
-        case None       => ()
-      }
-      val active = instruction.predication match {
+    private def checkpoint(cohort: Cohort)(using Run): Unit = cohort.lanes.positiveSize match {
+      case Some(size) => check(device.control.checkpoint(size.widen[Int > 0]))
+      case None       => ()
+    }
+
+    private def guarded(cohort: Cohort, instruction: PredicatedInstruction)(using Run): VMLaneMask =
+      instruction.predication match {
         case None              => cohort.lanes
         case Some(predication) =>
           cohort.lanes.filterLanes(lane =>
-            frame.lanes(lane).predicate(predication.predicate) match {
+            cohort.frame.lanes(lane).predicate(predication.predicate) match {
               case Some(value) => value != predication.negated
               case None        =>
                 fail(Fault.Backend(
-                  s"lane $lane: undefined ${frame.routine.describe(predication.predicate)} at pc ${cohort.pc}"
+                  s"lane $lane: undefined ${cohort.frame.routine.describe(predication.predicate)} at pc ${cohort.pc}"
                 ))
             }
           )
       }
+
+    private def site(cohort: Cohort): Option[Site] =
+      cohort.frame.routine.program.instructions.lift(cohort.pc.toInt).flatMap(issued =>
+        exchange(issued.instruction).map(Site(cohort, issued, _))
+      )
+
+    /** Runs `cohort` with the cohorts of its frame that wait at other sites of the same warp collective, as PTX defines
+      * it from sm_70, and says whether any lanes ran: those of each warp and mask whose named live lanes all arrived.
+      */
+    private def meet(cohort: Cohort)(using Run): Boolean = site(cohort).exists { own =>
+      val others = Vec.from(
+        ready.cohorts.filter(other =>
+          (other.frame eq cohort.frame) && other.pc != cohort.pc && other.partition == cohort.partition
+        ).flatMap(site(_)).filter(_.exchange.shared == own.exchange.shared)
+      )
+      others.nonEmpty && {
+        val sites = own +: others
+        val frame = cohort.frame
+        context.frame = frame
+        val queued = sites.foldLeft(VMLaneMask.Empty)((all, at) => all.union(at.cohort.lanes)).intersect(live)
+        val met    = byWarp(queued) { lane =>
+          sites.collectFirst {
+            case at if at.cohort.lanes.contains(lane.toInt) =>
+              context.pc = at.cohort.pc
+              context.read(lane, at.exchange.memberMask)
+          }.getOrElse(0L)
+        }.foldLeft(VMLaneMask.Empty) { case (met, ((base, members), lanes)) =>
+          val missing = frame.live.warpBits(base.raw) & live.warpBits(base.raw) & members & ~lanes.warpBits(base.raw)
+          if ((missing & ~converging(frame, base.raw)) == 0L) met.union(lanes) else met
+        }
+        if (met.nonEmpty) runShared(sites, met)
+        met.nonEmpty
+      }
+    }
+
+    /** Each lane of `met` passes the operands of its own site to the shared instruction, in a frame of its own. */
+    private def runShared(sites: Vec[Site], met: VMLaneMask)(using Run): Unit = {
+      val frame   = sites.head.cohort.frame
+      val scratch = block.frames.acquire(frame.routine)
+      val running = sites.filter(_.cohort.lanes.intersect(met).nonEmpty)
+      warpSynchronised(met)
+      val issues = running.map { at =>
+        val _ = ready.take(at.cohort.pc, frame, at.cohort.partition)
+        enqueue(at.cohort.copy(lanes = at.cohort.lanes.subtract(met)))
+        val cohort = at.cohort.copy(lanes = at.cohort.lanes.intersect(met))
+        checkpoint(cohort)
+        val active = guarded(cohort, at.issued)
+        context.issued += 1L
+        context.frame = frame
+        context.pc = cohort.pc
+        context.active = active
+        context.cohort = cohort.lanes
+        context.partition = cohort.partition
+        val issue = if (observing) device.control.nextIssue() else 0L
+        if (observing) observe(frame, cohort, active, issue)
+        active.foreachLane { lane =>
+          val passed = scratch(lane)
+          passed.setRegister(Register(0), context.read(lane, at.exchange.memberMask))
+          at.exchange.operands.zipWithIndex.foreach((operand, index) =>
+            passed.setRegister(Register((index + 1).unsafe[Int >= 0]), context.read(lane, operand))
+          )
+          at.exchange.voter.foreach((predicate, negated) =>
+            frame.lanes(lane).predicate(predicate) match {
+              case Some(value) => passed.setPredicate(Predicate(0), value != negated)
+              case None        =>
+                fail(context.undefined(lane, predicate).at(location(frame, cohort.pc, active)))
+            }
+          )
+        }
+        (at, cohort, active, issue)
+      }
+      val active = issues.foldLeft(VMLaneMask.Empty) { case (all, (_, _, lanes, _)) => all.union(lanes) }
+      val pc     = issues.head._2.pc
+      context.frame = VMFrame(frame.routine, scratch, frame.localBase, None, frame.live)
+      context.pc = pc
+      context.active = active
+      context.cohort = met
+      effects.clear()
+      if (active.nonEmpty)
+        check(VMSemantics.execute(sites.head.exchange.shared, LaneLoop(context))
+          .flatMap(_ => effects.commit(scratch, workgroup, device.memory, pc))
+          .left.map(inFunction(_, frame.routine.name).at(location(frame, pc, active))))
+      issues.foreach { (at, cohort, active, issue) =>
+        context.frame = frame
+        context.pc = cohort.pc
+        context.active = active
+        if (observing) {
+          context.use.clear()
+          at.issued.predication.foreach(predication => context.use.readPredicate(predication.predicate))
+          frame.lanes.begin(context.use)
+        }
+        active.foreachLane { lane =>
+          val target = frame.lanes(lane)
+          if (observing) {
+            val _ = context.read(lane, at.exchange.memberMask)
+            at.exchange.operands.foreach(context.read(lane, _))
+            at.exchange.voter.foreach((predicate, _) => target.predicate(predicate))
+          }
+          val from = scratch(lane)
+          at.exchange.results.foreach((destination, source) => target.setRegister(destination, from.register(source)))
+          at.exchange.flags.foreach((destination, source) =>
+            from.predicate(source).foreach(target.setPredicate(destination, _))
+          )
+        }
+        if (observing) {
+          frame.lanes.end()
+          device.observer.observed(_.registers(issue, context.use.result(frame.routine)))
+        }
+        advance(cohort, cohort.lanes)
+      }
+      block.frames.release(scratch)
+    }
+
+    private def step(cohort: Cohort, instruction: PredicatedInstruction)(using Run): Unit = {
+      val frame = cohort.frame
+      checkpoint(cohort)
+      val active  = guarded(cohort, instruction)
       val skipped = if (instruction.predication.isEmpty) VMLaneMask.Empty else cohort.lanes.subtract(active)
       context.issued += 1L
       context.frame = frame
@@ -1867,6 +2055,7 @@ private[isa] object VMInterpreter {
       if (cohort.pc.toInt >= instructions.size)
         fail(Fault.Backend(s"program counter ${cohort.pc} is outside a ${instructions.size}-instruction program"))
       val instruction = instructions(cohort.pc.toInt)
+      var met         = false
       warpMemberMask(instruction.instruction) match {
         case Some(memberMask) =>
           val queued = ready.take(cohort.pc, frame, cohort.partition)
@@ -1874,18 +2063,22 @@ private[isa] object VMInterpreter {
           val (runnable, delayed) =
             if (warpgroupWide(instruction.instruction)) synchroniseWarpgroupInstruction(cohort)
             else synchroniseWarpInstruction(memberMask, cohort)
-          if (delayed.nonEmpty) enqueue(cohort.copy(lanes = delayed))
+          if (delayed.nonEmpty) {
+            val waiting = cohort.copy(lanes = delayed)
+            met = kernel.independentThreads && meet(waiting)
+            if (!met) enqueue(waiting)
+          }
           if (runnable ne cohort.lanes) cohort = cohort.copy(lanes = runnable)
           warpSynchronised(cohort.lanes)
         case None => ()
       }
       if (cohort.lanes.isEmpty) {
-        val unit: Int = cohort.id
-        stalledUnits += unit
-        if (seeded) {
-          schedule.yielded(cohort.id)
-          following = -1
+        if (!met) {
+          val unit: Int = cohort.id
+          stalledUnits += unit
+          if (seeded) schedule.yielded(cohort.id)
         }
+        if (seeded) following = -1
       } else {
         stalledUnits.clear()
         val yielding = instruction.instruction match {

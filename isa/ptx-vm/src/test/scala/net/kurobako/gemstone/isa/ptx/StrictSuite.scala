@@ -234,6 +234,14 @@ class StrictSuite extends Suite {
     assertEquals(found, Vector.empty)
   }
 
+  test("two sites of one warp collective that diverged lanes reach separately report nothing") {
+    for (collective <- Vector("shfl.sync.idx.b32 %v,%v,31,31,-1;", "vote.sync.ballot.b32 %v,%q,-1;")) {
+      val (result, found) = findings(sites(collective, collective), 32)
+      assertEquals(result, Right(()), collective)
+      assertEquals(found, Vector.empty, collective)
+    }
+  }
+
   test("two warp barrier sites whose masks overlap without being equal report the barrier") {
     val (_, found) = findings(sites("bar.warp.sync -1;", "bar.warp.sync 0xffff0000;"), 32)
     assert(found.exists(_.kind == StrictMonitor.Kind.MaskMismatch), found.map(_.describe).toString)
