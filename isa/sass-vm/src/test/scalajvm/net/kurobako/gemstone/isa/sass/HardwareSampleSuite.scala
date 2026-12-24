@@ -60,7 +60,7 @@ class HardwareSampleSuite extends Suite {
   }
 
   test("every barrier and shuffle probe rebuilds to its committed prediction") {
-    assert(probes.size == 98)
+    assert(probes.size == 108)
     probes.foreach { row =>
       val resident = Some(row.warps).filter(_ != row.blockWarps)
       val probe    = rebuilt(s"probes/${row.name}.sass", "", row.blockWarps * 32, resident)
@@ -68,12 +68,10 @@ class HardwareSampleSuite extends Suite {
     }
   }
 
-  test("the one-warp barrier and shuffle rate probes are within tolerance of the card") {
-    def rate(name: String): Boolean =
-      name.matches("bar(2|4|8)_w1") || name.matches("shfl_(ind|dep)([2-9]|1[0-6])")
-    val pure = probes.filter(row => row.warps == 1 && rate(row.name))
-    assert(pure.size == 33)
-    pure.foreach(row => tolerance((row.name, row.predicted, row.measured)))
+  test("the one-warp probes are within tolerance of the card") {
+    val alone = probes.filter(_.warps == 1)
+    assert(alone.size == 71)
+    alone.foreach(row => tolerance((row.name, row.predicted, row.measured)))
   }
 
   test("the multi-warp barrier rows agree once the prediction is scaled to wall time") {

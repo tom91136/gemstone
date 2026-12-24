@@ -282,10 +282,11 @@ Limits, with numbers:
 
 - The last two rules apply to sm_89 alone. Other targets still hold the shared pipe 24 cycles for each warp's `BAR.SYNC`, which was not measured on them.
 - The earlier figure of 24 modelled against 48 measured at 8 warps came from reading a per-partition share as wall time. The old rule's error was at 12 warps and above and on loops of several barriers (1536 modelled against 698 measured for 8 barriers at 32 warps).
-- With ALU or shared-memory work between barriers, 8 and 16 warps per block are still 0 to 18 percent below the card. The worst row is two `LDS` and two barriers at 16 warps, 136 modelled against 162 measured for two barriers and 262 against 320 for four. The cause is not established.
+- With ALU or shared-memory work between barriers, 8 and 16 warps per block are still 1 to 18 percent below the card. The worst are the `LDS` loops at 16 warps: 136 modelled against 162 measured with two barriers, and 262 against 320 with four. The cause is not established.
 - One barrier in a loop measures 3 cycles more than the rule at 12 warps and above (59 against 56 at 12, 99 against 96 at 32).
-- The scoreboard rule moves four probe rows away from the card: `lds_gap0` 38 to 58 against 43 (35 percent off), `lds_gap4` 51 to 58 against 47, `chain2` 92 to 121 against 102 and `chain6` 168 to 217 against 182. The cause is not established: the release time is the instruction's table latency (24 cycles for an `LDS`, 48 for a `DADD`), which may be longer than the card's, but no probe separates that from the rest of the loop.
-- One-op loops are 10 to 16 cycles off (`shfl1` 25 against 35, `bar1_head` 24 against 40), since a loop of one op is dominated by fixed overhead.
+- The four probe rows once listed here (`lds_gap0`, `lds_gap4`, `chain2`, and `chain6`, up to 35 percent off) were not a scoreboard error. Their committed listings held the body without the loop, so the prediction was for one straight-line block while the card timed a loop. With the loop listings the model gives 43, 48, 102, and 178 against 43, 47, 102, and 182.
+- The release time of an `LDS` or `DADD` result is its table latency to within one cycle: the cost stays flat while independent `IADD3`s fill the gap to the consumer and rises at the gap the model puts it (`lds_knee`, `dadd_knee`, `lds_raw`, and `dadd_raw` rows).
+- One `DADD` per trip with its consumer is 69 modelled against 58 measured (`dadd_raw1`), and `sts_after_bar` is 61 against 55.
 - `cyclesPerIteration` is per partition, since `PipelineSimulator` divides by the active partition count; for more than one warp per block it is a per-partition share while the probe table's measured values are per-warp wall time.
 
 
