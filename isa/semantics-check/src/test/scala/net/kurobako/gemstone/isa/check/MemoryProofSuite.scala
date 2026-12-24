@@ -308,6 +308,62 @@ class MemoryProofSuite extends Suite {
     )
   }
 
+  private val atomic = "ATOM.E.ADD.STRONG.GPU PT, R5, [R2.64], R4"
+  private val summed = "IADD3 R7, R8, R9, RZ"
+
+  private def unproved(result: Result): Unit = result match {
+    case Result.Rejected(_, _) | Result.Undecided(_, _) => ()
+    case other                                          => fail(s"expected no proof, got $other")
+  }
+
+  private def refused(result: Result, reason: String): Unit = result match {
+    case Result.Refused(found) => assert(found.contains(reason), found)
+    case other                 => fail(s"expected a refusal, got $other")
+  }
+
+  test("a SASS generic atomic moved across register work is proved equal") {
+    installed()
+    proved(prove(SASSReference, nvidia(atomic, summed), nvidia(summed, atomic), "R5", "R7"), "ATOM")
+    val reduced = "RED.E.ADD.STRONG.GPU [R2.64], R4"
+    proved(prove(SASSReference, nvidia(reduced, summed), nvidia(summed, reduced), "R7"), "RED")
+  }
+
+  test("SASS generic atomics swapped, or with another operand or address, are not proved equal") {
+    installed()
+    val other = "ATOM.E.ADD.STRONG.GPU PT, R7, [R8.64], R6"
+    unproved(prove(SASSReference, nvidia(atomic, other), nvidia(other, atomic), "R5", "R7"))
+    unproved(prove(SASSReference, nvidia(atomic), nvidia("ATOM.E.ADD.STRONG.GPU PT, R5, [R2.64], R6"), "R5"))
+    unproved(prove(SASSReference, nvidia(atomic), nvidia("ATOM.E.ADD.STRONG.GPU PT, R5, [R2.64+0x4], R4"), "R5"))
+    val wider = nvidia("ATOM.E.ADD.STRONG.SYS PT, R5, [R2.64], R4")
+    refused(prove(SASSReference, nvidia(atomic), wider, "R5"), "make other atomics")
+  }
+
+  test("a SASS generic atomic is not proved equal to a load, an add and a store") {
+    installed()
+    val parts = nvidia("LD.E R5, [R2.64]", "IADD3 R0, R5, R4, RZ", "ST.E [R2.64], R0")
+    refused(prove(SASSReference, nvidia(atomic), parts, "R5"), "accesses memory otherwise")
+  }
+
+  test("a SASS generic atomic is not moved across a read of the predicate it writes") {
+    installed()
+    val flagged = "ATOM.E.ADD.STRONG.GPU P0, R5, [R2.64], R4"
+    val read    = "SEL R7, R8, R9, P0"
+    unproved(prove(SASSReference, nvidia(flagged, read), nvidia(read, flagged), "R5", "R7"))
+  }
+
+  test("a SASS window with a generic atomic and another memory access is refused") {
+    Vec("LD.E R7, [R8.64]", "ST.E [R8.64], R6", "LDS R7, [R10]", "STG.E [R8.64], R6").foreach { access =>
+      val window = nvidia(atomic, access)
+      refused(prove(SASSReference, window, window, "R5"), "accesses memory otherwise")
+    }
+  }
+
+  test("the SASS lane checks generic atomics, and no global or shared one") {
+    val cases = SASSGenerator.describe("sm_86", Set("ATOM", "RED", "ATOMG", "ATOMS").contains).map(_.instance)
+    assert(cases.exists(_.startsWith("ATOM.")) && cases.exists(_.startsWith("RED.")), cases)
+    assertEquals(cases.filter(found => found.startsWith("ATOMG") || found.startsWith("ATOMS")), Vec.empty[String])
+  }
+
   test("SASS loads and stores of shared memory are admitted") {
     Vec("LDS R7, [R5]", "LDS.64 R6, [R5+0x8]", "STS [R5+0x4], R0", "STS.128 [R5], R4").foreach(text =>
       assert(SASSForms.of("sm_89", parse(text)).isRight, SASSForms.of("sm_89", parse(text)))

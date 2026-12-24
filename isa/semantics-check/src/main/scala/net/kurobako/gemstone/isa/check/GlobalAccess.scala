@@ -17,7 +17,8 @@ import net.kurobako.gemstone.semantics.render.*
   * the two windows are 16 MiB from the bases [[SharedWindow]] and [[LocalWindow]] name. Every other access of memory
   * stays as its ISA renders it, and so stays refused, as does a definition that both loads and stores, an update in
   * place that other lanes may race with, and a SASS definition of more than one access, which execution aligns as one
-  * where the definition renders one per element.
+  * where the definition renders one per element. A SASS generic atomic is the one update a proof takes, as
+  * [[GlobalAccess.events]] renders it.
   */
 object GlobalAccess {
   private val amdgpu  = classOf[GlobalMemory].getName
@@ -37,6 +38,87 @@ object GlobalAccess {
   val LocalOrigin = "local_origin"
 
   val WindowBytes: Long = 1L << 24
+
+  /** The value a generic atomic finds at its address, and the results its address and the value it stores there are. */
+  val AtomicOld     = "atomic_old"
+  val AtomicAddress = "atomic_address"
+  val AtomicStored  = "atomic_stored"
+
+  private val Atomics = Set("ATOM", "RED")
+
+  /** Whether `instance` is a generic atomic with no guard. */
+  def atomic(instance: String): Boolean = Atomics(instance.takeWhile(c => c != '.' && c != ' '))
+
+  /** `definition` of a generic atomic, faulting where its address is not aligned to its width, as execution does. */
+  def alignedAtomic(definition: Definition): Definition = definition.copy(body =
+    definition.body.flatMap(statement =>
+      statement.term match {
+        case load @ Term.Context(
+              contextType = `nvidia`,
+              method = "load",
+              typeArguments = Vec(tpe),
+              arguments = Vec(address)
+            ) =>
+          val bytes = Typer.settle(Term.Literal(tpe.bits / 8L), Map.empty, Some(RenderMachine.Word)).term
+          val check = load.copy(
+            method = "alignStore",
+            typeArguments = Vec.empty,
+            arguments = Vec(address, bytes),
+            parameters = Vec(Some(RenderMachine.Word), Some(RenderMachine.Word)),
+            result = None,
+            effect = true
+          )
+          Vec(Definition.Statement(Definition.Target.Effect, check), statement)
+        case _ => Vec(statement)
+      }
+    )
+  )
+
+  /** `definition` of a generic atomic with no access of memory: the value there is the input [[AtomicOld]], and the
+    * address and the value stored are results, which a proof compares between the atomics of one position. None where
+    * it does not load and store one address once, outside any condition.
+    */
+  def events(definition: Definition): Option[Definition] = {
+    val loads = definition.body.collect {
+      case Definition.Statement(
+            Definition.Target.Binding(_),
+            Term.Context(contextType = `nvidia`, method = "load", typeArguments = Vec(tpe), arguments = Vec(address))
+          ) => (tpe, address)
+    }
+    val stores = definition.body.collect {
+      case Definition.Statement(
+            _,
+            Term.Context(contextType = `nvidia`, method = "store", arguments = Vec(address, value))
+          ) => (address, value)
+    }
+    (loads, stores) match {
+      case (Vec((tpe, address)), Vec((stored, value))) if stored == address =>
+        val body = definition.body.flatMap(statement =>
+          statement.term match {
+            case Term.Context(contextType = `nvidia`, method = "load") =>
+              Some(statement.copy(term = Term.Variable(AtomicOld)))
+            case Term.Context(contextType = `nvidia`, method = "store" | "alignStore") => None
+            case _                                                                     => Some(statement)
+          }
+        )
+        val results = definition.results :+
+          ((AtomicAddress, RenderMachine.Word, address)) :+
+          ((AtomicStored, tpe, value))
+        val reached = (definition.requirements ++ body.map(_.term) ++ results.map(_.value)).flatMap(_.contexts)
+        val known   = definition.contexts.map(context => (context.name, context.tpe))
+        Some(definition.copy(
+          parameters = definition.parameters :+ ((AtomicOld, tpe)),
+          contexts = known.filter(context => context._2 != nvidia || reached.contains(context)),
+          body = body,
+          results = results
+        ))
+      case _ => None
+    }
+  }
+
+  /** `kase` as the check of plain accesses reads it: a generic atomic by its [[events]]. */
+  def admitted(kase: Case): Case = Option.when(atomic(kase.instance))(kase.definition).flatMap(events(_))
+    .fold(kase)(found => kase.copy(definition = found))
 
   private def displaced(address: Term, window: String): Term = Term.Binary("-", address, Term.Variable(window))
 

@@ -273,7 +273,7 @@ object Equivalence {
     val kase       = step.kase
     val definition = kase.definition
     if (Rejection.undefined(kase)) Left(s"${kase.instance} has no definition")
-    else Rejection.unsupported(kase) match {
+    else Rejection.unsupported(GlobalAccess.admitted(kase)) match {
       case Some(reason)                                                                    => Left(reason)
       case None if !bound(definition.parameters.map(_.name).toSet, step.parameters.keySet) =>
         Left(s"${kase.instance} does not bind its ${definition.parameters.size} operands")

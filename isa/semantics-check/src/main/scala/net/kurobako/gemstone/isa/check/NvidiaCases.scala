@@ -13,9 +13,12 @@ object NvidiaCases {
 
   /** Whether `definition` accesses no memory but global, shared and local memory by plain loads and stores, or by
     * generic ones that reach one of them, which fault on no input where every global and local address is mapped and a
-    * shared access outside the allocation reads zero and writes nothing.
+    * shared access outside the allocation reads zero and writes nothing, or `instance` of it is a generic atomic a
+    * proof takes.
     */
-  def global(definition: Definition): Boolean = included(GlobalAccess.plain(definition))
+  def global(definition: Definition, instance: String): Boolean =
+    if (GlobalAccess.atomic(instance)) GlobalAccess.events(definition).exists(included(_))
+    else included(GlobalAccess.plain(definition))
 
   /** Whether `definition` is one element of a matrix product, from the rows and column it reads to `d`. */
   def product(definition: Definition): Boolean =

@@ -161,14 +161,15 @@ object SASSForms {
     moved      <- banked(instruction).left.map(reason => s"$text $reason")
     definition <- SASSModel.definition(target, moved.instruction).left
       .map(reason => s"$text has no rendering: ${reason.message}")
-    own  = GlobalAccess.plain(moved.bank.fold(definition)(reading(definition, _)))
+    read = moved.bank.fold(definition)(reading(definition, _))
+    own  = if (GlobalAccess.atomic(text)) GlobalAccess.alignedAtomic(read) else GlobalAccess.plain(read)
     kase = Case(
       text,
       Some(target),
       own,
       Lookup.Sass(Map.empty, Vec.empty, SASSModel.Written(0, "", instruction.mnemonic.raw, Vec.empty))
     )
-    _          <- Rejection.of(kase).toLeft(())
+    _          <- Rejection.of(GlobalAccess.admitted(kase)).toLeft(())
     parameters <- each(own.parameters) { (name, tpe) =>
       units(name, tpe).map(Form.read(_)).toRight(s"$text binds $name, which is not a register").map(name -> _)
     }

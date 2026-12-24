@@ -72,7 +72,10 @@ object Proof {
       uncovered(lane, left ++ right) match {
         case Some(kase) => Result.Refused(s"${describe(kase)} is not a case of the differential lane")
         case None       =>
-          modeFailures(left ++ right).orElse(unallocated(reference, left ++ right)) match {
+          modeFailures(left ++ right).orElse(unallocated(reference, left ++ right)).orElse(unordered(
+            left,
+            right
+          )) match {
             case Some(reason) => Result.Refused(reason)
             case None         =>
               validate(left.iterator ++ right.iterator, liveOut) match {
@@ -102,7 +105,7 @@ object Proof {
                       val origin = (left ++ right).find(step => GlobalAccess.splits(step.kase.definition))
                         .flatMap(localOrigin(_))
                       val (a, b) = origin.fold((l, r))(at => (onVM(l, at), onVM(r, at)))
-                      origin.fold(Solved.Different(description))(_ => solver(a, b, liveOut.memory)) match {
+                      val shown  = origin.fold(Solved.Different(description))(_ => solver(a, b, liveOut.memory)) match {
                         case Solved.Different(found) =>
                           replayed(found) match {
                             // a model whose accesses fault on both sequences shows nothing; one that aligns them may run
@@ -120,10 +123,29 @@ object Proof {
                         case _ =>
                           Result.Undecided("no model that tells the sequences apart has the VM's windows", filtered)
                       }
+                      shown match {
+                        case Result.Disagreement(_, _) if (left ++ right).exists(atomic(_)) =>
+                          Result.Undecided("the sequences' atomics differ in their addresses or values", filtered)
+                        case result => result
+                      }
                   }
               }
           }
       }
+  }
+
+  private def atomic(step: Step): Boolean = GlobalAccess.atomic(step.kase.instance)
+
+  /** Why the atomics of `left` and `right` cannot be compared by position: a proof takes them where neither sequence
+    * accesses memory otherwise, and both make atomics of the same opcodes in the same order.
+    */
+  private def unordered(left: Vec[Step], right: Vec[Step]): Option[String] = {
+    def opcodes(steps: Vec[Step]) = steps.filter(atomic(_)).map(_.kase.instance.takeWhile(_ != ' '))
+    val (first, second)           = (opcodes(left), opcodes(right))
+    if (first.isEmpty && second.isEmpty) None
+    else if ((left ++ right).exists(step => GlobalAccess.accesses(step.kase.definition)))
+      Some("a sequence with a generic atomic accesses memory otherwise")
+    else Option.when(first != second)("the sequences make other atomics, or in another order")
   }
 
   /** Why `steps` access shared memory that `reference` does not allocate, naming its instruction. */
@@ -156,6 +178,9 @@ object Proof {
     val contexts = mutable.LinkedHashMap.empty[String, String]
     val body     = Vec.newBuilder[Definition.Statement]
     val required = Vec.newBuilder[Term]
+    val ordinals = Iterator.from(0)
+    val olds     = Vec.newBuilder[(String, Type)]
+    val events   = Vec.newBuilder[(String, Type, Term)]
 
     @tailrec
     def fresh(base: String): String = {
@@ -166,16 +191,23 @@ object Proof {
     def read(location: String): Term = latest.getOrElse(location, { inputs += location; Term.Variable(location) })
 
     steps.foreach { step =>
-      val definition = step.kase.definition
+      val update     = Option.when(atomic(step))(step.kase.definition).flatMap(GlobalAccess.events(_))
+      val event      = update.map(_ => s"atomic${ordinals.next()}")
+      val definition = update.getOrElse(step.kase.definition)
       val origin     = localOrigin(step).map(address => GlobalAccess.LocalOrigin -> Term.Literal(address))
-      val operands   = definition.parameters.map { parameter =>
+      val old        = event.map { name =>
+        val input = s"${name}_old"
+        definition.parameters.filter(_.name == GlobalAccess.AtomicOld).foreach(value => olds += ((input, value.tpe)))
+        GlobalAccess.AtomicOld -> Term.Variable(input)
+      }
+      val operands = definition.parameters.filterNot(parameter => old.exists(_._1 == parameter.name)).map { parameter =>
         parameter.name ->
           (step.parameters(parameter.name) match {
             case Operand.Location(location) => held(read(location), types(location), parameter.tpe)
             case Operand.Immediate(value)   => typed(Term.Literal(value), parameter.tpe)
             case Operand.Joined(locations)  => typed(joined(locations.map(read(_))), parameter.tpe)
           })
-      }.toMap ++ origin
+      }.toMap ++ origin ++ old
       val scope = definition.body.foldLeft(operands) { (scope, statement) =>
         val term = rewrite(LaneMasks.plain(statement.term), scope, fresh(_))
         statement.target match {
@@ -202,12 +234,14 @@ object Proof {
           Definition.Target.Binding(binding),
           typed(rewrite(LaneMasks.plain(result.value), scope, fresh(_)), result.tpe)
         )
-        step.results(result.name) match {
-          case Vec(single) => written += (single -> held(Term.Variable(binding), result.tpe, types(single)))
-          case several     => several.zipWithIndex.foreach((location, index) =>
-              written += (location -> unit(Term.Variable(binding), index))
-            )
-        }
+        event.filter(_ => result.name == GlobalAccess.AtomicAddress || result.name == GlobalAccess.AtomicStored).fold {
+          step.results(result.name) match {
+            case Vec(single) => written += (single -> held(Term.Variable(binding), result.tpe, types(single)))
+            case several     => several.zipWithIndex.foreach((location, index) =>
+                written += (location -> unit(Term.Variable(binding), index))
+              )
+          }
+        }(name => events += ((s"${name}_${result.name}", result.tpe, Term.Variable(binding))))
       }
       latest ++= written.result()
     }
@@ -221,14 +255,14 @@ object Proof {
       else Vec.empty[String]
     Definition(
       "sequence",
-      inputs.toVec.map(location => (location, types(location))) ++
+      inputs.toVec.map(location => (location, types(location))) ++ olds.result() ++
         (if (lanes) Vec((LaneMasks.Lane, LaneMasks.LaneType)) else Vec.empty[(String, Type)]) ++
         (if (shares) Vec((SmtBackend.SharedSize, Form.Pair)) else Vec.empty[(String, Type)]) ++
         windows.map(window => (window, Form.Pair: Type)),
       contexts.toVec,
       required.result() ++ (if (lanes) Vec(lane) else Vec.empty[Term]) ++ bases(windows),
       body.result(),
-      results
+      results ++ events.result()
     )
   }
 

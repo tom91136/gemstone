@@ -21,6 +21,10 @@ private[check] object SASSLaunchMemory {
     case Instruction.Store(address, _, width, space)             => Some((address, width.raw / 8, false, space))
     case Instruction.StoreVector(address, sources, width, space) =>
       Some((address, sources.size * width.raw / 8, false, space))
+    case Instruction.Atomic(_, address, _, width, MemorySpace.Generic, _) =>
+      Some((address, width.raw / 8, false, MemoryAccess.Generic(false)))
+    case Instruction.AtomicCompareExchange(_, address, _, _, width, MemorySpace.Generic) =>
+      Some((address, width.raw / 8, false, MemoryAccess.Generic(false)))
     case _ => None
   }).filter(touch =>
     touch._4 match {

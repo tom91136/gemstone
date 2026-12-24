@@ -50,4 +50,13 @@ class SASSConstantBank(harness: NvidiaHarness, bank: Long, moved: Vec[(Long, Lon
   override def writeValue(address: GuestAddress, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] =
     if (NvidiaHarness.bound(address.raw, size)) super.writeValue(address, value, size)
     else Right(harness.globalBytes.store(address.raw, value, size))
+
+  override def atomicModifyValue(address: GuestAddress, size: Int in 1 ~ 8)(update: Long => Long)
+      : Either[Fault, Long] =
+    if (NvidiaHarness.bound(address.raw, size)) super.atomicModifyValue(address, size)(update)
+    else {
+      val old = harness.globalBytes.load(address.raw, size)
+      harness.globalBytes.store(address.raw, update(old), size)
+      Right(old)
+    }
 }

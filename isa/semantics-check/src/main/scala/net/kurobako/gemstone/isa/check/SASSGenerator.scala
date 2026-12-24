@@ -25,9 +25,10 @@ object SASSGenerator {
       form: String
   ): Either[String, Described] =
     // counters are never staged into a checked definition
-    SASSModel.definition(found, mnemonic, form).left.map(_.message).flatMap(described =>
+    SASSModel.definition(found, mnemonic, form).left.map(_.message).flatMap { rendered =>
+      val described = if (GlobalAccess.atomic(found.text)) GlobalAccess.alignedAtomic(rendered) else rendered
       Either.cond(
-        NvidiaCases.global(described) && !counters.exists(found.text.contains),
+        NvidiaCases.global(described, found.text) && !counters.exists(found.text.contains),
         (
           found,
           mnemonic,
@@ -36,7 +37,7 @@ object SASSGenerator {
         ),
         "is not a plain access of global memory"
       )
-    )
+    }
 
   private val Digits = "\\d+".r
 
