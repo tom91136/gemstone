@@ -618,6 +618,14 @@ class MemoryProofSuite extends Suite {
     rejected(prove(SASSReference, nvidia("ST.E.64 [R2.64], R4"), halves))
   }
 
+  test("SASS generic accesses at a uniform offset are proved apart, and told apart by their uniform register") {
+    installed()
+    val store = "ST.E [R2.64+UR4], R6"
+    val apart = "LD.E R7, [R2.64+UR4+0x4]"
+    proved(prove(SASSReference, nvidia(store, apart), nvidia(apart, store), "R7"), "ST")
+    rejected(prove(SASSReference, nvidia("LD.E R7, [R2.64+UR4]"), nvidia("LD.E R7, [R2.64+UR5]"), "R7"))
+  }
+
   test("the SASS lane checks generic stores of each width and operand form it checks global ones in") {
     val cases                   = SASSGenerator.describe("sm_86", Set("ST", "STG").contains).map(_.instance)
     def forms(mnemonic: String) = cases.flatMap(SASSForms.parsed(_)).filter(_.mnemonic.raw == mnemonic)
