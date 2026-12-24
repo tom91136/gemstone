@@ -101,6 +101,8 @@ A tool sees the device memory of other processes through files under `$XDG_RUNTI
 
 The process that uses the API publishes, because `cuMemGetInfo` and `hipMemGetInfo` answer from its `DeviceLedger`. The ledger writes its own totals on every change, so a published number is the runtime's number. Launches do not touch the ledger.
 
+Level Zero, OpenCL, and Vulkan keep a `DeviceLedger` too. Every ledger counts what takes device memory, and an allocation is refused on the total only where the vendor's driver refuses it. Vulkan returns `VK_ERROR_OUT_OF_DEVICE_MEMORY` past the heap, as CUDA returns its own error. Level Zero and OpenCL let the count pass the device's memory, and `zesMemoryGetState` and the management libraries cap it at the capacity.
+
 - The folder is `$XDG_RUNTIME_DIR/gemstone-memory`, mode 0700. A folder that another user owns or can reach is not used. With `XDG_RUNTIME_DIR` unset or relative, nothing is written or read, and the tools report zero.
 - Each ledger of each process has one file, named `<pid>-<random>`, that appears with its first allocation. A process with a CUDA and an HSA ledger has two, and the reader adds them by pid.
 - The content is one record: magic, version, pid, a sequence number that is odd during a write, and a byte count for each of 16 devices. The writer stores through a mapping. The reader copies the record with `pread` and accepts it only when the sequence number is even and unchanged.
@@ -113,7 +115,7 @@ A pid plus start time would not work: both survive `exec`, but the device memory
 
 Limits:
 
-- Only CUDA, HSA, and HIP count device memory, so OpenCL, Vulkan, and Level Zero allocations are not published.
+- OpenCL names no device for a buffer until a queue uses it, so a buffer counts on the first device of its context.
 - A process is listed on a device while it holds memory there. A vendor driver also lists a process that holds only a context.
 - Tools add the use of every process on a device index, whatever preset that process selected, and never report more than the capacity of the tool's preset.
 - `cuMemGetInfo` and `hipMemGetInfo` still count only their own process, so with two sessions they report less than the tools.
