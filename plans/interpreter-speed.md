@@ -18,6 +18,11 @@ and found that no local change moves more than about a percent. This note design
 options - an allocation-free memory access path, lock-free or optimistic mirror reads, and a different
 dispatch loop - and says which combination can finish these kernels inside 600 s.
 
+Three of the eight now run with smaller SYCL arguments from `conformance/workloads/hecbench.toml`, each
+passing or completing twice within 300 s on 4 CPUs: `blas-gemmEx2` in 253.5 s, `heun` in 242.7 s, and `mlp`
+in 233.3 s (means of two runs). The other five have no smaller accepted size and stay at the limit. The
+speed-up factors below are for the shipped arguments.
+
 ## Current state
 
 The earlier profile is an 8-thread server JFR of `mlp` and `heun` at the limit: 602 s, 194,383 execution
