@@ -846,6 +846,37 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(old.take(4), Vec(1, 0x18171615, -1, -1))
   }
 
+  test("GCN5 image loads of four 16-bit channels read what a Radeon VII reads through the HIP runtime's descriptor") {
+    val gfx906 = Target("gfx906")
+    val base   = address(1L) >>> 8
+    // 16_16_16_16 UINT, 4 by 4 texels, PITCH 32
+    val words =
+      Seq(base & 0xffffffffL, (base >>> 32) | (12L << 20) | (4L << 26), 0xc003L, 0x90000facL, 0x3e000L, 0, 0, 0)
+    val data = Seq(0x8765f1e2, 0x0badcafe) ++ Seq.tabulate(126)(index => ((0x2002 + index) << 16) | (0x1002 + index))
+    def load(x: Int, y: Int, instruction: Vec[Byte]) = run(
+      gfx906,
+      1,
+      data,
+      imageProgram(
+        gfx906,
+        image(words) + descriptorOutput + clear + s"v_mov_b32 v0, $x\nv_mov_b32 v1, $y\n",
+        instruction
+      )
+    )._2.take(4)
+    Seq(
+      (0, 0, Vec(0xf1e2, 0x8765, 0xcafe, 0x0bad)),
+      (1, 0, Vec(0x1002, 0x2002, 0x1003, 0x2003)),
+      (0, 1, Vec(0x1040, 0x2040, 0x1041, 0x2041)),
+      (1, 1, Vec(0x1042, 0x2042, 0x1043, 0x2043))
+    ).foreach { (x, y, texel) =>
+      val packed = Vec((texel(1) << 16) | texel(0), (texel(3) << 16) | texel(2), -1, -1)
+      // image_load v[2:5], v[0:1], s[16:23] dmask:0xf unorm, then the same with d16, then dmask:0xc
+      assertEquals(load(x, y, bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)), texel)
+      assertEquals(load(x, y, bytes(0x00, 0x1f, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x80)), packed)
+      assertEquals(load(x, y, bytes(0x00, 0x1c, 0x00, 0xf0, 0x00, 0x02, 0x04, 0x00)), Vec(texel(2), texel(3), -1, -1))
+    }
+  }
+
   test("RDNA4 VBUFFER loads and atomics and RDNA3 buffer encodings address as RDNA2 does") {
     val gfx1200 = Target("gfx1200")
     // GFX11 unified 32_FLOAT is 22 too: buffer_load_b32 v2, v0, s[8:11], null idxen offset:4
