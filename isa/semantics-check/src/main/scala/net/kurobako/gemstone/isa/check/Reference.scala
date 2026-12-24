@@ -16,7 +16,7 @@ trait Reference[H, L <: Lookup] {
   /** A fresh machine for one run, the same for every `seed`, executing lane `lane` of its wave, or [[lane]] where none
     * is named, where the ISA runs an instruction once per lane.
     */
-  def harness(seed: Long, lane: Option[Int] = None): H
+  def harness(seed: Long, lane: Option[Int] = None, target: Option[String] = None): H
 
   /** The results of executing `instance` on `target` with the parameters at `inputs`, in order, or why it cannot run.
     */

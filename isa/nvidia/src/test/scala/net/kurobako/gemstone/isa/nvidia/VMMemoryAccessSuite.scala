@@ -110,12 +110,12 @@ class VMMemoryAccessSuite extends Suite {
       Instruction.Store(Value.Immediate(base.raw + 16L), register(6), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 20L), register(7), 32, MemoryAccess.Global(false)),
       Instruction.StoreVector(
-        Value.Immediate(8),
+        Value.Immediate(0x1000008L),
         Vec(register(0), register(1)),
         32,
         MemoryAccess.Generic(false)
       ),
-      Instruction.LoadVector(Vec(r(8), r(9)), Value.Immediate(8), 32, false, MemoryAccess.Generic(false)),
+      Instruction.LoadVector(Vec(r(8), r(9)), Value.Immediate(0x1000008L), 32, false, MemoryAccess.Generic(false)),
       Instruction.Store(Value.Immediate(base.raw + 24L), register(8), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 28L), register(9), 32, MemoryAccess.Global(false)),
       Instruction.Return
@@ -367,6 +367,42 @@ class VMMemoryAccessSuite extends Suite {
     assertEquals(Vec(memory.word(0), memory.word(4), memory.word(8)), Vec(0x11223344, 0x11223344, 0x08070605))
     assertEquals(Vec.from(memory.scalarWrites), Vec(4, 4, 4))
     assert(memory.systemReads.isEmpty)
+  }
+
+  private def refusals(address: Long, access: MemoryAccess): Vec[Option[String]] = {
+    val space = access match {
+      case MemoryAccess.Global(_) => MemorySpace.Global
+      case _                      => MemorySpace.Generic
+    }
+    Vec(
+      Instruction.Load(r(0), Value.Immediate(address), 32, false, access),
+      Instruction.Store(Value.Immediate(address), Value.Immediate(1), 32, access),
+      Instruction.Atomic(Some(r(0)), Value.Immediate(address), Value.Immediate(1), 32, space, AtomicOperation.Add)
+    ).map(operation =>
+      execute(Vec(operation, Instruction.Return), ObservedMemory()).left.toOption.map(_.message.raw)
+    )
+  }
+
+  test("generic accesses reach shared and local memory through windows of 16 MiB, and global memory outside them") {
+    Vec(sharedBase, sharedBase + 0xfffffcL, 0x1000000L, 0x1fffffcL).foreach { address =>
+      assertEquals(refusals(address, MemoryAccess.Generic(false)), Vec(None, None, None), address.toHexString)
+    }
+    Vec(sharedBase - 4L, sharedBase + 0x1000000L, 0x20000000L, 8L, 0xfffffcL, 0x2000000L).foreach { address =>
+      assert(refusals(address, MemoryAccess.Generic(false)).forall(_.nonEmpty), address.toHexString)
+    }
+  }
+
+  test("a global access at an address of a window faults, naming the window and the address") {
+    Vec(sharedBase + 8L -> "shared", 0x1000008L -> "local").foreach { (address, window) =>
+      refusals(address, MemoryAccess.Global(false)).foreach(refusal =>
+        assert(
+          refusal.exists(message =>
+            message.contains(s"$window window") && message.contains(s"0x${address.toHexString}")
+          ),
+          refusal.toString
+        )
+      )
+    }
   }
 
   test("no host user-space address reaches parameter, constant, shared or global memory") {

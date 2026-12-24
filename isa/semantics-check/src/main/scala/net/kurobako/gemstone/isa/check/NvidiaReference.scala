@@ -46,7 +46,8 @@ object NvidiaReference {
       predicateCount: Int >= 0,
       inputs: Vec[(Slot, Type, Long)],
       outputs: Vec[(Slot, Type)],
-      memory: AddressSpace
+      memory: AddressSpace,
+      window: VMIR.LocalWindow = VMIR.LocalWindow(VMAddressSpace.LocalWindowBase, 0L)
   ): Either[String, Vec[Long]] = {
     val scratch                    = mutable.ArrayBuffer.empty[VMIR.Register]
     def temporary(): VMIR.Register = {
@@ -119,22 +120,23 @@ object NvidiaReference {
     }
     val instructions = (prologue ++ set).map(VMIR.PredicatedInstruction(_, None)) ++ steps ++
       (read.flatMap(_._2) :+ VMIR.Instruction.Return).map(VMIR.PredicatedInstruction(_, None))
-    NvidiaHarness.run(instructions, (registerCount.raw + scratch.size).unsafe[Int >= 0], predicateCount, 1, memory) {
-      view =>
-        read.zip(outputs).map { case ((slot, _), (_, tpe)) =>
-          slot match {
-            case Slot.Registers(registers) =>
-              tpe.represent(
-                registers.zipWithIndex.foldLeft(0L) { case (value, (register, index)) =>
-                  val raw = view.register(Lane, register.unwrap)
-                  if (registers.size == 1) raw else value | (Bits.truncate(raw, 32) << (32 * index))
-                }
-              )
-            case Slot.Predicate(predicate) => if (view.predicate(Lane, predicate.unwrap).getOrElse(false)) 1L else 0L
-            case _                         => 0L
+    NvidiaHarness
+      .run(instructions, (registerCount.raw + scratch.size).unsafe[Int >= 0], predicateCount, 1, memory, window) {
+        view =>
+          read.zip(outputs).map { case ((slot, _), (_, tpe)) =>
+            slot match {
+              case Slot.Registers(registers) =>
+                tpe.represent(
+                  registers.zipWithIndex.foldLeft(0L) { case (value, (register, index)) =>
+                    val raw = view.register(Lane, register.unwrap)
+                    if (registers.size == 1) raw else value | (Bits.truncate(raw, 32) << (32 * index))
+                  }
+                )
+              case Slot.Predicate(predicate) => if (view.predicate(Lane, predicate.unwrap).getOrElse(false)) 1L else 0L
+              case _                         => 0L
+            }
           }
-        }
-    }
+      }
   }
 
   /** Each parameter and result at the slot `slot` names it, or the first name it does not know. */

@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.ptx
 import execution.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.testing.*
 
 /** Instructions as nvcc 13.3 (`nvcc -O3 -arch=sm_XX -ptx`) and clang 22 (`clang++ -x cuda --cuda-gpu-arch=sm_XX -S
@@ -268,6 +269,51 @@ class EmittedInstructionSuite extends Suite {
       6
     )
     assertEquals(result, Vec(1L, 0L, 1L, 0L, 1L, 0L))
+  }
+
+  test("local and shared generic addresses lie in windows of 16 MiB") {
+    val result = run(
+      """.shared .align 4 .u32 cell[1];
+        |.local .align 4 .u32 slot[1];
+        |.reg .u64 %s, %l;
+        |.reg .pred %p;
+        |.reg .b32 %r;""".stripMargin,
+      """cvta.local.u64 %l, slot;
+        |mov.u64 %s, slot;
+        |sub.s64 %l, %l, %s;
+        |st.global.u64 [%out], %l;
+        |cvta.shared.u64 %s, cell;
+        |add.s64 %s, %s, 16777216;
+        |isspacep.shared %p, %s; selp.u32 %r, 1, 0, %p; st.global.u64 [%out+8], 0; st.global.u32 [%out+8], %r;
+        |isspacep.global %p, %s; selp.u32 %r, 1, 0, %p; st.global.u64 [%out+16], 0; st.global.u32 [%out+16], %r;
+        |mov.u64 %l, slot;
+        |isspacep.local %p, %l; selp.u32 %r, 1, 0, %p; st.global.u64 [%out+24], 0; st.global.u32 [%out+24], %r;""".stripMargin,
+      Vec.empty,
+      4
+    )
+    assertEquals(result, Vec(0x1000000L, 0L, 1L, 0L))
+  }
+
+  test("generic loads outside the windows fault, as do shared declarations wider than one") {
+    def source(declarations: String, body: String) =
+      s""".version 8.7
+         |.target sm_90
+         |.address_size 64
+         |.visible .entry window(.param .u64 output) {
+         |  $declarations
+         |  .reg .u64 %a;
+         |  .reg .b32 %r;
+         |  $body
+         |  ret;
+         |}""".stripMargin
+    Vec(
+      source(".local .align 4 .u32 slot[1];", "mov.u64 %a, slot; ld.u32 %r, [%a];"),
+      source(".shared .align 4 .u32 cell[1];", "cvta.shared.u64 %a, cell; ld.u32 %r, [%a+16777216];")
+    ).foreach { text =>
+      val arguments = Map(("output": NonEmpty[String]) -> Argument.fromLong(0L))
+      assert(execute(compileKernel(text), 1, 1, arguments, DeviceMemory(4)).isLeft, text)
+    }
+    assert(VMCompiler.compile(source(".shared .align 4 .b8 big[16777220];", "")).isLeft)
   }
 
   // Inline in int8 quantisation code such as CUTLASS's; the second source fills the low lane.

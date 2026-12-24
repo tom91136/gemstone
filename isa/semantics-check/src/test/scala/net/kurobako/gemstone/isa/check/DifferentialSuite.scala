@@ -25,8 +25,8 @@ abstract class DifferentialSuite[H, L <: Lookup](reference: Reference[H, L], run
       (0 until runs).foreach { run =>
         val sampled   = parameters.map((_, tpe) => Edges.sample(tpe, random))
         val inputs    = reference.inputs(target, instance, lookup, parameters, sampled, random)
-        val expected  = reference.harness(run.toLong)
-        val obtained  = reference.harness(run.toLong)
+        val expected  = reference.harness(run.toLong, target = target)
+        val obtained  = reference.harness(run.toLong, target = target)
         val executed  = reference.execute(target, instance, lookup, parameters, inputs, results, expected)
         val evaluated = Try(definition(inputs, obtained))
         (executed, evaluated) match {

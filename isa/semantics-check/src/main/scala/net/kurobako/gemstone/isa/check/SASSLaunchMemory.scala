@@ -44,8 +44,8 @@ private[check] final class SASSLaunchMemory(
 ) {
   import VMIR.*
 
-  /** The ranges of generic addresses that reach a window: local and shared addresses below 4 GiB, and the own window of
-    * the cluster's.
+  /** The ranges of generic addresses that hold every window: the addresses below 4 GiB, where the local, shared and
+    * cluster windows are, and the CTA's own window of SWIN.
     */
   private val windows: Vec[(base: Long, size: Long)] = Vec(
     (1L, VMAddressSpace.LocalLimit - 1L),

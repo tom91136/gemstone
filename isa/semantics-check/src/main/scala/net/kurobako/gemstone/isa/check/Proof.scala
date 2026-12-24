@@ -245,28 +245,25 @@ object Proof {
   private def equal(term: Term, value: Long): Term = Term.Binary("==", term, Term.Literal(value))
 
   /** `definition` over the inputs where the windows lie where the VM places them, its local window at `origin`, and
-    * each generic address is one the VM routes as the windows do: in either window, null, or at or past 4 GiB and
-    * outside the VM's cluster window.
+    * each generic address is one the VM routes as the windows do: in either window, or outside the VM's cluster
+    * windows.
     */
   private def onVM(definition: Definition, origin: Long): Definition = {
-    def above(address: Term) =
-      Term.Binary("!=", Term.Binary("&", address, Term.Literal(-VMAddressSpace.LocalLimit)), Term.Literal(0L))
-    def within(address: Term, base: Long) = equal(
-      Term.Binary("&", Term.Binary("-", address, Term.Literal(base)), Term.Literal(-GlobalAccess.WindowBytes)),
-      0L
-    )
-    val routed = GlobalAccess.generics(definition).map(address =>
-      Vec(
-        within(address, VMAddressSpace.SharedBase),
-        within(address, origin),
-        equal(address, 0L),
-        Term.Binary(
-          "&&",
-          above(address),
-          above(Term.Binary("-", address, Term.Literal(VMAddressSpace.SharedWindowBase)))
-        )
-      ).reduceLeft(Term.Binary("||", _, _))
-    )
+    def within(address: Term, base: Long, size: Long = GlobalAccess.WindowBytes) =
+      equal(Term.Binary("&", Term.Binary("-", address, Term.Literal(base)), Term.Literal(-size)), 0L)
+    val cluster = VMAddressSpace.SharedLimit - VMAddressSpace.ClusterWindowBase
+    val routed  = GlobalAccess.generics(definition).map { address =>
+      val peers = Term.Binary(
+        "||",
+        within(address, VMAddressSpace.ClusterWindowBase, cluster),
+        within(address, VMAddressSpace.SharedWindowBase, VMAddressSpace.SharedWindowSize)
+      )
+      Term.Binary(
+        "||",
+        Term.Binary("||", within(address, VMAddressSpace.SharedBase), within(address, origin)),
+        Term.Unary("!", peers)
+      )
+    }
     if (!definition.parameters.exists(_.name == GlobalAccess.SharedWindow)) definition
     else
       definition.copy(requirements =

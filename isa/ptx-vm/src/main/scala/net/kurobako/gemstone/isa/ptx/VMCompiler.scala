@@ -195,7 +195,7 @@ private object VMCompiler {
           val address = next.alignUp(alignment(declaration))
           val end     = address + extentBytes(declaration)
           Either.cond(
-            end <= VMAddressSpace.ClusterWindowBase,
+            end <= VMAddressSpace.SharedBase + VMAddressSpace.WindowBytes,
             (end, placed :+ (owner, declaration.name, address)),
             Error.Invalid(s"shared declaration '${declaration.name}' exceeds the shared address aperture")
           )
@@ -203,7 +203,7 @@ private object VMCompiler {
       }.flatMap { (next, placed) =>
         val base = next.alignUp(dynamic.map((_, value) => alignment(value)).maxOption.fold(1L)(_.max(DynamicAlignment)))
         Either.cond(
-          dynamic.isEmpty || base < VMAddressSpace.ClusterWindowBase,
+          dynamic.isEmpty || base < VMAddressSpace.SharedBase + VMAddressSpace.WindowBytes,
           KernelShared(
             (placed ++ dynamic.map((owner, declaration) => (owner, declaration.name, base)))
               .groupMap(_._1)(placement => placement._2 -> placement._3).view.mapValues(_.toMap).toMap,

@@ -958,6 +958,7 @@ private[isa] object VMInterpreter {
       case Some(monitor) => InitShadow(monitor, kernel.name.raw, group, "shared", sharedBytes)
     }
     workgroup.init = init
+    workgroup.localWindow = kernel.localWindow
     device.control.strict match {
       case None          => ()
       case Some(monitor) =>
@@ -1177,12 +1178,8 @@ private[isa] object VMInterpreter {
         }
       }
       // Each frame has its own window, so pointers into a caller frame stay valid.
-      val localBase = caller.localBase + VMAddressSpace.LocalFrameSize +
-        ((caller.routine.localBytes.toLong + 15L) & -16L)
-      if (
-        localBase + math.max(VMAddressSpace.LocalFrameSize, function.routine.localBytes.toLong) >
-          VMAddressSpace.SharedBase
-      )
+      val localBase = caller.localBase + caller.routine.frameBytes
+      if (localBase + function.routine.frameBytes > VMAddressSpace.WindowBytes)
         fail(Fault.OutOfResources(s"call depth exceeds the local memory window at ${function.routine.name}"))
       val frame = VMFrame(
         function.routine,

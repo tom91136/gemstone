@@ -10,6 +10,7 @@ import scala.collection.mutable
 /** Memory and synchronisation state of one workgroup, shared by every frame executing within it. */
 @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
 private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
+  var localWindow: VMIR.LocalWindow        = VMIR.LocalWindow(VMAddressSpace.LocalWindowBase, 0L)
   private val shared                       = VMBytes()
   val mbarriers: mutable.LongMap[MBarrier] = mutable.LongMap.empty
   // the thread holding each locked shared word, by its shared offset

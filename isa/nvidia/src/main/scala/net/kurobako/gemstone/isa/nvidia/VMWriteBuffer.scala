@@ -132,23 +132,25 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
       widths = Array.copyOf(widths, capacity)
     }
 
-  private def validate(memory: DeviceHeap, address: Long, size: Int >= 0): Either[Fault, Unit] =
+  private def validate(workgroup: VMWorkgroup, memory: DeviceHeap, address: Long, size: Int >= 0)
+      : Either[Fault, Unit] =
     memory.locate(GuestAddress(address), size) match {
-      case Left(fault) => Left(fault)
+      case Left(fault) => Left(VMMemoryAccess.windowed(workgroup, fault, address))
       case _           => Completed
     }
 
-  private def validate(memory: DeviceHeap, write: VMWrite, pc: Pc): Either[Fault, Unit] = write match {
-    case VMWrite.Memory(lane, address, width, _, _) =>
-      validate(memory, address.raw, width.toScalarByteWidth).left.map(located(_, pc, lane))
-    case VMWrite.MemoryBytes(lane, address, bytes) =>
-      validate(memory, address.raw, bytes.nonNegativeSize).left.map(located(_, pc, lane))
-    case VMWrite.Atomic(lane, _, address, width, AtomicTarget.Device, _) =>
-      validate(memory, address, width.toScalarByteWidth).left.map(located(_, pc, lane))
-    case VMWrite.AtomicWide(lane = lane, address = address, target = AtomicTarget.Device) =>
-      validate(memory, address, 16).left.map(located(_, pc, lane))
-    case _ => Completed
-  }
+  private def validate(workgroup: VMWorkgroup, memory: DeviceHeap, write: VMWrite, pc: Pc): Either[Fault, Unit] =
+    write match {
+      case VMWrite.Memory(lane, address, width, _, _) =>
+        validate(workgroup, memory, address.raw, width.toScalarByteWidth).left.map(located(_, pc, lane))
+      case VMWrite.MemoryBytes(lane, address, bytes) =>
+        validate(workgroup, memory, address.raw, bytes.nonNegativeSize).left.map(located(_, pc, lane))
+      case VMWrite.Atomic(lane, _, address, width, AtomicTarget.Device, _) =>
+        validate(workgroup, memory, address, width.toScalarByteWidth).left.map(located(_, pc, lane))
+      case VMWrite.AtomicWide(lane = lane, address = address, target = AtomicTarget.Device) =>
+        validate(workgroup, memory, address, 16).left.map(located(_, pc, lane))
+      case _ => Completed
+    }
 
   private def apply(frame: VMLanes, workgroup: VMWorkgroup, memory: DeviceHeap, write: VMWrite): Either[Fault, Unit] =
     write match {
@@ -227,9 +229,9 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
     var index = 0
     while (index < count) {
       val result =
-        if (kinds(index) == ObjectWrite) validate(memory, writes(index).nn, pc)
+        if (kinds(index) == ObjectWrite) validate(workgroup, memory, writes(index).nn, pc)
         else if (kinds(index) == MemoryWrite)
-          validate(memory, addresses(index), widths(index).toScalarByteWidth) match {
+          validate(workgroup, memory, addresses(index), widths(index).toScalarByteWidth) match {
             case Left(fault) => Left(located(fault, pc, lanes(index)))
             case valid       => valid
           }

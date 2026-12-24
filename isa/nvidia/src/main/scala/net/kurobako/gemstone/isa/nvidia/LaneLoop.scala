@@ -932,7 +932,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
           effects.stage(VMWrite.AtomicWide(
             lane,
             destinations,
-            raw,
+            VMMemoryAccess.atomicAddress(context, target, raw),
             comparators.map(context.read(lane, _)),
             sources.map(context.read(lane, _)),
             target

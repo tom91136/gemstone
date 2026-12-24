@@ -112,7 +112,8 @@ private object LaneFaults {
             target == AtomicTarget.Shared,
             overwrites
           )
-          effects.stage(VMWrite.Atomic(lane, fetched, raw, width, target, update(lane)))
+          val held = VMMemoryAccess.atomicAddress(context, target, raw)
+          effects.stage(VMWrite.Atomic(lane, fetched, held, width, target, update(lane)))
           Completed
         case fault: Fault => Left(fault)
       }

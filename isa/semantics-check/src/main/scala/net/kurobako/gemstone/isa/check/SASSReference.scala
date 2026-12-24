@@ -72,7 +72,9 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     } yield factor).getOrElse(1L)
   }
 
-  def harness(seed: Long, @unused lane: Option[Int]): NvidiaHarness = NvidiaHarness(seed)
+  def harness(seed: Long, @unused lane: Option[Int], target: Option[String]): NvidiaHarness =
+    target.flatMap(Target.parse(_).toOption)
+      .fold(NvidiaHarness(seed))(found => NvidiaHarness(seed, InstructionSemantics.localOrigin(found.sm)))
 
   /** The parameters an instance of a shared, local or generic access addresses with, the registers its bracketed
     * operand names, and for a generic one the bases of the windows of its target.
@@ -106,8 +108,7 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
     * encodes; the rest check that execution and the definition both reject an offset the field cannot hold. The
     * register a shared or local access addresses with is sampled below the most shared memory a workgroup allocates, in
     * the same proportion, at a multiple of the widest access. A generic access takes such an offset into the shared or
-    * the local window, or, where a 64-bit register addresses it, past 4 GiB: execution routes a whole access by its
-    * first address, and so a null one unlike the elements a definition routes apart.
+    * the local window, or, where a 64-bit register addresses it, past 4 GiB.
     */
   // the operands of one instruction
   @SuppressWarnings(Array("bonsai:keyed-lookup-in-loop"))
@@ -229,7 +230,8 @@ object SASSReference extends Reference[NvidiaHarness, Lookup.Sass] {
         (lowering.predicateCount.raw + memory.predicates).unsafe[Int >= 0],
         sources.zip(operands).map { case (slot, ((_, tpe), value)) => (slot, tpe, value) },
         targets.zip(results.map(_._2)) ++ memory.outputs,
-        bank
+        bank,
+        VMIR.LocalWindow(harness.localBase, harness.localBase)
       )
     } yield {
       memory.settle(values.drop(targets.size))

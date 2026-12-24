@@ -5,11 +5,16 @@ import net.kurobako.gemstone.memory.*
 /** Virtual-address apertures shared by the NVIDIA execution backend. */
 private[isa] object VMAddressSpace {
   inline val LocalLimit = 0x100000000L
-  // PTX bounds a thread's local storage to 512 KiB, so frames this far apart keep literal local addresses private.
+  // NVIDIA's generic shared and local windows each span this much from a multiple of it.
+  inline val WindowBytes     = 0x1000000L
+  inline val LocalWindowBase = 0x1000000L
+  // PTX bounds a thread's local storage to 512 KiB, which a frame that allocates from its stack may take whole.
   inline val LocalFrameSize = 0x80000L
-  inline val SharedBase     = 0x10000000L
-  inline val SharedLimit    = 0x40000000L
-  inline val ParameterBase  = AddressLayout.NvidiaParameterBase
+  // frames this far apart keep literal local addresses private, and 512 of them fit the window
+  inline val LocalFrameStride = 0x8000L
+  inline val SharedBase       = 0x10000000L
+  inline val SharedLimit      = 0x40000000L
+  inline val ParameterBase    = AddressLayout.NvidiaParameterBase
   @SuppressWarnings(Array("scalafix:ExplicitResultTypes"))
   inline val ParameterLimit = AddressLayout.NvidiaParameterLimit
 
@@ -22,15 +27,16 @@ private[isa] object VMAddressSpace {
   inline val SharedWindowSize = AddressLayout.NvidiaSharedWindowLimit - AddressLayout.NvidiaSharedWindowBase
   inline val SharedOffsetMask = 0xffffffL
 
+  /** Whether the access is in the CTA's own shared window or one that names a cluster rank's. */
   def isShared(address: Long, size: Int = 1): Boolean =
     size >= 0 &&
-      ((address >= SharedBase && address <= SharedLimit - size.toLong) ||
+      ((address >= SharedBase && address <= SharedBase + WindowBytes - size.toLong) ||
+        (address >= ClusterWindowBase && address <= SharedLimit - size.toLong) ||
         (address >= SharedWindowBase && address <= SharedWindowBase + SharedWindowSize - size.toLong))
 
-  // Thread-local storage occupies the addresses below 4 GiB outside the shared aperture; the null address is in the
-  // global window, as the hardware holds it.
-  def isLocal(address: Long): Boolean =
-    address != 0L && java.lang.Long.compareUnsigned(address, LocalLimit) < 0 && !isShared(address)
+  /** Whether the generic `address` is in the local window whose first byte is at `base`. */
+  def isLocal(address: Long, base: Long = LocalWindowBase): Boolean =
+    java.lang.Long.compareUnsigned(address - base, WindowBytes) < 0
 
   /** Whether the address is in the window the kernel's parameters and the device's allocations occupy, which the
     * hardware holds in the constant window.

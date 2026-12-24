@@ -45,7 +45,8 @@ object NvidiaHarness {
       registerCount: Int >= 0,
       predicateCount: Int >= 0,
       lanes: Int > 0,
-      memory: AddressSpace
+      memory: AddressSpace,
+      window: VMIR.LocalWindow = VMIR.LocalWindow(VMAddressSpace.LocalWindowBase, 0L)
   )(read: CohortView => A): Either[String, A] = {
     val routine = VMIR.Routine(
       Kernel,
@@ -68,7 +69,7 @@ object NvidiaHarness {
     LaunchGeometry.forLaunch(LaunchGeometry.Dimensions(lanes, 1, 1), LaunchGeometry.Dimensions.One).left.map(_.raw)
       .flatMap(geometry =>
         VMInterpreter.execute(
-          VMIR.Kernel(VMIR.Entry(routine, Vec.empty), Kernel),
+          VMIR.Kernel(VMIR.Entry(routine, Vec.empty), Kernel, localWindow = window),
           geometry,
           Map.empty,
           memory,
@@ -120,7 +121,7 @@ object NvidiaHarness {
   * bound. Shared memory is zero until written and exists below its allocation, by offset into the window. Local memory
   * is zero until written and every address of it is mapped. Warp collectives see only the lane itself.
   */
-class NvidiaHarness(val seed: Long) {
+class NvidiaHarness(val seed: Long, val localBase: Long = VMAddressSpace.LocalWindowBase) {
 
   val globalBytes: SeededMemory = SeededMemory(NvidiaHarness.global(seed, _))
   val sharedBytes: SeededMemory = SeededMemory(_ => 0, NvidiaHarness.SharedBytes)
@@ -136,7 +137,7 @@ class NvidiaHarness(val seed: Long) {
   def windowed(address: Long): Option[(memory: SeededMemory, address: Long)] =
     if (VMAddressSpace.isShared(address) && VMAddressSpace.clusterRank(address) <= 0)
       Some((sharedBytes, VMAddressSpace.sharedAddress(address) - VMAddressSpace.SharedBase))
-    else Option.when(VMAddressSpace.isLocal(address))((localBytes, address))
+    else Option.when(VMAddressSpace.isLocal(address, localBase))((localBytes, address))
 
   /** The `size` bytes of constant bank `bank` at `offset`, little-endian. */
   def bankWord(bank: Long, offset: Long, size: Int): Long = bankBytes.peek((bank << 32) + offset, size)

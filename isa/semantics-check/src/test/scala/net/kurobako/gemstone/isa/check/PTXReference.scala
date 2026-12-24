@@ -12,7 +12,8 @@ import scala.collection.concurrent.TrieMap
 object PTXReference extends Reference[NvidiaHarness, Lookup.Registers] {
   private val lowered = TrieMap.empty[String, Option[InstructionSemantics.PTXLowering]]
 
-  def harness(seed: Long, @unused lane: Option[Int]): NvidiaHarness = NvidiaHarness(seed)
+  def harness(seed: Long, @unused lane: Option[Int], @unused target: Option[String]): NvidiaHarness =
+    NvidiaHarness(seed)
 
   def execute(
       target: Option[String],

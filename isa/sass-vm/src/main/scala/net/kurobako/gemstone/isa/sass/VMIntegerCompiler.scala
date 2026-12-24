@@ -776,8 +776,9 @@ private object VMIntegerCompiler {
           binary(IntegerOperation.ShiftLeft, Value.MultiprocessorId, Value.Immediate(20L)),
           binary(IntegerOperation.ShiftLeft, Value.WarpId, Value.Immediate(8L))
         )
-      // The downward-growing stack may fill a legacy local window and keeps a modern one above the shared aperture.
-      case SpecialRegister.SR_LMEMHIOFF => Value.Immediate(if (legacy) 0L else VMAddressSpace.SharedLimit)
+      // The downward-growing stack may fill a legacy local window, and a modern one takes at most PTX's bound.
+      case SpecialRegister.SR_LMEMHIOFF =>
+        Value.Immediate(if (legacy) 0L else VMAddressSpace.WindowBytes - VMAddressSpace.LocalFrameSize)
       case _ => specialRegisters.getOrElse(name, unsupported(s"unsupported special register $name"))
     }
   }

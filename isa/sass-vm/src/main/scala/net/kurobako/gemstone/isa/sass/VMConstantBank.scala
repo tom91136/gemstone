@@ -32,13 +32,11 @@ private object VMConstantBank {
   private def constantWindowC0(sm: Int): Int =
     if (sm >= 100) 0x120 else if (sm >= 90) 0xd0 else 0x50
 
-  /** The base of a thread's local window, which generic local addresses reach at the local offsets the stack pointer
-    * counts down from the stack origin, so they end at 4 GiB. A legacy window spans the 16 MiB its top byte tags. The
-    * base is non-zero, as the null address is global.
+  /** The base of a thread's 16 MiB local window, which generic local addresses reach at the local offsets the stack
+    * pointer counts down from the window's end. A legacy window is the one its top byte tags. The base is non-zero, as
+    * the null address is global.
     */
-  def localWindow(sm: Int): Long = if (sm < 70) 0xff000000L else 0x1000000L
-
-  def stackOrigin(sm: Int): Long = 0x100000000L - localWindow(sm)
+  def localWindow(sm: Int): Long = if (sm < 70) 0xff000000L else VMAddressSpace.LocalWindowBase
 
   /** ptxas reads `%dynamic_smem_size` from this driver field; from sm_100 the cluster table carries it. */
   private def dynamicShared(sm: Int): Int =
@@ -281,7 +279,7 @@ private object VMConstantBank {
     }
     // Stack origin.
     else if (c0 && offset == (if (sm < 50) 0x44 else if (sm < 70) 0x20 else driverOffset(0x28, 0x37c)))
-      constant(stackOrigin(sm), if (bits == 64) 64 else 32)
+      constant(VMAddressSpace.WindowBytes, if (bits == 64) 64 else 32)
     // Opaque global-memory descriptor. Global accesses use checked VM addresses.
     else if (c0 && offset == (if (sm >= 90) driverOffset(0x208, 0x358) else 0x118))
       constant(0L, if (bits == 64) 64 else 32)

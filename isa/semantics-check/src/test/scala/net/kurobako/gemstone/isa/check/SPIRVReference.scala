@@ -18,7 +18,7 @@ object SPIRVReference extends Reference[SPIRVHarness, Lookup.Mnemonic] {
   import SPIRVHarness.*
   import SPIRVKernel.*
 
-  def harness(seed: Long, @unused lane: Option[Int]): SPIRVHarness = SPIRVHarness(seed)
+  def harness(seed: Long, @unused lane: Option[Int], @unused target: Option[String]): SPIRVHarness = SPIRVHarness(seed)
 
   def state(harness: SPIRVHarness): Vec[(Long, Byte)] = harness.changes
 

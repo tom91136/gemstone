@@ -13,6 +13,7 @@ import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.render.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
+import scala.annotation.unused
 import scala.collection.concurrent.TrieMap
 import scala.util.Random
 
@@ -23,7 +24,8 @@ import scala.util.Random
 private[isa] object AMDGPUReference extends Reference[AMDGPUHarness, Lookup.Spellings] {
   import AMDGPUHarness.*
 
-  def harness(seed: Long, lane: Option[Int]): AMDGPUHarness = AMDGPUHarness(lane.getOrElse(Lane))
+  def harness(seed: Long, lane: Option[Int], @unused target: Option[String]): AMDGPUHarness =
+    AMDGPUHarness(lane.getOrElse(Lane))
 
   override def lane: Option[Int] = Some(Lane)
 

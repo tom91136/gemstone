@@ -21,7 +21,7 @@ private object VMMemoryAccess {
     * allocations can land below 4 GiB, so the window alone does not name on-chip storage.
     */
   private[isa] inline def registeredBelowWindows(context: VMContext, address: Long, size: Int >= 0): Boolean =
-    (VMAddressSpace.isShared(address, size) || VMAddressSpace.isLocal(address)) && {
+    (VMAddressSpace.isShared(address, size) || isLocal(context, address)) && {
       val memory = context.device.memory
       (memory.nvidiaWindows & windowBit(address)) != 0 &&
       (memory.locate(GuestAddress(address), size) match {
@@ -29,6 +29,28 @@ private object VMMemoryAccess {
         case _                                         => false
       })
     }
+
+  /** Whether the generic `address` is in the thread's local window. */
+  inline def isLocal(context: VMContext, address: Long): Boolean =
+    VMAddressSpace.isLocal(address, context.workgroup.localWindow.base)
+
+  /** The local address a generic one of the local window names. */
+  inline def localAddress(context: VMContext, address: Long): Long =
+    address - context.workgroup.localWindow.base + context.workgroup.localWindow.origin
+
+  /** `fault` of an access at `address`, naming the window that holds the address, if one does: no global memory is
+    * there.
+    */
+  def windowed(workgroup: VMWorkgroup, fault: Fault, address: Long): Fault = fault match {
+    case Fault.Memory(detail) =>
+      val window =
+        if (VMAddressSpace.isShared(address)) Some("shared")
+        else Option.when(VMAddressSpace.isLocal(address, workgroup.localWindow.base))("local")
+      window.fold(fault)(name =>
+        Fault.Memory(s"0x${address.toHexString} lies in the $name window, where no global memory is: $detail")
+      )
+    case other => other
+  }
 
   /** Routes one access to the parameter buffers, the workgroup's shared or thread-local storage, or device memory.
     * Generic addresses select a window by aperture; explicit global accesses still see parameter buffers. Explicit
@@ -51,7 +73,7 @@ private object VMMemoryAccess {
           access.generic && VMAddressSpace.isShared(address, size) && context.workgroup.sharedOwner(address) != null
         )
           shared
-        else if (access.generic && VMAddressSpace.isLocal(address)) local(address)
+        else if (access.generic && isLocal(context, address)) local(localAddress(context, address))
         else global
       )
   }
@@ -84,7 +106,7 @@ private object VMMemoryAccess {
         case null =>
           if (context.spin.recording) context.spin.record(lane, address, context.scalar.elem)
           Completed
-        case fault: Fault => Left(VMWriteBuffer.located(fault, context.pc, lane))
+        case fault: Fault => Left(VMWriteBuffer.located(windowed(context.workgroup, fault, address), context.pc, lane))
       }
     )
   }
@@ -181,7 +203,7 @@ private object VMMemoryAccess {
                   )
                 }.headOption
                 Left(VMWriteBuffer.located(
-                  unmapped,
+                  faulting.fold(unmapped)(lane => windowed(context.workgroup, unmapped, address(lane))),
                   context.pc,
                   faulting.orElse(context.active.headOption).getOrElse(0)
                 ))
@@ -200,7 +222,7 @@ private object VMMemoryAccess {
       (size & (size.raw - 1)) == 0 &&
       (address & (size.raw - 1).toLong) == 0L &&
       (registeredBelowWindows(context, address, size) ||
-        (!VMAddressSpace.isShared(address) && !VMAddressSpace.isLocal(address) &&
+        (!VMAddressSpace.isShared(address) && !isLocal(context, address) &&
           context.workgroup.withBuffer(address, size)((_, _) => false)(true))))
 
   /** The misaligned-address fault of an access of `size` bytes at `address`, or null where it is aligned to the largest
@@ -229,6 +251,10 @@ private object VMMemoryAccess {
     else if (space != MemorySpace.Generic) AtomicTarget.Device
     else if (registeredBelowWindows(context, address, width.toScalarByteWidth)) AtomicTarget.Device
     else if (VMAddressSpace.isShared(address, width.toScalarByteWidth)) AtomicTarget.Shared
-    else if (VMAddressSpace.isLocal(address)) AtomicTarget.Local
+    else if (isLocal(context, address)) AtomicTarget.Local
     else AtomicTarget.Device
+
+  /** The address `target` holds the word at `address` by. */
+  inline def atomicAddress(context: VMContext, target: AtomicTarget, address: Long): Long =
+    if (target == AtomicTarget.Local) localAddress(context, address) else address
 }

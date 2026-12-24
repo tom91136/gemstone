@@ -1845,6 +1845,19 @@ private[isa] object VMIR {
       registerUnits: Vec[Int] = Vec.empty,
       atomicReads: Set[Int] = Set.empty
   ) {
+
+    /** What a frame takes of the local window. */
+    val frameBytes: Long = {
+      val statics = (localBytes.toLong + 15L) & -16L
+      if (
+        program.instructions.exists(_.instruction match {
+          case _: Instruction.StackAllocate => true
+          case _                            => false
+        })
+      ) statics + VMAddressSpace.LocalFrameSize
+      else statics.max(VMAddressSpace.LocalFrameStride)
+    }
+
     def describe(predicate: Predicate): String =
       predicateNames.lift(predicate.raw).fold(s"predicate ${predicate.raw}")(name => s"register $name")
 
@@ -1883,6 +1896,11 @@ private[isa] object VMIR {
     def name(address: Long): Option[NonEmpty[String]] = symbols.get(address)
   }
 
+  /** A thread's local window: the generic address of its first byte, and the local address of that byte, which is 0
+    * where local addresses count from the window, as PTX's do, and `base` where they are generic ones, as SASS's are.
+    */
+  case class LocalWindow(base: Long, origin: Long)
+
   case class Kernel(
       entry: Entry,
       isaName: NonEmpty[String],
@@ -1894,6 +1912,7 @@ private[isa] object VMIR {
       registersPerLane: Option[Int >= 0] = None,
       staticSharedBytes: Long >= 0 = 0L,
       independentThreads: Boolean = false,
+      localWindow: LocalWindow = LocalWindow(VMAddressSpace.LocalWindowBase, 0L),
       launchTargets: NonEmpty[String] => Either[Fault, Kernel] = name =>
         Left(Fault.Backend(s"cudaLaunchDevice target is not a lowered entry: $name"))
   ) {

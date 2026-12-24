@@ -193,8 +193,9 @@ object Equivalence {
       lane: Option[Int] = None
   ): Outcome = {
     val initial      = sampled.toMap
-    val leftHarness  = reference.harness(seed.toLong, lane)
-    val rightHarness = reference.harness(seed.toLong, lane)
+    val target       = left.headOption.flatMap(_.kase.target)
+    val leftHarness  = reference.harness(seed.toLong, lane, target)
+    val rightHarness = reference.harness(seed.toLong, lane, target)
     allocations.foreach { (space, bytes) =>
       reference.allocate(leftHarness, space, bytes)
       reference.allocate(rightHarness, space, bytes)

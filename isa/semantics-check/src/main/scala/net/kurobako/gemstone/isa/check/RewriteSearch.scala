@@ -376,8 +376,9 @@ object RewriteSearch {
             total.flatMap { sum =>
               val sampled = names.map(name => name -> sample(name, types(name), run)).toMap
 
-              val expectedHarness = isa.reference.harness(run.toLong)
-              val obtainedHarness = isa.reference.harness(run.toLong)
+              val target          = left.headOption.flatMap(_.kase.target)
+              val expectedHarness = isa.reference.harness(run.toLong, target = target)
+              val obtainedHarness = isa.reference.harness(run.toLong, target = target)
               (execute(left, sampled, types, expectedHarness), execute(right, sampled, types, obtainedHarness)) match {
                 case (Right(expected), Right(obtained)) =>
                   Right(sum + differing(types, liveOut, expected, obtained) +

@@ -12,6 +12,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
 
 class MemorySuite extends Suite {
   private def operands(text: String): Vec[Operand] = OperandParser.parseMany(text).value
@@ -222,12 +223,28 @@ class MemorySuite extends Suite {
     )
   }
 
-  test("local stack bounds reject an offset inside the shared-memory aperture") {
-    check(
-      86,
-      "S2R R0, SR_LMEMHIOFF; MOV R1, 0x3ffffff0; ISETP.GE.U32.AND P0, PT, R1, R0, PT; MOV R4, 1; SEL R4, R4, RZ, P0; " +
-        "LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R4; EXIT",
-      Vec(0)
-    )
+  test("the stack starts at the top of the 16 MiB local window") {
+    check(86, "MOV R1, c[0x0][0x28]; LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R1; EXIT", Vec(0x1000000))
+  }
+
+  test("local stack bounds admit the 512 KiB a thread may use and nothing below them") {
+    Vec("0xf80000" -> 1, "0xf7fff0" -> 0).foreach { (pointer, admitted) =>
+      check(
+        86,
+        s"S2R R0, SR_LMEMHIOFF; MOV R1, $pointer; ISETP.GE.U32.AND P0, PT, R1, R0, PT; MOV R4, 1; SEL R4, R4, RZ, P0; " +
+          "LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R4; EXIT",
+        Vec(admitted)
+      )
+    }
+  }
+
+  test("generic loads outside the local and shared windows fault") {
+    Vec("0x2000000", "0x11000000").foreach { address =>
+      val kernel = program(86, s"MOV R4, $address; MOV R5, RZ; LD.E R6, [R4.64]; EXIT")
+      val memory = Memory()
+      val task   = KernelTask.validated(kernel.name, Dimensions(1, 1, 1), Dimensions(1, 1, 1), Vec.empty).value
+      val result = memory.run(kernel.compile(8, 8, 4, 4).fold(fail(_), identity), task)
+      assert(result.isLeft, address)
+    }
   }
 }
