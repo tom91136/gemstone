@@ -176,7 +176,7 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
   `runtime/hip/device_malloc/concurrent-threads`. Later lanes closed those: the relaxed look-back rule
   (`797231fbc`), the deferred take (`d193e894c`), the GWS grid barrier (`6209e124`), and the host heap order
   (`926655f1b`).
-- HIP race gate (2026-12-22, `4b6f3cdf7` plus this lane): `hip/gfx906` over the 1009-case unified workload under
+- HIP race gate (2026-12-22, `fc4cec16a` and `4a642b2b0`): `hip/gfx906` over the 1009-case unified workload under
   `fixed`, `random:1`, and `pct:5:2` with `races` reports 0 race lines in 0 cases and 0 seed-dependent results:
   936 passed, 71 skipped, 2 failed. The two failures are `edge/blas/f16/full/beta_zero_gemm` and
   `edge/blas/f16/full/padded_gemm`, exit status 42, not races. The artifact was built for the complete profile,
@@ -201,7 +201,7 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 - Host-side races between API calls and streams.
 - Proving a program free of races. A clean run covers the schedules it ran.
 
-## Open decisions
+## Decisions
 
-- Whether a race inside a vendor library fails a run. Recommendation: report it, and fail only for code the suite compiles, the same split the floor check uses. Decided in `80239d330` and `054f6326d`: `SeededRun` reports a vendor race as recorded and fails a run only for code the suite compiles (`RaceInVendor`).
-- Schedule key format. Recommendation: one key with `fixed`, `random:<seed>`, and `pct:<seed>:<depth>`, and a separate key that enables race and strict checks, so a seeded run without checks stays cheap. Decided in `468982570`: `ConcurrencySchedule` parses those three forms, and `GEMSTONE_CHECKS` turns races, strict and fail-on separately.
+- A race inside a vendor library is reported as recorded and fails a run only for code the suite compiles, the same split the floor check uses; decided in `80239d330` and `054f6326d`, with `SeededRun` checking `RaceInVendor`.
+- The schedule key uses `fixed`, `random:<seed>`, and `pct:<seed>:<depth>`, and a separate key enables race and strict checks, so a seeded run without checks stays cheap. `ConcurrencySchedule` parses those three forms, and `GEMSTONE_CHECKS` turns races, strict and fail-on separately (decided in `468982570`).
