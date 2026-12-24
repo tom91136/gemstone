@@ -234,3 +234,9 @@ CI does not run the two failing cases. Its `xlong` workload excludes `[full-matr
 Not done. A Radeon VII rounds the row pitch of a linear image down to a multiple of 256 bytes, and the emulator uses the pitch in the descriptor.
 
 A Radeon VII also returns dwords out of order when an image load and a buffer load read the same 64-byte L1 line, and the emulator does not model this.
+
+On a layered resource a Radeon VII's `image_get_resinfo` returns 0 layers without `da`, and with `da` counts from `BASE_ARRAY` and does not divide a cube's count by 6, while the emulator counts from layer 0 and divides a cube's count by 6 in both cases (gfx906 only measured).
+
+With `da` on a 2D resource that is not an array, a nonzero third address register makes `image_load` return 0 on a Radeon VII, and the emulator ignores that register (gfx906 only measured).
+
+In a linear 2D array with mip levels a Radeon VII puts level 1 one level-0 slice after the base, and the emulator puts it after every layer of level 0 (gfx906 only measured).
