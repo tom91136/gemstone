@@ -1199,20 +1199,25 @@ private object VMInterpreter {
     !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
       execution.reconvergenceJoin.isEmpty
 
-  private def waiting(program: VMProgram, executions: mutable.ArrayBuffer[InvocationState]): String =
-    executions.view
+  private def waiting(program: VMProgram, executions: mutable.ArrayBuffer[InvocationState]): String = {
+    val states = executions.view
       .filter(!_.completed)
       .map { execution =>
-        val local = execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")
-        execution.suspended match {
-          case Some(request) =>
-            s"local=$local:${program.module.instructions(request.pc).opcode}@%${request.function}:${request.pc}" +
-              s"/scope=${request.scope}"
-          case None => s"local=$local:running"
+        val state = execution.suspended.fold("running") { request =>
+          s"${program.module.instructions(request.pc).opcode}@%${request.function}:${request.pc}/scope=${request.scope}"
         }
+        state -> execution.invocation
       }
+      .toVector
+    states
+      .distinctBy(_._1)
       .take(8)
+      .map { case (state, first) =>
+        val local = first.vector(first.local(_)).mkString("(", ",", ")")
+        s"local=$local:$state (${states.count(_._1 == state)} work-items)"
+      }
       .mkString(", ")
+  }
 
   private def noProgress(program: VMProgram, executions: mutable.ArrayBuffer[InvocationState]): Fault = {
     val operations = waiting(program, executions)

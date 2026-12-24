@@ -1003,6 +1003,10 @@ class PartialSubgroupSuite extends Suite {
     val result = execute(load(module).value, task("split", Vec(buffer(out)), local = testDimensions(32)), memory)
     assert(result.isLeft, result.toString)
     assert(result.left.toOption.exists(_.description.contains("collective participation diverged")), result.toString)
+    val sites = result.left.toOption.toSet.flatMap(fault =>
+      "OpControlBarrier@%[0-9]+:[0-9]+".r.findAllIn(fault.description).toSet
+    )
+    assertEquals(sites.size, 2, result.toString)
   }
 
   test("subgroup sizes 1, 8, 16, 32 and 64 resolve a partial tangle") {
