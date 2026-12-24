@@ -311,6 +311,12 @@ class BenchmarkRunnerSuite extends Suite {
       2L,
       false
     ),
+    (
+      "spirv-multi-invocation",
+      Vector("--iterations", "2", "--groups", "3", "--exchanges", "2", "--workers", "2"),
+      2L,
+      false
+    ),
     ("amdgpu-vector-copy", Vector("--iterations", "2", "--groups", "2"), 2L, false),
     ("amdgpu-dwordx4-copy", Vector("--iterations", "2"), 2L, false),
     ("amdgpu-alu", Vector("--iterations", "2", "--instructions", "4", "--mode", "binary"), 2L, false),
@@ -321,6 +327,7 @@ class BenchmarkRunnerSuite extends Suite {
       false
     ),
     ("amdgpu-atomic", Vector("--iterations", "3"), 3L, false),
+    ("amdgpu-multi-wave", Vector("--iterations", "2", "--rounds", "2"), 2L, false),
     (
       "amdgpu-launch-time",
       Vector(
