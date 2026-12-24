@@ -58,9 +58,7 @@ Hardware and probes:
 - The probe kit and its README live outside the repository (`/home/tom/Nextcloud/Notes/gemstone_ref_gpus/probes/`), with importers (`import_nvidia.py`, `import_amd.py`). Every probe result becomes a committed test (for example `isa/ptx-vm/.../HardwareGoldenSuite.scala`, `hardwareGoldenTables.scala`); probe tarballs are never committed.
 - Workloads: the benchmark cases and the conformance suites under `conformance/` (OpenCL CTS, miniapps, workloads).
 
-Missing:
-- per-architecture instruction cost tables (F3);
-- any notion of time in the VM: async work still completes at issue, so overlap is only visible to the offline replay (F4).
+No F3 or F4 item is open: instruction cost tables are done in `cost-model.md`, and overlap is modelled by the offline replay (F4). The VM still treats async work as complete at issue, a stated simplification.
 
 ## Architecture
 
@@ -360,7 +358,7 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 
 ## Open questions
 
-- Should the cost model be an algebra instance (compile-time) or an observer over the event stream (run-time)? Recommendation: an observer plus offline replay. It is simpler, keeps VM code paths unchanged, and models can change without recompiling semantics.
+- Decided 2026-12-24: the cost model is an observer over the event stream plus offline replay, built as `TimingReplay`. It is simpler, keeps VM code paths unchanged, and models can change without recompiling semantics.
 - Event stream size limits and sampling policy for long kernels.
 - Which hardware profiler metrics are the reference set for each validation metric.
 - How probe points map across PTX and SASS for the same kernel (line tables, labels).
