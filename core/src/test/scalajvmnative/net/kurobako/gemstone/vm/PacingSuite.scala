@@ -197,6 +197,26 @@ class PacingSuite extends Suite {
     assertEquals(steps.get(), 5000)
   }
 
+  test("a group past the slots a launch starts with is paced, and paces the others") {
+    for (slowestPast <- Seq(false, true)) {
+      val pacing = Pacing(130, atOnce = 2)
+      pacing.engage()
+      val first           = Vector.fill(2)(pacing.join())
+      val past            = Vector.fill(128)(pacing.join())
+      val (slowest, lead) = if (slowestPast) (past.last, first.head) else (first.head, past.last)
+      (first ++ past).filter(pace => (pace ne slowest) && (pace ne lead)).foreach(_.leave())
+      val (leader, steps) = stepping(lead, 1000)
+      assert(until(steps.get() >= Pacing.Skew))
+      Thread.sleep(Settle)
+      assert(steps.get() <= Pacing.Skew + 1, steps.get())
+      (0 until 1000).foreach(_ => slowest.step())
+      assert(finished(leader))
+      assertEquals(steps.get(), 1000)
+      lead.leave()
+      slowest.leave()
+    }
+  }
+
   test("a launch with one slot never waits, whatever it steps") {
     val pacing = Pacing(1)
     assert(!pacing.pending)

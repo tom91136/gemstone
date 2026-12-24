@@ -39,6 +39,32 @@ object Pacing {
 
   private val current = PlatformConcurrency.threadLocal[Pace](() => Pace.Free)
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class Slots(val first: Int, val end: Int) {
+    val size: Int                                  = end - first
+    val clocks: AtomicLongArray                    = AtomicLongArray(size * Stride)
+    val waiting: AtomicLongArray                   = AtomicLongArray(size * Stride)
+    val waitingOn: AtomicLongArray                 = AtomicLongArray(size)
+    val waitingFor: AtomicLongArray                = AtomicLongArray(size)
+    val waiters: Array[PlatformConcurrency.Waiter] = Array.ofDim[PlatformConcurrency.Waiter](size)
+    val free: AtomicLongArray                      = AtomicLongArray((size + 63) / 64)
+
+    locally {
+      var slot = 0
+      while (slot < size) { clocks.set(slot * Stride, Vacant); waitingOn.set(slot, -1L); slot += 1 }
+      var word = 0
+      while (word < free.length()) {
+        var bits = 0L
+        var bit  = 0
+        while (bit < 64 && word * 64 + bit < size) { bits |= 1L << bit; bit += 1 }
+        free.set(word, bits)
+        word += 1
+      }
+    }
+
+    def line(slot: Int): Int = (slot - first) * Stride
+  }
+
   /** The pace of the work-group running on this thread, if any. */
   def enclosing: Pace = current.get()
 
@@ -72,38 +98,21 @@ object Pacing {
   * has a processor and the wait is usually short.
   */
 @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
+class Pacing(private val slots: Int, onEngage: () => Unit = () => (), atOnce: Int = Int.MaxValue) {
   import Pacing.*
 
   @volatile private var active = false
-  private val clocks           = AtomicLongArray(slots * Stride)
+  private val base             = Slots(0, math.min(slots, atOnce))
+  @volatile private var grown  = base
   private val levels           = AtomicLongArray(Levels * Stride)
   private val floor            = AtomicLong(0L)
-  private val waiting          = AtomicLongArray(slots * Stride)
-  private val waitingOn        = AtomicLongArray(slots)
-  private val waitingFor       = AtomicLongArray(slots)
-  private val waiters          = Array.ofDim[PlatformConcurrency.Waiter](slots)
   private val spins            = if (slots <= PlatformConcurrency.processors()) Spins else 0
   private val claiming         = AtomicLong(0L)
   private val available        = AtomicInteger(slots)
-  private val free             = AtomicLongArray((slots + 63) / 64)
   // A registration and a floor advance must not interleave: the advance checks a level and then moves the floor, and a
   // group that registered between the two would be left below the floor for good. Checks, steps, and publishes never
   // take the lock; only registering a group and moving the floor do.
   private val lock = ReentrantLock()
-
-  locally {
-    var slot = 0
-    while (slot < slots) { clocks.set(slot * Stride, Vacant); waitingOn.set(slot, -1L); slot += 1 }
-    var word = 0
-    while (word < free.length()) {
-      var bits = 0L
-      var bit  = 0
-      while (bit < 64 && word * 64 + bit < slots) { bits |= 1L << bit; bit += 1 }
-      free.set(word, bits)
-      word += 1
-    }
-  }
 
   def engaged: Boolean = active
 
@@ -207,21 +216,19 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
   }
 
   private def waitFloor(waiter: Int, target: Long): Boolean = {
-    waiters(waiter) = PlatformConcurrency.waiter()
-    waitingFor.set(waiter, target)
-    waitingOn.set(waiter, FloorWaiting)
+    register(waiter, FloorWaiting, target)
     if (floor.get() < target) PlatformConcurrency.parkNanos(WaitNanos)
     val reached = floor.get() >= target
-    waitingOn.set(waiter, -1L)
+    deregister(waiter)
     reached
   }
 
-  private def wakeFloor(at: Long): Unit = {
-    var waiter = 0
-    while (waiter < slots) {
-      if (waitingOn.get(waiter) == FloorWaiting && waitingFor.get(waiter) <= at)
-        PlatformConcurrency.unpark(waiters(waiter))
-      waiter += 1
+  private def wakeFloor(at: Long): Unit = eachPart { part =>
+    var index = 0
+    while (index < part.size) {
+      if (part.waitingOn.get(index) == FloorWaiting && part.waitingFor.get(index) <= at)
+        PlatformConcurrency.unpark(part.waiters(index))
+      index += 1
     }
   }
 
@@ -233,7 +240,8 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
 
   private def spin(slot: Int, target: Long): Boolean = {
     var spun = 0
-    while (spun < spins && clocks.get(slot * Stride) < target) { PlatformConcurrency.onSpinWait(); spun += 1 }
+    val part = of(slot)
+    while (spun < spins && part.clocks.get(part.line(slot)) < target) { PlatformConcurrency.onSpinWait(); spun += 1 }
     spun < spins
   }
 
@@ -242,22 +250,38 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     * the waiter sees the clock.
     */
   private def sleep(waiter: Int, slot: Int, target: Long): Unit = {
-    waiters(waiter) = PlatformConcurrency.waiter()
-    waitingFor.set(waiter, target)
-    waitingOn.set(waiter, slot.toLong)
+    val part = of(slot)
+    register(waiter, slot.toLong, target)
     count(slot, 1L)
-    while (clocks.get(slot * Stride) < target) PlatformConcurrency.park()
-    waitingOn.set(waiter, -1L)
+    while (part.clocks.get(part.line(slot)) < target) PlatformConcurrency.park()
+    deregister(waiter)
     count(slot, -1L)
   }
 
-  private def count(slot: Int, change: Long): Unit = { val _ = waiting.getAndAdd(slot * Stride, change) }
+  private def register(waiter: Int, on: Long, target: Long): Unit = {
+    val part  = of(waiter)
+    val index = waiter - part.first
+    part.waiters(index) = PlatformConcurrency.waiter()
+    part.waitingFor.set(index, target)
+    part.waitingOn.set(index, on)
+  }
 
-  private def wake(slot: Int, clock: Long): Unit = {
-    var waiter = 0
-    while (waiter < slots) {
-      if (waitingOn.get(waiter) == slot && waitingFor.get(waiter) <= clock) PlatformConcurrency.unpark(waiters(waiter))
-      waiter += 1
+  private def deregister(waiter: Int): Unit = {
+    val part = of(waiter)
+    part.waitingOn.set(waiter - part.first, -1L)
+  }
+
+  private def count(slot: Int, change: Long): Unit = {
+    val part = of(slot)
+    val _    = part.waiting.getAndAdd(part.line(slot), change)
+  }
+
+  private def wake(slot: Int, clock: Long): Unit = eachPart { part =>
+    var index = 0
+    while (index < part.size) {
+      if (part.waitingOn.get(index) == slot && part.waitingFor.get(index) <= clock)
+        PlatformConcurrency.unpark(part.waiters(index))
+      index += 1
     }
   }
 
@@ -268,20 +292,29 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     * skews ahead of that newcomer until it re-reads the slot.
     */
   private def slowest(self: Int, seen: Array[Long]): Int = {
-    var slot = 0
-    while (slot < slots) {
-      if (slot != self && seen(slot) >= Parked) seen(slot) = PlatformConcurrency.getAcquire(clocks, slot * Stride)
-      slot += 1
+    eachPart { part =>
+      var index = 0
+      while (index < part.size) {
+        val slot = part.first + index
+        if (slot != self && seen(slot) >= Parked)
+          seen(slot) = PlatformConcurrency.getAcquire(part.clocks, index * Stride)
+        index += 1
+      }
     }
     var at       = lowestSeen(self, seen)
     var rounds   = 0
     var verified = false
     while (at >= 0 && !verified && rounds <= slots) {
-      val clock = PlatformConcurrency.getAcquire(clocks, at * Stride)
+      val clock = acquireClock(at)
       verified = clock == seen(at)
       if (!verified) { seen(at) = clock; at = lowestSeen(self, seen); rounds += 1 }
     }
     at
+  }
+
+  private def acquireClock(slot: Int): Long = {
+    val part = of(slot)
+    PlatformConcurrency.getAcquire(part.clocks, part.line(slot))
   }
 
   private def lowestSeen(self: Int, seen: Array[Long]): Int = {
@@ -310,8 +343,9 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
   }
 
   private def setClock(slot: Int, clock: Long): Unit = {
-    clocks.set(slot * Stride, clock)
-    if (waiting.get(slot * Stride) > 0L) wake(slot, clock)
+    val part = of(slot)
+    part.clocks.set(part.line(slot), clock)
+    if (part.waiting.get(part.line(slot)) > 0L) wake(slot, clock)
   }
 
   private def reserve(): Unit = {
@@ -320,31 +354,55 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     if (left == 0) throw IllegalStateException(s"more than $slots work-groups of one launch run at once")
   }
 
+  private def of(slot: Int): Slots = if (slot < base.end) base else grown
+
+  private inline def eachPart(inline visit: Slots => Unit): Unit = {
+    visit(base)
+    val last = grown
+    if (last ne base) visit(last)
+  }
+
   private def claim(): Int = {
     reserve()
     var slot = -1
     while (slot < 0) {
-      val start = ((claiming.getAndIncrement() & Long.MaxValue) % free.length()).toInt
-      var word  = 0
-      while (slot < 0 && word < free.length()) {
-        val at   = (start + word) % free.length()
-        var bits = free.get(at)
-        while (slot < 0 && bits != 0L) {
-          val bit = bits & -bits
-          if (free.compareAndSet(at, bits, bits ^ bit)) slot = at * 64 + java.lang.Long.numberOfTrailingZeros(bit)
-          else bits = free.get(at)
-        }
-        word += 1
+      slot = claimFrom(base)
+      if (slot < 0 && base.end < slots) slot = claimFrom(grow())
+    }
+    slot
+  }
+
+  private def grow(): Slots = {
+    if (grown eq base) lock.withLock { if (grown eq base) grown = Slots(base.end, slots) }
+    grown
+  }
+
+  private def claimFrom(part: Slots): Int = {
+    val free  = part.free
+    val start = ((claiming.getAndIncrement() & Long.MaxValue) % free.length()).toInt
+    var slot  = -1
+    var word  = 0
+    while (slot < 0 && word < free.length()) {
+      val at   = (start + word) % free.length()
+      var bits = free.get(at)
+      while (slot < 0 && bits != 0L) {
+        val bit = bits & -bits
+        if (free.compareAndSet(at, bits, bits ^ bit))
+          slot = part.first + at * 64 + java.lang.Long.numberOfTrailingZeros(bit)
+        else bits = free.get(at)
       }
+      word += 1
     }
     slot
   }
 
   private def release(slot: Int): Unit = {
-    val word = slot / 64
-    val bit  = 1L << (slot % 64)
-    var bits = free.get(word)
-    while (!free.compareAndSet(word, bits, bits | bit)) bits = free.get(word)
+    val part  = of(slot)
+    val index = slot - part.first
+    val word  = index / 64
+    val bit   = 1L << (index % 64)
+    var bits  = part.free.get(word)
+    while (!part.free.compareAndSet(word, bits, bits | bit)) bits = part.free.get(word)
     val _ = available.incrementAndGet()
   }
 }

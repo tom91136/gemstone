@@ -35,8 +35,14 @@ object Dispatch {
     val total: Long >= 0 = geometry.groupTotal
     val first            = AtomicReference(Option.empty[E])
     val parallel         = workgroups.shouldParallel(total, geometry.groupVolume)
-    val pacing = if (parallel) Pacing(math.min(total.raw, workgroups.residency.toLong).toInt, workgroups.coschedule)
-    else Pacing.Unpaced
+    val pacing           =
+      if (!parallel) Pacing.Unpaced
+      else
+        Pacing(
+          math.min(total.raw, workgroups.residency.toLong).toInt,
+          workgroups.coschedule,
+          workgroups.concurrency.raw
+        )
     def record(error: E): Unit = {
       val _ = first.compareAndSet(None, Some(error))
       onFailure()
