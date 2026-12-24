@@ -61,8 +61,8 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
       return {.outcome = ReserveOutcome::Limited, .error = "the address space limit is reached"};
   }
   mach_vm_address_t at = base;
-  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_NONE,
-                                           VM_PROT_NONE, VM_INHERIT_NONE);
+  const kern_return_t result =
+      mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_NONE, VM_PROT_ALL, VM_INHERIT_NONE);
   switch (result) {
     case KERN_SUCCESS: return {};
     case KERN_NO_SPACE: return {.outcome = ReserveOutcome::Occupied, .error = {}};
@@ -73,10 +73,9 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
 
 bool mapRange(uint64_t base, uint64_t size, Protection protection) {
   if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
-  const vm_prot_t native = nativeProtection(protection);
   mach_vm_address_t at = base;
-  const kern_return_t result =
-      mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, native, native, VM_INHERIT_NONE);
+  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE,
+                                           nativeProtection(protection), VM_PROT_ALL, VM_INHERIT_NONE);
   return result == KERN_SUCCESS && at == base;
 }
 
@@ -87,9 +86,8 @@ bool commitRange(uint64_t base, uint64_t size, Protection protection) {
 bool replaceRange(uint64_t base, uint64_t size, Protection protection) {
   if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
   mach_vm_address_t at = base;
-  const vm_prot_t native = nativeProtection(protection);
   const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, MEMORY_OBJECT_NULL, 0,
-                                           FALSE, native, native, VM_INHERIT_NONE);
+                                           FALSE, nativeProtection(protection), VM_PROT_ALL, VM_INHERIT_NONE);
   return result == KERN_SUCCESS && at == base;
 }
 
