@@ -594,4 +594,23 @@ if(NOT EXISTS "${filelist}/tree/src/extend2-sycl/testdata/extend2-qlen102-tlen29
   message(FATAL_ERROR "a data file named by an included list was not staged")
 endif()
 
+set(snicit "${directory}/snicit")
+write("${snicit}/benchmarks.yaml" "")
+write("${snicit}/src/snicit-sycl/bin/Makefile" "run: $(program)\n\t$(LAUNCHER) ./run.sh\n")
+write("${snicit}/src/snicit-sycl/bin/run.sh" [=[#!/bin/bash
+log=tab4_fig11.txt
+info=`./main -k A -p ../../snicit-cuda/dataset | grep -oP '(?<=SNICIT info:).*'`
+echo == SNICIT on A ==, $info >> $log
+cat $log
+]=])
+write("${snicit}/src/snicit-cuda/dataset/beyond/networks/tsv_weights/n128-l18-acc94.94/l1-dense.tsv" "")
+file(WRITE "${snicit}/targets.txt" "snicit|snicit-sycl|hecbench_snicit_sycl|sycl\n")
+file(WRITE "${snicit}/built.txt" "hecbench_snicit_sycl|/nonexistent/hecbench_snicit_sycl\n")
+file(MAKE_DIRECTORY "${snicit}/tree")
+hecbench_generate_invocations("${snicit}" "${snicit}/targets.txt" "${snicit}/built.txt" "${snicit}/tree"
+  "${snicit}/arguments.json" "${snicit}/directories.json" "${snicit}/missing.txt" "${snicit}/unparsed.txt")
+if(NOT EXISTS "${snicit}/tree/src/snicit-cuda/dataset/beyond/networks/tsv_weights/n128-l18-acc94.94/l1-dense.tsv")
+  message(FATAL_ERROR "a dataset named by an argument in a run script was not staged")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
