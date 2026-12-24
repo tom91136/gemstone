@@ -2260,51 +2260,103 @@ extern "C" hipError_t hipMemPoolSetAccess(hipMemPool_t pool, const hipMemAccessD
   return remember(hipSuccess);
 }
 
+namespace {
+
+void describeDevice(hipDeviceProp_tR0600 &properties, int device) {
+  std::memset(&properties, 0, sizeof(properties));
+  const auto model = gemstone::hsa::deviceModel();
+  const std::string target = gemstone::hsa::targetArch();
+  const std::string archName =
+      gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
+  const std::string name = gemstone::amd_device::name(target);
+  std::strncpy(properties.name, name.c_str(), sizeof(properties.name) - 1U);
+  std::strncpy(properties.gcnArchName, archName.c_str(), sizeof(properties.gcnArchName) - 1U);
+  properties.totalGlobalMem = model.globalMemoryBytes;
+  properties.sharedMemPerBlock = DeviceSharedMemoryPerBlock;
+  properties.sharedMemPerBlockOptin = DeviceSharedMemoryPerBlock;
+  properties.regsPerBlock = static_cast<int>(model.registersPerProcessor());
+  properties.warpSize = static_cast<int>(gemstone::hsa::waveSize());
+  properties.maxThreadsPerBlock = MaxBlockThreads;
+  properties.maxThreadsPerMultiProcessor = static_cast<int>(model.threadsPerProcessor());
+  properties.maxSharedMemoryPerMultiProcessor = model.groupMemoryPerProcessor();
+  properties.regsPerMultiprocessor = static_cast<int>(model.registersPerProcessor());
+  properties.maxThreadsDim[0] = MaxBlockThreads;
+  properties.maxThreadsDim[1] = MaxBlockThreads;
+  properties.maxThreadsDim[2] = MaxBlockThreads;
+  properties.maxGridSize[0] = MaxGridDimension;
+  properties.maxGridSize[1] = MaxGridDimensionYZ;
+  properties.maxGridSize[2] = MaxGridDimensionYZ;
+  properties.clockRate = static_cast<int>(model.clockMHz * 1000U);
+  properties.memoryClockRate = static_cast<int>(model.memoryClockMHz * 1000U);
+  const auto version = gemstone::hsa::targetVersion(target);
+  properties.major = static_cast<int>(version.major);
+  properties.minor = static_cast<int>(version.minor);
+  properties.multiProcessorCount = static_cast<int>(model.processors());
+  properties.memoryBusWidth = model.busWidthBits;
+  properties.l2CacheSize = model.l2Bytes;
+  const auto pci = gemstone::devicePciAddress(static_cast<uint32_t>(device));
+  properties.pciDomainID = static_cast<int>(pci.domain);
+  properties.pciBusID = static_cast<int>(pci.bus);
+  properties.pciDeviceID = static_cast<int>(pci.device);
+  properties.cooperativeLaunch = 1;
+  properties.unifiedAddressing = 1;
+  properties.canMapHostMemory = 1;
+  properties.managedMemory = 1;
+  properties.hostNativeAtomicSupported = 1;
+  properties.concurrentManagedAccess = 1;
+  properties.pageableMemoryAccess = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;
+}
+
+} // namespace
+
 extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t attribute, int device) {
   if (!environmentAccepted()) return remember(hipErrorNotInitialized);
   if (!value || !validDevice(device)) return remember(hipErrorInvalidValue);
+  hipDeviceProp_tR0600 properties;
+  describeDevice(properties, device);
   const auto model = gemstone::hsa::deviceModel();
   switch (attribute) {
-    case hipDeviceAttributeMaxThreadsPerBlock:
-    case hipDeviceAttributeMaxBlockDimX:
-    case hipDeviceAttributeMaxBlockDimY:
-    case hipDeviceAttributeMaxBlockDimZ: *value = MaxBlockThreads; break;
-    case hipDeviceAttributePciDomainId: *value = static_cast<int>(gemstone::devicePciAddress(static_cast<uint32_t>(device)).domain); break;
-    case hipDeviceAttributePciBusId: *value = static_cast<int>(gemstone::devicePciAddress(static_cast<uint32_t>(device)).bus); break;
-    case hipDeviceAttributePciDeviceId: *value = static_cast<int>(gemstone::devicePciAddress(static_cast<uint32_t>(device)).device); break;
-    case hipDeviceAttributeWarpSize: *value = static_cast<int>(gemstone::hsa::waveSize()); break;
-    case hipDeviceAttributeMaxGridDimX: *value = static_cast<int>(MaxGridDimension); break;
-    case hipDeviceAttributeMaxGridDimY:
-    case hipDeviceAttributeMaxGridDimZ: *value = static_cast<int>(MaxGridDimensionYZ); break;
-    case hipDeviceAttributeClockRate: *value = static_cast<int>(model.clockMHz * 1000U); break;
-    case hipDeviceAttributeMemoryClockRate: *value = static_cast<int>(model.memoryClockMHz * 1000U); break;
+    case hipDeviceAttributeMaxThreadsPerBlock: *value = properties.maxThreadsPerBlock; break;
+    case hipDeviceAttributeMaxBlockDimX: *value = properties.maxThreadsDim[0]; break;
+    case hipDeviceAttributeMaxBlockDimY: *value = properties.maxThreadsDim[1]; break;
+    case hipDeviceAttributeMaxBlockDimZ: *value = properties.maxThreadsDim[2]; break;
+    case hipDeviceAttributeMaxGridDimX: *value = properties.maxGridSize[0]; break;
+    case hipDeviceAttributeMaxGridDimY: *value = properties.maxGridSize[1]; break;
+    case hipDeviceAttributeMaxGridDimZ: *value = properties.maxGridSize[2]; break;
+    case hipDeviceAttributePciDomainId: *value = properties.pciDomainID; break;
+    case hipDeviceAttributePciBusId: *value = properties.pciBusID; break;
+    case hipDeviceAttributePciDeviceId: *value = properties.pciDeviceID; break;
+    case hipDeviceAttributeComputeCapabilityMajor: *value = properties.major; break;
+    case hipDeviceAttributeComputeCapabilityMinor: *value = properties.minor; break;
+    case hipDeviceAttributeWarpSize: *value = properties.warpSize; break;
+    case hipDeviceAttributeClockRate: *value = properties.clockRate; break;
+    case hipDeviceAttributeMemoryClockRate: *value = properties.memoryClockRate; break;
+    case hipDeviceAttributeMemoryBusWidth: *value = properties.memoryBusWidth; break;
+    case hipDeviceAttributeL2CacheSize: *value = properties.l2CacheSize; break;
+    case hipDeviceAttributeMultiprocessorCount: *value = properties.multiProcessorCount; break;
+    case hipDeviceAttributeMaxThreadsPerMultiProcessor: *value = properties.maxThreadsPerMultiProcessor; break;
+    case hipDeviceAttributeMaxRegistersPerBlock: *value = properties.regsPerBlock; break;
+    case hipDeviceAttributeMaxRegistersPerMultiprocessor: *value = properties.regsPerMultiprocessor; break;
+    case hipDeviceAttributeMaxSharedMemoryPerBlock: *value = static_cast<int>(properties.sharedMemPerBlock); break;
+    case hipDeviceAttributeSharedMemPerBlockOptin: *value = static_cast<int>(properties.sharedMemPerBlockOptin); break;
+    case hipDeviceAttributeMaxSharedMemoryPerMultiprocessor: *value = static_cast<int>(properties.maxSharedMemoryPerMultiProcessor); break;
+    case hipDeviceAttributeTotalGlobalMem:
+      *value = static_cast<int>(std::min<size_t>(properties.totalGlobalMem, std::numeric_limits<int>::max()));
+      break;
+    case hipDeviceAttributeUnifiedAddressing: *value = properties.unifiedAddressing; break;
+    case hipDeviceAttributeCanMapHostMemory: *value = properties.canMapHostMemory; break;
+    case hipDeviceAttributeHostNativeAtomicSupported: *value = properties.hostNativeAtomicSupported; break;
+    case hipDeviceAttributeConcurrentManagedAccess: *value = properties.concurrentManagedAccess; break;
+    case hipDeviceAttributeManagedMemory: *value = properties.managedMemory; break;
+    case hipDeviceAttributeCooperativeLaunch: *value = properties.cooperativeLaunch; break;
+    case hipDeviceAttributePageableMemoryAccess: *value = properties.pageableMemoryAccess; break;
     case hipDeviceAttributeWallClockRate: *value = static_cast<int>(gemstone::hsa::TimestampHz / 1000U); break;
-    case hipDeviceAttributeMaxRegistersPerBlock:
-    case hipDeviceAttributeMaxRegistersPerMultiprocessor: *value = static_cast<int>(model.registersPerProcessor()); break;
     case hipDeviceAttributeImageSupport: *value = model.imageInstructions ? 1 : 0; break;
     case hipDeviceAttributeMaxTexture2DGather: *value = model.imageGatherLod ? MaxTexture2DGatherDimension : 0; break;
-    case hipDeviceAttributeMaxThreadsPerMultiProcessor: *value = static_cast<int>(model.threadsPerProcessor()); break;
-    case hipDeviceAttributeMultiprocessorCount: *value = static_cast<int>(model.processors()); break;
-    case hipDeviceAttributeMaxSharedMemoryPerMultiprocessor: *value = static_cast<int>(model.groupMemoryPerProcessor()); break;
-    case hipDeviceAttributeSharedMemPerBlockOptin: *value = static_cast<int>(DeviceSharedMemoryPerBlock); break;
-    case hipDeviceAttributeTotalGlobalMem:
-      *value = static_cast<int>(std::min<size_t>(model.globalMemoryBytes, std::numeric_limits<int>::max()));
-      break;
-    case hipDeviceAttributeUnifiedAddressing:
-    case hipDeviceAttributeCanMapHostMemory:
-    case hipDeviceAttributeHostNativeAtomicSupported:
-    case hipDeviceAttributeConcurrentManagedAccess:
-    case hipDeviceAttributeManagedMemory:
-    case hipDeviceAttributeVirtualMemoryManagementSupported:
-    case hipDeviceAttributeCooperativeLaunch: *value = 1; break;
-    case hipDeviceAttributePageableMemoryAccess:
-      *value = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;
-      break;
-    case hipDeviceAttributeMemoryBusWidth: *value = model.busWidthBits; break;
+    case hipDeviceAttributeVirtualMemoryManagementSupported: *value = 1; break;
     case hipDeviceAttributeMemoryPoolSupportedHandleTypes:
       *value = gemstone::platform::shareableSharedMemory() ? hipMemHandleTypePosixFileDescriptor : 0;
       break;
-    case hipDeviceAttributeL2CacheSize: *value = model.l2Bytes; break;
     default: *value = 0; break;
   }
   return remember(hipSuccess);
@@ -2313,48 +2365,7 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
 extern "C" hipError_t hipGetDevicePropertiesR0600(hipDeviceProp_tR0600 *properties, int device) {
   if (!environmentAccepted()) return remember(hipErrorNotInitialized);
   if (!properties || !validDevice(device)) return remember(hipErrorInvalidValue);
-  std::memset(properties, 0, sizeof(*properties));
-  const auto model = gemstone::hsa::deviceModel();
-  const std::string target = gemstone::hsa::targetArch();
-  const std::string archName =
-      gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
-  const std::string name = gemstone::amd_device::name(target);
-  std::strncpy(properties->name, name.c_str(), sizeof(properties->name) - 1U);
-  std::strncpy(properties->gcnArchName, archName.c_str(), sizeof(properties->gcnArchName) - 1U);
-  properties->totalGlobalMem = model.globalMemoryBytes;
-  properties->sharedMemPerBlock = DeviceSharedMemoryPerBlock;
-  properties->sharedMemPerBlockOptin = DeviceSharedMemoryPerBlock;
-  properties->regsPerBlock = static_cast<int>(model.registersPerProcessor());
-  properties->warpSize = static_cast<int>(gemstone::hsa::waveSize());
-  properties->maxThreadsPerBlock = MaxBlockThreads;
-  properties->maxThreadsPerMultiProcessor = static_cast<int>(model.threadsPerProcessor());
-  properties->maxSharedMemoryPerMultiProcessor = model.groupMemoryPerProcessor();
-  properties->regsPerMultiprocessor = static_cast<int>(model.registersPerProcessor());
-  properties->maxThreadsDim[0] = MaxBlockThreads;
-  properties->maxThreadsDim[1] = MaxBlockThreads;
-  properties->maxThreadsDim[2] = MaxBlockThreads;
-  properties->maxGridSize[0] = MaxGridDimension;
-  properties->maxGridSize[1] = MaxGridDimensionYZ;
-  properties->maxGridSize[2] = MaxGridDimensionYZ;
-  properties->clockRate = static_cast<int>(model.clockMHz * 1000U);
-  properties->memoryClockRate = static_cast<int>(model.memoryClockMHz * 1000U);
-  const auto version = gemstone::hsa::targetVersion(target);
-  properties->major = static_cast<int>(version.major);
-  properties->minor = static_cast<int>(version.minor);
-  properties->multiProcessorCount = static_cast<int>(model.processors());
-  properties->memoryBusWidth = model.busWidthBits;
-  properties->l2CacheSize = model.l2Bytes;
-  const auto pci = gemstone::devicePciAddress(static_cast<uint32_t>(device));
-  properties->pciDomainID = static_cast<int>(pci.domain);
-  properties->pciBusID = static_cast<int>(pci.bus);
-  properties->pciDeviceID = static_cast<int>(pci.device);
-  properties->cooperativeLaunch = 1;
-  properties->unifiedAddressing = 1;
-  properties->canMapHostMemory = 1;
-  properties->managedMemory = 1;
-  properties->hostNativeAtomicSupported = 1;
-  properties->concurrentManagedAccess = 1;
-  properties->pageableMemoryAccess = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;
+  describeDevice(*properties, device);
   return remember(hipSuccess);
 }
 

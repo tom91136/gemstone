@@ -1615,6 +1615,96 @@ TEST_CASE("HIP device properties and attributes follow the device model", "[hip]
   }
 }
 
+TEST_CASE("HIP device attributes answer the device properties", "[hip]") {
+  for (const char *name : {"gfx906", "gfx1100", "gfx1201"}) {
+    const gemstone_test::Environment target(gemstone::environment::TargetArch, name);
+    INFO(name);
+    hipDeviceProp_tR0600 properties{};
+    REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+    const auto answers = [](hipDeviceAttribute_t id, auto property) {
+      INFO(id);
+      int value = -1;
+      REQUIRE((hipDeviceGetAttribute(&value, id, 0) == hipSuccess));
+      CHECK((std::cmp_equal(value, property)));
+    };
+    answers(hipDeviceAttributeMaxThreadsPerBlock, properties.maxThreadsPerBlock);
+    answers(hipDeviceAttributeAsyncEngineCount, properties.asyncEngineCount);
+    answers(hipDeviceAttributeMaxBlockDimX, properties.maxThreadsDim[0]);
+    answers(hipDeviceAttributeMaxBlockDimY, properties.maxThreadsDim[1]);
+    answers(hipDeviceAttributeMaxBlockDimZ, properties.maxThreadsDim[2]);
+    answers(hipDeviceAttributeMaxGridDimX, properties.maxGridSize[0]);
+    answers(hipDeviceAttributeMaxGridDimY, properties.maxGridSize[1]);
+    answers(hipDeviceAttributeMaxGridDimZ, properties.maxGridSize[2]);
+    answers(hipDeviceAttributeMaxSurface1D, properties.maxSurface1D);
+    answers(hipDeviceAttributeMaxSharedMemoryPerBlock, properties.sharedMemPerBlock);
+    answers(hipDeviceAttributeSharedMemPerBlockOptin, properties.sharedMemPerBlockOptin);
+    answers(hipDeviceAttributeSharedMemPerMultiprocessor, properties.sharedMemPerMultiprocessor);
+    answers(hipDeviceAttributeStreamPrioritiesSupported, properties.streamPrioritiesSupported);
+    answers(hipDeviceAttributeSurfaceAlignment, properties.surfaceAlignment);
+    answers(hipDeviceAttributeTotalConstantMemory, properties.totalConstMem);
+    answers(hipDeviceAttributeWarpSize, properties.warpSize);
+    answers(hipDeviceAttributeMaxRegistersPerBlock, properties.regsPerBlock);
+    answers(hipDeviceAttributeClockRate, properties.clockRate);
+    answers(hipDeviceAttributeMemoryClockRate, properties.memoryClockRate);
+    answers(hipDeviceAttributeMemoryBusWidth, properties.memoryBusWidth);
+    answers(hipDeviceAttributeMultiprocessorCount, properties.multiProcessorCount);
+    answers(hipDeviceAttributeComputeMode, properties.computeMode);
+    answers(hipDeviceAttributeComputePreemptionSupported, properties.computePreemptionSupported);
+    answers(hipDeviceAttributeL2CacheSize, properties.l2CacheSize);
+    answers(hipDeviceAttributeLocalL1CacheSupported, properties.localL1CacheSupported);
+    answers(hipDeviceAttributeLuidDeviceNodeMask, properties.luidDeviceNodeMask);
+    answers(hipDeviceAttributeMaxThreadsPerMultiProcessor, properties.maxThreadsPerMultiProcessor);
+    answers(hipDeviceAttributeComputeCapabilityMajor, properties.major);
+    answers(hipDeviceAttributeComputeCapabilityMinor, properties.minor);
+    answers(hipDeviceAttributeMultiGpuBoardGroupID, properties.multiGpuBoardGroupID);
+    answers(hipDeviceAttributePciBusId, properties.pciBusID);
+    answers(hipDeviceAttributeConcurrentKernels, properties.concurrentKernels);
+    answers(hipDeviceAttributePciDeviceId, properties.pciDeviceID);
+    answers(hipDeviceAttributePciDomainId, properties.pciDomainID);
+    answers(hipDeviceAttributePersistingL2CacheMaxSize, properties.persistingL2CacheMaxSize);
+    answers(hipDeviceAttributeMaxRegistersPerMultiprocessor, properties.regsPerMultiprocessor);
+    answers(hipDeviceAttributeReservedSharedMemPerBlock, properties.reservedSharedMemPerBlock);
+    answers(hipDeviceAttributeMaxSharedMemoryPerMultiprocessor, properties.maxSharedMemoryPerMultiProcessor);
+    answers(hipDeviceAttributeIsMultiGpuBoard, properties.isMultiGpuBoard);
+    answers(hipDeviceAttributeCooperativeLaunch, properties.cooperativeLaunch);
+    answers(hipDeviceAttributeDeviceOverlap, properties.asyncEngineCount);
+    answers(hipDeviceAttributeCooperativeMultiDeviceLaunch, properties.cooperativeMultiDeviceLaunch);
+    answers(hipDeviceAttributeIntegrated, properties.integrated);
+    answers(hipDeviceAttributeMaxTexture1DWidth, properties.maxTexture1D);
+    answers(hipDeviceAttributeMaxTexture1DLinear, properties.maxTexture1DLinear);
+    answers(hipDeviceAttributeMaxTexture1DMipmap, properties.maxTexture1DMipmap);
+    answers(hipDeviceAttributeMaxTextureCubemap, properties.maxTextureCubemap);
+    answers(hipDeviceAttributeMaxTexture2DWidth, properties.maxTexture2D[0]);
+    answers(hipDeviceAttributeMaxTexture2DHeight, properties.maxTexture2D[1]);
+    answers(hipDeviceAttributeMaxTexture3DWidth, properties.maxTexture3D[0]);
+    answers(hipDeviceAttributeMaxTexture3DHeight, properties.maxTexture3D[1]);
+    answers(hipDeviceAttributeMaxTexture3DDepth, properties.maxTexture3D[2]);
+    answers(hipDeviceAttributeMaxPitch, properties.memPitch);
+    answers(hipDeviceAttributeTextureAlignment, properties.textureAlignment);
+    answers(hipDeviceAttributeTexturePitchAlignment, properties.texturePitchAlignment);
+    answers(hipDeviceAttributeKernelExecTimeout, properties.kernelExecTimeoutEnabled);
+    answers(hipDeviceAttributeCanMapHostMemory, properties.canMapHostMemory);
+    answers(hipDeviceAttributeCanUseHostPointerForRegisteredMem, properties.canUseHostPointerForRegisteredMem);
+    answers(hipDeviceAttributeEccEnabled, properties.ECCEnabled);
+    answers(hipDeviceAttributeCooperativeMultiDeviceUnmatchedFunc, properties.cooperativeMultiDeviceUnmatchedFunc);
+    answers(hipDeviceAttributeCooperativeMultiDeviceUnmatchedGridDim, properties.cooperativeMultiDeviceUnmatchedGridDim);
+    answers(hipDeviceAttributeCooperativeMultiDeviceUnmatchedBlockDim, properties.cooperativeMultiDeviceUnmatchedBlockDim);
+    answers(hipDeviceAttributeCooperativeMultiDeviceUnmatchedSharedMem, properties.cooperativeMultiDeviceUnmatchedSharedMem);
+    answers(hipDeviceAttributeAsicRevision, properties.asicRevision);
+    answers(hipDeviceAttributeManagedMemory, properties.managedMemory);
+    answers(hipDeviceAttributeMaxBlocksPerMultiProcessor, properties.maxBlocksPerMultiProcessor);
+    answers(hipDeviceAttributeDirectManagedMemAccessFromHost, properties.directManagedMemAccessFromHost);
+    answers(hipDeviceAttributeGlobalL1CacheSupported, properties.globalL1CacheSupported);
+    answers(hipDeviceAttributeHostNativeAtomicSupported, properties.hostNativeAtomicSupported);
+    answers(hipDeviceAttributeConcurrentManagedAccess, properties.concurrentManagedAccess);
+    answers(hipDeviceAttributePageableMemoryAccess, properties.pageableMemoryAccess);
+    answers(hipDeviceAttributePageableMemoryAccessUsesHostPageTables, properties.pageableMemoryAccessUsesHostPageTables);
+    answers(hipDeviceAttributeIsLargeBar, properties.isLargeBar);
+    answers(hipDeviceAttributeMemoryPoolSupportedHandleTypes, properties.memoryPoolSupportedHandleTypes);
+    answers(hipDeviceAttributeAccessPolicyMaxWindowSize, properties.accessPolicyMaxWindowSize);
+  }
+}
+
 TEST_CASE("HIP device model matches the architecture families", "[hip]") {
   const auto wave64 = gemstone::hsa::deviceModel("gfx906");
   CHECK((wave64.waveSize == 64 && wave64.simdsPerComputeUnit == 4 && wave64.wavesPerSimd == 10));
