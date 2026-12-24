@@ -1,8 +1,10 @@
 package net.kurobako.gemstone.isa.spirv
 
 import fixtures.*
+import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
@@ -473,6 +475,71 @@ class SubgroupStepSuite extends Suite {
       )
       assertEquals(words(memory, region, 0, 4), expected)
     }
+  }
+
+  private def rotate: Module = spv"""
+    ${openCLWith("OpCapability SubgroupDispatch")}
+    OpEntryPoint Kernel %main "rotate" %lid
+    OpExecutionMode %main LocalSize $four 1 1
+    OpExecutionMode %main SubgroupSize $four
+    OpDecorate %lid BuiltIn LocalInvocationIndex
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %lid_ptr = OpTypePointer Input %uint
+    %one = OpConstant %uint 1
+    %width = OpConstant %uint $four
+    %fn = OpTypeFunction %void %uint_ptr
+    %lid = OpVariable %lid_ptr Input
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %lane = OpLoad %uint %lid
+    %next = OpIAdd %uint %lane %one
+    %next_rem = OpUMod %uint %next %width
+    %from = OpPtrAccessChain %uint_ptr %out %next_rem
+    %seen = OpLoad %uint %from
+    %to = OpPtrAccessChain %uint_ptr %out %lane
+    OpStore %to %seen
+    OpReturn
+    OpFunctionEnd
+  """
+
+  test("a stepped subgroup waits for a host read instead of retrying it") {
+    val backing = RegionMemory()
+    val region  = backing.allocate(16L)
+    writeWords(backing, region, 0, 0L, 1L, 2L, 3L)
+    // every other word is available immediately, the rest only after the host flushes reads
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    class MixedMemory extends ForwardingMemory(backing) {
+      var reads                                          = 0
+      private var flushed                                = false
+      override def defersHostReads: Boolean              = true
+      override def flushHostReads(): Either[Fault, Unit] = {
+        flushed = true
+        Right(())
+      }
+      override def readValueDeferred(
+          region: AllocationId,
+          offset: Long >= 0,
+          size: Int in 1 ~ 8,
+          since: Long
+      ): AddressSpace.ReadResult[Long] = {
+        reads += 1
+        if (offset.raw % 8L == 0L || flushed)
+          backing
+            .read(region, offset, size.widen[Int >= 0])
+            .map(bytes => LittleEndian.decode(bytes, 0, size.widen[Int in 0 ~ 8]))
+        else Left(AddressSpace.Pending)
+      }
+    }
+    val memory = MixedMemory()
+    assertEquals(
+      execute(load(rotate).value, task("rotate", Vec(buffer(region)), local = testDimensions(4)), memory),
+      Right(())
+    )
+    assertEquals(words(backing, region, 0, 4), Vec(1L, 2L, 3L, 0L))
+    assertEquals(memory.reads, 6)
   }
 
   private def parameterExchange: Module = spv"""

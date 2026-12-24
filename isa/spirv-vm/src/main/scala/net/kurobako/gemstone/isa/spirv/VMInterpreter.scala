@@ -1319,15 +1319,19 @@ private object VMInterpreter {
                 }
                 index += 1
               }
-              state.uniformPc(subgroup) = if (same) next else -1
+              state.uniformPc(subgroup) = if (same && next != shared) next else -1
             } else {
-              var lowest = Int.MaxValue
+              var lowest  = Int.MaxValue
+              var reading = false
               while (index < end) {
                 val execution = executions(index)
-                if (runnable(execution) && execution.pc < lowest) lowest = execution.pc
+                if (runnable(execution)) {
+                  reading ||= execution.memoryPending
+                  if (execution.pc < lowest) lowest = execution.pc
+                }
                 index += 1
               }
-              index = start
+              index = if (reading) end else start
               while (index < end) {
                 val execution = executions(index)
                 if (runnable(execution) && execution.pc == lowest) {
@@ -1352,6 +1356,7 @@ private object VMInterpreter {
               while (index < end) {
                 val execution = executions(index)
                 if (runnable(execution)) {
+                  if (execution.memoryPending) same = false
                   if (shared < 0) shared = execution.pc
                   else if (execution.pc != shared) same = false
                 }
