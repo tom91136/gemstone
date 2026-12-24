@@ -803,6 +803,34 @@ TEST_CASE("CUDA runtime launches of a kernel absent from the device image report
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA refused allocations report exhausted memory and clear the caller's pointer", "[cuda][code-mode]") {
+  FailureSession session;
+  constexpr size_t beyondDevice = size_t{1} << 40;
+  constexpr size_t beyondHost = size_t{1} << 50;
+  CUdeviceptr driver = session.allocation;
+  CHECK(cuMemAlloc_v2(&driver, beyondDevice) == CUDA_ERROR_OUT_OF_MEMORY);
+  CHECK(driver == 0);
+
+  void *pointer = &session;
+  session.fixture.rejectNext(gemstone::execution::operation::RegisterAllocationAddress, gemstone::execution::FailureKind::OutOfResources);
+  CHECK(cudaMalloc(&pointer, 4096) == cudaErrorMemoryAllocation);
+  CHECK(pointer == nullptr);
+
+  pointer = &session;
+  size_t pitch = 0;
+  CHECK(cudaMallocPitch(&pointer, &pitch, 1U << 20, 1U << 20) == cudaErrorMemoryAllocation);
+  CHECK(pointer == nullptr);
+  CHECK(pitch == size_t{1} << 20);
+
+  pointer = &session;
+  CHECK(cudaMallocAsync(&pointer, beyondDevice, nullptr) == cudaErrorMemoryAllocation);
+  CHECK(pointer == nullptr);
+
+  pointer = &session;
+  CHECK(cudaMallocManaged(&pointer, beyondHost, cudaMemAttachGlobal) == cudaErrorMemoryAllocation);
+  CHECK(pointer == nullptr);
+}
+
 TEST_CASE("CUDA host stubs launch through the runtime entry point", "[cuda][code-mode]") {
   FailureSession session;
   auto fatbin = ptxFatbin();

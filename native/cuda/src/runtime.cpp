@@ -1161,6 +1161,7 @@ CUresult reserveDeviceAddress(size_t bytes, CUdeviceptr *address, uint64_t *span
 CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
   if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  *pointer = 0;
   const size_t bytes = size == 0 ? 1 : size;
   const auto owner = physicalDevice(std::max(activeDevice(), 0));
   if (!deviceLedger.fits(owner, bytes, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
@@ -1215,7 +1216,7 @@ CUresult mirroredAllocate(void **pointer, size_t size, bool hostMemory, unsigned
   const uintptr_t mapped = gemstone::platform::reserveAny(length);
   if (mapped == 0 || !gemstone::platform::commitRange(mapped, length, gemstone::platform::Protection::ReadWrite)) {
     if (mapped != 0) gemstone::platform::unmapRange(mapped, length);
-    return CUDA_ERROR_UNKNOWN;
+    return CUDA_ERROR_OUT_OF_MEMORY;
   }
   MirrorPages storage{reinterpret_cast<void *>(mapped), UnmapPages{length}};
   const auto address = mapped;
@@ -6357,9 +6358,8 @@ CUresult cuMemAllocPitch_v2(CUdeviceptr *pointer, size_t *pitch, size_t width, s
   if (!pointer || !pitch || width == 0 || height == 0 || width > SIZE_MAX - (alignment - 1)) return CUDA_ERROR_INVALID_VALUE;
   const size_t aligned = (width + alignment - 1) / alignment * alignment;
   if (height > SIZE_MAX / aligned) return CUDA_ERROR_INVALID_VALUE;
-  if (const auto status = cuMemAlloc_v2(pointer, aligned * height); status != CUDA_SUCCESS) return status;
   *pitch = aligned;
-  return CUDA_SUCCESS;
+  return cuMemAlloc_v2(pointer, aligned * height);
 }
 
 CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
@@ -10112,7 +10112,7 @@ cudaError_t cudaMalloc(void **pointer, size_t size) {
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
   CUdeviceptr device = 0;
   const auto status = size == 0 ? CUDA_SUCCESS : cuMemAlloc_v2(&device, size);
-  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  *pointer = reinterpret_cast<void *>(device);
   return runtimeStatus(status);
 }
 
@@ -10123,7 +10123,7 @@ cudaError_t cudaMallocPitch(void **pointer, size_t *pitch, size_t width, size_t 
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
   CUdeviceptr device = 0;
   const auto status = cuMemAllocPitch_v2(&device, pitch, width, height, 0);
-  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  *pointer = reinterpret_cast<void *>(device);
   return runtimeStatus(status);
 }
 
@@ -10134,7 +10134,7 @@ cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
   CUdeviceptr device = 0;
   const auto status = cuMemAllocAsync(&device, size, stream);
-  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  *pointer = reinterpret_cast<void *>(device);
   return runtimeStatus(status);
 }
 
@@ -10194,6 +10194,7 @@ cudaError_t cudaHostAlloc(void **pointer, size_t size, unsigned flags) {
 cudaError_t cudaFreeHost(void *pointer) { return runtimeStatus(cuMemFreeHost(pointer)); }
 
 cudaError_t cudaMallocManaged(void **pointer, size_t size, unsigned) {
+  if (pointer) *pointer = nullptr;
   const auto status = ensureRuntimeContext();
   return runtimeStatus(status == CUDA_SUCCESS ? mirroredAllocate(pointer, size, false) : status);
 }
