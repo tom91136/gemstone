@@ -157,26 +157,22 @@ class CLIProcessSuite extends Suite {
             limits = TaskControl.Limits(1000000000000L),
             parallelism = 1
           )))
+          val sleeper = HostPlatform.current match {
+            case HostPlatform.Windows =>
+              val record = ">client-id.part echo %GEMSTONE_RPC_CLIENT_ID%& ren client-id.part client-id"
+              Seq("cmd", "/c", s"$record& ping -n 61 127.0.0.1 >NUL")
+            case _ => Seq("/bin/sh", "-c", "printf '%s' \"$GEMSTONE_RPC_CLIENT_ID\" > client-id; exec sleep 60")
+          }
           val child = use(Child(
             directory = directory,
-            arguments = Seq(
-              "run",
-              "--apis",
-              "hsa",
-              "--server",
-              server.endpoint.toString,
-              "--",
-              "/bin/sh",
-              "-c",
-              "printf '%s' \"$GEMSTONE_RPC_CLIENT_ID\" > client-id; exec sleep 60"
-            ),
+            arguments = Seq("run", "--apis", "hsa", "--server", server.endpoint.toString, "--") ++ sleeper,
             environment = Map(env.NativeDir -> native.directory.toString)
           ))
           val clientFile = directory.resolve("client-id")
           val deadline   = monotonicNanos + TimeUnit.SECONDS.toNanos(10)
           while (!Files.exists(clientFile) && monotonicNanos < deadline) Thread.sleep(10)
           assert(Files.exists(clientFile), child.text)
-          val clientId   = Files.readString(clientFile).toLong.refine[ClientId].toOption.get
+          val clientId   = Files.readString(clientFile).trim.toLong.refine[ClientId].toOption.get
           val connection = use(connections.Client(server.endpoint, clientId))
           def launch(client: connections.Client, body: String): CompletionId = {
             val source  = s".version 8.0\n.target sm_80\n.address_size 64\n.visible .entry kernel() { $body }"
