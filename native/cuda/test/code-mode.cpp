@@ -2442,6 +2442,59 @@ TEST_CASE("CUDA links only machine code a chosen device runs", "[cuda][code-mode
   }
 }
 
+TEST_CASE("CUDA libraries report an unusable image at first use", "[cuda][code-mode]") {
+  const FailureSession session;
+  const auto text = [](std::string_view source) {
+    std::vector<uint8_t> bytes(source.begin(), source.end());
+    bytes.push_back(0);
+    return bytes;
+  };
+  std::vector<uint8_t> header(200);
+  std::memcpy(header.data(), "\177ELF", 4);
+  const std::array<std::pair<std::vector<uint8_t>, CUresult>, 6> images{
+      {{cubinOfArch(90), CUDA_ERROR_NO_BINARY_FOR_GPU},
+       {cubinFatbin(90, cubinOfArch(90)), CUDA_ERROR_NO_BINARY_FOR_GPU},
+       {newerPtxFatbin(), CUDA_ERROR_NO_BINARY_FOR_GPU},
+       {text(".version 9.3\n.target sm_120\n.address_size 64\n.visible .entry probe() { ret; }\n"), CUDA_ERROR_INVALID_PTX},
+       {text("not an image"), CUDA_ERROR_INVALID_IMAGE},
+       {header, CUDA_ERROR_INVALID_IMAGE}}};
+  const auto loads = session.fixture.programLoads.load();
+  for (size_t index = 0; index < images.size(); ++index) {
+    CAPTURE(index);
+    const auto &[image, status] = images[index];
+    CUlibrary library = nullptr;
+    REQUIRE(cuLibraryLoadData(&library, image.data(), nullptr, nullptr, 0, nullptr, nullptr, 0) == CUDA_SUCCESS);
+    CUmodule module = nullptr;
+    CUkernel kernel = nullptr;
+    CUdeviceptr global = 0;
+    size_t bytes = 0;
+    CHECK(cuLibraryGetModule(&module, library) == status);
+    CHECK(cuLibraryGetKernel(&kernel, library, "probe") == status);
+    CHECK(cuLibraryGetKernel(&kernel, library, "absent") == status);
+    CHECK(cuLibraryGetGlobal(&global, &bytes, library, "absent") == status);
+    CHECK(cuLibraryGetManaged(&global, &bytes, library, "absent") == status);
+    CHECK(cuLibraryUnload(library) == CUDA_SUCCESS);
+  }
+  CHECK(session.fixture.programLoads.load() == loads);
+
+  std::vector<uint8_t> truncated(64);
+  std::memcpy(truncated.data(), "\x50\xed\x55\xba", 4);
+  for (const auto &image : {text("not an image"), std::vector<uint8_t>(64), header, truncated}) {
+    CUmodule refused = nullptr;
+    CHECK(cuModuleLoadData(&refused, image.data()) == CUDA_ERROR_INVALID_IMAGE);
+  }
+
+  alignas(8) static uint8_t loaded[1024];
+  const auto foreign = cubinFatbin(90, cubinOfArch(90));
+  REQUIRE(foreign.size() <= sizeof(loaded));
+  std::copy(foreign.begin(), foreign.end(), loaded);
+  CUlibrary library = nullptr;
+  REQUIRE(cuLibraryLoadData(&library, loaded, nullptr, nullptr, 0, nullptr, nullptr, 0) == CUDA_SUCCESS);
+  CUmodule module = nullptr;
+  CHECK(cuLibraryGetModule(&module, library) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(cuLibraryUnload(library) == CUDA_SUCCESS);
+}
+
 TEST_CASE("CUDA links ignore a raw cubin passed as a host object", "[cuda][code-mode]") {
   const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "ptx");
   const FailureSession session;

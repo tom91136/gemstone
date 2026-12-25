@@ -1850,6 +1850,7 @@ struct Module {
   uint64_t program{};
   ProgramEncoding encoding = ProgramEncoding::PTXText;
   const void *deferredImage = nullptr;
+  CUresult loadError = CUDA_SUCCESS;
   std::vector<uint8_t> ptxImage;
   std::vector<uint8_t> cubin;
   int binaryVersion = 0;
@@ -2269,7 +2270,7 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
     }
     if (!image) {
       if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA module has neither PTX nor a compatible cubin\n");
-      return CUDA_ERROR_NOT_SUPPORTED;
+      return fatbin ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_IMAGE;
     }
   }
   const bool compileText =
@@ -2376,15 +2377,19 @@ CUresult loadModuleImage(CUmodule *module, const void *image, bool byTools = fal
 CUresult loadLibraryImage(CUmodule *module, const void *image) noexcept {
   if (!module || !image) return CUDA_ERROR_INVALID_VALUE;
   try {
-    if (!deferrableLibraryImage(image)) {
-      const auto status = loadModuleImage(module, image);
-      if (status == CUDA_SUCCESS) findModule(*module)->library = true;
-      return status;
+    CUresult refused = CUDA_SUCCESS;
+    const bool deferred = deferrableLibraryImage(image);
+    if (!deferred) {
+      refused = loadModuleImage(module, image);
+      if (refused == CUDA_SUCCESS) findModule(*module)->library = true;
+      if (refused != CUDA_ERROR_NO_BINARY_FOR_GPU && refused != CUDA_ERROR_INVALID_PTX && refused != CUDA_ERROR_INVALID_IMAGE)
+        return refused;
     }
     if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
     if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
     auto entry = std::make_unique<Module>();
-    entry->deferredImage = image;
+    entry->deferredImage = deferred ? image : nullptr;
+    entry->loadError = refused;
     entry->library = true;
     *module = reinterpret_cast<CUmodule>(entry.get());
     const std::scoped_lock lock(stateMutex);
@@ -2401,7 +2406,7 @@ CUresult materialiseModule(CUmodule handle, Module &entry) noexcept {
     CUresult status = CUDA_SUCCESS;
     {
       const std::scoped_lock lock(entry.loadMutex);
-      if (!entry.deferredImage) return CUDA_SUCCESS;
+      if (!entry.deferredImage) return entry.loadError;
       status = initialiseModule(entry, entry.deferredImage, true);
       if (status != CUDA_SUCCESS) return status;
       entry.deferredImage = nullptr;
@@ -8463,7 +8468,8 @@ extern "C++" CUresult unloadModule(CUmodule module) {
     size_t imageBytes = 0;
     if (moduleImage(*owner, imageBytes))
       toolsNotify(ToolsModuleDomain, ToolsModuleUnloading, ToolsModuleUnloadingParams{.context = owner->context, .module = module});
-    if (!owner->deferredImage && !client->call(UnloadProgram{ProgramId{static_cast<int64_t>(owner->program)}})) return CUDA_ERROR_UNKNOWN;
+    const bool uploaded = !owner->deferredImage && owner->loadError == CUDA_SUCCESS;
+    if (uploaded && !client->call(UnloadProgram{ProgramId{static_cast<int64_t>(owner->program)}})) return CUDA_ERROR_UNKNOWN;
 
     std::unique_ptr<Module> removed;
     {
@@ -8634,7 +8640,10 @@ CUresult cuLibraryGetKernel(CUkernel *kernel, CUlibrary library, const char *nam
 
 CUresult cuLibraryGetModule(CUmodule *module, CUlibrary library) {
   if (!module || !library) return CUDA_ERROR_INVALID_VALUE;
-  *module = reinterpret_cast<CUmodule>(library);
+  auto *const handle = reinterpret_cast<CUmodule>(library);
+  if (auto *const owner = findModule(handle))
+    if (const auto status = materialiseModule(handle, *owner); status != CUDA_SUCCESS) return status;
+  *module = handle;
   return CUDA_SUCCESS;
 }
 
