@@ -21,7 +21,7 @@ class SubmissionResources {
     size_t size{};
     execution::AllocationId id;
     bool hostBacked{};
-    std::vector<uint8_t> uploaded{};
+    std::vector<uint8_t> uploaded;
   };
   std::vector<Allocation> allocations;
   std::optional<execution::ProgramId> program;

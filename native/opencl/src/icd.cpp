@@ -523,7 +523,7 @@ cl_int releaseAllocation(const std::shared_ptr<Allocation> &allocation, bool rel
   return result;
 }
 
-template <class Fill> cl_int updateAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, size_t size, Fill &&fill) {
+template <class Fill> cl_int updateAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, size_t size, const Fill &fill) {
   auto &state = remote;
   const bool uploaded = state.ready() && size != 0 && !allocation->hostBacked;
   std::unique_lock lock(remoteMutex, std::defer_lock);

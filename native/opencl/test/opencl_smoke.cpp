@@ -13,7 +13,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <variant>
 #include <vector>
 
 #include <CL/cl.h>
@@ -863,17 +862,17 @@ TEST_CASE("OpenCL host writes survive a kernel writing back beside them", "[open
   REQUIRE((clBuildProgram(program, 1, &device, nullptr, nullptr, nullptr) == CL_SUCCESS));
   auto *kernel = clCreateKernel(program, "groups", &error);
   REQUIRE((kernel && error == CL_SUCCESS));
-  constexpr size_t Size = 64;
-  constexpr size_t Offset = 32;
+  constexpr size_t size = 64;
+  constexpr size_t offset = 32;
   uint32_t value = 7;
   const uint32_t seed = 1;
   REQUIRE((clSetKernelArg(kernel, 1, sizeof(seed), &seed) == CL_SUCCESS));
 
-  auto *buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, Size, nullptr, &error);
+  auto *buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, size, nullptr, &error);
   REQUIRE((buffer && error == CL_SUCCESS));
   auto *source = clCreateBuffer(context, CL_MEM_COPY_HOST_PTR, sizeof(value), &value, &error);
   REQUIRE((source && error == CL_SUCCESS));
-  auto *usm = static_cast<uint8_t *>(clDeviceMemAllocINTEL(context, device, nullptr, Size, 0, &error));
+  auto *usm = static_cast<uint8_t *>(clDeviceMemAllocINTEL(context, device, nullptr, size, 0, &error));
   REQUIRE((usm && error == CL_SUCCESS));
 
   const auto launch = [&] {
@@ -885,7 +884,7 @@ TEST_CASE("OpenCL host writes survive a kernel writing back beside them", "[open
     server.opaqueLaunches();
     REQUIRE((launch() == CL_SUCCESS));
     const auto region = std::get<gemstone::execution::ArgumentMemory>(server.lastLaunch().arguments.at(0)).region;
-    server.opaqueLaunches({{.allocation = region, .offset = {0}, .size = {static_cast<int32_t>(Size)}}});
+    server.opaqueLaunches({{.allocation = region, .offset = {0}, .size = {static_cast<int32_t>(size)}}});
     server.pauseNextRead();
     cl_int launched = CL_SUCCESS;
     cl_int written = CL_SUCCESS;
@@ -902,28 +901,28 @@ TEST_CASE("OpenCL host writes survive a kernel writing back beside them", "[open
   };
   const auto readBuffer = [&] {
     uint32_t observed = 0;
-    REQUIRE((clEnqueueReadBuffer(other, buffer, CL_TRUE, Offset, sizeof(observed), &observed, 0, nullptr, nullptr) == CL_SUCCESS));
+    REQUIRE((clEnqueueReadBuffer(other, buffer, CL_TRUE, offset, sizeof(observed), &observed, 0, nullptr, nullptr) == CL_SUCCESS));
     return observed;
   };
   const auto readUsm = [&] {
     uint32_t observed = 0;
-    REQUIRE((clEnqueueMemcpyINTEL(other, CL_TRUE, &observed, usm + Offset, sizeof(observed), 0, nullptr, nullptr) == CL_SUCCESS));
+    REQUIRE((clEnqueueMemcpyINTEL(other, CL_TRUE, &observed, usm + offset, sizeof(observed), 0, nullptr, nullptr) == CL_SUCCESS));
     return observed;
   };
 
   REQUIRE((clSetKernelArg(kernel, 0, sizeof(buffer), &buffer) == CL_SUCCESS));
-  writeBesideKernel([&] { return clEnqueueCopyBuffer(other, source, buffer, 0, Offset, sizeof(value), 0, nullptr, nullptr); });
+  writeBesideKernel([&] { return clEnqueueCopyBuffer(other, source, buffer, 0, offset, sizeof(value), 0, nullptr, nullptr); });
   CHECK((readBuffer() == value));
   value = 11;
-  writeBesideKernel([&] { return clEnqueueFillBuffer(other, buffer, &value, sizeof(value), Offset, sizeof(value), 0, nullptr, nullptr); });
+  writeBesideKernel([&] { return clEnqueueFillBuffer(other, buffer, &value, sizeof(value), offset, sizeof(value), 0, nullptr, nullptr); });
   CHECK((readBuffer() == value));
 
   REQUIRE((clSetKernelArgMemPointerINTEL(kernel, 0, usm) == CL_SUCCESS));
   value = 13;
-  writeBesideKernel([&] { return clEnqueueMemcpyINTEL(other, CL_TRUE, usm + Offset, &value, sizeof(value), 0, nullptr, nullptr); });
+  writeBesideKernel([&] { return clEnqueueMemcpyINTEL(other, CL_TRUE, usm + offset, &value, sizeof(value), 0, nullptr, nullptr); });
   CHECK((readUsm() == value));
   value = 17;
-  writeBesideKernel([&] { return clEnqueueMemFillINTEL(other, usm + Offset, &value, sizeof(value), sizeof(value), 0, nullptr, nullptr); });
+  writeBesideKernel([&] { return clEnqueueMemFillINTEL(other, usm + offset, &value, sizeof(value), sizeof(value), 0, nullptr, nullptr); });
   CHECK((readUsm() == value));
 
   REQUIRE((clMemFreeINTEL(context, usm) == CL_SUCCESS));

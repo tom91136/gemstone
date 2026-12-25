@@ -177,7 +177,7 @@ void scatterBindings(std::span<const uint8_t> shadow, std::span<const uint8_t> g
   for (const auto &binding : bindings) {
     const auto memory = memories.find(binding.memory);
     if (memory == memories.end()) continue;
-    auto &destination = memory->second->bytes;
+    const auto &destination = memory->second->bytes;
     if (binding.memoryOffset >= destination.size() || binding.offset >= shadow.size()) continue;
     const auto size = std::min({binding.size, destination.size() - binding.memoryOffset, shadow.size() - binding.offset});
     for (size_t index = 0; index < size; ++index)
@@ -198,7 +198,7 @@ void gatherSparseBindings(bool sparse, VkDeviceMemory memory, const std::vector<
   if (!sparse || memory == VK_NULL_HANDLE || (sparseActive && sparseTouched.shadows.contains(memory))) return;
   const auto shadow = memories.find(memory);
   if (shadow == memories.end()) return;
-  auto &bytes = shadow->second->bytes;
+  const auto &bytes = shadow->second->bytes;
   gatherBindings(bytes, bindings);
   if (sparseActive) sparseTouched.shadows.emplace(memory, SparseShadow{.bindings = bindings, .gathered = {bytes.begin(), bytes.end()}});
 }

@@ -64,13 +64,13 @@ TEST_CASE("HIP rejects invalid external handle arguments", "[hip][external]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  constexpr int Unused = 9999;
+  constexpr int unused = 9999;
   hipExternalMemory_t memory = nullptr;
-  CHECK((importMemory(nullptr, Unused, Size) == hipErrorInvalidValue));
+  CHECK((importMemory(nullptr, unused, Size) == hipErrorInvalidValue));
   CHECK((hipImportExternalMemory(&memory, nullptr) == hipErrorInvalidValue));
-  CHECK((importMemory(&memory, Unused, Size, static_cast<hipExternalMemoryHandleType>(0)) == hipErrorInvalidValue));
-  CHECK((importMemory(&memory, Unused, Size, hipExternalMemoryHandleTypeD3D12Heap) == hipErrorNotSupported));
-  CHECK((importMemory(&memory, Unused, 0) == hipErrorInvalidValue));
+  CHECK((importMemory(&memory, unused, Size, static_cast<hipExternalMemoryHandleType>(0)) == hipErrorInvalidValue));
+  CHECK((importMemory(&memory, unused, Size, hipExternalMemoryHandleTypeD3D12Heap) == hipErrorNotSupported));
+  CHECK((importMemory(&memory, unused, 0) == hipErrorInvalidValue));
   CHECK((memory == nullptr));
 
   void *address = nullptr;
@@ -90,11 +90,11 @@ TEST_CASE("HIP rejects invalid external handle arguments", "[hip][external]") {
 
   hipExternalSemaphore_t semaphore = nullptr;
   constexpr int opaque = hipExternalSemaphoreHandleTypeOpaqueFd;
-  CHECK((importSemaphore(nullptr, Unused, opaque) == hipErrorInvalidValue));
+  CHECK((importSemaphore(nullptr, unused, opaque) == hipErrorInvalidValue));
   CHECK((hipImportExternalSemaphore(&semaphore, nullptr) == hipErrorInvalidValue));
-  CHECK((importSemaphore(&semaphore, Unused, 0) == hipErrorInvalidValue));
-  CHECK((importSemaphore(&semaphore, Unused, hipExternalSemaphoreHandleTypeD3D12Fence) == hipErrorNotSupported));
-  CHECK((importSemaphore(&semaphore, Unused, opaque, 1) == hipErrorInvalidValue));
+  CHECK((importSemaphore(&semaphore, unused, 0) == hipErrorInvalidValue));
+  CHECK((importSemaphore(&semaphore, unused, hipExternalSemaphoreHandleTypeD3D12Fence) == hipErrorNotSupported));
+  CHECK((importSemaphore(&semaphore, unused, opaque, 1) == hipErrorInvalidValue));
   CHECK((semaphore == nullptr));
 
   const hipExternalSemaphoreSignalParams signals{};
@@ -251,13 +251,13 @@ TEST_CASE("HIP imports no external handle without shareable memory", "[hip][exte
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  constexpr int Unused = 9999;
+  constexpr int unused = 9999;
   hipExternalMemory_t memory = nullptr;
-  CHECK((importMemory(&memory, Unused, Size) == hipErrorNotSupported));
+  CHECK((importMemory(&memory, unused, Size) == hipErrorNotSupported));
   CHECK((memory == nullptr));
   hipExternalSemaphore_t semaphore = nullptr;
   for (const int type : {hipExternalSemaphoreHandleTypeTimelineSemaphoreFd, hipExternalSemaphoreHandleTypeOpaqueFd})
-    CHECK((importSemaphore(&semaphore, Unused, type) == hipErrorNotSupported));
+    CHECK((importSemaphore(&semaphore, unused, type) == hipErrorNotSupported));
   CHECK((semaphore == nullptr));
 }
 #endif

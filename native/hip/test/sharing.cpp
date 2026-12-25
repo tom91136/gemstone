@@ -112,23 +112,23 @@ TEST_CASE("HIP rejects invalid sharing arguments", "[hip][sharing]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  constexpr int Unused = 9999;
+  constexpr int unusedDescriptor = 9999;
   hipMemPool_t pool = nullptr;
   auto untyped = poolProperties();
   untyped.allocType = hipMemAllocationTypeInvalid;
   CHECK((hipMemPoolCreate(&pool, &untyped) == hipErrorInvalidValue));
   const auto foreign = poolProperties(hipMemHandleTypeWin32);
   CHECK((hipMemPoolCreate(&pool, &foreign) == hipErrorInvalidValue));
-  CHECK((importPool(nullptr, Unused) == hipErrorInvalidValue));
-  CHECK((importPool(&pool, Unused, FileDescriptor, 1) == hipErrorInvalidValue));
-  CHECK((importPool(&pool, Unused, hipMemHandleTypeNone) == hipErrorInvalidValue));
-  CHECK((importPool(&pool, Unused, hipMemHandleTypeWin32) == hipErrorNotSupported));
+  CHECK((importPool(nullptr, unusedDescriptor) == hipErrorInvalidValue));
+  CHECK((importPool(&pool, unusedDescriptor, FileDescriptor, 1) == hipErrorInvalidValue));
+  CHECK((importPool(&pool, unusedDescriptor, hipMemHandleTypeNone) == hipErrorInvalidValue));
+  CHECK((importPool(&pool, unusedDescriptor, hipMemHandleTypeWin32) == hipErrorNotSupported));
   CHECK((pool == nullptr));
 
   hipMemGenericAllocationHandle_t handle = nullptr;
-  CHECK((import(nullptr, Unused) == hipErrorInvalidValue));
-  CHECK((import(&handle, Unused, hipMemHandleTypeNone) == hipErrorInvalidValue));
-  CHECK((import(&handle, Unused, hipMemHandleTypeWin32) == hipErrorNotSupported));
+  CHECK((import(nullptr, unusedDescriptor) == hipErrorInvalidValue));
+  CHECK((import(&handle, unusedDescriptor, hipMemHandleTypeNone) == hipErrorInvalidValue));
+  CHECK((import(&handle, unusedDescriptor, hipMemHandleTypeWin32) == hipErrorNotSupported));
   CHECK((import(&handle, 0) == hipErrorInvalidValue));
   CHECK((handle == nullptr));
 
@@ -426,7 +426,7 @@ TEST_CASE("HIP shares no memory without shareable memory", "[hip][sharing]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  constexpr int Unused = 9999;
+  constexpr int unusedDescriptor = 9999;
   auto *const physical = create(hipMemHandleTypeNone);
   auto *const plain = createPool(hipMemHandleTypeNone);
   auto *const address = poolBlock(plain);
@@ -436,7 +436,7 @@ TEST_CASE("HIP shares no memory without shareable memory", "[hip][sharing]") {
   const auto shareable = physicalProperties(FileDescriptor);
   hipMemGenericAllocationHandle_t handle = nullptr;
   CHECK((hipMemCreate(&handle, Size, &shareable, 0) == hipErrorNotSupported));
-  CHECK((import(&handle, Unused) == hipErrorNotSupported));
+  CHECK((import(&handle, unusedDescriptor) == hipErrorNotSupported));
   CHECK((handle == nullptr));
   int descriptor = -1;
   CHECK((hipMemExportToShareableHandle(&descriptor, physical, FileDescriptor, 0) == hipErrorNotSupported));
@@ -453,7 +453,7 @@ TEST_CASE("HIP shares no memory without shareable memory", "[hip][sharing]") {
   hipMemPool_t pool = nullptr;
   const auto properties = poolProperties();
   CHECK((hipMemPoolCreate(&pool, &properties) == hipErrorNotSupported));
-  CHECK((importPool(&pool, Unused) == hipErrorNotSupported));
+  CHECK((importPool(&pool, unusedDescriptor) == hipErrorNotSupported));
   CHECK((pool == nullptr));
 
   hipMemPoolPtrExportData data{};

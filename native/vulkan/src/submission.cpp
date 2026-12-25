@@ -47,7 +47,7 @@ gx::GraphicsRange SubmissionResources::memory(uint8_t *data, size_t size, bool h
     fail();
     return {};
   }
-  allocations.push_back({.data = data, .size = size, .id = *allocated, .hostBacked = hostBacked});
+  allocations.push_back({.data = data, .size = size, .id = *allocated, .hostBacked = hostBacked, .uploaded = {}});
   if (!hostBacked) {
     auto &uploaded = allocations.back().uploaded;
     uploaded.assign(data, data + size);
@@ -89,7 +89,7 @@ bool SubmissionResources::complete(gx::CompletionId completion, uint64_t *sample
   return gx::readDirtyRanges(*client, copied, [&](const gx::DirtyRange &range, const uint8_t *bytes) {
     auto &allocation =
         *std::find_if(allocations.begin(), allocations.end(), [&](const auto &entry) { return entry.id.value == range.allocation.value; });
-    for (size_t index = 0; index < static_cast<size_t>(range.size.value); ++index) {
+    for (size_t index = 0; std::cmp_less(index, range.size.value); ++index) {
       const size_t offset = range.offset.value + index;
       if (bytes[index] != allocation.uploaded[offset]) allocation.data[offset] = allocation.uploaded[offset] = bytes[index];
     }

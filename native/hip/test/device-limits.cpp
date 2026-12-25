@@ -7,6 +7,7 @@
 
 #include <gemstone/test_support.hpp>
 
+#include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
 
@@ -94,7 +95,7 @@ TEST_CASE("HIP transfers report the server's exhausted memory with its reason", 
   const auto status = hipMemcpy(device, &host, sizeof(host), hipMemcpyHostToDevice);
   const auto printed = capture.restore();
   CHECK((status == hipErrorOutOfMemory));
-  CHECK((printed.find(" rejected") != std::string::npos));
+  CHECK((printed.contains(" rejected")));
   REQUIRE((hipFree(device) == hipSuccess));
 }
 

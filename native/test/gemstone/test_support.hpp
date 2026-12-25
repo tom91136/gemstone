@@ -143,6 +143,7 @@ public:
         saved(duplicate(descriptor)) {
     std::fflush(stream);
     const int capture = openFile(path.string().c_str());
+    if (capture < 0) throw std::runtime_error("cannot open a capture file");
     replace(capture, descriptor);
     closeFile(capture);
   }

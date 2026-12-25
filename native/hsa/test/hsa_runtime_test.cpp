@@ -980,7 +980,7 @@ TEST_CASE("HSA transfers report the server's exhausted memory with its reason", 
     const auto status = transfer();
     const auto printed = capture.restore();
     CHECK((status == HSA_STATUS_ERROR_OUT_OF_RESOURCES));
-    CHECK((printed.find(" rejected") != std::string::npos));
+    CHECK((printed.contains(" rejected")));
   };
   refused(gemstone::execution::operation::WriteAllocationRectangle, [&] { return hsa_memory_copy(device, &host, sizeof(host)); });
   refused(gemstone::execution::operation::ReadAllocationRectangle, [&] { return hsa_memory_copy(&host, device, sizeof(host)); });

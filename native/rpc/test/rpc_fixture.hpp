@@ -1089,17 +1089,17 @@ private:
   }
 
   void storeGraphics(const std::pair<const void *, std::vector<uint8_t>> &store) {
-    static constexpr uint64_t Granule = 4096;
+    static constexpr uint64_t granule = 4096;
     const auto found = allocationAt(store.first);
     GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
     auto &bytes = allocations.at(found->first);
     const auto offset = reinterpret_cast<uint64_t>(store.first) - found->second;
     GEMSTONE_RPC_REQUIRE(offset + store.second.size() <= bytes.size());
     std::copy(store.second.begin(), store.second.end(), bytes.data() + offset);
-    const auto begin = offset / Granule * Granule;
+    const auto begin = offset / granule * granule;
     opaqueDirty = {DirtyRange{.allocation = AllocationId{static_cast<int64_t>(found->first)},
                               .offset = LongPositive0{static_cast<int64_t>(begin)},
-                              .size = IntPositive{static_cast<int32_t>(std::min<uint64_t>(Granule, bytes.size() - begin))}}};
+                              .size = IntPositive{static_cast<int32_t>(std::min<uint64_t>(granule, bytes.size() - begin))}}};
   }
 
   bool mayAccess(uint64_t id) const {
