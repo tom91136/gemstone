@@ -1227,6 +1227,36 @@ TEST_CASE("HIP traps and assertions fail every later call for the life of the pr
   }
 }
 
+TEST_CASE("HIP device directions need an allocation on one side, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *pinned = nullptr;
+  void *device = nullptr;
+  REQUIRE((hipHostMalloc(&pinned, 16, 0) == hipSuccess));
+  REQUIRE((hipMalloc(&device, 16) == hipSuccess));
+  const std::array<uint32_t, 4> source{1, 2, 3, 4};
+  std::array<uint32_t, 4> plain{};
+  for (const auto kind : {hipMemcpyHostToDevice, hipMemcpyDeviceToHost, hipMemcpyDeviceToDevice}) {
+    CAPTURE(static_cast<int>(kind));
+    CHECK((hipMemcpy(plain.data(), source.data(), sizeof(source), kind) == hipErrorInvalidValue));
+    CHECK((hipMemcpyAsync(plain.data(), source.data(), sizeof(source), kind, nullptr) == hipErrorInvalidValue));
+    CHECK((plain == std::array<uint32_t, 4>{}));
+    CHECK((hipMemcpy(pinned, source.data(), sizeof(source), kind) == hipSuccess));
+    CHECK((hipMemcpy(device, source.data(), sizeof(source), kind) == hipSuccess));
+    CHECK((hipMemcpy(plain.data(), device, sizeof(plain), kind) == hipSuccess));
+    CHECK((plain == source));
+    plain = {};
+  }
+  for (const auto kind : {hipMemcpyHostToHost, hipMemcpyDefault}) {
+    CAPTURE(static_cast<int>(kind));
+    CHECK((hipMemcpy(plain.data(), source.data(), sizeof(source), kind) == hipSuccess));
+    CHECK((plain == source));
+    plain = {};
+  }
+  REQUIRE((hipFree(device) == hipSuccess));
+  REQUIRE((hipHostFree(pinned) == hipSuccess));
+}
+
 namespace {
 
 void assertionLaunch() {

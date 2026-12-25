@@ -2852,10 +2852,28 @@ extern "C" hipError_t hipIpcCloseMemHandle(void *pointer) {
   return remember(releaseImportedBlock(base, true).value_or(hipErrorInvalidValue));
 }
 
+namespace {
+
+bool plainHost(const void *pointer) {
+  hsa_amd_pointer_info_t info{};
+  info.size = sizeof(info);
+  if (hsa_amd_pointer_info(pointer, &info, nullptr, nullptr, nullptr) == HSA_STATUS_SUCCESS && info.type != HSA_EXT_POINTER_TYPE_UNKNOWN)
+    return false;
+  std::scoped_lock const guard(state().lock);
+  return !state().hostRegistrations.find(reinterpret_cast<uintptr_t>(pointer));
+}
+
+bool directionWithoutAllocation(const void *destination, const void *source, size_t size, hipMemcpyKind kind) {
+  const bool deviceSided = kind == hipMemcpyHostToDevice || kind == hipMemcpyDeviceToHost || kind == hipMemcpyDeviceToDevice;
+  return size != 0 && deviceSided && ensureInitialised() && plainHost(destination) && plainHost(source);
+}
+
+} // namespace
+
 extern "C" hipError_t hipMemcpy(void *destination, const void *source, size_t size, hipMemcpyKind kind) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (size == 0) return remember(hipSuccess);
-  if (!destination || !source) return remember(hipErrorInvalidValue);
+  if (!destination || !source || directionWithoutAllocation(destination, source, size, kind)) return remember(hipErrorInvalidValue);
   if (kind == hipMemcpyHostToHost) {
     std::memmove(destination, source, size);
     return remember(hipSuccess);
@@ -3005,6 +3023,7 @@ extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *sy
 
 extern "C" hipError_t hipMemcpyAsync(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  if (directionWithoutAllocation(destination, source, size, kind)) return remember(hipErrorInvalidValue);
   const auto queued = enqueueCommand(
       stream, [=] { return hipMemcpy(destination, source, size, kind); }, gemstone::graph::Kind::Memcpy,
       MemcpyNodeParameters{.destination = destination, .source = source, .bytes = size});
