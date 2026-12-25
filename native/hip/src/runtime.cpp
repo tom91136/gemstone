@@ -21,6 +21,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <ostream>
 #include <random>
 #include <set>
 #include <source_location>
@@ -182,14 +183,15 @@ std::shared_ptr<IpcEventState> mapIpcEvent(gemstone::platform::SharedMemory memo
     release();
     return {};
   }
-  return std::shared_ptr<IpcEventState>(reinterpret_cast<IpcEventState *>(address), [release](IpcEventState *) { release(); });
+  return {reinterpret_cast<IpcEventState *>(address), [release](IpcEventState *) { release(); }};
 }
 
 bool shareEvent(hipEvent_t event) {
   static std::atomic<unsigned> counter{0};
   for (int attempt = 0; attempt < 16; ++attempt) {
     std::array<char, 32> name{};
-    std::snprintf(name.data(), name.size(), "%s%x-%x", IpcEventPrefix.data(), gemstone::platform::processId(), counter++);
+    std::snprintf(name.data(), name.size(), "%.*s%x-%x", static_cast<int>(IpcEventPrefix.size()), IpcEventPrefix.data(),
+                  gemstone::platform::processId(), counter++);
     const auto memory = gemstone::platform::createNamedSharedMemory(name.data(), gemstone::platform::allocationGranularity());
     if (memory == gemstone::platform::InvalidSharedMemory) continue;
     const auto shared = mapIpcEvent(memory, name.data());
@@ -202,7 +204,7 @@ bool shareEvent(hipEvent_t event) {
   return false;
 }
 
-template <class Poll> void pollUntil(Poll &&poll) {
+template <class Poll> void pollUntil(const Poll &poll) {
   for (auto pause = std::chrono::microseconds(1); !executionShuttingDown.load() && !poll();
        pause = std::min(pause * 2, std::chrono::microseconds(1000)))
     std::this_thread::sleep_for(pause);
@@ -2428,8 +2430,8 @@ void describeDevice(hipDeviceProp_tR0600 &properties, int device) {
   properties.minor = static_cast<int>(version.minor);
   properties.multiProcessorCount = static_cast<int>(model.processors());
   static std::array<std::array<unsigned, 2>, gemstone::MaximumDeviceCount> hdpFlush{};
-  properties.hdpMemFlushCntl = &hdpFlush[static_cast<size_t>(device)][0];
-  properties.hdpRegFlushCntl = &hdpFlush[static_cast<size_t>(device)][1];
+  properties.hdpMemFlushCntl = hdpFlush[static_cast<size_t>(device)].data();
+  properties.hdpRegFlushCntl = hdpFlush[static_cast<size_t>(device)].data() + 1;
   properties.hostRegisterSupported = 1;
   properties.memoryBusWidth = model.busWidthBits;
   properties.l2CacheSize = model.l2Bytes;
@@ -3395,8 +3397,8 @@ struct ErrorText {
   const char *description;
 };
 
-#define HIP_ERROR_TEXT(code, description)                                                                                                  \
-  ErrorText { code, #code, description }
+#define HIP_ERROR_TEXT(value, text)                                                                                                        \
+  ErrorText { .code = (value), .name = #value, .description = (text) }
 constexpr ErrorText ErrorTexts[] = {
     HIP_ERROR_TEXT(hipSuccess, "no error"),
     HIP_ERROR_TEXT(hipErrorInvalidValue, "invalid argument"),
@@ -3480,7 +3482,7 @@ constexpr ErrorText ErrorTexts[] = {
 ErrorText errorText(hipError_t error) {
   const auto *const found =
       std::find_if(std::begin(ErrorTexts), std::end(ErrorTexts), [&](const ErrorText &each) { return each.code == error; });
-  return found == std::end(ErrorTexts) ? ErrorText{error, "hipErrorUnknown", "unknown error"} : *found;
+  return found == std::end(ErrorTexts) ? ErrorText{.code = error, .name = "hipErrorUnknown", .description = "unknown error"} : *found;
 }
 } // namespace
 
@@ -3648,7 +3650,8 @@ class UserObjects {
   void releaseLocked(hipUserObject_t object, uint64_t count, std::vector<Object> &dead) {
     const auto found = live.find(object);
     if (found == live.end() || count > found->second.references) return;
-    if ((found->second.references -= count) != 0) return;
+    found->second.references -= count;
+    if (found->second.references != 0) return;
     dead.push_back(found->second);
     live.erase(found);
     for (auto &[_, held] : holders)
@@ -3663,7 +3666,7 @@ class UserObjects {
 public:
   hipUserObject_t create(void *data, hipHostFn_t destructor, unsigned references) {
     std::scoped_lock const guard(mutex);
-    const auto object = reinterpret_cast<hipUserObject_t>(next++);
+    auto *const object = reinterpret_cast<hipUserObject_t>(next++);
     live.emplace(object, Object{.data = data, .destroy = destructor, .references = references});
     return object;
   }
@@ -3697,7 +3700,8 @@ public:
       const auto held = holders[holder].find(object);
       const auto found = live.find(object);
       if (held == holders[holder].end() || found == live.end() || count > found->second.references) return;
-      if ((held->second -= std::min<uint64_t>(held->second, count)) == 0) holders[holder].erase(held);
+      held->second -= std::min<uint64_t>(held->second, count);
+      if (held->second == 0) holders[holder].erase(held);
       releaseLocked(object, count, dead);
     }
     destroy(dead);
@@ -4271,7 +4275,7 @@ extern "C" hipError_t hipGraphLaunch(hipGraphExec_t exec, hipStream_t stream) {
   }
   const auto &steps = execOf(exec)->steps;
   for (const auto &step : steps)
-    if (const auto event = nodeEvent(step.kind, step.parameters); event && !commands().eventTicket(event))
+    if (auto *const event = nodeEvent(step.kind, step.parameters); event && !commands().eventTicket(event))
       return remember(hipErrorInvalidResourceHandle);
   std::set<void *> freedInExec;
   for (const auto &step : steps)
@@ -4294,7 +4298,7 @@ extern "C" hipError_t hipGraphLaunch(hipGraphExec_t exec, hipStream_t stream) {
   for (const auto &step : steps) {
     if (step.kind != Kind::EventRecord)
       if (const auto status = enqueueCommand(stream, step.work, step.kind, step.parameters); status != hipSuccess) return remember(status);
-    if (const auto event = nodeEvent(step.kind, step.parameters))
+    if (auto *const event = nodeEvent(step.kind, step.parameters))
       if (const auto status = hipEventRecord(event, stream); status != hipSuccess) return remember(status);
   }
   if (!autoFree) return remember(hipSuccess);
@@ -4526,13 +4530,13 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipExtModuleLaunchKernel(hipFunction_t
 }
 
 extern "C" hipError_t hipEventCreateWithFlags(hipEvent_t *event, unsigned int flags) {
-  constexpr unsigned ReleaseScopes = hipEventReleaseToDevice | hipEventReleaseToSystem | hipEventDisableSystemFence;
-  constexpr unsigned Supported = hipEventBlockingSync | hipEventDisableTiming | hipEventInterprocess | ReleaseScopes;
+  constexpr unsigned releaseScopes = hipEventReleaseToDevice | hipEventReleaseToSystem | hipEventDisableSystemFence;
+  constexpr unsigned supported = hipEventBlockingSync | hipEventDisableTiming | hipEventInterprocess | releaseScopes;
   const bool interprocess = (flags & hipEventInterprocess) != 0;
-  if (!event || (flags & ~Supported) != 0 || std::popcount(flags & ReleaseScopes) > 1
+  if (!event || (flags & ~supported) != 0 || std::popcount(flags & releaseScopes) > 1
       || (interprocess && (flags & hipEventDisableTiming) == 0))
     return remember(hipErrorInvalidValue);
-  const auto created = static_cast<hipEvent_t>(commands().createEvent((flags & hipEventDisableTiming) == 0));
+  auto *const created = static_cast<hipEvent_t>(commands().createEvent((flags & hipEventDisableTiming) == 0));
   if (interprocess && !shareEvent(created)) {
     commands().destroyEvent(created);
     return remember(hipErrorOutOfMemory);
@@ -5219,7 +5223,7 @@ extern "C" hipError_t hipExtLaunchKernel(const void *functionAddress, dim3 grid,
   const auto kernel = resolveKernel(functionAddress, streamDevice(stream));
   if (!kernel) return remember(hipErrorInvalidDeviceFunction);
   if (!args && kernel->layout.explicitArgumentCount != 0) return remember(hipErrorInvalidValue);
-  for (const auto event : {start, stop})
+  for (auto *const event : {start, stop})
     if (event && !commands().eventTicket(event)) return remember(hipErrorInvalidValue);
   return dispatchKernel(kernel, grid, block, args, shared, stream, {}, nullptr, false, {.start = start, .stop = stop});
 }
@@ -5246,7 +5250,7 @@ extern "C" hipError_t hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *config, hipF
   return dispatchKernel(target->kernel, grid, block, args, config->sharedMemBytes, config->hStream);
 }
 
-extern "C" const char *hipKernelNameRef(const hipFunction_t function) {
+extern "C" const char *hipKernelNameRef(hipFunction_t function) {
   if (!function) return nullptr;
   const auto &kernel = functionHandle(function)->kernel;
   return kernel ? kernel->name.c_str() : nullptr;
@@ -5382,7 +5386,7 @@ extern "C" hipError_t hipIpcOpenEventHandle(hipEvent_t *event, hipIpcEventHandle
   const auto shared = mapIpcEvent(memory, {});
   if (!shared || shared->magic != IpcEventState::Magic) return remember(hipErrorInvalidValue);
   if (shared->owner == gemstone::platform::processId()) return remember(hipErrorInvalidContext);
-  const auto opened = static_cast<hipEvent_t>(commands().createEvent(false));
+  auto *const opened = static_cast<hipEvent_t>(commands().createEvent(false));
   ipcEvents().add(opened, {.name = name, .state = shared});
   *event = opened;
   return remember(hipSuccess);

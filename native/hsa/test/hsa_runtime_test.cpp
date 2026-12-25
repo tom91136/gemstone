@@ -63,7 +63,7 @@ hsa_agent_t agentOf(hsa_device_type_t wanted) {
 
 hsa_agent_t gpuAgent() { return agentOf(HSA_DEVICE_TYPE_GPU); }
 
-template <class Write> uint32_t writesLostToConcurrentReads(const void *device, size_t size, Write &&write) {
+template <class Write> uint32_t writesLostToConcurrentReads(const void *device, size_t size, const Write &write) {
   std::atomic<bool> stop{false};
   std::thread reader([&] {
     uint64_t seen = 0;

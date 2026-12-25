@@ -7,10 +7,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -19,10 +21,12 @@
 
 #include <gemstone/peer_test.hpp>
 #include <gemstone/platform.hpp>
+#include <gemstone/test_support.hpp>
 
 #include "../../hsa/test/code_object_fixture.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "offload_bundle.hpp"
+#include <environment_keys.hpp>
 
 extern "C" void **__hipRegisterFatBinary(const void *);
 extern "C" void __hipRegisterFunction(void **, const void *, char *, const char *, unsigned int, void *, void *, void *, void *, int *);
@@ -117,84 +121,125 @@ struct ErrorRow {
 };
 
 constexpr ErrorRow Errors[] = {
-    {-1, "hipErrorUnknown", "unknown error", false},
-    {0, "hipSuccess", "no error", true},
-    {1, "hipErrorInvalidValue", "invalid argument", true},
-    {2, "hipErrorOutOfMemory", "out of memory", true},
-    {3, "hipErrorNotInitialized", "initialization error", true},
-    {4, "hipErrorDeinitialized", "driver shutting down", true},
-    {5, "hipErrorProfilerDisabled", "profiler disabled while using external profiling tool", true},
-    {6, "hipErrorProfilerNotInitialized", "profiler is not initialized", true},
-    {7, "hipErrorProfilerAlreadyStarted", "profiler already started", true},
-    {8, "hipErrorProfilerAlreadyStopped", "profiler already stopped", true},
-    {9, "hipErrorInvalidConfiguration", "invalid configuration argument", true},
-    {12, "hipErrorInvalidPitchValue", "invalid pitch argument", true},
-    {13, "hipErrorInvalidSymbol", "invalid device symbol", true},
-    {17, "hipErrorInvalidDevicePointer", "invalid device pointer", true},
-    {21, "hipErrorInvalidMemcpyDirection", "invalid copy direction for memcpy", true},
-    {35, "hipErrorInsufficientDriver", "driver version is insufficient for runtime version", true},
-    {52, "hipErrorMissingConfiguration", "__global__ function call is not configured", true},
-    {53, "hipErrorPriorLaunchFailure", "unspecified launch failure in prior launch", true},
-    {98, "hipErrorInvalidDeviceFunction", "invalid device function", true},
-    {100, "hipErrorNoDevice", "no ROCm-capable device is detected", true},
-    {101, "hipErrorInvalidDevice", "invalid device ordinal", true},
-    {200, "hipErrorInvalidImage", "device kernel image is invalid", true},
-    {201, "hipErrorInvalidContext", "invalid device context", true},
-    {202, "hipErrorContextAlreadyCurrent", "context is already current context", true},
-    {205, "hipErrorMapFailed", "mapping of buffer object failed", true},
-    {206, "hipErrorUnmapFailed", "unmapping of buffer object failed", true},
-    {207, "hipErrorArrayIsMapped", "array is mapped", true},
-    {208, "hipErrorAlreadyMapped", "resource already mapped", true},
-    {209, "hipErrorNoBinaryForGpu", "no kernel image is available for execution on the device", true},
-    {210, "hipErrorAlreadyAcquired", "resource already acquired", true},
-    {211, "hipErrorNotMapped", "resource not mapped", true},
-    {212, "hipErrorNotMappedAsArray", "resource not mapped as array", true},
-    {213, "hipErrorNotMappedAsPointer", "resource not mapped as pointer", true},
-    {214, "hipErrorECCNotCorrectable", "uncorrectable ECC error encountered", true},
-    {215, "hipErrorUnsupportedLimit", "limit is not supported on this architecture", true},
-    {216, "hipErrorContextAlreadyInUse", "exclusive-thread device already in use by a different thread", true},
-    {217, "hipErrorPeerAccessUnsupported", "peer access is not supported between these two devices", true},
-    {218, "hipErrorInvalidKernelFile", "invalid kernel file", true},
-    {219, "hipErrorInvalidGraphicsContext", "invalid OpenGL or DirectX context", true},
-    {300, "hipErrorInvalidSource", "device kernel image is invalid", true},
-    {301, "hipErrorFileNotFound", "file not found", true},
-    {302, "hipErrorSharedObjectSymbolNotFound", "shared object symbol not found", true},
-    {303, "hipErrorSharedObjectInitFailed", "shared object initialization failed", true},
-    {304, "hipErrorOperatingSystem", "OS call failed or operation not supported on this OS", true},
-    {400, "hipErrorInvalidHandle", "invalid resource handle", true},
-    {401, "hipErrorIllegalState", "the operation cannot be performed in the present state", true},
-    {500, "hipErrorNotFound", "named symbol not found", true},
-    {600, "hipErrorNotReady", "device not ready", true},
-    {700, "hipErrorIllegalAddress", "an illegal memory access was encountered", true},
-    {701, "hipErrorLaunchOutOfResources", "too many resources requested for launch", true},
-    {702, "hipErrorLaunchTimeOut", "the launch timed out and was terminated", true},
-    {704, "hipErrorPeerAccessAlreadyEnabled", "peer access is already enabled", true},
-    {705, "hipErrorPeerAccessNotEnabled", "peer access has not been enabled", true},
-    {708, "hipErrorSetOnActiveProcess", "cannot set while device is active in this process", true},
-    {709, "hipErrorContextIsDestroyed", "context is destroyed", true},
-    {710, "hipErrorAssert", "device-side assert triggered", true},
-    {712, "hipErrorHostMemoryAlreadyRegistered", "part or all of the requested memory range is already mapped", true},
-    {713, "hipErrorHostMemoryNotRegistered", "pointer does not correspond to a registered memory region", true},
-    {719, "hipErrorLaunchFailure", "unspecified launch failure", true},
-    {720, "hipErrorCooperativeLaunchTooLarge", "too many blocks in cooperative launch", true},
-    {801, "hipErrorNotSupported", "operation not supported", true},
-    {900, "hipErrorStreamCaptureUnsupported", "operation not permitted when stream is capturing", true},
-    {901, "hipErrorStreamCaptureInvalidated", "operation failed due to a previous error during capture", true},
-    {902, "hipErrorStreamCaptureMerge", "operation would result in a merge of separate capture sequences", true},
-    {903, "hipErrorStreamCaptureUnmatched", "capture was not ended in the same stream as it began", true},
-    {904, "hipErrorStreamCaptureUnjoined", "capturing stream has unjoined work", true},
-    {905, "hipErrorStreamCaptureIsolation", "dependency created on uncaptured work in another stream", true},
-    {906, "hipErrorStreamCaptureImplicit", "operation would make the legacy stream depend on a capturing blocking stream", true},
-    {907, "hipErrorCapturedEvent", "operation not permitted on an event last recorded in a capturing stream", true},
-    {908, "hipErrorStreamCaptureWrongThread", "attempt to terminate a thread-local capture sequence from another thread", true},
-    {910, "hipErrorGraphExecUpdateFailure",
-     "the graph update was not performed because it included changes which violated constraints specific to instantiated graph update",
-     true},
-    {999, "hipErrorUnknown", "unknown error", true},
-    {1052, "hipErrorRuntimeMemory", "runtime memory call returned error", true},
-    {1053, "hipErrorRuntimeOther", "runtime call other than memory returned error", true},
-    {1054, "hipErrorTbd", "unknown error", false},
-    {1100, "hipErrorUnknown", "unknown error", false},
+    {.code = -1, .name = "hipErrorUnknown", .description = "unknown error", .known = false},
+    {.code = 0, .name = "hipSuccess", .description = "no error", .known = true},
+    {.code = 1, .name = "hipErrorInvalidValue", .description = "invalid argument", .known = true},
+    {.code = 2, .name = "hipErrorOutOfMemory", .description = "out of memory", .known = true},
+    {.code = 3, .name = "hipErrorNotInitialized", .description = "initialization error", .known = true},
+    {.code = 4, .name = "hipErrorDeinitialized", .description = "driver shutting down", .known = true},
+    {.code = 5, .name = "hipErrorProfilerDisabled", .description = "profiler disabled while using external profiling tool", .known = true},
+    {.code = 6, .name = "hipErrorProfilerNotInitialized", .description = "profiler is not initialized", .known = true},
+    {.code = 7, .name = "hipErrorProfilerAlreadyStarted", .description = "profiler already started", .known = true},
+    {.code = 8, .name = "hipErrorProfilerAlreadyStopped", .description = "profiler already stopped", .known = true},
+    {.code = 9, .name = "hipErrorInvalidConfiguration", .description = "invalid configuration argument", .known = true},
+    {.code = 12, .name = "hipErrorInvalidPitchValue", .description = "invalid pitch argument", .known = true},
+    {.code = 13, .name = "hipErrorInvalidSymbol", .description = "invalid device symbol", .known = true},
+    {.code = 17, .name = "hipErrorInvalidDevicePointer", .description = "invalid device pointer", .known = true},
+    {.code = 21, .name = "hipErrorInvalidMemcpyDirection", .description = "invalid copy direction for memcpy", .known = true},
+    {.code = 35, .name = "hipErrorInsufficientDriver", .description = "driver version is insufficient for runtime version", .known = true},
+    {.code = 52, .name = "hipErrorMissingConfiguration", .description = "__global__ function call is not configured", .known = true},
+    {.code = 53, .name = "hipErrorPriorLaunchFailure", .description = "unspecified launch failure in prior launch", .known = true},
+    {.code = 98, .name = "hipErrorInvalidDeviceFunction", .description = "invalid device function", .known = true},
+    {.code = 100, .name = "hipErrorNoDevice", .description = "no ROCm-capable device is detected", .known = true},
+    {.code = 101, .name = "hipErrorInvalidDevice", .description = "invalid device ordinal", .known = true},
+    {.code = 200, .name = "hipErrorInvalidImage", .description = "device kernel image is invalid", .known = true},
+    {.code = 201, .name = "hipErrorInvalidContext", .description = "invalid device context", .known = true},
+    {.code = 202, .name = "hipErrorContextAlreadyCurrent", .description = "context is already current context", .known = true},
+    {.code = 205, .name = "hipErrorMapFailed", .description = "mapping of buffer object failed", .known = true},
+    {.code = 206, .name = "hipErrorUnmapFailed", .description = "unmapping of buffer object failed", .known = true},
+    {.code = 207, .name = "hipErrorArrayIsMapped", .description = "array is mapped", .known = true},
+    {.code = 208, .name = "hipErrorAlreadyMapped", .description = "resource already mapped", .known = true},
+    {.code = 209,
+     .name = "hipErrorNoBinaryForGpu",
+     .description = "no kernel image is available for execution on the device",
+     .known = true},
+    {.code = 210, .name = "hipErrorAlreadyAcquired", .description = "resource already acquired", .known = true},
+    {.code = 211, .name = "hipErrorNotMapped", .description = "resource not mapped", .known = true},
+    {.code = 212, .name = "hipErrorNotMappedAsArray", .description = "resource not mapped as array", .known = true},
+    {.code = 213, .name = "hipErrorNotMappedAsPointer", .description = "resource not mapped as pointer", .known = true},
+    {.code = 214, .name = "hipErrorECCNotCorrectable", .description = "uncorrectable ECC error encountered", .known = true},
+    {.code = 215, .name = "hipErrorUnsupportedLimit", .description = "limit is not supported on this architecture", .known = true},
+    {.code = 216,
+     .name = "hipErrorContextAlreadyInUse",
+     .description = "exclusive-thread device already in use by a different thread",
+     .known = true},
+    {.code = 217,
+     .name = "hipErrorPeerAccessUnsupported",
+     .description = "peer access is not supported between these two devices",
+     .known = true},
+    {.code = 218, .name = "hipErrorInvalidKernelFile", .description = "invalid kernel file", .known = true},
+    {.code = 219, .name = "hipErrorInvalidGraphicsContext", .description = "invalid OpenGL or DirectX context", .known = true},
+    {.code = 300, .name = "hipErrorInvalidSource", .description = "device kernel image is invalid", .known = true},
+    {.code = 301, .name = "hipErrorFileNotFound", .description = "file not found", .known = true},
+    {.code = 302, .name = "hipErrorSharedObjectSymbolNotFound", .description = "shared object symbol not found", .known = true},
+    {.code = 303, .name = "hipErrorSharedObjectInitFailed", .description = "shared object initialization failed", .known = true},
+    {.code = 304, .name = "hipErrorOperatingSystem", .description = "OS call failed or operation not supported on this OS", .known = true},
+    {.code = 400, .name = "hipErrorInvalidHandle", .description = "invalid resource handle", .known = true},
+    {.code = 401, .name = "hipErrorIllegalState", .description = "the operation cannot be performed in the present state", .known = true},
+    {.code = 500, .name = "hipErrorNotFound", .description = "named symbol not found", .known = true},
+    {.code = 600, .name = "hipErrorNotReady", .description = "device not ready", .known = true},
+    {.code = 700, .name = "hipErrorIllegalAddress", .description = "an illegal memory access was encountered", .known = true},
+    {.code = 701, .name = "hipErrorLaunchOutOfResources", .description = "too many resources requested for launch", .known = true},
+    {.code = 702, .name = "hipErrorLaunchTimeOut", .description = "the launch timed out and was terminated", .known = true},
+    {.code = 704, .name = "hipErrorPeerAccessAlreadyEnabled", .description = "peer access is already enabled", .known = true},
+    {.code = 705, .name = "hipErrorPeerAccessNotEnabled", .description = "peer access has not been enabled", .known = true},
+    {.code = 708, .name = "hipErrorSetOnActiveProcess", .description = "cannot set while device is active in this process", .known = true},
+    {.code = 709, .name = "hipErrorContextIsDestroyed", .description = "context is destroyed", .known = true},
+    {.code = 710, .name = "hipErrorAssert", .description = "device-side assert triggered", .known = true},
+    {.code = 712,
+     .name = "hipErrorHostMemoryAlreadyRegistered",
+     .description = "part or all of the requested memory range is already mapped",
+     .known = true},
+    {.code = 713,
+     .name = "hipErrorHostMemoryNotRegistered",
+     .description = "pointer does not correspond to a registered memory region",
+     .known = true},
+    {.code = 719, .name = "hipErrorLaunchFailure", .description = "unspecified launch failure", .known = true},
+    {.code = 720, .name = "hipErrorCooperativeLaunchTooLarge", .description = "too many blocks in cooperative launch", .known = true},
+    {.code = 801, .name = "hipErrorNotSupported", .description = "operation not supported", .known = true},
+    {.code = 900,
+     .name = "hipErrorStreamCaptureUnsupported",
+     .description = "operation not permitted when stream is capturing",
+     .known = true},
+    {.code = 901,
+     .name = "hipErrorStreamCaptureInvalidated",
+     .description = "operation failed due to a previous error during capture",
+     .known = true},
+    {.code = 902,
+     .name = "hipErrorStreamCaptureMerge",
+     .description = "operation would result in a merge of separate capture sequences",
+     .known = true},
+    {.code = 903,
+     .name = "hipErrorStreamCaptureUnmatched",
+     .description = "capture was not ended in the same stream as it began",
+     .known = true},
+    {.code = 904, .name = "hipErrorStreamCaptureUnjoined", .description = "capturing stream has unjoined work", .known = true},
+    {.code = 905,
+     .name = "hipErrorStreamCaptureIsolation",
+     .description = "dependency created on uncaptured work in another stream",
+     .known = true},
+    {.code = 906,
+     .name = "hipErrorStreamCaptureImplicit",
+     .description = "operation would make the legacy stream depend on a capturing blocking stream",
+     .known = true},
+    {.code = 907,
+     .name = "hipErrorCapturedEvent",
+     .description = "operation not permitted on an event last recorded in a capturing stream",
+     .known = true},
+    {.code = 908,
+     .name = "hipErrorStreamCaptureWrongThread",
+     .description = "attempt to terminate a thread-local capture sequence from another thread",
+     .known = true},
+    {.code = 910,
+     .name = "hipErrorGraphExecUpdateFailure",
+     .description =
+         "the graph update was not performed because it included changes which violated constraints specific to instantiated graph update",
+     .known = true},
+    {.code = 999, .name = "hipErrorUnknown", .description = "unknown error", .known = true},
+    {.code = 1052, .name = "hipErrorRuntimeMemory", .description = "runtime memory call returned error", .known = true},
+    {.code = 1053, .name = "hipErrorRuntimeOther", .description = "runtime call other than memory returned error", .known = true},
+    {.code = 1054, .name = "hipErrorTbd", .description = "unknown error", .known = false},
+    {.code = 1100, .name = "hipErrorUnknown", .description = "unknown error", .known = false},
 };
 
 void countDestroy(void *data) { ++*static_cast<int *>(data); }
@@ -228,7 +273,7 @@ TEST_CASE("HIP device cache configuration accepts the listed values", "[hip][ent
     CHECK((hipDeviceSetCacheConfig(static_cast<hipFuncCache_t>(config)) == hipSuccess));
   for (const int config : {4, 42, -1})
     CHECK((hipDeviceSetCacheConfig(static_cast<hipFuncCache_t>(config)) == hipErrorInvalidValue));
-  const hipStream_t stream = createStream();
+  auto *const stream = createStream();
   REQUIRE((hipStreamBeginCapture(stream, hipStreamCaptureModeGlobal) == hipSuccess));
   CHECK((hipDeviceSetCacheConfig(hipFuncCachePreferNone) == hipErrorStreamCaptureUnsupported));
   hipGraph_t graph = nullptr;
@@ -243,11 +288,11 @@ TEST_CASE("HIP streams keep their CU mask", "[hip][entry]") {
   REQUIRE((units > 1));
   REQUIRE((units < 31));
   const uint32_t full = (1U << units) - 1;
-  constexpr uint32_t Untouched = 0xabababab;
+  constexpr uint32_t untouchedWord = 0xabababab;
   const auto maskOf = [](hipStream_t stream) {
-    std::array<uint32_t, 4> mask{Untouched, Untouched, Untouched, Untouched};
+    std::array<uint32_t, 4> mask{untouchedWord, untouchedWord, untouchedWord, untouchedWord};
     REQUIRE((hipExtStreamGetCUMask(stream, 4, mask.data()) == hipSuccess));
-    CHECK((mask[1] == Untouched));
+    CHECK((mask[1] == untouchedWord));
     return mask[0];
   };
 
@@ -264,19 +309,16 @@ TEST_CASE("HIP streams keep their CU mask", "[hip][entry]") {
 
   CHECK((maskOf(nullptr) == full));
   CHECK((maskOf(hipStreamPerThread) == full));
-  const hipStream_t plain = createStream();
+  auto *const plain = createStream();
   CHECK((maskOf(plain) == full));
   REQUIRE((hipStreamDestroy(plain) == hipSuccess));
 
-  struct Case {
-    std::vector<uint32_t> requested;
-    uint32_t effective;
-  };
-  for (const Case &each : {Case{{0x3}, 0x3}, Case{{0x80000003}, 0x3}, Case{{0x0}, full}, Case{{0x80000000}, full}, Case{{0xffffffff}, full},
-                           Case{{0, 0xffffffff}, full}, Case{{0x1, 0xffffffff}, 0x1}}) {
-    CAPTURE(each.requested);
-    REQUIRE((hipExtStreamCreateWithCUMask(&stream, static_cast<uint32_t>(each.requested.size()), each.requested.data()) == hipSuccess));
-    CHECK((maskOf(stream) == each.effective));
+  using Mask = std::pair<std::vector<uint32_t>, uint32_t>;
+  for (const auto &[requested, effective] : {Mask{{0x3}, 0x3}, Mask{{0x80000003}, 0x3}, Mask{{0x0}, full}, Mask{{0x80000000}, full},
+                                             Mask{{0xffffffff}, full}, Mask{{0, 0xffffffff}, full}, Mask{{0x1, 0xffffffff}, 0x1}}) {
+    CAPTURE(requested);
+    REQUIRE((hipExtStreamCreateWithCUMask(&stream, static_cast<uint32_t>(requested.size()), requested.data()) == hipSuccess));
+    CHECK((maskOf(stream) == effective));
     int priority = -7;
     unsigned flags = 7;
     CHECK((hipStreamGetPriority(stream, &priority) == hipSuccess));
@@ -295,10 +337,10 @@ TEST_CASE("HIP extended launch records its events and refuses bad launches", "[h
   uint32_t *output = allocate(1);
   uint32_t seed = 1;
   void *arguments[] = {&output, &seed};
-  const hipEvent_t start = createEvent();
-  const hipEvent_t stop = createEvent();
-  const hipEvent_t untimed = createEvent(hipEventDisableTiming);
-  const hipEvent_t never = createEvent();
+  auto *const start = createEvent();
+  auto *const stop = createEvent();
+  auto *const untimed = createEvent(hipEventDisableTiming);
+  auto *const never = createEvent();
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
   const auto launch = [&](hipEvent_t first, hipEvent_t last, int flags = 0) {
     return hipExtLaunchKernel(kernel.address, dim3(1), dim3(1), arguments, 0, nullptr, first, last, flags);
@@ -330,7 +372,7 @@ TEST_CASE("HIP extended launch records its events and refuses bad launches", "[h
   CHECK((hipEventElapsedTime(&elapsed, never, never) == hipErrorInvalidHandle));
   REQUIRE((hipEventDestroy(never) == hipSuccess));
   CHECK((hipExtLaunchKernel(kernel.address, dim3(1), dim3(1), arguments, 0, nullptr, never, nullptr, 0) == hipErrorInvalidValue));
-  for (const hipEvent_t event : {start, stop, untimed})
+  for (auto *const event : {start, stop, untimed})
     REQUIRE((hipEventDestroy(event) == hipSuccess));
   REQUIRE((hipFree(output) == hipSuccess));
 }
@@ -380,20 +422,18 @@ TEST_CASE("HIP launches from a configuration and refuses what the real library r
   CHECK((hipDrvLaunchKernelEx(&good, nullptr, arguments, nullptr) == hipErrorInvalidResourceHandle));
   CHECK((hipDrvLaunchKernelEx(nullptr, function, arguments, nullptr) == hipErrorInvalidValue));
   CHECK((hipDrvLaunchKernelEx(&good, function, nullptr, nullptr) == hipErrorInvalidValue));
-  struct Shape {
-    uint32_t gridX, gridY, gridZ, blockX, blockY, blockZ;
-  };
-  for (const Shape &shape :
-       {Shape{0, 1, 1, 1, 1, 1}, Shape{1, 0, 1, 1, 1, 1}, Shape{1, 1, 0, 1, 1, 1}, Shape{1, 1, 1, 0, 1, 1}, Shape{1, 1, 1, 1, 0, 1},
-        Shape{1, 1, 1, 1, 1, 0}, Shape{1, 1, 1, 2048, 1, 1}, Shape{1, 1, 1, 64, 32, 1}, Shape{0x80000000U, 1, 1, 64, 1, 1}}) {
-    CAPTURE(shape.gridX, shape.gridY, shape.gridZ, shape.blockX, shape.blockY, shape.blockZ);
+  using Shape = std::pair<dim3, dim3>;
+  for (const auto &[grid, block] : {Shape{dim3(0), dim3(1)}, Shape{dim3(1, 0), dim3(1)}, Shape{dim3(1, 1, 0), dim3(1)},
+                                    Shape{dim3(1), dim3(0)}, Shape{dim3(1), dim3(1, 0)}, Shape{dim3(1), dim3(1, 1, 0)},
+                                    Shape{dim3(1), dim3(2048)}, Shape{dim3(1), dim3(64, 32)}, Shape{dim3(0x80000000U), dim3(64)}}) {
+    CAPTURE(grid.x, grid.y, grid.z, block.x, block.y, block.z);
     HIP_LAUNCH_CONFIG config = good;
-    config.gridDimX = shape.gridX;
-    config.gridDimY = shape.gridY;
-    config.gridDimZ = shape.gridZ;
-    config.blockDimX = shape.blockX;
-    config.blockDimY = shape.blockY;
-    config.blockDimZ = shape.blockZ;
+    config.gridDimX = grid.x;
+    config.gridDimY = grid.y;
+    config.gridDimZ = grid.z;
+    config.blockDimX = block.x;
+    config.blockDimY = block.y;
+    config.blockDimZ = block.z;
     CHECK((launch(config) == hipErrorInvalidConfiguration));
     config.attrs = attributes.data();
     config.numAttrs = 1;
@@ -419,9 +459,9 @@ TEST_CASE("HIP capture records an extended launch with its events", "[hip][entry
   uint32_t *output = allocate(1);
   uint32_t seed = 1;
   void *arguments[] = {&output, &seed};
-  const hipStream_t stream = createStream();
-  const hipEvent_t start = createEvent();
-  const hipEvent_t stop = createEvent();
+  auto *const stream = createStream();
+  auto *const start = createEvent();
+  auto *const stop = createEvent();
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
   REQUIRE((hipStreamBeginCapture(stream, hipStreamCaptureModeGlobal) == hipSuccess));
   REQUIRE((hipExtLaunchKernel(kernel.address, dim3(1), dim3(1), arguments, 0, stream, nullptr, nullptr, 0) == hipSuccess));
@@ -431,10 +471,10 @@ TEST_CASE("HIP capture records an extended launch with its events", "[hip][entry
   const auto captured = nodes(graph);
   REQUIRE((captured.size() == 3));
   const auto text = printed(graph);
-  CHECK((text.find("label=\"0\nadd\n\"") != std::string::npos));
-  CHECK((text.find("label=\"1\nEVENT_RECORD\"") != std::string::npos));
-  CHECK((text.find("label=\"2\nadd\n\"") != std::string::npos));
-  CHECK((text.find("\"graph_0_node_0\" -> \"graph_0_node_1\"\n\"graph_0_node_1\" -> \"graph_0_node_2\"\n}") != std::string::npos));
+  CHECK((text.contains("label=\"0\nadd\n\"")));
+  CHECK((text.contains("label=\"1\nEVENT_RECORD\"")));
+  CHECK((text.contains("label=\"2\nadd\n\"")));
+  CHECK((text.contains("\"graph_0_node_0\" -> \"graph_0_node_1\"\n\"graph_0_node_1\" -> \"graph_0_node_2\"\n}")));
   CHECK((dependencyCount(captured[0]) == 0));
   CHECK((dependencyCount(captured[1]) == 1));
   CHECK((dependencyCount(captured[2]) == 1));
@@ -456,11 +496,11 @@ TEST_CASE("HIP capture records an extended launch with its events", "[hip][entry
 }
 
 TEST_CASE("HIP graph event record nodes record their event when launched", "[hip][entry]") {
-  const hipGraph_t graph = createGraph();
-  const hipGraph_t other = createGraph();
-  const hipGraphNode_t foreign = emptyNode(other);
-  const hipEvent_t event = createEvent();
-  const hipEvent_t before = createEvent();
+  auto *const graph = createGraph();
+  auto *const other = createGraph();
+  auto *const foreign = emptyNode(other);
+  auto *const event = createEvent();
+  auto *const before = createEvent();
   hipGraphNode_t node = nullptr;
   CHECK((hipGraphAddEventRecordNode(nullptr, graph, nullptr, 0, event) == hipErrorInvalidValue));
   CHECK((hipGraphAddEventRecordNode(&node, nullptr, nullptr, 0, event) == hipErrorInvalidValue));
@@ -468,13 +508,13 @@ TEST_CASE("HIP graph event record nodes record their event when launched", "[hip
   CHECK((hipGraphAddEventRecordNode(&node, graph, nullptr, 1, event) == hipErrorInvalidValue));
   CHECK((hipGraphAddEventRecordNode(&node, graph, &foreign, 1, event) == hipErrorInvalidValue));
 
-  const hipGraph_t clean = createGraph();
-  const hipGraphNode_t first = emptyNode(clean);
+  auto *const clean = createGraph();
+  auto *const first = emptyNode(clean);
   REQUIRE((hipGraphAddEventRecordNode(&node, clean, &first, 1, event) == hipSuccess));
-  CHECK((printed(clean).find("label=\"1\nEVENT_RECORD\"") != std::string::npos));
+  CHECK((printed(clean).contains("label=\"1\nEVENT_RECORD\"")));
   hipGraphExec_t exec = nullptr;
   REQUIRE((hipGraphInstantiate(&exec, clean, nullptr, nullptr, 0) == hipSuccess));
-  const hipStream_t stream = createStream();
+  auto *const stream = createStream();
   REQUIRE((hipEventRecord(before, stream) == hipSuccess));
   float elapsed = -1;
   CHECK((hipEventElapsedTime(&elapsed, before, event) == hipErrorInvalidHandle));
@@ -487,7 +527,7 @@ TEST_CASE("HIP graph event record nodes record their event when launched", "[hip
   CHECK((hipStreamSynchronize(stream) == hipSuccess));
 
   REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
-  for (const hipGraph_t each : {graph, other, clean})
+  for (auto *const each : {graph, other, clean})
     REQUIRE((hipGraphDestroy(each) == hipSuccess));
   REQUIRE((hipEventDestroy(before) == hipSuccess));
   REQUIRE((hipStreamDestroy(stream) == hipSuccess));
@@ -499,7 +539,7 @@ TEST_CASE("HIP graphs print themselves in DOT form", "[hip][entry]") {
   const RegisteredKernel kernel;
   const auto directory = std::filesystem::path(gemstone::platform::createTemporaryDirectory("gsdot-XXXXXX"));
   const auto path = (directory / "graph.dot").string();
-  const hipGraph_t graph = createGraph();
+  auto *const graph = createGraph();
   CHECK((hipGraphDebugDotPrint(nullptr, path.c_str(), 0) == hipErrorInvalidValue));
   CHECK((hipGraphDebugDotPrint(graph, nullptr, 0) == hipErrorInvalidValue));
   CHECK((hipGraphDebugDotPrint(graph, (directory / "missing" / "graph.dot").string().c_str(), 0) == hipErrorOperatingSystem));
@@ -511,24 +551,24 @@ TEST_CASE("HIP graphs print themselves in DOT form", "[hip][entry]") {
   uint32_t seed = 7;
   void *arguments[] = {&output, &seed};
   hipKernelNodeParams params{};
-  params.func = const_cast<void *>(kernel.address);
+  params.func = reinterpret_cast<void *>(&addKernel);
   params.gridDim = dim3(1);
   params.blockDim = dim3(1);
   params.kernelParams = arguments;
   std::array<hipGraphNode_t, 6> added{};
-  REQUIRE((hipGraphAddKernelNode(&added[0], graph, nullptr, 0, &params) == hipSuccess));
+  REQUIRE((hipGraphAddKernelNode(added.data(), graph, nullptr, 0, &params) == hipSuccess));
   hipMemsetParams set{};
   set.dst = output;
   set.value = 1;
   set.elementSize = 4;
   set.width = 64;
   set.height = 1;
-  REQUIRE((hipGraphAddMemsetNode(&added[1], graph, &added[0], 1, &set) == hipSuccess));
+  REQUIRE((hipGraphAddMemsetNode(&added[1], graph, added.data(), 1, &set) == hipSuccess));
   static uint32_t host[64];
   REQUIRE((hipGraphAddMemcpyNode1D(&added[2], graph, &added[1], 1, host, output, sizeof(host), hipMemcpyDeviceToHost) == hipSuccess));
-  hipHostNodeParams hostParams{nothing, nullptr};
+  const hipHostNodeParams hostParams{.fn = nothing, .userData = nullptr};
   REQUIRE((hipGraphAddHostNode(&added[3], graph, &added[2], 1, &hostParams) == hipSuccess));
-  const hipEvent_t event = createEvent();
+  auto *const event = createEvent();
   REQUIRE((hipGraphAddEventRecordNode(&added[4], graph, &added[3], 1, event) == hipSuccess));
   added[5] = emptyNode(graph, {added[1], added[4]});
   REQUIRE((hipGraphDebugDotPrint(graph, path.c_str(), 0) == hipSuccess));
@@ -566,10 +606,10 @@ TEST_CASE("HIP graphs print themselves in DOT form", "[hip][entry]") {
 }
 
 TEST_CASE("HIP graph nodes list their dependencies", "[hip][entry]") {
-  const hipGraph_t graph = createGraph();
-  const hipGraphNode_t a = emptyNode(graph);
-  const hipGraphNode_t b = emptyNode(graph);
-  const hipGraphNode_t c = emptyNode(graph, {b, a});
+  auto *const graph = createGraph();
+  auto *const a = emptyNode(graph);
+  auto *const b = emptyNode(graph);
+  auto *const c = emptyNode(graph, {b, a});
   int junk = 0;
   size_t count = 77;
   CHECK((hipGraphNodeGetDependencies(nullptr, nullptr, &count) == hipErrorInvalidValue));
@@ -579,19 +619,17 @@ TEST_CASE("HIP graph nodes list their dependencies", "[hip][entry]") {
   CHECK((dependencyCount(a) == 0));
   CHECK((dependencyCount(c) == 2));
 
-  const auto untouched = reinterpret_cast<hipGraphNode_t>(&junk);
-  struct Case {
-    size_t capacity, count;
-    std::array<hipGraphNode_t, 4> found;
-  };
-  for (const Case &each : {Case{0, 0, {untouched, untouched, untouched, untouched}}, Case{1, 1, {b, untouched, untouched, untouched}},
-                           Case{2, 2, {b, a, untouched, untouched}}, Case{4, 2, {b, a, nullptr, nullptr}}}) {
-    CAPTURE(each.capacity);
+  auto *const untouched = reinterpret_cast<hipGraphNode_t>(&junk);
+  using Listing = std::tuple<size_t, size_t, std::array<hipGraphNode_t, 4>>;
+  for (const auto &[capacity, count, expected] :
+       {Listing{0, 0, {untouched, untouched, untouched, untouched}}, Listing{1, 1, {b, untouched, untouched, untouched}},
+        Listing{2, 2, {b, a, untouched, untouched}}, Listing{4, 2, {b, a, nullptr, nullptr}}}) {
+    CAPTURE(capacity);
     std::array<hipGraphNode_t, 4> found{untouched, untouched, untouched, untouched};
-    size_t size = each.capacity;
+    size_t size = capacity;
     CHECK((hipGraphNodeGetDependencies(c, found.data(), &size) == hipSuccess));
-    CHECK((size == each.count));
-    CHECK((found == each.found));
+    CHECK((size == count));
+    CHECK((found == expected));
   }
   REQUIRE((hipGraphDestroy(graph) == hipSuccess));
   std::array<hipGraphNode_t, 4> found{};
@@ -602,11 +640,11 @@ TEST_CASE("HIP graph nodes list their dependencies", "[hip][entry]") {
 TEST_CASE("HIP user objects run their destructor when the last reference goes", "[hip][entry]") {
   int destroyed = 0;
   hipUserObject_t object = nullptr;
-  constexpr unsigned TooMany = static_cast<unsigned>(INT_MAX) + 1U;
+  constexpr unsigned tooMany = unsigned{INT_MAX} + 1U;
   CHECK((hipUserObjectCreate(nullptr, &destroyed, countDestroy, 1, hipUserObjectNoDestructorSync) == hipErrorInvalidValue));
   CHECK((hipUserObjectCreate(&object, &destroyed, nullptr, 1, hipUserObjectNoDestructorSync) == hipErrorInvalidValue));
   CHECK((hipUserObjectCreate(&object, &destroyed, countDestroy, 0, hipUserObjectNoDestructorSync) == hipErrorInvalidValue));
-  CHECK((hipUserObjectCreate(&object, &destroyed, countDestroy, TooMany, hipUserObjectNoDestructorSync) == hipErrorInvalidValue));
+  CHECK((hipUserObjectCreate(&object, &destroyed, countDestroy, tooMany, hipUserObjectNoDestructorSync) == hipErrorInvalidValue));
   for (const int flags : {0, 3})
     CHECK((hipUserObjectCreate(&object, &destroyed, countDestroy, 1, static_cast<hipUserObjectFlags>(flags)) == hipErrorInvalidValue));
   CHECK((object == nullptr));
@@ -618,8 +656,8 @@ TEST_CASE("HIP user objects run their destructor when the last reference goes", 
   object = createObject(destroyed, 2);
   CHECK((hipUserObjectRelease(object, 0) == hipErrorInvalidValue));
   CHECK((hipUserObjectRetain(object, 0) == hipErrorInvalidValue));
-  CHECK((hipUserObjectRetain(object, TooMany) == hipErrorInvalidValue));
-  CHECK((hipUserObjectRelease(object, TooMany) == hipErrorInvalidValue));
+  CHECK((hipUserObjectRetain(object, tooMany) == hipErrorInvalidValue));
+  CHECK((hipUserObjectRelease(object, tooMany) == hipErrorInvalidValue));
   CHECK((hipUserObjectRelease(object, 3) == hipSuccess));
   CHECK((destroyed == 0));
   CHECK((hipUserObjectRelease(object, 2) == hipSuccess));
@@ -630,14 +668,14 @@ TEST_CASE("HIP user objects run their destructor when the last reference goes", 
 }
 
 TEST_CASE("HIP graphs hold references to user objects", "[hip][entry]") {
-  constexpr unsigned TooMany = static_cast<unsigned>(INT_MAX) + 1U;
+  constexpr unsigned tooMany = unsigned{INT_MAX} + 1U;
   int destroyed = 0;
   hipGraph_t graph = createGraph();
   hipUserObject_t object = createObject(destroyed);
   CHECK((hipGraphRetainUserObject(nullptr, object, 1, 0) == hipErrorInvalidValue));
   CHECK((hipGraphRetainUserObject(graph, nullptr, 1, 0) == hipErrorInvalidValue));
   CHECK((hipGraphRetainUserObject(graph, object, 0, 0) == hipErrorInvalidValue));
-  CHECK((hipGraphRetainUserObject(graph, object, TooMany, 0) == hipErrorInvalidValue));
+  CHECK((hipGraphRetainUserObject(graph, object, tooMany, 0) == hipErrorInvalidValue));
   CHECK((hipGraphRetainUserObject(graph, object, 1, 2) == hipErrorInvalidValue));
   CHECK((hipGraphReleaseUserObject(nullptr, object, 1) == hipErrorInvalidValue));
   CHECK((hipGraphReleaseUserObject(graph, nullptr, 1) == hipErrorInvalidValue));
@@ -704,7 +742,7 @@ TEST_CASE("HIP kernel names come from the loaded kernel", "[hip][entry]") {
   const RegisteredKernel kernel;
   const auto name = [](const char *text) { return std::string(text ? text : "(null)"); };
   CHECK((name(hipKernelNameRefByPtr(kernel.address, nullptr)) == "add"));
-  const hipStream_t stream = createStream();
+  auto *const stream = createStream();
   CHECK((name(hipKernelNameRefByPtr(kernel.address, stream)) == "add"));
   int unknown = 0;
   CHECK((hipKernelNameRefByPtr(nullptr, nullptr) == nullptr));
@@ -736,25 +774,21 @@ TEST_CASE("HIP reports the allocation around a pointer", "[hip][entry]") {
   static char fixed = 0;
   const auto bytes = [](void *pointer) { return static_cast<char *>(pointer); };
 
-  struct Case {
-    const char *label;
-    void *pointer;
-    void *base;
-    size_t size;
-  };
-  for (const Case &each : {Case{"device", device, device, 4096}, Case{"interior", bytes(device) + 100, device, 4096},
-                           Case{"last", bytes(device) + 4095, device, 4096}, Case{"host", host, host, 8192},
-                           Case{"host interior", bytes(host) + 100, host, 8192}, Case{"managed", managed, managed, 8192},
-                           Case{"registered", heap.data() + 100, heap.data(), 8192}}) {
-    CAPTURE(each.label);
+  using Range = std::tuple<const char *, void *, void *, size_t>;
+  for (const auto &[label, pointer, start, length] :
+       {Range{"device", device, device, 4096}, Range{"interior", bytes(device) + 100, device, 4096},
+        Range{"last", bytes(device) + 4095, device, 4096}, Range{"host", host, host, 8192},
+        Range{"host interior", bytes(host) + 100, host, 8192}, Range{"managed", managed, managed, 8192},
+        Range{"registered", heap.data() + 100, heap.data(), 8192}}) {
+    CAPTURE(label);
     hipDeviceptr_t base = nullptr;
     size_t size = 0;
-    CHECK((hipMemGetAddressRange(&base, &size, each.pointer) == hipSuccess));
-    CHECK((base == each.base));
-    CHECK((size == each.size));
+    CHECK((hipMemGetAddressRange(&base, &size, pointer) == hipSuccess));
+    CHECK((base == start));
+    CHECK((size == length));
     size = 0;
-    CHECK((hipMemPtrGetInfo(each.pointer, &size) == hipSuccess));
-    CHECK((size == each.size));
+    CHECK((hipMemPtrGetInfo(pointer, &size) == hipSuccess));
+    CHECK((size == length));
   }
   for (void *pointer : {static_cast<void *>(bytes(device) + 4096), static_cast<void *>(heap.data() + 8192), static_cast<void *>(&stack),
                         static_cast<void *>(&fixed)}) {
@@ -787,9 +821,9 @@ TEST_CASE("HIP capture dependencies can be added to and replaced", "[hip][entry]
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   uint32_t *device = allocate(4);
-  const hipStream_t stream = createStream();
-  const hipStream_t other = createStream();
-  const hipGraph_t foreignGraph = createGraph();
+  auto *const stream = createStream();
+  auto *const other = createStream();
+  auto *const foreignGraph = createGraph();
   hipGraphNode_t foreign = emptyNode(foreignGraph);
   CHECK((hipStreamUpdateCaptureDependencies(stream, nullptr, 3, 9) == hipErrorIllegalState));
   REQUIRE((hipStreamBeginCapture(stream, hipStreamCaptureModeGlobal) == hipSuccess));
@@ -819,7 +853,7 @@ TEST_CASE("HIP capture dependencies can be added to and replaced", "[hip][entry]
   CHECK((frontier() == 1));
   auto list = nodes(graph);
   REQUIRE((list.size() == 2));
-  CHECK((printed(graph).find("label=\"0\nMEMSET\n(1,4)\"") != std::string::npos));
+  CHECK((printed(graph).contains("label=\"0\nMEMSET\n(1,4)\"")));
   CHECK((dependencyCount(list[0]) == 0));
   CHECK((dependencyCount(list[1]) == 1));
   hipGraphNode_t null = nullptr;
@@ -856,7 +890,7 @@ TEST_CASE("HIP streams write values to known memory in order", "[hip][entry]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   uint32_t *device = allocate(16);
-  const hipStream_t stream = createStream();
+  auto *const stream = createStream();
   uint32_t local = 0;
   std::vector<uint32_t> heap(4096);
   CHECK((hipStreamWriteValue32(stream, nullptr, 1, 0) == hipErrorInvalidValue));
@@ -890,7 +924,7 @@ TEST_CASE("HIP streams write values to known memory in order", "[hip][entry]") {
   CHECK((*host == 8));
   CHECK((*managed == 9));
   CHECK((heap[0] == 10));
-  for (const hipStream_t implicit : {static_cast<hipStream_t>(nullptr), hipStreamPerThread}) {
+  for (auto *const implicit : {static_cast<hipStream_t>(nullptr), hipStreamPerThread}) {
     CHECK((hipStreamWriteValue32(implicit, device, 11, 0) == hipSuccess));
     REQUIRE((hipDeviceSynchronize() == hipSuccess));
     CHECK((word(device) == 11));
@@ -921,8 +955,8 @@ TEST_CASE("HIP streams wait until a value meets the condition", "[hip][entry]") 
   const gemstone_test::RpcEnvironment environment(fixture);
   uint32_t *device = allocate(16);
   uint32_t *done = device + 8;
-  const hipStream_t stream = createStream(hipStreamNonBlocking);
-  const hipStream_t writer = createStream(hipStreamNonBlocking);
+  auto *const stream = createStream(hipStreamNonBlocking);
+  auto *const writer = createStream(hipStreamNonBlocking);
   uint32_t local = 0;
   CHECK((hipStreamWaitValue32(stream, nullptr, 1, hipStreamWaitValueEq, 0xffffffff) == hipErrorInvalidValue));
   CHECK((hipStreamWaitValue32(stream, &local, 0, hipStreamWaitValueEq, 0xffffffff) == hipErrorInvalidValue));
@@ -931,26 +965,22 @@ TEST_CASE("HIP streams wait until a value meets the condition", "[hip][entry]") 
   CHECK((hipStreamWaitValue32(stream, device + 16, 0, hipStreamWaitValueEq, 0xffffffff) == hipErrorInvalidValue));
   CHECK((hipStreamWaitValue64(stream, nullptr, 1, hipStreamWaitValueEq, ~0ULL) == hipErrorInvalidValue));
 
-  struct Case {
-    const char *label;
-    unsigned condition;
-    uint32_t initial, value, mask, release;
-  };
+  using Wait = std::tuple<const char *, unsigned, uint32_t, uint32_t, uint32_t, uint32_t>;
   uint32_t round = 0;
-  for (const Case &each :
-       {Case{"gte", hipStreamWaitValueGte, 4, 5, 0xffffffff, 7}, Case{"gte high", hipStreamWaitValueGte, 0, 5, 0xffffffff, 0x80000000U},
-        Case{"gte masked", hipStreamWaitValueGte, 0xf0, 5, 0x0f, 0x07}, Case{"eq", hipStreamWaitValueEq, 4, 5, 0xffffffff, 5},
-        Case{"eq masked", hipStreamWaitValueEq, 0x14, 0x05, 0x0f, 0x25}, Case{"and", hipStreamWaitValueAnd, 2, 1, 0xffffffff, 3},
-        Case{"nor", hipStreamWaitValueNor, 0xfffffffe, 1, 0xffffffff, 0}}) {
-    CAPTURE(each.label);
+  for (const auto &[label, condition, initial, value, mask, release] :
+       {Wait{"gte", hipStreamWaitValueGte, 4, 5, 0xffffffff, 7}, Wait{"gte high", hipStreamWaitValueGte, 0, 5, 0xffffffff, 0x80000000U},
+        Wait{"gte masked", hipStreamWaitValueGte, 0xf0, 5, 0x0f, 0x07}, Wait{"eq", hipStreamWaitValueEq, 4, 5, 0xffffffff, 5},
+        Wait{"eq masked", hipStreamWaitValueEq, 0x14, 0x05, 0x0f, 0x25}, Wait{"and", hipStreamWaitValueAnd, 2, 1, 0xffffffff, 3},
+        Wait{"nor", hipStreamWaitValueNor, 0xfffffffe, 1, 0xffffffff, 0}}) {
+    CAPTURE(label);
     ++round;
-    REQUIRE((hipStreamWriteValue32(writer, device, each.initial, 0) == hipSuccess));
+    REQUIRE((hipStreamWriteValue32(writer, device, initial, 0) == hipSuccess));
     REQUIRE((hipStreamSynchronize(writer) == hipSuccess));
-    REQUIRE((hipStreamWaitValue32(stream, device, each.value, each.condition, each.mask) == hipSuccess));
+    REQUIRE((hipStreamWaitValue32(stream, device, value, condition, mask) == hipSuccess));
     REQUIRE((hipStreamWriteValue32(stream, done, round, 0) == hipSuccess));
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     CHECK((hipStreamQuery(stream) == hipErrorNotReady));
-    REQUIRE((hipStreamWriteValue32(writer, device, each.release, 0) == hipSuccess));
+    REQUIRE((hipStreamWriteValue32(writer, device, release, 0) == hipSuccess));
     REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
     CHECK((word(done) == round));
   }
@@ -985,7 +1015,7 @@ TEST_CASE("HIP answers the device attributes PyTorch reads", "[hip][entry]") {
     CHECK((hipDeviceGetAttribute(reinterpret_cast<int *>(&flush), which, 0) == hipSuccess));
     REQUIRE((flush != nullptr));
     CHECK((flush == property));
-    *flush = 1;
+    if (property) *property = 1;
   }
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx90a");
   CHECK((attribute(hipDeviceAttributeMaxAvailableVgprsPerThread) == 512));
@@ -993,14 +1023,14 @@ TEST_CASE("HIP answers the device attributes PyTorch reads", "[hip][entry]") {
 
 TEST_CASE("HIP event creation refuses flags it does not know", "[hip][entry]") {
   hipEvent_t event = nullptr;
-  for (const unsigned flags : {static_cast<unsigned>(hipEventInterprocess), 0x8000U, 0x8U,
-                               static_cast<unsigned>(hipEventReleaseToDevice) | static_cast<unsigned>(hipEventReleaseToSystem)}) {
+  for (const unsigned flags :
+       {unsigned{hipEventInterprocess}, 0x8000U, 0x8U, unsigned{hipEventReleaseToDevice} | hipEventReleaseToSystem}) {
     CAPTURE(flags);
     CHECK((hipEventCreateWithFlags(&event, flags) == hipErrorInvalidValue));
     CHECK((event == nullptr));
   }
-  for (const unsigned flags : {static_cast<unsigned>(hipEventBlockingSync), static_cast<unsigned>(hipEventReleaseToDevice),
-                               static_cast<unsigned>(hipEventReleaseToSystem), static_cast<unsigned>(hipEventDisableSystemFence)}) {
+  for (const unsigned flags :
+       {unsigned{hipEventBlockingSync}, unsigned{hipEventReleaseToDevice}, hipEventReleaseToSystem, unsigned{hipEventDisableSystemFence}}) {
     CAPTURE(flags);
     CHECK((hipEventCreateWithFlags(&event, flags) == hipSuccess));
     CHECK((hipEventDestroy(event) == hipSuccess));
@@ -1021,7 +1051,7 @@ TEST_CASE("HIP peer opens an interprocess event", "[.peer]") {
   peer.send('o');
   (void)peer.receive<char>();
 
-  const hipStream_t stream = createStream(hipStreamNonBlocking);
+  auto *const stream = createStream(hipStreamNonBlocking);
   CHECK((hipEventQuery(event) == hipErrorNotReady));
   REQUIRE((hipStreamWaitEvent(stream, event, 0) == hipSuccess));
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -1049,9 +1079,9 @@ TEST_CASE("HIP shares an event with a second process", "[hip][entry]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const hipEvent_t shared = createEvent(hipEventInterprocess | hipEventDisableTiming);
-  const hipEvent_t plain = createEvent();
-  const hipEvent_t untimed = createEvent(hipEventDisableTiming);
+  auto *const shared = createEvent(hipEventInterprocess | hipEventDisableTiming);
+  auto *const plain = createEvent();
+  auto *const untimed = createEvent(hipEventDisableTiming);
   hipIpcEventHandle_t handle{};
   CHECK((hipIpcGetEventHandle(nullptr, shared) == hipErrorInvalidValue));
   CHECK((hipIpcGetEventHandle(&handle, nullptr) == hipErrorInvalidValue));
@@ -1064,7 +1094,7 @@ TEST_CASE("HIP shares an event with a second process", "[hip][entry]") {
   CHECK((hipIpcOpenEventHandle(nullptr, handle) == hipErrorInvalidValue));
   CHECK((hipIpcOpenEventHandle(&own, handle) == hipErrorInvalidContext));
   CHECK((own == nullptr));
-  const hipStream_t stream = createStream(hipStreamNonBlocking);
+  auto *const stream = createStream(hipStreamNonBlocking);
   REQUIRE((hipEventRecord(shared, stream) == hipSuccess));
   CHECK((hipEventSynchronize(shared) == hipSuccess));
   REQUIRE((hipEventRecord(plain, stream) == hipSuccess));
@@ -1094,7 +1124,7 @@ TEST_CASE("HIP shares an event with a second process", "[hip][entry]") {
   peer.send('s');
   (void)peer.receive<char>();
   peer.finish();
-  for (const hipEvent_t event : {shared, plain, untimed})
+  for (auto *const event : {shared, plain, untimed})
     REQUIRE((hipEventDestroy(event) == hipSuccess));
   REQUIRE((hipStreamDestroy(stream) == hipSuccess));
 }
