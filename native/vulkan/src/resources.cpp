@@ -173,30 +173,34 @@ void gatherBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding> 
     if (size) std::memcpy(shadow.data() + binding.offset, source.data() + binding.memoryOffset, size);
   }
 }
-void scatterBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding> &bindings) {
+void scatterBindings(std::span<const uint8_t> shadow, std::span<const uint8_t> gathered, const std::vector<MemoryBinding> &bindings) {
   for (const auto &binding : bindings) {
     const auto memory = memories.find(binding.memory);
     if (memory == memories.end()) continue;
-    const auto &destination = memory->second->bytes;
+    auto &destination = memory->second->bytes;
     if (binding.memoryOffset >= destination.size() || binding.offset >= shadow.size()) continue;
     const auto size = std::min({binding.size, destination.size() - binding.memoryOffset, shadow.size() - binding.offset});
-    if (size) std::memcpy(destination.data() + binding.memoryOffset, shadow.data() + binding.offset, size);
+    for (size_t index = 0; index < size; ++index)
+      if (const size_t offset = binding.offset + index; shadow[offset] != gathered[offset])
+        destination[binding.memoryOffset + index] = shadow[offset];
   }
 }
+struct SparseShadow {
+  std::vector<MemoryBinding> bindings;
+  std::vector<uint8_t> gathered;
+};
 struct SparseTouched {
-  std::map<VkDeviceMemory, std::vector<MemoryBinding>> bindings;
+  std::map<VkDeviceMemory, SparseShadow> shadows;
 };
 thread_local SparseTouched sparseTouched;
 thread_local bool sparseActive = false;
 void gatherSparseBindings(bool sparse, VkDeviceMemory memory, const std::vector<MemoryBinding> &bindings) {
-  if (!sparse || memory == VK_NULL_HANDLE) return;
-  if (sparseActive) {
-    if (sparseTouched.bindings.contains(memory)) return;
-    sparseTouched.bindings.emplace(memory, bindings);
-  }
+  if (!sparse || memory == VK_NULL_HANDLE || (sparseActive && sparseTouched.shadows.contains(memory))) return;
   const auto shadow = memories.find(memory);
   if (shadow == memories.end()) return;
-  gatherBindings(shadow->second->bytes, bindings);
+  auto &bytes = shadow->second->bytes;
+  gatherBindings(bytes, bindings);
+  if (sparseActive) sparseTouched.shadows.emplace(memory, SparseShadow{.bindings = bindings, .gathered = {bytes.begin(), bytes.end()}});
 }
 } // namespace
 
@@ -213,9 +217,9 @@ SparseOperation::~SparseOperation() {
   sparseActive = false;
   {
     std::scoped_lock const lock(stateMutex);
-    for (const auto &[memory, bindings] : sparseTouched.bindings) {
+    for (const auto &[memory, touched] : sparseTouched.shadows) {
       const auto shadow = memories.find(memory);
-      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, bindings);
+      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, touched.gathered, touched.bindings);
     }
   }
   sparseTouched = {};

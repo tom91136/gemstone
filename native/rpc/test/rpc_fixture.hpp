@@ -484,6 +484,10 @@ public:
     std::scoped_lock const lock(stateMutex);
     opaqueDirty = std::move(dirty);
   }
+  void graphicsStore(const void *address, std::vector<uint8_t> bytes) {
+    std::scoped_lock const lock(stateMutex);
+    pendingStore = {address, std::move(bytes)};
+  }
   Launch lastLaunch() {
     std::scoped_lock const lock(stateMutex);
     return recordedLaunch;
@@ -959,6 +963,7 @@ private:
         graphicsDevice = static_cast<uint32_t>(request.device.value);
         outputId = 0;
         ranges.clear();
+        if (pendingStore) storeGraphics(*std::exchange(pendingStore, std::nullopt));
         ++completionId;
         polls = 0;
         active = true;
@@ -1081,6 +1086,20 @@ private:
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     return pending->respond && !stopped.load();
+  }
+
+  void storeGraphics(const std::pair<const void *, std::vector<uint8_t>> &store) {
+    static constexpr uint64_t Granule = 4096;
+    const auto found = allocationAt(store.first);
+    GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
+    auto &bytes = allocations.at(found->first);
+    const auto offset = reinterpret_cast<uint64_t>(store.first) - found->second;
+    GEMSTONE_RPC_REQUIRE(offset + store.second.size() <= bytes.size());
+    std::copy(store.second.begin(), store.second.end(), bytes.data() + offset);
+    const auto begin = offset / Granule * Granule;
+    opaqueDirty = {DirtyRange{.allocation = AllocationId{static_cast<int64_t>(found->first)},
+                              .offset = LongPositive0{static_cast<int64_t>(begin)},
+                              .size = IntPositive{static_cast<int32_t>(std::min<uint64_t>(Granule, bytes.size() - begin))}}};
   }
 
   bool mayAccess(uint64_t id) const {
@@ -1414,6 +1433,7 @@ private:
   uint32_t polls = 0;
   std::atomic<unsigned> awaited{0};
   std::optional<std::vector<DirtyRange>> opaqueDirty;
+  std::optional<std::pair<const void *, std::vector<uint8_t>>> pendingStore;
   Launch recordedLaunch{};
   bool active = false, completed = false;
 };

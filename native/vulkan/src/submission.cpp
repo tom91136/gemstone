@@ -1,5 +1,6 @@
 #include "submission.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -47,7 +48,11 @@ gx::GraphicsRange SubmissionResources::memory(uint8_t *data, size_t size, bool h
     return {};
   }
   allocations.push_back({.data = data, .size = size, .id = *allocated, .hostBacked = hostBacked});
-  if (!hostBacked) okay = gx::uploadAllocation(*client, *allocated, 0, data, size, gx::TransferChunk);
+  if (!hostBacked) {
+    auto &uploaded = allocations.back().uploaded;
+    uploaded.assign(data, data + size);
+    okay = gx::uploadAllocation(*client, *allocated, 0, uploaded.data(), size, gx::TransferChunk);
+  }
   return {.allocation = *allocated, .offset = {0}, .size = {static_cast<int64_t>(size)}};
 }
 std::optional<gx::ProgramId> SubmissionResources::load(const std::vector<uint8_t> &image) {
@@ -82,7 +87,12 @@ bool SubmissionResources::complete(gx::CompletionId completion, uint64_t *sample
     if (!found->get().hostBacked) copied.push_back(dirty);
   }
   return gx::readDirtyRanges(*client, copied, [&](const gx::DirtyRange &range, const uint8_t *bytes) {
-    std::memcpy(owner(range)->get().data + range.offset.value, bytes, range.size.value);
+    auto &allocation =
+        *std::find_if(allocations.begin(), allocations.end(), [&](const auto &entry) { return entry.id.value == range.allocation.value; });
+    for (size_t index = 0; index < static_cast<size_t>(range.size.value); ++index) {
+      const size_t offset = range.offset.value + index;
+      if (bytes[index] != allocation.uploaded[offset]) allocation.data[offset] = allocation.uploaded[offset] = bytes[index];
+    }
     return true;
   });
 }

@@ -5867,3 +5867,103 @@ TEST_CASE("Vulkan sparse image transfers use opaque binds across memories and ho
   vkFreeMemory(runtime.device, first, nullptr);
   vkFreeMemory(runtime.device, second, nullptr);
 }
+
+TEST_CASE("Vulkan mapped writes survive a graphics submission writing back beside them") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  TestDevice const runtime;
+  VkImageCreateInfo imageInfo{};
+  imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  imageInfo.imageType = VK_IMAGE_TYPE_2D;
+  imageInfo.format = VK_FORMAT_R32_UINT;
+  imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+  imageInfo.extent = {.width = 4, .height = 4, .depth = 1};
+  imageInfo.mipLevels = 1;
+  imageInfo.arrayLayers = 1;
+  imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+  imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(runtime.device, &imageInfo, nullptr, &image) == VK_SUCCESS);
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(runtime.device, image, &requirements);
+  const size_t beside = requirements.size;
+  VkDeviceMemory memory = allocateMemory(runtime.device, beside + 4);
+  REQUIRE(vkBindImageMemory(runtime.device, image, memory, 0) == VK_SUCCESS);
+  uint8_t *mapped = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, memory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void **>(&mapped)) == VK_SUCCESS);
+  std::memset(mapped, 0, beside + 4);
+  CommandRecording const recording(runtime.device);
+  const VkClearColorValue clear{};
+  const VkImageSubresourceRange range{
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1};
+  vkCmdClearColorImage(recording.command, image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+  REQUIRE(vkEndCommandBuffer(recording.command) == VK_SUCCESS);
+  const auto submit = submitInfo(recording.command);
+
+  fixture.graphicsStore(mapped, {1, 2, 3, 4});
+  fixture.pauseNextCompletion();
+  REQUIRE(vkQueueSubmit(runtime.queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS);
+  while (!fixture.completionEntered)
+    std::this_thread::yield();
+  mapped[beside] = 7;
+  fixture.releasePausedCompletion();
+  REQUIRE(vkQueueWaitIdle(runtime.queue) == VK_SUCCESS);
+  CHECK(mapped[beside] == 7);
+  CHECK((std::vector<uint8_t>(mapped, mapped + 4) == std::vector<uint8_t>{1, 2, 3, 4}));
+
+  vkDestroyImage(runtime.device, image, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+}
+
+TEST_CASE("Vulkan mapped writes survive a submission on the sparse image they are bound to") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  TestDevice const runtime;
+  VkImageCreateInfo imageInfo{};
+  imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  imageInfo.flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT;
+  imageInfo.imageType = VK_IMAGE_TYPE_2D;
+  imageInfo.format = VK_FORMAT_R32_UINT;
+  imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+  imageInfo.extent = {.width = 4, .height = 4, .depth = 1};
+  imageInfo.mipLevels = 1;
+  imageInfo.arrayLayers = 2;
+  imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+  imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(runtime.device, &imageInfo, nullptr, &image) == VK_SUCCESS);
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(runtime.device, image, &requirements);
+  VkDeviceMemory memory = allocateMemory(runtime.device, requirements.size);
+  uint8_t *mapped = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, memory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void **>(&mapped)) == VK_SUCCESS);
+  std::memset(mapped, 0, requirements.size);
+  const VkSparseMemoryBind bind{.resourceOffset = 0, .size = requirements.size, .memory = memory, .memoryOffset = 0, .flags = 0};
+  const VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 1, .pBinds = &bind};
+  VkBindSparseInfo sparse{};
+  sparse.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  sparse.imageOpaqueBindCount = 1;
+  sparse.pImageOpaqueBinds = &opaque;
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparse, VK_NULL_HANDLE) == VK_SUCCESS);
+  REQUIRE(vkQueueWaitIdle(runtime.queue) == VK_SUCCESS);
+
+  CommandRecording const recording(runtime.device);
+  const VkClearColorValue clear{};
+  const VkImageSubresourceRange range{
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1};
+  vkCmdClearColorImage(recording.command, image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+  REQUIRE(vkEndCommandBuffer(recording.command) == VK_SUCCESS);
+  const auto submit = submitInfo(recording.command);
+
+  fixture.pauseNextCompletion();
+  REQUIRE(vkQueueSubmit(runtime.queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS);
+  while (!fixture.completionEntered)
+    std::this_thread::yield();
+  mapped[requirements.size - 1] = 7;
+  fixture.releasePausedCompletion();
+  REQUIRE(vkQueueWaitIdle(runtime.queue) == VK_SUCCESS);
+  CHECK(mapped[requirements.size - 1] == 7);
+
+  vkDestroyImage(runtime.device, image, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+}
