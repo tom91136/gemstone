@@ -194,7 +194,7 @@ TEST_CASE("runtime memset fills linear and pitched allocations", "[cuda][memset]
 }
 
 TEST_CASE("runtime memset fills an allocation past the 32-bit element count", "[cuda][memset][capacity]") {
-  createContext();
+  auto *const context = createContext();
   constexpr size_t size = (size_t{1} << 32) + 4096;
   void *device = nullptr;
   REQUIRE(cudaMalloc(&device, size) == cudaSuccess);
@@ -206,6 +206,7 @@ TEST_CASE("runtime memset fills an allocation past the 32-bit element count", "[
   REQUIRE(cudaMemcpy(readBack.data(), tail, readBack.size(), cudaMemcpyDeviceToHost) == cudaSuccess);
   CHECK(readBack == expected);
   REQUIRE(cudaFree(device) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("runtime memset past its allocation fails without writing", "[cuda][memset]") {
@@ -228,7 +229,7 @@ TEST_CASE("runtime memset past its allocation fails without writing", "[cuda][me
 
 TEST_CASE("device allocations past the memory of the selected device report out of memory", "[cuda][memory][capacity]") {
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce GTX 980");
-  createContext();
+  auto *const context = createContext();
   CUmemoryPool defaultPool = nullptr;
   REQUIRE(cuDeviceGetDefaultMemPool(&defaultPool, 0) == CUDA_SUCCESS);
   REQUIRE(cuMemPoolTrimTo(defaultPool, 0) == CUDA_SUCCESS);
@@ -255,15 +256,17 @@ TEST_CASE("device allocations past the memory of the selected device report out 
   size_t remaining = 0;
   REQUIRE(cuMemGetInfo_v2(&remaining, &total) == CUDA_SUCCESS);
   CHECK(remaining == available);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("zero byte device allocations return a null runtime pointer and fail in the driver", "[cuda][memory]") {
-  createContext();
+  auto *const context = createContext();
   void *pointer = nullptr;
   CHECK(cudaMalloc(&pointer, 0) == cudaSuccess);
   CHECK(pointer == nullptr);
   CUdeviceptr driverPointer = 0;
   CHECK(cuMemAlloc_v2(&driverPointer, 0) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("freeing a null device pointer on a stream is a no-op", "[cuda][stream][memory]") {
@@ -278,7 +281,7 @@ TEST_CASE("freeing a null device pointer on a stream is a no-op", "[cuda][stream
 }
 
 TEST_CASE("the runtime reports the stream priority range", "[cuda][stream]") {
-  createContext();
+  auto *const context = createContext();
   int least = -1;
   int greatest = -1;
   REQUIRE(cudaDeviceGetStreamPriorityRange(&least, &greatest) == cudaSuccess);
@@ -286,10 +289,11 @@ TEST_CASE("the runtime reports the stream priority range", "[cuda][stream]") {
   CHECK(greatest == 0);
   CHECK(cudaDeviceGetStreamPriorityRange(nullptr, &greatest) == cudaErrorInvalidValue);
   CHECK(cudaDeviceGetStreamPriorityRange(&least, nullptr) == cudaErrorInvalidValue);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("the runtime resolves driver entry points by name", "[cuda][driver-entry]") {
-  createContext();
+  auto *const context = createContext();
   void *function = nullptr;
   cudaDriverEntryPointQueryResult status = cudaDriverEntryPointSymbolNotFound;
   REQUIRE(cudaGetDriverEntryPointByVersion("cuMemAlloc", &function, CUDA_VERSION, cudaEnableDefault, &status) == cudaSuccess);
@@ -307,6 +311,7 @@ TEST_CASE("the runtime resolves driver entry points by name", "[cuda][driver-ent
   CHECK(function == nullptr);
 
   CHECK(cudaGetDriverEntryPointByVersion(nullptr, &function, CUDA_VERSION, cudaEnableDefault, &status) == cudaErrorInvalidValue);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("stream context reports the context that created the stream", "[cuda][stream]") {
@@ -494,6 +499,7 @@ TEST_CASE("CUDA pool memory freed asynchronously returns at a synchronisation, a
 TEST_CASE("CUDA allocations reclaim pool memory only after a synchronisation, as on an RTX 4060 Ti", "[cuda][memory-pool]") {
   const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, SmallDeviceBytes);
   auto *const context = createContext();
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
   CUstream stream = nullptr;
   REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
   constexpr size_t bytes = size_t{160} << 20;
@@ -559,6 +565,7 @@ TEST_CASE("CUDA pool memory is reusable as soon as cuMemFreeAsync returns, as on
 TEST_CASE("CUDA pools make room for a smaller block from memory freed on the same stream", "[cuda][memory-pool]") {
   const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, SmallDeviceBytes);
   auto *const context = createContext();
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
   auto *const pool = createDevicePool();
   CUstream stream = nullptr;
   REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);

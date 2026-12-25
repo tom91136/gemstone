@@ -118,6 +118,7 @@ constexpr size_t MaximumImageSize = size_t{64} * 1024 * 1024;
 // while running on an older target; inspect those entries without passing them through RPC.
 constexpr size_t MaximumCubinValidationSize = size_t{128} * 1024 * 1024;
 constexpr size_t ContextCapacity = 64;
+constexpr uint64_t ContextMemoryBytes = uint64_t{120} << 20;
 constexpr uint32_t FatbinMagic = 0xba55ed50;
 constexpr int FatbinWrapperMagic = 0x466243b1;
 constexpr uintptr_t DefaultMemoryPool = 0x300000000;
@@ -781,6 +782,7 @@ std::atomic<int> defaultRuntimeDevice{0};
 thread_local std::optional<int> runtimeDevice;
 int chosenDevice() { return runtimeDevice ? *runtimeDevice : defaultRuntimeDevice.load(); }
 gemstone::DeviceLedger deviceLedger;
+std::map<CUcontext, gemstone::DeviceLedger::Charge> contextCharges;
 gemstone::PeerAccess peerAccess;
 
 std::vector<uint32_t> visibleDevices() {
@@ -904,9 +906,13 @@ void publishContextDevices() {
 CUresult trackContext(CUcontext context, int device) {
   std::scoped_lock const lock{contextMutex};
   if (contexts.contains(context)) return CUDA_ERROR_INVALID_VALUE;
+  const auto total = deviceSpec().totalGlobalMemoryBytes;
+  auto charge = deviceLedger.tryHold(physicalDevice(device), std::min<uint64_t>(ContextMemoryBytes, total / 8), total);
+  if (!charge) return CUDA_ERROR_OUT_OF_MEMORY;
   try {
     contexts.emplace(context, device);
     contextUids.emplace(context, nextContextUid.fetch_add(1));
+    contextCharges.emplace(context, std::move(*charge));
   } catch (const std::exception &) {
     return CUDA_ERROR_UNKNOWN;
   }
@@ -1000,6 +1006,7 @@ void retireContext(CUcontext context) {
     contexts.erase(context);
     publishContextDevices();
     contextUids.erase(context);
+    contextCharges.erase(context);
     retiredContexts.insert(context);
     cacheConfigs.erase(context);
     contextLimits.erase(context);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -112,6 +113,8 @@ TEST_CASE("cuCtxGetDevice reports the current context", "[cuda][multi-device]") 
 }
 
 TEST_CASE("CUDA contexts and allocations belong to their device", "[cuda][multi-device]") {
+  REQUIRE(cuDevicePrimaryCtxReset_v2(1) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
   auto *const first = createContext(0);
   auto *const second = createContext(1);
   CUdevice device = -1;
@@ -136,6 +139,63 @@ TEST_CASE("CUDA contexts and allocations belong to their device", "[cuda][multi-
   CHECK(freeBytes() == untouched);
   CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a live CUDA context takes a charge of device memory until it is retired", "[cuda][multi-device][context-memory]") {
+  CUcontext previous = nullptr;
+  REQUIRE(cuCtxGetCurrent(&previous) == CUDA_SUCCESS);
+  REQUIRE(cudaSetDevice(0) == cudaSuccess);
+  REQUIRE(cudaDeviceReset() == cudaSuccess);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
+  const auto untouched = available;
+  const auto charge = std::min<size_t>(size_t{120} << 20, total / 8);
+
+  auto *const first = createContext(0);
+  CHECK(freeBytes() == untouched - charge);
+  auto *const second = createContext(0);
+  CHECK(freeBytes() == untouched - (2 * charge));
+  CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched - charge);
+  CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched);
+
+  CUcontext primary = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&primary, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched - charge);
+  REQUIRE(cuDevicePrimaryCtxRetain(&primary, 0) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched - charge);
+  REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched - charge);
+  REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched);
+
+  REQUIRE(cuDevicePrimaryCtxRetain(&primary, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched - charge);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(freeBytes() == untouched);
+  REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(previous) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a CUDA context cannot allocate the whole device memory", "[cuda][multi-device][context-memory]") {
+  auto *const context = createContext(0);
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
+  CUdeviceptr buffer = 0;
+  const auto status = cuMemAlloc_v2(&buffer, total);
+  if (status == CUDA_SUCCESS) REQUIRE(cuMemFree_v2(buffer) == CUDA_SUCCESS);
+  CHECK(status == CUDA_ERROR_OUT_OF_MEMORY);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("CUDA peer access is directed and reports the driver's errors", "[cuda][multi-device]") {

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +52,7 @@ using session_memory::Record;
 using session_memory::Usage;
 
 constexpr uint64_t Held = uint64_t{64} << 20;
+constexpr uint64_t contextCharge(uint64_t total) { return std::min<uint64_t>(uint64_t{120} << 20, total / 8); }
 constexpr const char *RuntimeDirectory = "XDG_RUNTIME_DIR";
 
 gemstone_test::RpcFixture fixture;
@@ -293,7 +295,7 @@ TEST_CASE("hold a CUDA primary context", "[.hold-cuda-context]") {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUcontext context = nullptr;
   REQUIRE(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_SUCCESS);
-  gemstone_test::holdUntilReleased(0);
+  gemstone_test::holdUntilReleased(cudaUsed());
 }
 
 TEST_CASE("hold ended CUDA contexts", "[.hold-cuda-context]") {
@@ -308,18 +310,22 @@ TEST_CASE("hold ended CUDA contexts", "[.hold-cuda-context]") {
   gemstone_test::holdUntilReleased(0);
 }
 
-TEST_CASE("NVML lists a process that has a CUDA context and no device memory", "[session-memory][nvml]") {
+TEST_CASE("NVML lists a process that has a CUDA context and no allocation", "[session-memory][nvml]") {
   const PrivateRuntimeDirectory runtime;
   const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 1080");
   const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
   REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+  nvmlMemory_t memory{};
+  REQUIRE(nvmlDeviceGetMemoryInfo(nvmlDevice(0), &memory) == NVML_SUCCESS);
+  const auto charge = contextCharge(memory.total);
   for (const char *test : {"hold a CUDA context", "hold a CUDA primary context"}) {
     INFO(test);
+    const auto before = nvmlUsed(0);
     gemstone_test::Holder holder(executable(), test);
-    REQUIRE(holder.held() == 0);
-    CHECK(nvmlProcesses(0) == Listing{{holder.pid(), 0}});
+    REQUIRE(holder.held() == charge);
+    CHECK(nvmlProcesses(0) == Listing{{holder.pid(), charge}});
     CHECK(nvmlProcesses(1).empty());
-    CHECK(nvmlUsed(0) == 0);
+    CHECK(nvmlUsed(0) == before + charge);
     CHECK(holder.release() == 0);
     CHECK(nvmlProcesses(0).empty());
   }
@@ -576,11 +582,13 @@ TEST_CASE("NVML and Level Zero Sysman report what other processes allocate with 
   const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 1080");
   const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
   REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+  nvmlMemory_t memory{};
+  REQUIRE(nvmlDeviceGetMemoryInfo(nvmlDevice(0), &memory) == NVML_SUCCESS);
   CHECK(nvmlUsed(0) == 0);
   CHECK(nvmlProcesses(0).empty());
   {
     gemstone_test::Holder first(executable(), "hold CUDA memory");
-    REQUIRE(first.held() == Held);
+    REQUIRE(first.held() == Held + contextCharge(memory.total));
     CHECK(nvmlUsed(0) == first.held());
     CHECK(nvmlUsed(1) == 0);
     CHECK(nvmlProcesses(0) == Listing{{first.pid(), first.held()}});
