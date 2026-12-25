@@ -261,7 +261,7 @@ TEST_CASE("CUDA pool reuse rebinds a block to the allocating device", "[cuda][mu
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }
 
-TEST_CASE("CUDA pool reuse moves the block to the reusing context", "[cuda][multi-device]") {
+TEST_CASE("CUDA pool reuse keeps the block past its first context", "[cuda][multi-device]") {
   auto *const first = createContext(0);
   auto *const second = createContext(1);
   constexpr size_t size = 0x2345;
@@ -284,9 +284,9 @@ TEST_CASE("CUDA pool reuse moves the block to the reusing context", "[cuda][mult
   REQUIRE(cuMemAllocAsync(&reused, size, nullptr) == CUDA_SUCCESS);
   REQUIRE(reused == block);
   REQUIRE(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
-  CUcontext owner = nullptr;
+  CUcontext owner = second;
   CHECK(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_CONTEXT, reused) == CUDA_SUCCESS);
-  CHECK(owner == second);
+  CHECK(owner == nullptr);
 
   REQUIRE(cuMemFreeAsync(reused, nullptr) == CUDA_SUCCESS);
   REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);

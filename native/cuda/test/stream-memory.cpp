@@ -1696,6 +1696,71 @@ TEST_CASE("cuMemFreeAsync frees a mirrored allocation", "[cuda][stream]") {
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("memory pool blocks outlive the context they were allocated in", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  constexpr size_t bytes = 4096;
+  for (int kind = 0; kind < 3; ++kind) {
+    CAPTURE(kind);
+    CUmemoryPool pool = nullptr;
+    if (kind < 2) {
+      CUmemPoolProps props{};
+      props.allocType = kind == 0 ? CU_MEM_ALLOCATION_TYPE_MANAGED : CU_MEM_ALLOCATION_TYPE_PINNED;
+      props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+      props.location.type = kind == 0 ? CU_MEM_LOCATION_TYPE_NONE : CU_MEM_LOCATION_TYPE_DEVICE;
+      props.location.id = 0;
+      REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+    } else {
+      REQUIRE(cuDeviceGetDefaultMemPool(&pool, 0) == CUDA_SUCCESS);
+    }
+    uint64_t threshold = UINT64_MAX;
+    REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+    const auto usedBefore = poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT);
+
+    auto *const idleOwner = createContext();
+    CUdeviceptr idle = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&idle, bytes, pool, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuMemFreeAsync(idle, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuCtxDestroy_v2(idleOwner) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
+    REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+    CUdeviceptr again = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&again, bytes, pool, nullptr) == CUDA_SUCCESS);
+    CHECK(again == idle);
+    REQUIRE(cuMemFreeAsync(again, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+
+    auto *const liveOwner = createContext();
+    CUdeviceptr live = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&live, bytes, pool, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+    const std::vector<uint8_t> image(bytes, 0x5A);
+    REQUIRE(cuMemcpyHtoD_v2(live, image.data(), bytes) == CUDA_SUCCESS);
+    REQUIRE(cuCtxDestroy_v2(liveOwner) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
+    CHECK(readDevice(live, bytes) == image);
+    CUcontext owner = liveOwner;
+    CHECK(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_CONTEXT, live) == CUDA_SUCCESS);
+    CHECK(owner == nullptr);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == usedBefore + bytes);
+    REQUIRE(cuMemFreeAsync(live, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == usedBefore);
+    REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+    if (kind < 2) REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  }
+  CUcontext primary = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&primary, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  CUdeviceptr kept = 0;
+  REQUIRE(cuMemAllocAsync(&kept, bytes, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
+  CHECK(cuMemFreeAsync(kept, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("cuMemAdvise rejects memory pool blocks", "[cuda][memory][managed][memory-pool]") {
   auto *const context = createContext();
   CUstream stream = nullptr;

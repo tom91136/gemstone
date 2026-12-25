@@ -730,11 +730,20 @@ private:
         const auto id = static_cast<uint64_t>(request.allocation.value);
         const auto base = static_cast<uint64_t>(request.nativeBase.value);
         GEMSTONE_RPC_REQUIRE(allocations.count(id) == 1 && base != 0);
-        GEMSTONE_RPC_REQUIRE(allocationAddresses.emplace(id, base).second);
-        hostBacked[id] = request.hostBacked;
-        allocationDevices[id] = static_cast<uint32_t>(request.devices);
-        registrationDevices.push_back(static_cast<uint32_t>(request.devices));
-        encodePayload(result, Unit{});
+        const auto end = base + allocations.at(id).size();
+        if (allocationAddresses ^ aspartame::exists([&](uint64_t other, uint64_t address) {
+              return other != id && base < address + allocations.at(other).size() && address < end;
+            })) {
+          failed = true;
+          failure = "allocation address aliases overlap";
+          failureKind = FailureKind::InvalidRequest;
+        } else {
+          GEMSTONE_RPC_REQUIRE(allocationAddresses.emplace(id, base).second);
+          hostBacked[id] = request.hostBacked;
+          allocationDevices[id] = static_cast<uint32_t>(request.devices);
+          registrationDevices.push_back(static_cast<uint32_t>(request.devices));
+          encodePayload(result, Unit{});
+        }
       } else if (operationTag == operation::SetAllocationDevices) {
         const auto request = decodePayload<SetAllocationDevices>(payload);
         const auto id = static_cast<uint64_t>(request.allocation.value);

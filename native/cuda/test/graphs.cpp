@@ -1104,6 +1104,41 @@ TEST_CASE("graph memory nodes allocate a fixed address that the graph frees", "[
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("graph memory outlives the context that launched its graph", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  auto *const launcher = createContext();
+  REQUIRE(cuGraphLaunch(exec, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  const std::vector<uint8_t> image(4096, 0x5A);
+  REQUIRE(cuMemcpyHtoD_v2(params.dptr, image.data(), image.size()) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(launcher) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
+
+  std::vector<uint8_t> read(image.size());
+  CHECK(cuMemcpyDtoH_v2(read.data(), params.dptr, read.size()) == CUDA_SUCCESS);
+  CHECK(read == image);
+  CUcontext owner = launcher;
+  CHECK(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_CONTEXT, params.dptr) == CUDA_SUCCESS);
+  CHECK(owner == nullptr);
+  CHECK(cuMemFreeAsync(params.dptr, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(cuGraphLaunch(exec, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(cuMemFreeAsync(params.dptr, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("an unfreed graph allocation rejects the next launch until it is freed", "[cuda][graph][memory]") {
   auto *const context = createContext();
   CUgraph graph = nullptr;
