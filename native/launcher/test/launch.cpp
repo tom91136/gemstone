@@ -186,10 +186,10 @@ TEST_CASE("the command line, environment, directory, handles, and status pass th
   CHECK((contains(raw.output, "raw " + (application() / "gemstone_launch_probe.exe").string().insert(0, "\"") + "\"")));
   CHECK((contains(raw.output, R"(  raw  "two  words" "say \"hi\"" "" a^b %PATH% tail\ )")));
 
-  SetEnvironmentVariableW(L"GEMSTONE_PROBE", L"carried over");
+  SetEnvironmentVariableW(L"LAUNCH_PROBE", L"carried over");
   const auto directory = scratch("working directory");
   const auto status = finish(start(launched(probe() + L" echo one"), directory, 0, "typed input"));
-  SetEnvironmentVariableW(L"GEMSTONE_PROBE", nullptr);
+  SetEnvironmentVariableW(L"LAUNCH_PROBE", nullptr);
   const auto output = content(directory / "output");
   INFO(output);
   CHECK((status == 0));

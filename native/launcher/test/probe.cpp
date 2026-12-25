@@ -97,7 +97,7 @@ int wmain(int argc, wchar_t **argv) {
       return spawn(rest());
     } else if (operation == L"echo") {
       std::printf("command %s\n", narrow(rest()).c_str());
-      const auto *value = _wgetenv(L"GEMSTONE_PROBE");
+      const auto *value = _wgetenv(L"LAUNCH_PROBE");
       std::printf("environment %s\n", value ? narrow(value).c_str() : "unset");
       wchar_t directory[MAX_PATH] = {};
       GetCurrentDirectoryW(MAX_PATH, directory);
