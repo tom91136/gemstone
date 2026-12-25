@@ -308,6 +308,33 @@ void delayedHostFunction(void *ran) {
   static_cast<std::atomic<bool> *>(ran)->store(true);
 }
 
+constexpr uint8_t Relocatable = 1;
+constexpr uint8_t Executable = 2;
+
+std::vector<uint8_t> linkerCubin(uint8_t arch, uint8_t type) {
+  auto image = cubinOfArch(arch);
+  image[16] = type;
+  return image;
+}
+
+std::vector<uint8_t> newerPtxFatbin() {
+  auto fatbin = ptxFatbin(".version 9.3\n.target sm_120\n.address_size 64\n.visible .entry probe() { ret; }\n");
+  store32(fatbin, 16 + 28, 120);
+  return fatbin;
+}
+
+std::vector<uint8_t> withCubin(std::vector<uint8_t> fatbin, uint8_t arch, const std::vector<uint8_t> &cubin) {
+  appendFatbinEntry(fatbin, 2, arch, cubin.data(), cubin.size());
+  store64(fatbin, 8, fatbin.size() - 16);
+  return fatbin;
+}
+
+struct DeviceBinaries {
+  const char *target;
+  std::vector<uint8_t> runs;
+  std::vector<uint8_t> refused;
+};
+
 constexpr char ManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
                               ".visible .entry probe() { ret; }\n";
 
@@ -669,8 +696,10 @@ TEST_CASE("CUDA PTX routes run the device cubin when a fatbin carries only newer
   CHECK(loaded(fatbinOf(86, false)) == cubin);
   CHECK(loaded(fatbinOf(89, true)) == text(Ptx));
   CUmodule rejected = nullptr;
-  CHECK(cuModuleLoadData(&rejected, fatbinOf(75, false).data()) == CUDA_ERROR_INVALID_PTX);
-  CHECK(cuModuleLoadData(&rejected, fatbinOf(90, false).data()) == CUDA_ERROR_INVALID_PTX);
+  CHECK(cuModuleLoadData(&rejected, fatbinOf(75, false).data()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(cuModuleLoadData(&rejected, fatbinOf(90, false).data()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(cuModuleLoadData(&rejected, newerPtxFatbin().data()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(loadAsStaticRuntime(&rejected, newerPtxFatbin()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
@@ -2315,4 +2344,114 @@ TEST_CASE("CUDA functions from PTX report the reported target when no device was
   int version = 0;
   REQUIRE(cuFuncGetAttribute(&version, CU_FUNC_ATTRIBUTE_BINARY_VERSION, session.function) == CUDA_SUCCESS);
   CHECK(version == (major * 10) + minor);
+}
+
+TEST_CASE("CUDA loads only machine code a chosen device runs", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, GENERATE("ptx", "sass"));
+  const auto device = GENERATE(DeviceBinaries{.target = "compute_89", .runs = {80, 86, 89}, .refused = {75, 90, 120}},
+                               DeviceBinaries{.target = "sm_86", .runs = {80, 86}, .refused = {75, 89, 90}},
+                               DeviceBinaries{.target = "sm_120", .runs = {120}, .refused = {75, 89, 121}});
+  FailureSession session(0, device.target);
+  CUmodule module = nullptr;
+  for (const auto arch : device.refused) {
+    INFO(device.target << " refuses sm_" << int{arch});
+    const auto cubin = cubinOfArch(arch);
+    const auto fatbin = cubinFatbin(arch, cubin);
+    for (const auto &image : {cubin, fatbin}) {
+      CHECK(session.load(image.data()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+      CHECK(cuModuleLoadDataEx(&module, image.data(), 0, nullptr, nullptr) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+      CHECK(cuModuleLoadFatBinary(&module, image.data()) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+    }
+    CHECK(loadAsStaticRuntime(&module, fatbin) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  }
+  for (const auto arch : device.runs) {
+    INFO(device.target << " runs sm_" << int{arch});
+    const auto cubin = cubinOfArch(arch);
+    const auto fatbin = cubinFatbin(arch, cubin);
+    for (const auto &image : {cubin, fatbin}) {
+      REQUIRE(session.load(image.data()) == CUDA_SUCCESS);
+      CHECK(session.fixture.lastProgramImage() == cubin);
+    }
+    CHECK(loadAsStaticRuntime(&module, fatbin) == CUDA_SUCCESS);
+  }
+}
+
+TEST_CASE("CUDA runtime launches report machine code the chosen device cannot run", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = cubinFatbin(75, cubinOfArch(75));
+  char hostProbe = 0;
+  void **const handle = __cudaRegisterFatBinary(fatbin.data());
+  __cudaRegisterFunction(handle, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  cudaFuncAttributes attributes{};
+  CHECK(cudaFuncGetAttributes(&attributes, &hostProbe) == cudaErrorNoKernelImageForDevice);
+  __cudaUnregisterFatBinary(handle);
+}
+
+TEST_CASE("CUDA chosen devices compile PTX when a fatbin's SASS cannot run there", "[cuda][code-mode]") {
+  const FakeNvJitLink jit("1");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  FailureSession session;
+  const auto arch = GENERATE(uint8_t{75}, uint8_t{90});
+  const auto fatbin = withCubin(ptxFatbin(), arch, cubinOfArch(arch));
+  REQUIRE(session.load(fatbin.data()) == CUDA_SUCCESS);
+  CHECK(session.fixture.lastProgramImage() == executableCubin());
+  REQUIRE(cuModuleLoadFatBinary(&session.module, fatbin.data()) == CUDA_SUCCESS);
+  CHECK(session.fixture.lastProgramImage() == executableCubin());
+  CUmodule module = nullptr;
+  REQUIRE(loadAsStaticRuntime(&module, fatbin) == CUDA_SUCCESS);
+  CHECK(session.fixture.lastProgramImage() == executableCubin());
+}
+
+TEST_CASE("CUDA links only machine code a chosen device runs", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, GENERATE("ptx", "sass"));
+  FailureSession session;
+  const auto link = [](CUjitInputType type, std::vector<uint8_t> input) {
+    CUlinkState state = nullptr;
+    REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);
+    REQUIRE(cuLinkAddData(state, type, input.data(), input.size(), nullptr, 0, nullptr, nullptr) == CUDA_SUCCESS);
+    void *image = nullptr;
+    size_t size = 0;
+    const auto status = cuLinkComplete(state, &image, &size);
+    std::vector<uint8_t> linked;
+    if (status == CUDA_SUCCESS) linked.assign(static_cast<const uint8_t *>(image), static_cast<const uint8_t *>(image) + size);
+    CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
+    return std::pair{status, linked};
+  };
+  for (const auto arch : {uint8_t{86}, uint8_t{89}}) {
+    INFO("sm_" << int{arch});
+    const auto cubin = linkerCubin(arch, Relocatable);
+    CHECK(link(CU_JIT_INPUT_CUBIN, cubin) == std::pair{CUDA_SUCCESS, cubin});
+    const auto [status, linked] = link(CU_JIT_INPUT_FATBINARY, cubinFatbin(arch, cubin));
+    REQUIRE(status == CUDA_SUCCESS);
+    REQUIRE(session.load(linked.data()) == CUDA_SUCCESS);
+    CHECK(session.fixture.lastProgramImage() == cubin);
+  }
+  for (const auto arch : {uint8_t{75}, uint8_t{90}, uint8_t{120}}) {
+    INFO("sm_" << int{arch});
+    CHECK(link(CU_JIT_INPUT_CUBIN, linkerCubin(arch, Relocatable)).first == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  }
+  CHECK(link(CU_JIT_INPUT_CUBIN, linkerCubin(89, Executable)).first == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(link(CU_JIT_INPUT_FATBINARY, cubinFatbin(89, linkerCubin(89, Executable))).first == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  for (const auto &skipped :
+       {cubinFatbin(75, linkerCubin(75, Relocatable)), cubinFatbin(90, linkerCubin(90, Executable)), newerPtxFatbin()}) {
+    const auto [status, linked] = link(CU_JIT_INPUT_FATBINARY, skipped);
+    CHECK(status == CUDA_SUCCESS);
+    const std::string text(linked.begin(), linked.end());
+    CHECK(text.contains(".target sm_89"));
+    CHECK_FALSE(text.contains(".entry"));
+  }
+}
+
+TEST_CASE("CUDA links a cubin of any kind and architecture when no device was chosen", "[cuda][code-mode]") {
+  FailureSession session(0, nullptr);
+  const auto cubin = linkerCubin(75, Executable);
+  CUlinkState state = nullptr;
+  REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);
+  auto input = cubin;
+  REQUIRE(cuLinkAddData(state, CU_JIT_INPUT_CUBIN, input.data(), input.size(), nullptr, 0, nullptr, nullptr) == CUDA_SUCCESS);
+  void *image = nullptr;
+  size_t size = 0;
+  REQUIRE(cuLinkComplete(state, &image, &size) == CUDA_SUCCESS);
+  CHECK(std::vector<uint8_t>(static_cast<const uint8_t *>(image), static_cast<const uint8_t *>(image) + size) == cubin);
+  CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
 }

@@ -391,6 +391,10 @@ gemstone::device_identity::Spec deviceSpec() { return gemstone::device_identity:
 
 bool keplerDevice() { return computeCapability().first == 3; }
 
+bool deviceChosen() { return gemstone::environment::targetArch().has_value(); }
+
+bool binaryRuns(int architecture, int target) { return architecture / 10 == target / 10 && architecture <= target; }
+
 std::string emptyPtx() {
   return ".version 9.3\n.target sm_" + std::to_string(gemstone::device_identity::effectiveTargetVersion()) + "\n.address_size 64\n";
 }
@@ -551,7 +555,12 @@ struct Fatbin {
   bool entriesValid = true;
   bool incompatibleExecutable = false;
   bool compatibleExecutable = false;
+  bool devicePtx = false;
 };
+
+bool noBinaryForDevice(const Fatbin &fatbin) {
+  return deviceChosen() && !fatbin.compatibleExecutable && !fatbin.devicePtx && (fatbin.incompatibleExecutable || !fatbin.newerPtx.empty());
+}
 
 bool isPtxHeader(std::string_view line) {
   const auto directive = line ^ trim_leading();
@@ -655,6 +664,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
     if ((kind & 1U) != 0 && content)
       if (const auto ptx = findPtxText(*content)) {
         fatbin.metadataOnly = false;
+        fatbin.devicePtx = fatbin.devicePtx || cubinTarget <= target;
         if (!appendPtx(cubinTarget > target ? fatbin.newerPtx : fatbin.ptx, *ptx)) return false;
       }
     if (cubin) {
@@ -662,10 +672,11 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
       const bool empty = content && metadataOnlyCubin(*content);
       onlyEmptyCubins = onlyEmptyCubins && empty;
       fatbin.metadataOnly = fatbin.metadataOnly && empty;
-      if (validating) {
-        if (!content || !cubinImageSize(content->data(), std::min(MaximumCubinValidationSize, content->size())))
-          fatbin.entriesValid = false;
-        else if (!empty) (cubinTarget > target ? fatbin.incompatibleExecutable : fatbin.compatibleExecutable) = true;
+      if (validating && (!content || !cubinImageSize(content->data(), std::min(MaximumCubinValidationSize, content->size()))))
+        fatbin.entriesValid = false;
+      else if (content && !empty) {
+        const bool runs = deviceChosen() ? binaryRuns(cubinTarget, target) : cubinTarget <= target;
+        (runs ? fatbin.compatibleExecutable : fatbin.incompatibleExecutable) = true;
       }
       // Prefer the newest image at or below the configured target. Libraries
       // also register catalogues containing only newer architectures; retain
@@ -697,7 +708,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
 
 std::vector<uint8_t> deviceCubin(const Fatbin &fatbin) {
   const int target = gemstone::device_identity::effectiveTargetVersion();
-  if (fatbin.selectedCubinEmpty || fatbin.selectedCubinTarget > target || fatbin.selectedCubinTarget / 10 != target / 10) return {};
+  if (fatbin.selectedCubinEmpty || !binaryRuns(fatbin.selectedCubinTarget, target)) return {};
   return fatbin.cubin;
 }
 
@@ -715,14 +726,16 @@ std::optional<Fatbin> parseFatbin(const void *image, bool validating = false) {
   if (wrapped && wrapper->version >= 2 && wrapper->prelinked)
     for (size_t index = 0; index < 64 && wrapper->prelinked[index]; ++index)
       if (!appendFatbin(fatbin, static_cast<const uint8_t *>(wrapper->prelinked[index]), validating)) return std::nullopt;
-  if (fatbin.ptx.empty() && deviceCubin(fatbin).empty()) fatbin.ptx = std::move(fatbin.newerPtx);
+  if (fatbin.ptx.empty() && deviceCubin(fatbin).empty() && !noBinaryForDevice(fatbin)) fatbin.ptx = std::move(fatbin.newerPtx);
   if (!gemstone::environment::targetArch()) fatbin.cubin = deviceCubin(fatbin);
   return fatbin;
 }
 
 // PTX the selected code mode may execute; null when only the selected cubin applies.
 const char *executablePtx(const std::optional<Fatbin> &fatbin) {
-  return !fatbin || fatbin->ptx.empty() || (sassCodeRequired() && !fatbin->metadataOnly) ? nullptr : fatbin->ptx.c_str();
+  if (!fatbin || fatbin->ptx.empty()) return nullptr;
+  const bool jit = fatbin->metadataOnly || (deviceChosen() && fatbin->incompatibleExecutable && !fatbin->compatibleExecutable);
+  return sassCodeRequired() && !jit ? nullptr : fatbin->ptx.c_str();
 }
 
 thread_local CUcontext currentContext = nullptr;
@@ -2234,14 +2247,17 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
   std::optional<size_t> binarySize;
   std::optional<Fatbin> fatbin;
   std::vector<uint8_t> compiled;
-  bool compileText = false;
   if (!ptxText(image)) {
     if (*static_cast<const unsigned char *>(image) == 0x7f) {
       binarySize = cubinImageSize(image);
       if (!binarySize) return CUDA_ERROR_INVALID_IMAGE;
+      const int architecture = cubinArchitecture({static_cast<const char *>(image), *binarySize});
+      if (deviceChosen() && architecture >= 35 && !binaryRuns(architecture, gemstone::device_identity::effectiveTargetVersion()))
+        return CUDA_ERROR_NO_BINARY_FOR_GPU;
       encoding = ProgramEncoding::CUDACubin;
     } else {
       fatbin = parseFatbin(image);
+      if (fatbin && noBinaryForDevice(*fatbin)) return CUDA_ERROR_NO_BINARY_FOR_GPU;
       image = executablePtx(fatbin);
       if (!image && fatbin && !fatbin->cubin.empty()) {
         image = fatbin->cubin.data();
@@ -2253,9 +2269,9 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
       if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA module has neither PTX nor a compatible cubin\n");
       return CUDA_ERROR_NOT_SUPPORTED;
     }
-  } else {
-    compileText = sassCodeRequired() && !allowMetadataOnly;
   }
+  const bool compileText =
+      encoding == ProgramEncoding::PTXText && sassCodeRequired() && (fatbin ? !fatbin->metadataOnly : !allowMetadataOnly);
 
   const auto *imageText = static_cast<const char *>(image);
   auto size = binarySize ? *binarySize : static_cast<size_t>(std::find(imageText, imageText + MaximumPayload, '\0') - imageText);
@@ -2420,7 +2436,16 @@ struct LinkState {
   std::vector<uint8_t> cubin;
   char *errorLog = nullptr;
   size_t errorLogCapacity = 0;
+  bool noBinary = false;
+  bool skipped = false;
 };
+
+bool linksOnDevice(std::string_view cubin) {
+  if (cubin.size() < sizeof(Elf64_Ehdr) || cubin.substr(0, 4) != std::string_view("\177ELF", 4)) return true;
+  const int architecture = cubinArchitecture(cubin);
+  return readNative<Elf64_Ehdr>(cubin.data()).e_type != ET_EXEC
+         && (architecture < 35 || binaryRuns(architecture, gemstone::device_identity::effectiveTargetVersion()));
+}
 
 bool linkAppend(LinkState *state, const char *source, size_t sourceSize) {
   const size_t separator = state->size == 0 ? 0 : 1;
@@ -2440,6 +2465,7 @@ struct FatBinary {
   std::string ptx;
   std::vector<uint8_t> cubin;
   std::optional<int> ptxVersion;
+  bool noBinary = false;
 };
 
 struct RegisteredVariable {
@@ -2536,6 +2562,7 @@ CUresult runtimeStreamContext(CUstream stream) {
 CUresult loadFatBinary(FatBinary &fat) {
   if (fat.module) return CUDA_SUCCESS;
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return status;
+  if (fat.noBinary) return CUDA_ERROR_NO_BINARY_FOR_GPU;
   if (fat.ptx.empty() && fat.cubin.empty()) return CUDA_ERROR_NOT_SUPPORTED;
 
   std::vector<PendingManagedGlobal> managedGlobals;
@@ -2800,6 +2827,7 @@ CUresult reportFailure(CUresult status, const char *function) {
 CUresult cudartLoadModuleImage(CUmodule *module, const void *image, bool allowEmpty) {
   const auto fatbin = parseFatbin(image, true);
   if (!fatbin || !fatbin->entriesValid) return CUDA_ERROR_NOT_SUPPORTED;
+  if (noBinaryForDevice(*fatbin)) return CUDA_ERROR_NO_BINARY_FOR_GPU;
   const char *ptx = executablePtx(fatbin);
   if (ptx) return loadModule(module, ptx, sassCodeRequired() && fatbin->metadataOnly, false, deviceCubin(*fatbin));
   if (fatbin->incompatibleExecutable && !fatbin->compatibleExecutable) return CUDA_ERROR_NO_BINARY_FOR_GPU;
@@ -8572,8 +8600,21 @@ CUresult cuLinkAddData_v2(CUlinkState state, CUjitInputType type, void *data, si
     return CUDA_SUCCESS;
   }
   const auto fatbin = parseFatbin(data);
+  if (fatbin && noBinaryForDevice(*fatbin)) {
+    link->skipped = true;
+    return CUDA_SUCCESS;
+  }
   if (const char *ptx = executablePtx(fatbin)) return linkAppend(link, ptx, std::strlen(ptx)) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
   if (size == 0 || size > MaximumImageSize) return CUDA_ERROR_NOT_SUPPORTED;
+  if (deviceChosen()) {
+    const auto binary = fatbin ? deviceCubin(*fatbin) : std::vector<uint8_t>{};
+    const auto *const bytes = fatbin ? binary.data() : static_cast<const uint8_t *>(data);
+    const std::string_view cubin(reinterpret_cast<const char *>(bytes), fatbin ? binary.size() : size);
+    if ((fatbin || type == CU_JIT_INPUT_CUBIN) && !linksOnDevice(cubin)) {
+      link->noBinary = true;
+      return CUDA_SUCCESS;
+    }
+  }
   return linkAppend(link, static_cast<const char *>(data), size) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
 }
 
@@ -8594,7 +8635,11 @@ CUresult cuLinkAddFile_v2(CUlinkState state, CUjitInputType type, const char *pa
 CUresult cuLinkComplete(CUlinkState state, void **image, size_t *size) {
   if (!state || !image || !size) return CUDA_ERROR_INVALID_VALUE;
   auto *link = reinterpret_cast<LinkState *>(state);
-  if (link->size == 0) return CUDA_ERROR_INVALID_VALUE;
+  if (link->noBinary) return CUDA_ERROR_NO_BINARY_FOR_GPU;
+  if (link->size == 0) {
+    const auto empty = emptyPtx();
+    if (!link->skipped || !linkAppend(link, empty.data(), empty.size())) return CUDA_ERROR_INVALID_VALUE;
+  }
   if (sassCodeRequired() && !link->modules.empty()) {
     if (link->cubin.empty())
       if (const auto status = compilePtx(link->modules, link->cubin); status != CUDA_SUCCESS) return status;
@@ -11783,7 +11828,9 @@ void **__cudaRegisterFatBinary(void *image) {
     auto entry = std::make_unique<FatBinary>();
     entry->token = entry.get();
     const auto fatbin = parseFatbin(image);
-    if (const char *ptx = executablePtx(fatbin)) {
+    if (fatbin && noBinaryForDevice(*fatbin)) {
+      entry->noBinary = true;
+    } else if (const char *ptx = executablePtx(fatbin)) {
       entry->ptx = ptx;
       entry->ptxVersion = std::string_view{ptx} ^ split(".target") ^ drop(1) ^ collect_first(parsePtxTarget);
       if (fatbin) entry->cubin = deviceCubin(*fatbin);
