@@ -454,6 +454,7 @@ struct DeviceAllocation {
   hipMemPool_t pool = nullptr;
   std::weak_ptr<void> graphOwner;
   uint64_t graphSerial = 0;
+  bool usedReturned = false;
 };
 
 struct MemoryPool {
@@ -2427,6 +2428,15 @@ extern "C" hipError_t hipFreeAsync(void *pointer, hipStream_t stream) {
         owner = found->second.graphOwner.lock();
     }
     if (owner) return remember(enqueueCommand(stream, [owner = std::move(owner)] { return int32_t{0}; }));
+  } else {
+    auto &runtime = state();
+    std::scoped_lock const guard(runtime.lock);
+    if (const auto found = runtime.deviceAllocations.find(pointer);
+        found != runtime.deviceAllocations.end() && found->second.pool && !found->second.usedReturned)
+      if (auto *pool = memoryPool(runtime, found->second.pool)) {
+        accountPoolRelease(*pool, found->second.size);
+        found->second.usedReturned = true;
+      }
   }
   return remember(enqueueCommand(stream, [=] { return hipFree(pointer); }));
 }
@@ -2842,7 +2852,7 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
     runtime.managedAllocations.erase(pointer);
     const auto found = runtime.deviceAllocations.find(pointer);
     if (found != runtime.deviceAllocations.end()) {
-      if (found->second.pool)
+      if (found->second.pool && !found->second.usedReturned)
         if (auto *pool = memoryPool(runtime, found->second.pool)) accountPoolRelease(*pool, found->second.size);
       runtime.deviceAllocations.erase(found);
     }

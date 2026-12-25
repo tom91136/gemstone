@@ -2641,6 +2641,29 @@ TEST_CASE("HIP memory pools account for stream-ordered allocations", "[hip]") {
   CHECK((hipDeviceSetMemPool(0, reinterpret_cast<hipMemPool_t>(uintptr_t{0x77})) == hipErrorInvalidValue));
 }
 
+TEST_CASE("HIP pool bytes in use fall when hipFreeAsync is called, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipMemPool_t pool = nullptr;
+  REQUIRE((hipDeviceGetDefaultMemPool(&pool, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  void *pointer = nullptr;
+  REQUIRE((hipMallocAsync(&pointer, 4096, stream) == hipSuccess));
+  Gate gate;
+  REQUIRE((hipLaunchHostFunc(stream, waitAtGate, &gate) == hipSuccess));
+  REQUIRE((hipFreeAsync(pointer, stream) == hipSuccess));
+  uint64_t used = 1;
+  REQUIRE((hipMemPoolGetAttribute(pool, hipMemPoolAttrUsedMemCurrent, &used) == hipSuccess));
+  CHECK((used == 0));
+  CHECK_FALSE(gate.passed.load());
+  gate.open = true;
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipMemPoolGetAttribute(pool, hipMemPoolAttrUsedMemCurrent, &used) == hipSuccess));
+  CHECK((used == 0));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
 TEST_CASE("HIP memory pool destruction follows the runtime", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
