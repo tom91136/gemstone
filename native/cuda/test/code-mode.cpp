@@ -2047,8 +2047,8 @@ TEST_CASE("cudaDeviceReset resets only a primary context that is current", "[cud
   runtimeAllocation();
   CHECK(cudaDeviceReset() == cudaSuccess);
   CHECK(cudaSetDevice(0) == cudaSuccess);
-  CHECK(primaryState().second == 0);
-  CHECK(primaryReferences() == 0);
+  CHECK(primaryState().second == 1);
+  CHECK(primaryReferences() == 1);
 }
 
 TEST_CASE("CUDA runtime calls bring a reset primary context back", "[cuda][code-mode]") {

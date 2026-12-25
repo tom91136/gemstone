@@ -706,6 +706,8 @@ cudaError_t gemstone_fault_cudaGetDevice(int *) __asm__(GEMSTONE_ASM_PREFIX GEMS
 cudaError_t gemstone_fault_cudaGetDevice(int *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetDeviceCount(int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaGetDeviceCount");
 cudaError_t gemstone_fault_cudaGetDeviceCount(int *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaGetDeviceFlags(unsigned int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaGetDeviceFlags");
+cudaError_t gemstone_fault_cudaGetDeviceFlags(unsigned int *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetDeviceProperties(struct cudaDeviceProp *, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaGetDeviceProperties");
 cudaError_t gemstone_fault_cudaGetDeviceProperties(struct cudaDeviceProp *, int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaGetDriverEntryPoint");
@@ -788,6 +790,8 @@ cudaError_t gemstone_fault_cudaImportExternalMemory(cudaExternalMemory_t *, cons
 cudaError_t gemstone_fault_cudaImportExternalMemory(cudaExternalMemory_t *, const struct cudaExternalMemoryHandleDesc *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaImportExternalSemaphore(cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaImportExternalSemaphore");
 cudaError_t gemstone_fault_cudaImportExternalSemaphore(cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreHandleDesc *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaInitDevice(int, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaInitDevice");
+cudaError_t gemstone_fault_cudaInitDevice(int, unsigned int, unsigned int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaIpcCloseMemHandle(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaIpcCloseMemHandle");
 cudaError_t gemstone_fault_cudaIpcCloseMemHandle(void *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaIpcGetMemHandle(cudaIpcMemHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaIpcGetMemHandle");
@@ -910,6 +914,8 @@ cudaError_t gemstone_fault_cudaSetDevice(int) __asm__(GEMSTONE_ASM_PREFIX GEMSTO
 cudaError_t gemstone_fault_cudaSetDevice(int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaSetDeviceFlags(unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaSetDeviceFlags");
 cudaError_t gemstone_fault_cudaSetDeviceFlags(unsigned int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaSetValidDevices(int *, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaSetValidDevices");
+cudaError_t gemstone_fault_cudaSetValidDevices(int *, int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreSignalParams *, unsigned int, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaSignalExternalSemaphoresAsync");
 cudaError_t gemstone_fault_cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreSignalParams *, unsigned int, cudaStream_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaStreamAddCallback(cudaStream_t, cudaStreamCallback_t, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaStreamAddCallback");

@@ -356,6 +356,7 @@ cudaError_t cudaFuncSetCacheConfig(const void *, enum cudaFuncCache) __asm__(GEM
 cudaError_t cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetChannelDesc");
 cudaError_t cudaGetDevice(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDevice");
 cudaError_t cudaGetDeviceCount(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDeviceCount");
+cudaError_t cudaGetDeviceFlags(unsigned int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDeviceFlags");
 cudaError_t cudaGetDeviceProperties(struct cudaDeviceProp *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDeviceProperties");
 cudaError_t cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDriverEntryPoint");
 cudaError_t cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGetDriverEntryPointByVersion");
@@ -397,6 +398,7 @@ cudaError_t cudaHostRegister(void *, size_t, unsigned int) __asm__(GEMSTONE_ASM_
 cudaError_t cudaHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaHostUnregister");
 cudaError_t cudaImportExternalMemory(cudaExternalMemory_t *, const struct cudaExternalMemoryHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaImportExternalMemory");
 cudaError_t cudaImportExternalSemaphore(cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreHandleDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaImportExternalSemaphore");
+cudaError_t cudaInitDevice(int, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaInitDevice");
 cudaError_t cudaIpcCloseMemHandle(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaIpcCloseMemHandle");
 cudaError_t cudaIpcGetMemHandle(cudaIpcMemHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaIpcGetMemHandle");
 cudaError_t cudaIpcOpenMemHandle(void **, cudaIpcMemHandle_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaIpcOpenMemHandle");
@@ -458,6 +460,7 @@ cudaError_t cudaPointerGetAttributes(struct cudaPointerAttributes *, const void 
 cudaError_t cudaRuntimeGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaRuntimeGetVersion");
 cudaError_t cudaSetDevice(int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaSetDevice");
 cudaError_t cudaSetDeviceFlags(unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaSetDeviceFlags");
+cudaError_t cudaSetValidDevices(int *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaSetValidDevices");
 cudaError_t cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreSignalParams *, unsigned int, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaSignalExternalSemaphoresAsync");
 cudaError_t cudaStreamAddCallback(cudaStream_t, cudaStreamCallback_t, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamAddCallback");
 cudaError_t cudaStreamAttachMemAsync(cudaStream_t, void *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamAttachMemAsync");

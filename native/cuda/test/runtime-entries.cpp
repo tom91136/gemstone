@@ -35,11 +35,14 @@ CUcontext createContext() {
 
 TEST_CASE("device flags reach the primary context") {
   auto *const context = createContext();
+  REQUIRE(cudaSetDeviceFlags(cudaDeviceMapHost | cudaDeviceScheduleSpin) == cudaErrorIncompatibleDriverContext);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
   REQUIRE(cudaSetDeviceFlags(cudaDeviceMapHost | cudaDeviceScheduleSpin) == cudaSuccess);
   unsigned flags = 0;
   int active = 0;
   REQUIRE(cuDevicePrimaryCtxGetState(0, &flags, &active) == CUDA_SUCCESS);
-  REQUIRE(flags == static_cast<unsigned>(CU_CTX_MAP_HOST | CU_CTX_SCHED_SPIN));
+  REQUIRE(active == 1);
+  REQUIRE(flags == static_cast<unsigned>(CU_CTX_SCHED_SPIN));
   REQUIRE(cudaSetDeviceFlags(0x80000000U) == cudaErrorInvalidValue);
   REQUIRE(cuDevicePrimaryCtxSetFlags_v2(0, 0) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);

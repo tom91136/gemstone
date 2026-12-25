@@ -2,6 +2,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -366,6 +367,37 @@ TEST_CASE("CUDA runtime routes calls to the selected device", "[cuda][multi-devi
   REQUIRE(cudaDeviceDisablePeerAccess(1) == cudaSuccess);
   CHECK(cudaFree(local) == cudaSuccess);
   CHECK(cudaFree(remote) == cudaSuccess);
+}
+
+TEST_CASE("CUDA runtime keeps a device for each thread", "[cuda][multi-device]") {
+  const auto device = [] {
+    int ordinal = -1;
+    CHECK(cudaGetDevice(&ordinal) == cudaSuccess);
+    return ordinal;
+  };
+  const auto elsewhere = [&] {
+    int ordinal = -1;
+    std::thread([&] { ordinal = device(); }).join();
+    return ordinal;
+  };
+  REQUIRE(cudaSetDevice(1) == cudaSuccess);
+  CHECK(device() == 1);
+  CHECK(elsewhere() == 0);
+
+  int order[2] = {1, 0};
+  REQUIRE(cudaSetValidDevices(order, 2) == cudaSuccess);
+  CHECK(device() == 1);
+  CHECK(elsewhere() == 1);
+  std::thread([&] {
+    void *pointer = nullptr;
+    REQUIRE(cudaMalloc(&pointer, 64) == cudaSuccess);
+    CHECK(device() == 1);
+    CHECK(cudaFree(pointer) == cudaSuccess);
+  }).join();
+
+  REQUIRE(cudaSetValidDevices(nullptr, 0) == cudaSuccess);
+  CHECK(device() == 0);
+  CHECK(elsewhere() == 0);
 }
 
 TEST_CASE("CUDA limits visible devices to CUDA_VISIBLE_DEVICES", "[cuda][multi-device]") {

@@ -356,6 +356,7 @@ cudaError_t gemstone_boundary_cudaFuncSetCacheConfig(const void *, enum cudaFunc
 cudaError_t gemstone_boundary_cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetChannelDesc") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDevice(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDevice") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDeviceCount(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDeviceCount") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGetDeviceFlags(unsigned int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDeviceFlags") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDeviceProperties(struct cudaDeviceProp *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDeviceProperties") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDriverEntryPoint") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGetDriverEntryPointByVersion") GEMSTONE_PUBLIC_API;
@@ -397,6 +398,7 @@ cudaError_t gemstone_boundary_cudaHostRegister(void *, size_t, unsigned int) noe
 cudaError_t gemstone_boundary_cudaHostUnregister(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaHostUnregister") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaImportExternalMemory(cudaExternalMemory_t *, const struct cudaExternalMemoryHandleDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaImportExternalMemory") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaImportExternalSemaphore(cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreHandleDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaImportExternalSemaphore") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaInitDevice(int, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaInitDevice") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaIpcCloseMemHandle(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaIpcCloseMemHandle") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaIpcGetMemHandle(cudaIpcMemHandle_t *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaIpcGetMemHandle") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaIpcOpenMemHandle(void **, cudaIpcMemHandle_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaIpcOpenMemHandle") GEMSTONE_PUBLIC_API;
@@ -458,6 +460,7 @@ cudaError_t gemstone_boundary_cudaPointerGetAttributes(struct cudaPointerAttribu
 cudaError_t gemstone_boundary_cudaRuntimeGetVersion(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaRuntimeGetVersion") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaSetDevice(int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaSetDevice") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaSetDeviceFlags(unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaSetDeviceFlags") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaSetValidDevices(int *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaSetValidDevices") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreSignalParams *, unsigned int, cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaSignalExternalSemaphoresAsync") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamAddCallback(cudaStream_t, cudaStreamCallback_t, void *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaStreamAddCallback") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamAttachMemAsync(cudaStream_t, void *, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaStreamAttachMemAsync") GEMSTONE_PUBLIC_API;

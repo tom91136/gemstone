@@ -764,6 +764,8 @@ std::set<CUcontext> retiredContexts;
 std::map<CUcontext, int> primaryHandles;
 std::map<CUcontext, CUfunc_cache> cacheConfigs;
 std::map<CUcontext, ContextLimits> contextLimits;
+std::map<CUcontext, unsigned> createdContextFlags;
+bool validContextFlags(unsigned flags) { return (flags & ~CU_CTX_FLAGS_MASK) == 0 && std::popcount(flags & CU_CTX_SCHED_MASK) <= 1; }
 std::atomic<uint64_t> nextContext{1};
 ContextLimits &contextLimitsOf(CUcontext context) { return contextLimits.try_emplace(context, defaultContextLimits()).first->second; }
 struct PrimaryContext {
@@ -775,7 +777,9 @@ struct PrimaryContext {
 std::mutex primaryContextMutex;
 PrimaryContext primaryContexts[gemstone::MaximumDeviceCount];
 std::atomic<CUcontext> implicitContext{nullptr};
-thread_local int runtimeDevice = 0;
+std::atomic<int> defaultRuntimeDevice{0};
+thread_local std::optional<int> runtimeDevice;
+int chosenDevice() { return runtimeDevice ? *runtimeDevice : defaultRuntimeDevice.load(); }
 gemstone::DeviceLedger deviceLedger;
 gemstone::PeerAccess peerAccess;
 
@@ -883,11 +887,12 @@ CUresult liveContext(CUresult missing = CUDA_ERROR_INVALID_CONTEXT) {
   return primaryHandles.contains(context) ? CUDA_ERROR_CONTEXT_IS_DESTROYED : missing;
 }
 
-int activeDevice() {
-  auto *const context = activeContext();
+int deviceOfContextOrChosen(CUcontext context) {
   if (const auto device = contextDevice(context); device >= 0) return device;
-  return primaryDeviceOf(context).value_or(runtimeDevice);
+  return primaryDeviceOf(context).value_or(chosenDevice());
 }
+
+int activeDevice() { return deviceOfContextOrChosen(activeContext()); }
 
 void publishContextDevices() {
   uint64_t held = 0;
@@ -998,6 +1003,7 @@ void retireContext(CUcontext context) {
     retiredContexts.insert(context);
     cacheConfigs.erase(context);
     contextLimits.erase(context);
+    createdContextFlags.erase(context);
   }
   forgetLaunchTimings(context);
 }
@@ -2536,18 +2542,21 @@ CUresult activatePrimary(PrimaryContext &primary, int device) {
   return trackContext(primary.context, device);
 }
 
-CUresult retainRuntimeContext(int device) {
+CUresult retainRuntimePrimary(int device, CUcontext &context) {
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  std::scoped_lock const lock{primaryContextMutex};
+  auto &primary = primaryContexts[device];
+  if (const auto status = activatePrimary(primary, device); status != CUDA_SUCCESS)
+    return stickyStatus(status) ? CUDA_ERROR_DEVICE_UNAVAILABLE : status;
+  if (!std::exchange(primary.runtimeReference, true)) ++primary.references;
+  context = primary.context;
+  return CUDA_SUCCESS;
+}
+
+CUresult retainRuntimeContext(int device) {
   CUcontext context = nullptr;
-  {
-    std::scoped_lock const lock{primaryContextMutex};
-    auto &primary = primaryContexts[device];
-    if (const auto status = activatePrimary(primary, device); status != CUDA_SUCCESS)
-      return stickyStatus(status) ? CUDA_ERROR_DEVICE_UNAVAILABLE : status;
-    if (!std::exchange(primary.runtimeReference, true)) ++primary.references;
-    context = primary.context;
-  }
+  if (const auto status = retainRuntimePrimary(device, context); status != CUDA_SUCCESS) return status;
   implicitContext.store(context, std::memory_order_release);
   currentContext = context;
   return CUDA_SUCCESS;
@@ -2556,7 +2565,12 @@ CUresult retainRuntimeContext(int device) {
 CUresult ensureRuntimeContext() {
   const auto primary = primaryDeviceOf(currentContext);
   if (currentContext && !primary) return CUDA_SUCCESS;
-  return retainRuntimeContext(primary.value_or(runtimeDevice));
+  return retainRuntimeContext(primary ? *primary : chosenDevice());
+}
+
+cudaError_t recordError(cudaError_t status) {
+  if (status != cudaSuccess) lastError = status;
+  return status;
 }
 
 CUresult runtimeStreamContext(CUstream stream) {
@@ -5794,8 +5808,8 @@ CUresult cuDeviceSetGraphMemAttribute(CUdevice device, CUgraphMem_attribute attr
   }
 }
 
-CUresult cuCtxCreate_v2(CUcontext *context, unsigned, CUdevice device) {
-  if (!context || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device) {
+  if (!context || !validDevice(device) || !validContextFlags(flags)) return CUDA_ERROR_INVALID_VALUE;
   if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
   const uint64_t handle = nextContext.fetch_add(1);
   if (handle == 0) return CUDA_ERROR_UNKNOWN;
@@ -5805,8 +5819,11 @@ CUresult cuCtxCreate_v2(CUcontext *context, unsigned, CUdevice device) {
   if (status != CUDA_SUCCESS) {
     untrackContext(*context);
     *context = nullptr;
+    return status;
   }
-  return status;
+  std::scoped_lock const lock{contextMutex};
+  createdContextFlags.emplace(*context, flags);
+  return CUDA_SUCCESS;
 }
 
 // CUDA 13 headers omit this revision, but callers built against CUDA 11.4 to 12.4 still resolve it.
@@ -5999,7 +6016,18 @@ CUresult cuCtxGetId(CUcontext context, unsigned long long *id) {
 
 CUresult cuCtxGetFlags(unsigned *flags) {
   if (!flags) return CUDA_ERROR_INVALID_VALUE;
-  *flags = 0;
+  if (!currentContext) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto device = primaryDeviceOf(currentContext)) {
+    constexpr unsigned hidden = CU_CTX_COREDUMP_ENABLE | CU_CTX_USER_COREDUMP_ENABLE;
+    std::scoped_lock const lock{primaryContextMutex};
+    *flags = contextIsLive(currentContext) ? (primaryContexts[*device].flags & ~hidden) | CU_CTX_MAP_HOST : 0;
+    return CUDA_SUCCESS;
+  }
+  std::scoped_lock const lock{contextMutex};
+  const auto found = createdContextFlags.find(currentContext);
+  if (found == createdContextFlags.end())
+    return retiredContexts.contains(currentContext) ? CUDA_ERROR_CONTEXT_IS_DESTROYED : CUDA_ERROR_INVALID_CONTEXT;
+  *flags = found->second;
   return CUDA_SUCCESS;
 }
 
@@ -6152,6 +6180,7 @@ CUresult cuDevicePrimaryCtxGetState(CUdevice device, unsigned *flags, int *activ
 
 CUresult cuDevicePrimaryCtxSetFlags_v2(CUdevice device, unsigned flags) {
   if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  if (!validContextFlags(flags) || (flags & CU_CTX_MAP_HOST)) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{primaryContextMutex};
   primaryContexts[device].flags = flags;
   return CUDA_SUCCESS;
@@ -10562,27 +10591,53 @@ cudaError_t cudaGetDeviceCount(int *count) {
 }
 
 cudaError_t cudaGetDevice(int *device) {
-  if (!device) return cudaErrorInvalidValue;
-  *device = activeDevice();
+  if (!device) return recordError(cudaErrorInvalidValue);
+  *device = deviceOfContextOrChosen(currentContext);
   return cudaSuccess;
 }
 
 cudaError_t cudaSetDevice(int device) {
-  if (!validDevice(device)) return cudaErrorInvalidDevice;
+  if (!validDevice(device)) return recordError(cudaErrorInvalidDevice);
   runtimeDevice = device;
-  if (currentContext ? primaryDeviceOf(currentContext).value_or(contextDevice(currentContext)) == device : device == 0) return cudaSuccess;
+  return recordError(runtimeStatus(retainRuntimeContext(device)));
+}
+
+cudaError_t cudaInitDevice(int device, unsigned deviceFlags, unsigned flags) {
   CUcontext context = nullptr;
-  {
-    std::scoped_lock const lock{primaryContextMutex};
-    context = primaryContexts[device].context;
-  }
-  return runtimeStatus(context ? cuCtxSetCurrent(context) : retainRuntimeContext(device));
+  if (const auto status = retainRuntimePrimary(device, context); status != CUDA_SUCCESS) return recordError(runtimeStatus(status));
+  if (!(flags & cudaInitDeviceFlagsAreValid)) return cudaSuccess;
+  if (validContextFlags(deviceFlags))
+    return recordError(runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, deviceFlags & ~cudaDeviceMapHost)));
+  (void)cuCtxPushCurrent_v2(context);
+  return recordError(cudaErrorInvalidValue);
+}
+
+cudaError_t cudaSetValidDevices(int *devices, int length) {
+  if (length < 0 || length > deviceCountValue() || (length > 0 && !devices)) return recordError(cudaErrorInvalidValue);
+  if (!std::all_of(devices, devices + length, validDevice)) return recordError(cudaErrorInvalidDevice);
+  defaultRuntimeDevice.store(length > 0 ? devices[0] : 0);
+  runtimeDevice.reset();
+  uncoverContext();
+  return cudaSuccess;
 }
 
 cudaError_t cudaSetDeviceFlags(unsigned flags) {
-  constexpr unsigned known = cudaDeviceScheduleMask | cudaDeviceMapHost | cudaDeviceLmemResizeToMax;
-  if (flags & ~known) return cudaErrorInvalidValue;
-  return runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(activeDevice(), flags));
+  if (!validContextFlags(flags)) return recordError(cudaErrorInvalidValue);
+  const auto primary = primaryDeviceOf(currentContext);
+  if (currentContext && !primary) return recordError(cudaErrorIncompatibleDriverContext);
+  const auto device = primary ? *primary : chosenDevice();
+  if (const auto status = retainRuntimeContext(device); status != CUDA_SUCCESS) return recordError(runtimeStatus(status));
+  return recordError(runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, flags & ~cudaDeviceMapHost)));
+}
+
+cudaError_t cudaGetDeviceFlags(unsigned *flags) {
+  if (!flags) return recordError(cudaErrorInvalidValue);
+  if (currentContext) return recordError(runtimeStatus(cuCtxGetFlags(flags)));
+  const auto device = chosenDevice();
+  if (!validDevice(device)) return recordError(cudaErrorNoDevice);
+  std::scoped_lock const lock{primaryContextMutex};
+  *flags = primaryContexts[device].flags | cudaDeviceMapHost;
+  return cudaSuccess;
 }
 
 cudaError_t cudaDeviceCanAccessPeer(int *value, int device, int peer) { return runtimeStatus(cuDeviceCanAccessPeer(value, device, peer)); }

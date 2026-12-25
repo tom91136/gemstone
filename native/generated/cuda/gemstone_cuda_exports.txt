@@ -720,7 +720,7 @@ cudaFuncSetSharedMemConfig	stub
 cudaGetChannelDesc	boundary
 cudaGetDevice	boundary
 cudaGetDeviceCount	boundary
-cudaGetDeviceFlags	stub
+cudaGetDeviceFlags	boundary
 cudaGetDeviceProperties	boundary
 cudaGetDriverEntryPoint	boundary
 cudaGetDriverEntryPointByVersion	boundary
@@ -841,7 +841,7 @@ cudaHostRegister	boundary
 cudaHostUnregister	boundary
 cudaImportExternalMemory	boundary
 cudaImportExternalSemaphore	boundary
-cudaInitDevice	stub
+cudaInitDevice	boundary
 cudaIpcCloseMemHandle	boundary
 cudaIpcGetEventHandle	stub
 cudaIpcGetMemHandle	boundary
@@ -945,7 +945,7 @@ cudaPointerGetAttributes	boundary
 cudaRuntimeGetVersion	boundary
 cudaSetDevice	boundary
 cudaSetDeviceFlags	boundary
-cudaSetValidDevices	stub
+cudaSetValidDevices	boundary
 cudaSignalExternalSemaphoresAsync	boundary
 cudaStreamAddCallback	boundary
 cudaStreamAttachMemAsync	boundary

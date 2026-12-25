@@ -4352,6 +4352,10 @@ cudaError_t gemstone_boundary_cudaGetDeviceCount(int * p0) noexcept {
   try { return cudaGetDeviceCount(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaGetDeviceFlags(unsigned int * p0) noexcept {
+  try { return cudaGetDeviceFlags(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaGetDeviceProperties(struct cudaDeviceProp * p0, int p1) noexcept {
   try { return cudaGetDeviceProperties(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
@@ -4514,6 +4518,10 @@ cudaError_t gemstone_boundary_cudaImportExternalMemory(cudaExternalMemory_t * p0
 
 cudaError_t gemstone_boundary_cudaImportExternalSemaphore(cudaExternalSemaphore_t * p0, const struct cudaExternalSemaphoreHandleDesc * p1) noexcept {
   try { return cudaImportExternalSemaphore(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaInitDevice(int p0, unsigned int p1, unsigned int p2) noexcept {
+  try { return cudaInitDevice(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaIpcCloseMemHandle(void * p0) noexcept {
@@ -4758,6 +4766,10 @@ cudaError_t gemstone_boundary_cudaSetDevice(int p0) noexcept {
 
 cudaError_t gemstone_boundary_cudaSetDeviceFlags(unsigned int p0) noexcept {
   try { return cudaSetDeviceFlags(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaSetValidDevices(int * p0, int p1) noexcept {
+  try { return cudaSetValidDevices(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t * p0, const struct cudaExternalSemaphoreSignalParams * p1, unsigned int p2, cudaStream_t p3) noexcept {
