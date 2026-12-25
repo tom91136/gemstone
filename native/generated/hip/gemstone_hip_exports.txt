@@ -84,7 +84,7 @@ hipDrvGraphExecMemcpyNodeSetParams	stub
 hipDrvGraphExecMemsetNodeSetParams	stub
 hipDrvGraphMemcpyNodeGetParams	stub
 hipDrvGraphMemcpyNodeSetParams	stub
-hipDrvLaunchKernelEx	stub
+hipDrvLaunchKernelEx	boundary
 hipDrvMemcpy2DUnaligned	stub
 hipDrvMemcpy3D	stub
 hipDrvMemcpy3DAsync	stub

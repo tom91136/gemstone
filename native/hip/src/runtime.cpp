@@ -5224,6 +5224,28 @@ extern "C" hipError_t hipExtLaunchKernel(const void *functionAddress, dim3 grid,
   return dispatchKernel(kernel, grid, block, args, shared, stream, {}, nullptr, false, {.start = start, .stop = stop});
 }
 
+extern "C" hipError_t hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *config, hipFunction_t function, void **args, void **) {
+  if (!function) return remember(hipErrorInvalidResourceHandle);
+  if (!config) return remember(hipErrorInvalidValue);
+  const auto *const target = functionHandle(function);
+  if (!target->module || !target->module->loaded || !target->kernel) return remember(hipErrorInvalidResourceHandle);
+  const dim3 grid(config->gridDimX, config->gridDimY, config->gridDimZ);
+  const dim3 block(config->blockDimX, config->blockDimY, config->blockDimZ);
+  const auto fits = [](uint32_t blocks, uint32_t threads) {
+    return blocks != 0 && blocks <= std::numeric_limits<uint32_t>::max() / threads;
+  };
+  if (!validBlock(block) || !fits(grid.x, block.x) || !fits(grid.y, block.y) || !fits(grid.z, block.z))
+    return remember(hipErrorInvalidConfiguration);
+  if (config->sharedMemBytes > DeviceSharedMemoryPerBlock || (!args && target->kernel->layout.explicitArgumentCount != 0))
+    return remember(hipErrorInvalidValue);
+  const bool cooperative = std::any_of(config->attrs, config->attrs + config->numAttrs, [](const hipLaunchAttribute &attribute) {
+    return attribute.id == hipLaunchAttributeCooperative && attribute.value.cooperative != 0;
+  });
+  if (cooperative) return dispatchCooperative(target->kernel, grid, block, args, config->sharedMemBytes, config->hStream);
+  if (config->numAttrs != 0) return remember(hipErrorInvalidConfiguration);
+  return dispatchKernel(target->kernel, grid, block, args, config->sharedMemBytes, config->hStream);
+}
+
 extern "C" const char *hipKernelNameRef(const hipFunction_t function) {
   if (!function) return nullptr;
   const auto &kernel = functionHandle(function)->kernel;

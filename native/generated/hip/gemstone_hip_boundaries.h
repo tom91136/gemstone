@@ -54,6 +54,7 @@ hipError_t gemstone_boundary_hipDeviceSynchronize() noexcept __asm__(GEMSTONE_AS
 hipError_t gemstone_boundary_hipDeviceTotalMem(size_t *, hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceTotalMem") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDriverGetVersion(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDriverGetVersion") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDrvGetErrorString(hipError_t, const char **) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDrvGetErrorString") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *, hipFunction_t, void **, void **) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDrvLaunchKernelEx") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventCreate(hipEvent_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventCreate") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventCreateWithFlags(hipEvent_t *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventCreateWithFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventDestroy(hipEvent_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventDestroy") GEMSTONE_PUBLIC_API;

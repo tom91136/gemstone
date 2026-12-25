@@ -196,6 +196,10 @@ hipError_t gemstone_boundary_hipDrvGetErrorString(hipError_t p0, const char ** p
   try { return hipDrvGetErrorString(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG * p0, hipFunction_t p1, void ** p2, void ** p3) noexcept {
+  try { return hipDrvLaunchKernelEx(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipEventCreate(hipEvent_t * p0) noexcept {
   try { return hipEventCreate(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }

@@ -57,6 +57,7 @@ hipError_t hipDeviceSynchronize() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hip
 hipError_t hipDeviceTotalMem(size_t *, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceTotalMem");
 hipError_t hipDriverGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDriverGetVersion");
 hipError_t hipDrvGetErrorString(hipError_t, const char **) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDrvGetErrorString");
+hipError_t hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *, hipFunction_t, void **, void **) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDrvLaunchKernelEx");
 hipError_t hipEventCreate(hipEvent_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipEventCreate");
 hipError_t hipEventCreateWithFlags(hipEvent_t *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipEventCreateWithFlags");
 hipError_t hipEventDestroy(hipEvent_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipEventDestroy");

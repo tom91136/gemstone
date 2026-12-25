@@ -335,6 +335,83 @@ TEST_CASE("HIP extended launch records its events and refuses bad launches", "[h
   REQUIRE((hipFree(output) == hipSuccess));
 }
 
+TEST_CASE("HIP launches from a configuration and refuses what the real library refuses", "[hip][entry]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  hipModule_t module = nullptr;
+  hipFunction_t function = nullptr;
+  REQUIRE((hipModuleLoadData(&module, image.data()) == hipSuccess));
+  REQUIRE((hipModuleGetFunction(&function, module, "add") == hipSuccess));
+  uint32_t *output = allocate(1);
+  uint32_t seed = 1;
+  void *arguments[] = {&output, &seed};
+  HIP_LAUNCH_CONFIG good{};
+  good.gridDimX = good.gridDimY = good.gridDimZ = 1;
+  good.blockDimX = good.blockDimY = good.blockDimZ = 1;
+  const auto launch = [&](const HIP_LAUNCH_CONFIG &config) { return hipDrvLaunchKernelEx(&config, function, arguments, nullptr); };
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
+  CHECK((launch(good) == hipSuccess));
+  void *extra[] = {HIP_LAUNCH_PARAM_END};
+  CHECK((hipDrvLaunchKernelEx(&good, function, arguments, extra) == hipSuccess));
+  const auto unknown = static_cast<hipLaunchAttributeID>(999);
+  std::array<hipLaunchAttribute, 2> attributes{};
+  HIP_LAUNCH_CONFIG attributed = good;
+  attributed.attrs = attributes.data();
+  attributed.numAttrs = 1;
+  attributes[0].id = hipLaunchAttributeCooperative;
+  attributes[0].value.cooperative = 1;
+  CHECK((launch(attributed) == hipSuccess));
+  attributes[1] = attributes[0];
+  attributes[0].id = unknown;
+  attributed.numAttrs = 2;
+  CHECK((launch(attributed) == hipSuccess));
+  REQUIRE((hipDeviceSynchronize() == hipSuccess));
+  fixture.check();
+
+  attributed.numAttrs = 1;
+  for (const auto id : {hipLaunchAttributeCooperative, hipLaunchAttributeAccessPolicyWindow, unknown}) {
+    CAPTURE(id);
+    attributes[0] = {};
+    attributes[0].id = id;
+    CHECK((launch(attributed) == hipErrorInvalidConfiguration));
+  }
+  CHECK((hipDrvLaunchKernelEx(nullptr, nullptr, arguments, nullptr) == hipErrorInvalidResourceHandle));
+  CHECK((hipDrvLaunchKernelEx(&good, nullptr, arguments, nullptr) == hipErrorInvalidResourceHandle));
+  CHECK((hipDrvLaunchKernelEx(nullptr, function, arguments, nullptr) == hipErrorInvalidValue));
+  CHECK((hipDrvLaunchKernelEx(&good, function, nullptr, nullptr) == hipErrorInvalidValue));
+  struct Shape {
+    uint32_t gridX, gridY, gridZ, blockX, blockY, blockZ;
+  };
+  for (const Shape &shape :
+       {Shape{0, 1, 1, 1, 1, 1}, Shape{1, 0, 1, 1, 1, 1}, Shape{1, 1, 0, 1, 1, 1}, Shape{1, 1, 1, 0, 1, 1}, Shape{1, 1, 1, 1, 0, 1},
+        Shape{1, 1, 1, 1, 1, 0}, Shape{1, 1, 1, 2048, 1, 1}, Shape{1, 1, 1, 64, 32, 1}, Shape{0x80000000U, 1, 1, 64, 1, 1}}) {
+    CAPTURE(shape.gridX, shape.gridY, shape.gridZ, shape.blockX, shape.blockY, shape.blockZ);
+    HIP_LAUNCH_CONFIG config = good;
+    config.gridDimX = shape.gridX;
+    config.gridDimY = shape.gridY;
+    config.gridDimZ = shape.gridZ;
+    config.blockDimX = shape.blockX;
+    config.blockDimY = shape.blockY;
+    config.blockDimZ = shape.blockZ;
+    CHECK((launch(config) == hipErrorInvalidConfiguration));
+    config.attrs = attributes.data();
+    config.numAttrs = 1;
+    attributes[0].id = hipLaunchAttributeCooperative;
+    attributes[0].value.cooperative = 1;
+    CHECK((launch(config) == hipErrorInvalidConfiguration));
+  }
+  HIP_LAUNCH_CONFIG shared = good;
+  shared.sharedMemBytes = 0x10000000U;
+  CHECK((launch(shared) == hipErrorInvalidValue));
+  HIP_LAUNCH_CONFIG streamed = good;
+  streamed.hStream = createStream();
+  REQUIRE((hipStreamDestroy(streamed.hStream) == hipSuccess));
+  CHECK((launch(streamed) == hipErrorInvalidResourceHandle));
+  REQUIRE((hipModuleUnload(module) == hipSuccess));
+  REQUIRE((hipFree(output) == hipSuccess));
+}
+
 TEST_CASE("HIP capture records an extended launch with its events", "[hip][entry]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

@@ -108,6 +108,8 @@ hipError_t gemstone_fault_hipDriverGetVersion(int *) __asm__(GEMSTONE_ASM_PREFIX
 hipError_t gemstone_fault_hipDriverGetVersion(int *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDrvGetErrorString(hipError_t, const char **) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDrvGetErrorString");
 hipError_t gemstone_fault_hipDrvGetErrorString(hipError_t, const char **) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *, hipFunction_t, void **, void **) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDrvLaunchKernelEx");
+hipError_t gemstone_fault_hipDrvLaunchKernelEx(const HIP_LAUNCH_CONFIG *, hipFunction_t, void **, void **) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipEventCreate(hipEvent_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipEventCreate");
 hipError_t gemstone_fault_hipEventCreate(hipEvent_t *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipEventCreateWithFlags(hipEvent_t *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipEventCreateWithFlags");

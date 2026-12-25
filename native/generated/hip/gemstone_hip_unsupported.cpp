@@ -43,7 +43,6 @@ GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvGraphExecMemcpyNodeSetParams, gemsto
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvGraphExecMemsetNodeSetParams, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvGraphMemcpyNodeGetParams, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvGraphMemcpyNodeSetParams, gemstone_hip_unsupported)
-GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvLaunchKernelEx, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvMemcpy2DUnaligned, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvMemcpy3D, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDrvMemcpy3DAsync, gemstone_hip_unsupported)
