@@ -120,7 +120,7 @@ struct Allocation {
   uint64_t charged = 0;
   uint32_t accessMask = 0;
   // Transfers borrow native storage while free or deregistration retires it.
-  std::mutex transferLock;
+  std::recursive_mutex transferLock;
   bool retired = false;
   bool freeing = false;
 
@@ -1539,6 +1539,7 @@ hsa_status_t copyPitched(RuntimeState &runtime, Pitched<unsigned char> to, Pitch
         status != HSA_STATUS_SUCCESS)
       return status;
   }
+  const auto staging = destination ? std::unique_lock(destination->transferLock) : std::unique_lock<std::recursive_mutex>();
   for (size_t z = 0; z < slices; ++z)
     for (size_t y = 0; y < rows; ++y)
       std::memmove(to.base + (z * to.slicePitch) + (y * to.rowPitch), from.base + (z * from.slicePitch) + (y * from.rowPitch), row);
@@ -2650,6 +2651,7 @@ extern "C" GEMSTONE_HSA_EXTENSION_API hsa_status_t gemstone_hsa_executable_write
   if (!global) return HSA_STATUS_ERROR_INVALID_SYMBOL_NAME;
   if (offset > global->size || size > global->size - offset) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   if (size == 0) return HSA_STATUS_SUCCESS;
+  std::scoped_lock const staging(global->storage->allocation->transferLock);
   // This extension is explicitly a host-to-device copy. Registered host
   // buffers may have been modified since their last upload; downloading the
   // source here would erase the caller's newly written bytes.
@@ -2936,6 +2938,10 @@ extern "C" hsa_status_t hsa_amd_memory_fill(void *ptr, uint32_t value, size_t co
         })
         | to_vector();
   }
+  std::vector<std::unique_lock<std::recursive_mutex>> staging;
+  staging.reserve(fragments.size());
+  for (const auto &allocation : fragments)
+    staging.emplace_back(allocation->transferLock);
   std::fill_n(static_cast<uint32_t *>(ptr), count, value);
   for (const auto &allocation : fragments) {
     const auto base = reinterpret_cast<uintptr_t>(allocation->base);

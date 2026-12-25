@@ -63,6 +63,25 @@ hsa_agent_t agentOf(hsa_device_type_t wanted) {
 
 hsa_agent_t gpuAgent() { return agentOf(HSA_DEVICE_TYPE_GPU); }
 
+template <class Write> uint32_t writesLostToConcurrentReads(const void *device, size_t size, Write &&write) {
+  std::atomic<bool> stop{false};
+  std::thread reader([&] {
+    uint64_t seen = 0;
+    while (!stop)
+      (void)hsa_memory_copy(&seen, device, size);
+  });
+  uint32_t lost = 0;
+  for (uint64_t value = 1; value <= 500; ++value) {
+    uint64_t read = 0;
+    CHECK((write(value) == HSA_STATUS_SUCCESS));
+    CHECK((hsa_memory_copy(&read, device, size) == HSA_STATUS_SUCCESS));
+    lost += read != value;
+  }
+  stop = true;
+  reader.join();
+  return lost;
+}
+
 hsa_region_t regionWithFlag(hsa_agent_t agent, hsa_region_global_flag_t flag) {
   std::pair<hsa_region_global_flag_t, hsa_region_t> search{flag, {}};
   REQUIRE((hsa_agent_iterate_regions(
@@ -809,6 +828,10 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   uint64_t copiedHostValue = 0;
   REQUIRE((hsa_memory_copy(&copiedHostValue, data, sizeof(copiedHostValue)) == HSA_STATUS_SUCCESS));
   REQUIRE((copiedHostValue == freshHostValue));
+  CHECK((writesLostToConcurrentReads(
+             data, sizeof(uint64_t),
+             [&](uint64_t value) { return gemstone_hsa_executable_write_global(executable, "arbitrary_data", &value, sizeof(value), 0); })
+         == 0));
   // A pointer stored in a program global must match the native address used by typed aliased arguments.
   void *ordinaryPointer = &freshHostValue;
   REQUIRE((hsa_memory_copy(data, &ordinaryPointer, sizeof(ordinaryPointer)) == HSA_STATUS_SUCCESS));
@@ -1623,4 +1646,22 @@ TEST_CASE("HSA pitched copies move only the rows between device and host", "[hsa
 
   REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_memory_free(peer) == HSA_STATUS_SUCCESS));
+}
+
+TEST_CASE("HSA writes to device memory survive concurrent reads of it", "[hsa][memory]") {
+  MemoryLockSession const session;
+  uint32_t *device = nullptr;
+  REQUIRE((hsa_memory_allocate(regionWithFlag(gpuAgent(), HSA_REGION_GLOBAL_FLAG_COARSE_GRAINED), sizeof(*device),
+                               reinterpret_cast<void **>(&device))
+           == HSA_STATUS_SUCCESS));
+  CHECK((writesLostToConcurrentReads(device, sizeof(*device),
+                                     [&](uint64_t value) {
+                                       const auto word = static_cast<uint32_t>(value);
+                                       return hsa_memory_copy(device, &word, sizeof(word));
+                                     })
+         == 0));
+  CHECK((writesLostToConcurrentReads(device, sizeof(*device),
+                                     [&](uint64_t value) { return hsa_amd_memory_fill(device, static_cast<uint32_t>(value), 1); })
+         == 0));
+  REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
 }
