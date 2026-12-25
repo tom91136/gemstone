@@ -465,6 +465,11 @@ void restoreGlobalPointers(RuntimeState &runtime, const AllocationRef &allocatio
   }
 }
 
+bool holdsGlobal(RuntimeState &runtime, const AllocationRef &allocation) {
+  std::scoped_lock const guard(runtime.lock);
+  return runtime.globalStorage.contains(allocation->id);
+}
+
 void encodeGlobalPointers(RuntimeState &runtime, const AllocationRef &allocation, size_t offset, uint8_t *bytes, size_t size) {
   std::scoped_lock const guard(runtime.lock);
   const auto global = runtime.globalStorage.find(allocation->id);
@@ -505,11 +510,15 @@ hsa_status_t upload(RuntimeState &runtime, const AllocationRef &allocation, size
       std::fprintf(stderr, "%02x", sample[index]);
     std::fprintf(stderr, "\n");
   }
-  const auto *mirror = static_cast<const uint8_t *>(allocation->base) + offset;
-  std::vector<uint8_t> relocated(mirror, mirror + size);
-  encodeGlobalPointers(runtime, allocation, offset, relocated.data(), size);
+  const auto *source = static_cast<const uint8_t *>(allocation->base) + offset;
+  std::vector<uint8_t> relocated;
+  if (holdsGlobal(runtime, allocation)) {
+    relocated.assign(source, source + size);
+    encodeGlobalPointers(runtime, allocation, offset, relocated.data(), size);
+    source = relocated.data();
+  }
   gemstone::execution::Error failure;
-  if (!uploadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset, relocated.data(), size, TransferBatch,
+  if (!uploadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset, source, size, TransferBatch,
                         &failure)) {
     if (trace)
       std::fprintf(stderr, "Gemstone HSA upload failed allocation=%llu offset=%zu size=%zu error=%s\n",
@@ -564,17 +573,23 @@ hsa_status_t uploadRows(RuntimeState &runtime, const AllocationRef &allocation, 
                         size_t hostRowPitch, size_t hostSlicePitch) {
   std::scoped_lock const transfer(allocation->transferLock);
   if (allocation->retired) return HSA_STATUS_ERROR;
-  std::vector<uint8_t> packed(rectangle.sliceCount * rectangle.rowCount * rectangle.rowBytes);
-  auto *target = packed.data();
-  for (size_t slice = 0; slice < rectangle.sliceCount; ++slice)
-    for (size_t row = 0; row < rectangle.rowCount; ++row, target += rectangle.rowBytes) {
-      std::memcpy(target, host + (slice * hostSlicePitch) + (row * hostRowPitch), rectangle.rowBytes);
-      encodeGlobalPointers(runtime, allocation, rectangle.offset + (slice * rectangle.slicePitch) + (row * rectangle.rowPitch), target,
-                           rectangle.rowBytes);
-    }
+  std::vector<uint8_t> packed;
+  if (holdsGlobal(runtime, allocation)) {
+    packed.resize(rectangle.sliceCount * rectangle.rowCount * rectangle.rowBytes);
+    auto *target = packed.data();
+    for (size_t slice = 0; slice < rectangle.sliceCount; ++slice)
+      for (size_t row = 0; row < rectangle.rowCount; ++row, target += rectangle.rowBytes) {
+        std::memcpy(target, host + (slice * hostSlicePitch) + (row * hostRowPitch), rectangle.rowBytes);
+        encodeGlobalPointers(runtime, allocation, rectangle.offset + (slice * rectangle.slicePitch) + (row * rectangle.rowPitch), target,
+                             rectangle.rowBytes);
+      }
+    host = packed.data();
+    hostRowPitch = rectangle.rowBytes;
+    hostSlicePitch = rectangle.rowBytes * rectangle.rowCount;
+  }
   gemstone::execution::Error failure;
-  if (!uploadRectangle(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, rectangle, packed.data(), rectangle.rowBytes,
-                       rectangle.rowBytes * rectangle.rowCount, TransferBatch, &failure))
+  if (!uploadRectangle(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, rectangle, host, hostRowPitch, hostSlicePitch,
+                       TransferBatch, &failure))
     return transferStatus(failure);
   return HSA_STATUS_SUCCESS;
 }

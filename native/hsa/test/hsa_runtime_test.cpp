@@ -1215,6 +1215,50 @@ TEST_CASE("HSA copies a range that starts in host memory and runs into a device 
   REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
 }
 
+#ifdef __linux__
+namespace {
+size_t peakResidentBytes() {
+  std::ifstream status("/proc/self/status");
+  for (std::string line; std::getline(status, line);)
+    if (line.starts_with("VmHWM:")) return std::stoull(line.substr(6)) * 1024;
+  return 0;
+}
+
+template <typename F> size_t peakResidentGrowth(F run) {
+  std::ofstream("/proc/self/clear_refs") << 5;
+  const auto before = peakResidentBytes();
+  run();
+  return peakResidentBytes() - before;
+}
+} // namespace
+
+TEST_CASE("HSA uploads do not hold a second copy of the range", "[hsa]") {
+  #ifdef __SANITIZE_ADDRESS__
+  SKIP("AddressSanitizer keeps freed transfer chunks resident");
+  #elifdef __has_feature
+    #if __has_feature(address_sanitizer)
+  SKIP("AddressSanitizer keeps freed transfer chunks resident");
+    #endif
+  #endif
+  MemoryLockSession const session;
+  constexpr size_t size = size_t{1} << 26;
+  const auto coarse = regionWithFlag(gpuAgent(), HSA_REGION_GLOBAL_FLAG_COARSE_GRAINED);
+  void *device = nullptr;
+  REQUIRE((hsa_memory_allocate(coarse, size, &device) == HSA_STATUS_SUCCESS));
+  const std::vector<uint8_t> host(size, 0x5a);
+  hsa_status_t status = HSA_STATUS_ERROR;
+  const auto copied = peakResidentGrowth([&] { status = hsa_memory_copy(device, host.data(), size); });
+  CAPTURE(copied);
+  CHECK((status == HSA_STATUS_SUCCESS));
+  CHECK((copied < size / 2));
+  const auto filled = peakResidentGrowth([&] { status = hsa_amd_memory_fill(device, 0, size / sizeof(uint32_t)); });
+  CAPTURE(filled);
+  CHECK((status == HSA_STATUS_SUCCESS));
+  CHECK((filled < size / 2));
+  REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
+}
+#endif
+
 TEST_CASE("HSA halted queue does not stall device-to-host copies", "[hsa][queue-error]") {
   MemoryLockSession const session;
   const auto gpu = gpuAgent();
