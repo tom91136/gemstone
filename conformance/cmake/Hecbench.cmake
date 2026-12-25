@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+cmake_policy(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/Relocation.cmake")
 
 # The report quotes compiler diagnostics, which name the build tree and the SDK of the machine that produced them.
