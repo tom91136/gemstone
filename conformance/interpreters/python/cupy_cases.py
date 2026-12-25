@@ -107,7 +107,7 @@ def list_pytest_cases(root):
             sys.stderr.write(completed.stdout)
             raise SystemExit(f"pytest collection failed with status {completed.returncode}")
         with open(path) as handle:
-            return [encode(json.loads(line)) for line in handle if line.strip()]
+            return [(encode(identity), devices) for identity, devices in map(json.loads, filter(str.strip, handle))]
     finally:
         os.unlink(path)
 
@@ -380,8 +380,9 @@ def main():
         try:
             print("inventory/cupy")
             print("smoke/cupy_vector_add")
-            for case in list_pytest_cases(root):
-                print(f"{case}\t{case.split('::', 1)[0]}")
+            for case, devices in list_pytest_cases(root):
+                fields = [case, module_of(case), *([str(devices)] if devices else [])]
+                print("\t".join(fields))
         except BrokenPipeError:
             devnull = os.open(os.devnull, os.O_WRONLY)
             os.dup2(devnull, sys.stdout.fileno())

@@ -7,6 +7,7 @@ import tempfile
 import textwrap
 import types
 import unittest
+import unittest.mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "cupy_cases.py")
 CONFIG = os.path.abspath(os.path.join(os.path.dirname(SCRIPT), "cupy.ini"))
@@ -140,12 +141,12 @@ class CupyCases(unittest.TestCase):
         with open(path, "w") as handle:
             handle.write(textwrap.dedent(content))
 
-    def run_script(self, arguments, pytest_output="", pytest_status=0, cases=()):
+    def run_script(self, arguments, pytest_output="", pytest_status=0, cases=(), devices={}):
         environment = dict(
             self.environment,
             FAKE_PYTEST_OUTPUT=pytest_output,
             FAKE_PYTEST_STATUS=str(pytest_status),
-            FAKE_PYTEST_CASES=json.dumps(list(cases)),
+            FAKE_PYTEST_CASES=json.dumps([[case, devices.get(case.rsplit("::", 1)[-1], 0)] for case in cases]),
         )
         completed = subprocess.run(
             [sys.executable, SCRIPT, *arguments],
@@ -213,6 +214,54 @@ class CupyCases(unittest.TestCase):
         status, output = self.run_script(["--list"], cases=["cupy_tests/test_x.py::T::test[value=array([[1.,\n 2.]])]"])
         self.assertEqual(status, 0, output)
         self.assertIn("cupy_tests/test_x.py::T::test[value=array([[1.,\\n 2.]])]\tcupy_tests/test_x.py\n", output)
+
+    def test_listing_gives_the_device_count_a_case_requires(self):
+        status, output = self.run_script(
+            ["--list"], cases=["cupy_tests/test_x.py::T::two", "cupy_tests/test_x.py::T::one"], devices={"two": 2}
+        )
+        self.assertEqual(status, 0, output)
+        self.assertIn("cupy_tests/test_x.py::T::two\tcupy_tests/test_x.py\t2\n", output)
+        self.assertIn("cupy_tests/test_x.py::T::one\tcupy_tests/test_x.py\n", output)
+
+    def collected(self, *items):
+        plugin = load_pytest_plugin()
+        path = os.path.join(self.directory.name, "collected.jsonl")
+        with unittest.mock.patch.dict(os.environ, CONFORMANCE_CUPY_CASES_FILE=path):
+            plugin.pytest_collection_finish(types.SimpleNamespace(items=list(items)))
+        with open(path) as handle:
+            return [json.loads(line) for line in handle]
+
+    @staticmethod
+    def item(nodeid, *marks):
+        return types.SimpleNamespace(
+            nodeid=nodeid,
+            iter_markers=lambda name: [mark for mark in marks if mark.name == name],
+            get_closest_marker=lambda name: next((mark for mark in marks if mark.name == name), None),
+        )
+
+    @staticmethod
+    def mark(name, **kwargs):
+        return types.SimpleNamespace(name=name, args=(), kwargs=kwargs)
+
+    def test_collection_reads_the_device_count_from_the_multi_gpu_mark(self):
+        multi_gpu = self.mark("multi_gpu")
+        records = self.collected(
+            self.item("plain"),
+            self.item("other skip", self.mark("skipif", reason="2 GPUs required")),
+            self.item("two", multi_gpu, self.mark("skipif", reason="2 GPUs required")),
+            self.item(
+                "class and method",
+                multi_gpu,
+                self.mark("skipif", reason="6 GPUs required"),
+                self.mark("skipif", reason="needs SciPy"),
+                self.mark("skipif", reason="2 GPUs required"),
+            ),
+        )
+        self.assertEqual(records, [["plain", 0], ["other skip", 0], ["two", 2], ["class and method", 6]])
+
+    def test_collection_rejects_a_multi_gpu_mark_without_a_count(self):
+        with self.assertRaisesRegex(ValueError, "multi"):
+            self.collected(self.item("multi", self.mark("multi_gpu")))
 
     def test_identity_escaping_round_trips(self):
         module = load_script()

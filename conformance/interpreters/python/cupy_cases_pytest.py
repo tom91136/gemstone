@@ -1,7 +1,8 @@
 """Pytest plugin for the CuPy conformance cases.
 
-During listing it writes every collected node id as one JSON string per line, so an id whose parameter
-repr embeds a line break survives the driver's line-oriented protocol.
+During listing it writes every collected node id and the number of devices its multi_gpu mark asks for (0
+without the mark) as one JSON array per line, so an id whose parameter repr embeds a line break survives the
+driver's line-oriented protocol.
 
 A requested case is selected by collecting its module and deselecting every item whose node id is not in
 the requested set, because pytest cannot resolve a node id whose first `[` sits in an earlier `::` segment.
@@ -9,8 +10,21 @@ the requested set, because pytest cannot resolve a node id whose first `[` sits 
 
 import json
 import os
+import re
 
 import pytest
+
+GPU_REQUIREMENT = re.compile(r"(\d+) GPUs required")
+
+
+def required_devices(item):
+    if item.get_closest_marker("multi_gpu") is None:
+        return 0
+    reasons = (str(mark.kwargs.get("reason", "")) for mark in item.iter_markers("skipif"))
+    counts = [int(match[1]) for match in map(GPU_REQUIREMENT.fullmatch, reasons) if match]
+    if not counts:
+        raise ValueError(f"{item.nodeid}: the multi_gpu mark carries no device count")
+    return max(counts)
 
 
 @pytest.hookimpl(trylast=True)
@@ -20,7 +34,7 @@ def pytest_collection_finish(session):
         return
     with open(path, "w") as handle:
         for item in session.items:
-            handle.write(json.dumps(item.nodeid) + "\n")
+            handle.write(json.dumps([item.nodeid, required_devices(item)]) + "\n")
 
 
 def requested():
