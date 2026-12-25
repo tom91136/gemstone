@@ -32,7 +32,10 @@ object ExecutionRPC {
 
   // A bare four-byte frame the server writes ahead of a response while a request executes. Consecutive frames are at
   // most 1.5 times this apart, so any liveness window of a second or more spans several.
-  val HeartbeatMillis: Int > 0 = 200
+  val HeartbeatMillis: Int > 0          = 200
+  val KeepAliveIdleSeconds: Int > 0     = 30
+  val KeepAliveIntervalSeconds: Int > 0 = 10
+  val KeepAliveCount: Int > 0           = 3
 
   // The emulator executes any work-group size but only at interpreter throughput, and the OpenCL CTS scales its total
   // work with the advertised bound. Larger sizes make whole conformance tests exceed their per-test budget.

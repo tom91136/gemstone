@@ -69,8 +69,10 @@ object Sockets {
     def isClosed: Boolean  = socket.isClosed
     def accept(): Channel  = {
       val accepted = socket.accept()
-      try TcpChannel(accepted)
-      catch { case NonFatal(error) => accepted.close(); throw error }
+      try {
+        TcpKeepAlive(accepted)
+        TcpChannel(accepted)
+      } catch { case NonFatal(error) => accepted.close(); throw error }
     }
     def close(): Unit = socket.close()
   }
