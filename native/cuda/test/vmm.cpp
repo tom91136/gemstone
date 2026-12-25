@@ -316,15 +316,16 @@ TEST_CASE("CUDA virtual memory records a requested file descriptor handle type",
   auto prop = deviceAllocation();
   prop.requestedHandleTypes = CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR;
   CUmemGenericAllocationHandle handle = 0;
+#ifdef __linux__
   REQUIRE(cuMemCreate(&handle, AllocationGranularity, &prop, 0) == CUDA_SUCCESS);
   CUmemAllocationProp properties{};
   REQUIRE(cuMemGetAllocationPropertiesFromHandle(&properties, handle) == CUDA_SUCCESS);
   CHECK(properties.requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR);
-#ifndef __linux__
-  int descriptor = -1;
-  CHECK(cuMemExportToShareableHandle(&descriptor, handle, CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR, 0) == CUDA_ERROR_NOT_SUPPORTED);
-#endif
   REQUIRE(cuMemRelease(handle) == CUDA_SUCCESS);
+#else
+  CHECK(cuMemCreate(&handle, AllocationGranularity, &prop, 0) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(handle == 0);
+#endif
 }
 
 TEST_CASE("CUDA virtual address reservations honour a free fixed address", "[cuda][memory][virtual]") {
