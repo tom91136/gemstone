@@ -87,6 +87,11 @@ using namespace aspartame;
 using gemstone::readNative;
 
 std::atomic<bool> executionShuttingDown{false};
+std::array<std::atomic<bool>, gemstone::MaximumDeviceCount> activeDevices{};
+
+int streamDevice(hipStream_t stream);
+
+void markDeviceActive(int device) { activeDevices[static_cast<size_t>(device)] = true; }
 
 gemstone::CommandQueue &commands() {
   static struct Owner {
@@ -216,6 +221,7 @@ void awaitCompletion(const IpcEventState &shared, uint64_t sequence) {
 }
 
 bool recordStreamEvent(hipEvent_t event, hipStream_t stream) {
+  markDeviceActive(streamDevice(stream));
   const auto shared = ipcEvents().find(event);
   if (!shared) return commands().recordEvent(event, stream);
   const auto sequence = shared->state->recorded.fetch_add(1) + 1;
@@ -253,6 +259,7 @@ hipError_t enqueueCommand(hipStream_t stream, std::function<int32_t()> work, gem
   if (const auto latched = stickyStatus(hipSuccess); latched != hipSuccess) return latched;
   if (gemstone::graph::divert(work) || captures.record(stream, kind, work, std::move(parameters))) return hipSuccess;
   try {
+    markDeviceActive(streamDevice(stream));
     commands().submit(stream, std::move(work));
     return hipSuccess;
   } catch (...) {
@@ -485,7 +492,6 @@ struct ImportedBlock {
 struct State {
   std::mutex lock;
   bool initialised = false;
-  std::array<uint32_t, gemstone::MaximumDeviceCount> primaryContextReferences{};
   std::array<MemoryPool, gemstone::MaximumDeviceCount> defaultPools;
   std::array<hipMemPool_t, gemstone::MaximumDeviceCount> currentPools{};
   std::unordered_map<hipMemPool_t, std::unique_ptr<MemoryPool>> pools;
@@ -509,6 +515,7 @@ struct State {
   std::unordered_map<void *, ImportedBlock> importedBlocks;
   // MGSyncInfo records of completed cooperative launches, for the next to reuse
   std::array<std::vector<void *>, gemstone::MaximumDeviceCount> syncRecords;
+  uint64_t resets = 0;
 };
 
 struct LaunchConfiguration {
@@ -555,6 +562,8 @@ hipError_t mapHsa(hsa_status_t status) {
     default: return hipErrorUnknown;
   }
 }
+
+hipError_t mapPointer(hsa_status_t status) { return status == HSA_STATUS_ERROR_INVALID_ALLOCATION ? hipErrorInvalidValue : mapHsa(status); }
 
 // The error a launch reports when the service cannot build its kernel.
 hipError_t buildError(gemstone::execution::FailureKind kind) {
@@ -688,6 +697,8 @@ void accountPoolAllocation(MemoryPool &pool, size_t size) {
 
 void accountPoolRelease(MemoryPool &pool, size_t size) { pool.used -= std::min<uint64_t>(pool.used, size); }
 
+void clearPoolUsage(MemoryPool &pool) { pool.reserved = pool.used = pool.reservedHigh = pool.usedHigh = 0; }
+
 } // namespace
 
 int streamDevice(hipStream_t stream) {
@@ -720,6 +731,7 @@ hipError_t allocateHost(void **pointer, size_t size, unsigned flags = 0) {
     std::free(memory);
     return remember(mapHsa(status));
   }
+  markDeviceActive(currentDevice);
   {
     std::scoped_lock const guard(state().lock);
     state().hostRegistrations.add({.base = reinterpret_cast<uintptr_t>(memory), .size = size}, gemstone::MemoryOwnership::Owned, flags);
@@ -1390,17 +1402,12 @@ extern "C" hipError_t hipCtxCreate(hipCtx_t *ctx, unsigned int flags, hipDevice_
   if (!ctx) return remember(hipErrorInvalidValue);
   if (!validDevice(device)) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
-  auto &references = runtime.primaryContextReferences[static_cast<size_t>(device)];
-  if (references == UINT32_MAX) return remember(hipErrorOutOfMemory);
   hipCtx_t created = primaryContext(device);
   try {
     contextStack.push_back(currentContext);
   } catch (...) {
     return remember(hipErrorOutOfMemory);
   }
-  ++references;
   currentContext = created;
   currentDevice = device;
   *ctx = created;
@@ -1431,33 +1438,42 @@ extern "C" hipError_t hipCtxSetCurrent(hipCtx_t context) {
 }
 
 extern "C" hipError_t hipDevicePrimaryCtxRetain(hipCtx_t *context, hipDevice_t device) {
-  if (!context || !validDevice(device)) return remember(hipErrorInvalidValue);
+  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
+  if (!context) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
-  auto &references = runtime.primaryContextReferences[static_cast<size_t>(device)];
-  if (references == UINT32_MAX) return remember(hipErrorOutOfMemory);
-  ++references;
   *context = primaryContext(device);
   return remember(hipSuccess);
 }
 
 extern "C" hipError_t hipDevicePrimaryCtxRelease(hipDevice_t device) {
-  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
-  auto &references = runtime.primaryContextReferences[static_cast<size_t>(device)];
-  if (references == 0) return remember(hipErrorInvalidValue);
-  --references;
-  return remember(hipSuccess);
+  return remember(validDevice(device) ? hipSuccess : hipErrorInvalidDevice);
+}
+
+extern "C" hipError_t hipDevicePrimaryCtxReset(hipDevice_t) { return remember(hipSuccess); }
+
+extern "C" hipError_t hipDevicePrimaryCtxSetFlags(hipDevice_t device, unsigned int) {
+  return remember(validDevice(device) ? hipErrorContextAlreadyInUse : hipErrorInvalidDevice);
 }
 
 extern "C" hipError_t hipDevicePrimaryCtxGetState(hipDevice_t device, unsigned int *flags, int *active) {
   if (!validDevice(device)) return remember(hipErrorInvalidDevice);
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
   if (flags) *flags = 0;
-  if (active) *active = runtime.primaryContextReferences[static_cast<size_t>(device)] == 0 ? 0 : 1;
+  if (active) *active = activeDevices[static_cast<size_t>(device)] ? 1 : 0;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipCtxDestroy(hipCtx_t context) {
+  if (!context) return remember(hipErrorInvalidValue);
+  if (context == currentContext && !contextStack.empty()) {
+    currentContext = contextStack.back();
+    contextStack.pop_back();
+  }
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipCtxGetDevice(hipDevice_t *device) {
+  if (!device) return remember(hipErrorInvalidValue);
+  *device = currentDevice;
   return remember(hipSuccess);
 }
 
@@ -2054,9 +2070,21 @@ extern "C" hipError_t hipDeviceReset() {
   auto &runtime = state();
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   std::scoped_lock const guard(runtime.lock);
-  for (const auto &[pointer, _] : runtime.deviceAllocations)
+  for (const auto &[pointer, allocation] : runtime.deviceAllocations)
     (void)hsa_memory_free(pointer);
   runtime.deviceAllocations.clear();
+  for (const auto range : runtime.hostRegistrations.ranges()) {
+    const auto ownership = runtime.hostRegistrations.exact(range.base, range.size)->ownership;
+    auto *const memory = reinterpret_cast<void *>(range.base);
+    (void)hsa_memory_deregister(memory, range.size);
+    runtime.hostRegistrations.remove(range.base, ownership, range.size);
+    if (ownership == gemstone::MemoryOwnership::Owned) std::free(memory);
+  }
+  for (auto &pool : runtime.defaultPools)
+    clearPoolUsage(pool);
+  for (auto &[_, pool] : runtime.pools)
+    clearPoolUsage(*pool);
+  ++runtime.resets;
   runtime.importedBlocks.clear();
   runtime.managedAllocations.clear();
   runtime.peers.clear(static_cast<uint32_t>(currentDevice));
@@ -2065,12 +2093,8 @@ extern "C" hipError_t hipDeviceReset() {
       (void)hsa_memory_free(record);
     records.clear();
   }
-  commands().reset();
+  commands().destroyStreams();
   commands().forgetCompleted();
-  for (const auto &module : runtime.driverModules)
-    if (const auto live = module.lock()) live->reset();
-  runtime.kernels.clear();
-  runtime.variables.clear();
   return remember(hipSuccess);
 }
 
@@ -2715,6 +2739,7 @@ static hipError_t allocateDeviceMemory(void **pointer, size_t size, int device, 
   if (status == HSA_STATUS_SUCCESS) {
     auto &runtime = state();
     std::scoped_lock const guard(runtime.lock);
+    markDeviceActive(device);
     runtime.deviceAllocations.emplace(*pointer, DeviceAllocation{.size = size, .device = device, .pool = poolHandle, .graphOwner = {}});
     if (poolHandle)
       if (auto *pool = memoryPool(runtime, poolHandle)) accountPoolAllocation(*pool, size);
@@ -2810,6 +2835,7 @@ static hipError_t releaseDeviceMemory(void *pointer, uint64_t graphSerial) {
   if (const auto imported = releaseImportedBlock(pointer, false)) return remember(*imported);
   if (const auto external = releaseExternalBuffer(pointer)) return remember(*external);
   const hsa_status_t status = hsa_memory_free(pointer);
+  if (status == HSA_STATUS_ERROR_INVALID_ALLOCATION) return releaseHost(pointer);
   if (status == HSA_STATUS_SUCCESS) {
     auto &runtime = state();
     std::scoped_lock const guard(runtime.lock);
@@ -3281,7 +3307,7 @@ extern "C" hipError_t hipMemset(void *destination, int value, size_t size) {
   if (!destination) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   const unsigned char byte = static_cast<unsigned char>(value);
-  if (size % 4U == 0) return remember(mapHsa(hsa_amd_memory_fill(destination, uint32_t(byte) * 0x01010101U, size / 4U)));
+  if (size % 4U == 0) return remember(mapPointer(hsa_amd_memory_fill(destination, uint32_t(byte) * 0x01010101U, size / 4U)));
   std::vector<unsigned char> bytes(size, byte);
   return hipMemcpy(destination, bytes.data(), size, hipMemcpyHostToDevice);
 }
@@ -3291,7 +3317,7 @@ extern "C" hipError_t hipMemsetD8(hipDeviceptr_t destination, unsigned char valu
 extern "C" hipError_t hipMemsetD32(hipDeviceptr_t destination, int value, size_t count) {
   if (count == 0) return remember(hipSuccess);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
-  return remember(mapHsa(hsa_amd_memory_fill(reinterpret_cast<void *>(destination), static_cast<uint32_t>(value), count)));
+  return remember(mapPointer(hsa_amd_memory_fill(reinterpret_cast<void *>(destination), static_cast<uint32_t>(value), count)));
 }
 extern "C" hipError_t hipMemsetAsync(void *destination, int value, size_t size, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
@@ -3306,9 +3332,9 @@ hipError_t fill16(hipDeviceptr_t destination, unsigned short value, size_t count
   if (count == 0) return hipSuccess;
   if (!ensureInitialised()) return hipErrorNoDevice;
   const uint32_t pair = static_cast<uint32_t>(value) * 0x00010001U;
-  if (count % 2 == 0) return mapHsa(hsa_amd_memory_fill(destination, pair, count / 2));
+  if (count % 2 == 0) return mapPointer(hsa_amd_memory_fill(destination, pair, count / 2));
   if (count > 1)
-    if (const auto status = mapHsa(hsa_amd_memory_fill(destination, pair, (count - 1) / 2)); status != hipSuccess) return status;
+    if (const auto status = mapPointer(hsa_amd_memory_fill(destination, pair, (count - 1) / 2)); status != hipSuccess) return status;
   auto *last = static_cast<unsigned char *>(destination) + ((count - 1) * sizeof(value));
   return hipMemcpy(last, &value, sizeof(value), hipMemcpyHostToDevice);
 }
@@ -4794,6 +4820,7 @@ struct hipArray {
   uint32_t levels = 1;
   const hipArray *chain = nullptr;
   uint32_t level = 0;
+  uint64_t resets = 0;
 };
 
 namespace {
@@ -4803,6 +4830,13 @@ struct MipmappedImage {
   hipArray image;
   std::vector<std::unique_ptr<hipArray>> levels;
 };
+
+uint64_t resetCount() {
+  std::scoped_lock const guard(state().lock);
+  return state().resets;
+}
+
+hipError_t releaseImage(const hipArray &image) { return image.resets == resetCount() ? hipFree(image.allocation) : hipSuccess; }
 
 const hipArray *mipmapBase(hipMipmappedArray_const_t mipmappedArray) {
   if (!mipmappedArray || !mipmappedArray->data) return nullptr;
@@ -4858,6 +4892,7 @@ hipError_t allocateArray(hipArray_t *array, const hipChannelFormatDesc *desc, im
   auto described = describeArray(desc, type, width, height, depth, flags);
   if (!array || !described) return hipErrorInvalidValue;
   if (const auto status = allocateImage(*described); status != hipSuccess) return status;
+  described->resets = resetCount();
   *array = new hipArray(*described);
   return hipSuccess;
 }
@@ -4994,6 +5029,7 @@ extern "C" hipError_t hipMallocMipmappedArray(hipMipmappedArray_t *mipmappedArra
   if (!described) return remember(hipErrorInvalidValue);
   described->levels = std::clamp(numLevels, 1U, images::levels(*type, extent.width, height, depth));
   auto image = std::make_unique<MipmappedImage>();
+  described->resets = resetCount();
   image->image = *described;
   if (const auto status = allocateImage(image->image); status != hipSuccess) return remember(status);
   for (uint32_t index = 0; index < image->image.levels; ++index) {
@@ -5040,12 +5076,12 @@ extern "C" hipError_t hipFreeMipmappedArray(hipMipmappedArray_t mipmappedArray) 
   if (!mipmappedArray || !mipmappedArray->data) return remember(hipErrorInvalidValue);
   std::unique_ptr<MipmappedImage> image(static_cast<MipmappedImage *>(mipmappedArray->data));
   delete mipmappedArray;
-  return remember(hipFree(image->image.allocation));
+  return remember(releaseImage(image->image));
 }
 
 extern "C" hipError_t hipFreeArray(hipArray_t array) {
   if (!array) return remember(hipErrorInvalidValue);
-  const auto status = hipFree(array->allocation);
+  const auto status = releaseImage(*array);
   delete array;
   return remember(status);
 }

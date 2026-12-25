@@ -48,8 +48,16 @@ hipError_t gemstone_boundary_hipCtxCreate(hipCtx_t * p0, unsigned int p1, hipDev
   try { return hipCtxCreate(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipCtxDestroy(hipCtx_t p0) noexcept {
+  try { return hipCtxDestroy(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipCtxGetCurrent(hipCtx_t * p0) noexcept {
   try { return hipCtxGetCurrent(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipCtxGetDevice(hipDevice_t * p0) noexcept {
+  try { return hipCtxGetDevice(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipCtxPopCurrent(hipCtx_t * p0) noexcept {
@@ -156,8 +164,16 @@ hipError_t gemstone_boundary_hipDevicePrimaryCtxRelease(hipDevice_t p0) noexcept
   try { return hipDevicePrimaryCtxRelease(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipDevicePrimaryCtxReset(hipDevice_t p0) noexcept {
+  try { return hipDevicePrimaryCtxReset(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRetain(hipCtx_t * p0, hipDevice_t p1) noexcept {
   try { return hipDevicePrimaryCtxRetain(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipDevicePrimaryCtxSetFlags(hipDevice_t p0, unsigned int p1) noexcept {
+  try { return hipDevicePrimaryCtxSetFlags(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipDeviceReset() noexcept {

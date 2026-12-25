@@ -34,8 +34,12 @@ hipError_t gemstone_fault_hipCreateTextureObject(hipTextureObject_t *, const hip
 hipError_t gemstone_fault_hipCreateTextureObject(hipTextureObject_t *, const hipResourceDesc *, const hipTextureDesc *, const struct hipResourceViewDesc *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipCtxCreate(hipCtx_t *, unsigned int, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxCreate");
 hipError_t gemstone_fault_hipCtxCreate(hipCtx_t *, unsigned int, hipDevice_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipCtxDestroy(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxDestroy");
+hipError_t gemstone_fault_hipCtxDestroy(hipCtx_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipCtxGetCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxGetCurrent");
 hipError_t gemstone_fault_hipCtxGetCurrent(hipCtx_t *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipCtxGetDevice(hipDevice_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxGetDevice");
+hipError_t gemstone_fault_hipCtxGetDevice(hipDevice_t *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipCtxPopCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxPopCurrent");
 hipError_t gemstone_fault_hipCtxPopCurrent(hipCtx_t *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipCtxPushCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipCtxPushCurrent");
@@ -88,8 +92,12 @@ hipError_t gemstone_fault_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int 
 hipError_t gemstone_fault_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDevicePrimaryCtxRelease(hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDevicePrimaryCtxRelease");
 hipError_t gemstone_fault_hipDevicePrimaryCtxRelease(hipDevice_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDevicePrimaryCtxReset(hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDevicePrimaryCtxReset");
+hipError_t gemstone_fault_hipDevicePrimaryCtxReset(hipDevice_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDevicePrimaryCtxRetain");
 hipError_t gemstone_fault_hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDevicePrimaryCtxSetFlags(hipDevice_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDevicePrimaryCtxSetFlags");
+hipError_t gemstone_fault_hipDevicePrimaryCtxSetFlags(hipDevice_t, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDeviceReset() __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDeviceReset");
 hipError_t gemstone_fault_hipDeviceReset() { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDeviceSetCacheConfig(hipFuncCache_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipDeviceSetCacheConfig");

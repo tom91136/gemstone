@@ -17,7 +17,9 @@ struct hipChannelFormatDesc gemstone_boundary_hipCreateChannelDesc(int, int, int
 hipError_t gemstone_boundary_hipCreateSurfaceObject(hipSurfaceObject_t *, const hipResourceDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCreateSurfaceObject") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCreateTextureObject(hipTextureObject_t *, const hipResourceDesc *, const hipTextureDesc *, const struct hipResourceViewDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCreateTextureObject") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCtxCreate(hipCtx_t *, unsigned int, hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxCreate") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipCtxDestroy(hipCtx_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxDestroy") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCtxGetCurrent(hipCtx_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxGetCurrent") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipCtxGetDevice(hipDevice_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxGetDevice") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCtxPopCurrent(hipCtx_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxPopCurrent") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCtxPushCurrent(hipCtx_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxPushCurrent") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipCtxSetCurrent(hipCtx_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipCtxSetCurrent") GEMSTONE_PUBLIC_API;
@@ -44,7 +46,9 @@ hipError_t gemstone_boundary_hipDeviceGetUuid(hipUUID *, hipDevice_t) noexcept _
 hipError_t gemstone_boundary_hipDeviceGraphMemTrim(int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceGraphMemTrim") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxGetState") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRelease(hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxRelease") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDevicePrimaryCtxReset(hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxReset") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxRetain") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDevicePrimaryCtxSetFlags(hipDevice_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxSetFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceReset() noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceReset") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSetCacheConfig(hipFuncCache_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetCacheConfig") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSetGraphMemAttribute(int, hipGraphMemAttributeType, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetGraphMemAttribute") GEMSTONE_PUBLIC_API;

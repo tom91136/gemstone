@@ -257,11 +257,10 @@ public:
     float milliseconds = 0;
   };
 
-  /** Destroys every stream and event this queue created; queued work keeps its own references. */
-  void reset() {
+  /** Destroys every stream this queue created, keeping its events; queued work keeps its own references. */
+  void destroyStreams() {
     std::scoped_lock const lock(mutex);
     std::erase_if(streams, [](const auto &entry) { return entry.second.created; });
-    events.clear();
   }
   /** Forgets completed work and the statuses it left, after the caller waited for every stream. */
   void forgetCompleted() {
@@ -315,7 +314,8 @@ public:
     const auto first = events.find(start);
     const auto last = events.find(stop);
     if (first == events.end() || last == events.end()) return std::nullopt;
-    if (!first->second.timing || !last->second.timing || !first->second.ticket || !last->second.ticket) return Interval{.state = Elapsed::Unusable};
+    if (!first->second.timing || !last->second.timing || !first->second.ticket || !last->second.ticket)
+      return Interval{.state = Elapsed::Unusable};
     if (!readyLocked(first->second.ticket) || !readyLocked(last->second.ticket)) return Interval{.state = Elapsed::Pending};
     const auto span = finishLocked(last->second.ticket) - finishLocked(first->second.ticket);
     return Interval{.state = Elapsed::Measured, .milliseconds = std::chrono::duration<float, std::milli>(span).count()};

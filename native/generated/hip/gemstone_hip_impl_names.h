@@ -20,7 +20,9 @@ hipError_t hipArrayGetInfo(hipChannelFormatDesc *, hipExtent *, unsigned int *, 
 hipError_t hipCreateSurfaceObject(hipSurfaceObject_t *, const hipResourceDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCreateSurfaceObject");
 hipError_t hipCreateTextureObject(hipTextureObject_t *, const hipResourceDesc *, const hipTextureDesc *, const struct hipResourceViewDesc *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCreateTextureObject");
 hipError_t hipCtxCreate(hipCtx_t *, unsigned int, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxCreate");
+hipError_t hipCtxDestroy(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxDestroy");
 hipError_t hipCtxGetCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxGetCurrent");
+hipError_t hipCtxGetDevice(hipDevice_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxGetDevice");
 hipError_t hipCtxPopCurrent(hipCtx_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxPopCurrent");
 hipError_t hipCtxPushCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxPushCurrent");
 hipError_t hipCtxSetCurrent(hipCtx_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipCtxSetCurrent");
@@ -47,7 +49,9 @@ hipError_t hipDeviceGetUuid(hipUUID *, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX 
 hipError_t hipDeviceGraphMemTrim(int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceGraphMemTrim");
 hipError_t hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDevicePrimaryCtxGetState");
 hipError_t hipDevicePrimaryCtxRelease(hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDevicePrimaryCtxRelease");
+hipError_t hipDevicePrimaryCtxReset(hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDevicePrimaryCtxReset");
 hipError_t hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDevicePrimaryCtxRetain");
+hipError_t hipDevicePrimaryCtxSetFlags(hipDevice_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDevicePrimaryCtxSetFlags");
 hipError_t hipDeviceReset() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceReset");
 hipError_t hipDeviceSetCacheConfig(hipFuncCache_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceSetCacheConfig");
 hipError_t hipDeviceSetGraphMemAttribute(int, hipGraphMemAttributeType, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipDeviceSetGraphMemAttribute");

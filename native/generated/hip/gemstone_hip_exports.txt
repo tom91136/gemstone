@@ -22,13 +22,13 @@ hipCreateChannelDesc	boundary
 hipCreateSurfaceObject	boundary
 hipCreateTextureObject	boundary
 hipCtxCreate	boundary
-hipCtxDestroy	stub
+hipCtxDestroy	boundary
 hipCtxDisablePeerAccess	stub
 hipCtxEnablePeerAccess	stub
 hipCtxGetApiVersion	stub
 hipCtxGetCacheConfig	stub
 hipCtxGetCurrent	boundary
-hipCtxGetDevice	stub
+hipCtxGetDevice	boundary
 hipCtxGetFlags	stub
 hipCtxGetSharedMemConfig	stub
 hipCtxPopCurrent	boundary
@@ -63,9 +63,9 @@ hipDeviceGetUuid	boundary
 hipDeviceGraphMemTrim	boundary
 hipDevicePrimaryCtxGetState	boundary
 hipDevicePrimaryCtxRelease	boundary
-hipDevicePrimaryCtxReset	stub
+hipDevicePrimaryCtxReset	boundary
 hipDevicePrimaryCtxRetain	boundary
-hipDevicePrimaryCtxSetFlags	stub
+hipDevicePrimaryCtxSetFlags	boundary
 hipDeviceReset	boundary
 hipDeviceSetCacheConfig	boundary
 hipDeviceSetGraphMemAttribute	boundary

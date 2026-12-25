@@ -190,9 +190,10 @@ TEST_CASE("Streams and events created by the queue order work and reject unknown
   CHECK_FALSE(queue.destroyStream(stream));
   auto *survivor = queue.createStream(false);
   auto *dropped = queue.createEvent();
-  queue.reset();
+  queue.destroyStreams();
   CHECK_FALSE(queue.hasStream(survivor));
-  CHECK_FALSE(queue.eventTicket(dropped));
+  CHECK(queue.eventTicket(dropped));
+  CHECK(queue.destroyEvent(dropped));
   CHECK(queue.hasStream(nullptr));
   CHECK_FALSE(queue.destroyStream(nullptr));
   CHECK_FALSE(queue.hasStream(stream));

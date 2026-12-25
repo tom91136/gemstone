@@ -233,26 +233,6 @@ TEST_CASE("HIP primary context can be pushed", "[hip]") {
   REQUIRE((hipDevicePrimaryCtxRelease(0) == hipSuccess));
 }
 
-TEST_CASE("HIP primary context state reports its references", "[hip]") {
-  gemstone_test::RpcFixture const fixture;
-  const gemstone_test::RpcEnvironment environment(fixture);
-  REQUIRE((hipInit(0) == hipSuccess));
-  unsigned int flags = 1;
-  int active = -1;
-  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
-  CHECK((active == 0));
-  CHECK((hipDevicePrimaryCtxGetState(0, nullptr, &active) == hipSuccess));
-  CHECK((hipDevicePrimaryCtxGetState(0, &flags, nullptr) == hipSuccess));
-  CHECK((hipDevicePrimaryCtxGetState(-1, &flags, &active) == hipErrorInvalidDevice));
-  hipCtx_t context = nullptr;
-  REQUIRE((hipDevicePrimaryCtxRetain(&context, 0) == hipSuccess));
-  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
-  CHECK((active == 1));
-  REQUIRE((hipDevicePrimaryCtxRelease(0) == hipSuccess));
-  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
-  CHECK((active == 0));
-}
-
 TEST_CASE("HIP stream priority range is reported", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
@@ -987,35 +967,6 @@ void pointerAttributes() {
   REQUIRE((fixture.launches.load() == 0));
 }
 
-void deviceResetLifetime() {
-  gemstone_test::RpcFixture const fixture;
-  const gemstone_test::RpcEnvironment environment(fixture);
-  void *memory = nullptr;
-  hipStream_t stream = nullptr;
-  hipEvent_t event = nullptr;
-  REQUIRE((hipMalloc(&memory, 64) == hipSuccess));
-  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
-  REQUIRE((hipEventCreate(&event) == hipSuccess));
-  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
-  hipModule_t module = nullptr;
-  REQUIRE((hipModuleLoadData(&module, image.data()) == hipSuccess));
-  REQUIRE((hipDeviceReset() == hipSuccess));
-  hipPointerAttribute_t attributes{};
-  REQUIRE((hipPointerGetAttributes(&attributes, memory) == hipSuccess));
-  CHECK((attributes.type == hipMemoryTypeUnregistered && attributes.device == hipInvalidDeviceId));
-  REQUIRE((hipFree(memory) == hipErrorInvalidDevicePointer));
-  REQUIRE((hipStreamQuery(stream) == hipErrorInvalidResourceHandle));
-  REQUIRE((hipEventQuery(event) == hipErrorInvalidResourceHandle));
-  hipFunction_t staleFunction = nullptr;
-  REQUIRE((hipModuleGetFunction(&staleFunction, module, "add") == hipErrorInvalidResourceHandle));
-  REQUIRE((hipModuleUnload(module) == hipSuccess));
-  void *replacement = nullptr;
-  REQUIRE((hipMalloc(&replacement, 64) == hipSuccess));
-  REQUIRE((replacement));
-  REQUIRE((hipMemsetAsync(replacement, 0, 64, stream) == hipErrorInvalidResourceHandle));
-  REQUIRE((hipFree(replacement) == hipSuccess));
-}
-
 } // namespace
 
 TEST_CASE("HIP launch-buffer and runtime behaviour", "[hip]") {
@@ -1415,8 +1366,6 @@ TEST_CASE("HIP module loads report a rejected code object synchronously", "[hip]
 
 TEST_CASE("HIP pointer attributes", "[hip]") { pointerAttributes(); }
 
-TEST_CASE("HIP device-reset lifetime", "[hip]") { deviceResetLifetime(); }
-
 TEST_CASE("HIP registered host memory exposes its device pointer", "[hip][unified-memory]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
@@ -1570,7 +1519,315 @@ using gemstone::hip::test::offloadBundle;
 
 void occupancyStub() {}
 
+int primaryActive() {
+  unsigned int flags = 1;
+  int active = -1;
+  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
+  REQUIRE((flags == 0));
+  return active;
+}
+
+struct Held {
+  void *device = nullptr;
+  void *pinned = nullptr;
+  void *managed = nullptr;
+  std::array<uint32_t, 16> registered{};
+  hipStream_t stream = nullptr;
+  hipEvent_t event = nullptr;
+  hipModule_t module = nullptr;
+  hipFunction_t function = nullptr;
+};
+
+void hold(Held &held, const std::vector<uint8_t> &image) {
+  REQUIRE((hipMalloc(&held.device, 64) == hipSuccess));
+  REQUIRE((hipHostMalloc(&held.pinned, 64, 0) == hipSuccess));
+  REQUIRE((hipMallocManaged(&held.managed, 64, hipMemAttachGlobal) == hipSuccess));
+  REQUIRE((hipHostRegister(held.registered.data(), sizeof(held.registered), 0) == hipSuccess));
+  REQUIRE((hipStreamCreate(&held.stream) == hipSuccess));
+  REQUIRE((hipEventCreate(&held.event) == hipSuccess));
+  REQUIRE((hipEventRecord(held.event, held.stream) == hipSuccess));
+  REQUIRE((hipModuleLoadData(&held.module, image.data()) == hipSuccess));
+  REQUIRE((hipModuleGetFunction(&held.function, held.module, "add") == hipSuccess));
+}
+
+void launchAdd(gemstone_test::RpcFixture &fixture, hipFunction_t function) {
+  void *output = nullptr;
+  REQUIRE((hipMalloc(&output, sizeof(uint32_t)) == hipSuccess));
+  uint32_t seed = 1;
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
+  void *arguments[] = {&output, &seed};
+  REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
+  REQUIRE((hipDeviceSynchronize() == hipSuccess));
+  fixture.check();
+  REQUIRE((hipFree(output) == hipSuccess));
+}
+
+struct Gate {
+  std::atomic_bool open{false};
+  std::atomic_bool passed{false};
+};
+
+void waitAtGate(void *data) {
+  auto &gate = *static_cast<Gate *>(data);
+  const auto deadline = std::chrono::steady_clock::now() + gemstone_test::scaled(std::chrono::seconds(5));
+  while (!gate.open && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  gate.passed = true;
+}
+
+void finishLate(void *data) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  *static_cast<std::atomic_bool *>(data) = true;
+}
+
 } // namespace
+
+TEST_CASE("HIP primary context state turns active with the first use of the device, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  CHECK((primaryActive() == 0));
+  hipCtx_t primary = nullptr;
+  hipCtx_t created = nullptr;
+  REQUIRE((hipDevicePrimaryCtxRetain(&primary, 0) == hipSuccess));
+  REQUIRE((hipCtxCreate(&created, 0, 0) == hipSuccess));
+  CHECK((created == primary));
+  hipStream_t stream = nullptr;
+  hipEvent_t event = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipEventCreate(&event) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  void *managed = nullptr;
+  REQUIRE((hipMallocManaged(&managed, 64, hipMemAttachGlobal) == hipSuccess));
+  std::array<uint32_t, 16> host{};
+  REQUIRE((hipHostRegister(host.data(), sizeof(host), 0) == hipSuccess));
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  hipModule_t module = nullptr;
+  REQUIRE((hipModuleLoadData(&module, image.data()) == hipSuccess));
+  CHECK((primaryActive() == 0));
+  void *memory = nullptr;
+  REQUIRE((hipMalloc(&memory, 64) == hipSuccess));
+  CHECK((primaryActive() == 1));
+  REQUIRE((hipFree(memory) == hipSuccess));
+  REQUIRE((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  REQUIRE((hipDeviceReset() == hipSuccess));
+  CHECK((primaryActive() == 1));
+}
+
+TEST_CASE("HIP pinned host memory activates the primary context, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  CHECK((primaryActive() == 0));
+  void *pinned = nullptr;
+  REQUIRE((hipHostMalloc(&pinned, 64, 0) == hipSuccess));
+  CHECK((primaryActive() == 1));
+  REQUIRE((hipHostFree(pinned) == hipSuccess));
+}
+
+TEST_CASE("HIP queued work activates the primary context, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  hipEvent_t event = nullptr;
+  REQUIRE((hipEventCreate(&event) == hipSuccess));
+  CHECK((primaryActive() == 0));
+  REQUIRE((hipEventRecord(event, nullptr) == hipSuccess));
+  CHECK((primaryActive() == 1));
+  REQUIRE((hipEventDestroy(event) == hipSuccess));
+}
+
+TEST_CASE("HIP primary context calls answer for their arguments alone, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxReset(0) == hipSuccess));
+  hipCtx_t first = nullptr;
+  hipCtx_t second = nullptr;
+  CHECK((hipDevicePrimaryCtxRetain(nullptr, 0) == hipErrorInvalidValue));
+  CHECK((hipDevicePrimaryCtxRetain(nullptr, 7) == hipErrorInvalidDevice));
+  CHECK((hipDevicePrimaryCtxRetain(&first, -1) == hipErrorInvalidDevice));
+  REQUIRE((hipDevicePrimaryCtxRetain(&first, 0) == hipSuccess));
+  REQUIRE((hipDevicePrimaryCtxRetain(&second, 0) == hipSuccess));
+  CHECK((first == second));
+  CHECK((hipDevicePrimaryCtxRelease(-1) == hipErrorInvalidDevice));
+  CHECK((hipDevicePrimaryCtxRelease(7) == hipErrorInvalidDevice));
+  CHECK((hipDevicePrimaryCtxReset(7) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxGetState(7, nullptr, nullptr) == hipErrorInvalidDevice));
+  CHECK((hipDevicePrimaryCtxGetState(0, nullptr, nullptr) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxSetFlags(0, hipDeviceScheduleBlockingSync) == hipErrorContextAlreadyInUse));
+  CHECK((hipDevicePrimaryCtxSetFlags(0, 0) == hipErrorContextAlreadyInUse));
+  CHECK((hipDevicePrimaryCtxSetFlags(7, 0) == hipErrorInvalidDevice));
+  CHECK((primaryActive() == 0));
+  hipDevice_t device = -5;
+  CHECK((hipCtxGetDevice(nullptr) == hipErrorInvalidValue));
+  CHECK((hipCtxGetDevice(&device) == hipSuccess));
+  CHECK((device == 0));
+  CHECK((hipCtxSynchronize() == hipErrorNotSupported));
+  CHECK((hipCtxDestroy(nullptr) == hipErrorInvalidValue));
+}
+
+TEST_CASE("HIP context destroy pops the calling thread's stack, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  hipCtx_t popped = nullptr;
+  CHECK((hipCtxPopCurrent(&popped) == hipErrorInvalidContext));
+  hipCtx_t first = nullptr;
+  hipCtx_t second = nullptr;
+  REQUIRE((hipCtxCreate(&first, 0, 0) == hipSuccess));
+  CHECK((hipCtxDestroy(first) == hipSuccess));
+  CHECK((hipCtxDestroy(first) == hipSuccess));
+  CHECK((hipCtxPopCurrent(&popped) == hipErrorInvalidContext));
+  REQUIRE((hipCtxCreate(&first, 0, 0) == hipSuccess));
+  REQUIRE((hipCtxCreate(&second, 0, 0) == hipSuccess));
+  CHECK((hipCtxDestroy(second) == hipSuccess));
+  CHECK((hipCtxPopCurrent(&popped) == hipSuccess));
+  CHECK((popped == first));
+  CHECK((hipCtxPopCurrent(&popped) == hipErrorInvalidContext));
+  REQUIRE((hipCtxPushCurrent(first) == hipSuccess));
+  CHECK((hipCtxDestroy(first) == hipSuccess));
+  CHECK((hipCtxPopCurrent(&popped) == hipErrorInvalidContext));
+}
+
+TEST_CASE("HIP primary release, primary reset, and context destroy keep what a context holds, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipCtx_t primary = nullptr;
+  hipCtx_t created = nullptr;
+  REQUIRE((hipDevicePrimaryCtxRetain(&primary, 0) == hipSuccess));
+  REQUIRE((hipCtxCreate(&created, 0, 0) == hipSuccess));
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  Held held;
+  hold(held, image);
+  Gate gate;
+  REQUIRE((hipLaunchHostFunc(held.stream, waitAtGate, &gate) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxReset(0) == hipSuccess));
+  CHECK((hipCtxDestroy(created) == hipSuccess));
+  CHECK((hipCtxDestroy(primary) == hipSuccess));
+  CHECK_FALSE(gate.passed.load());
+  gate.open = true;
+  CHECK((hipStreamSynchronize(held.stream) == hipSuccess));
+  CHECK((hipEventQuery(held.event) == hipSuccess));
+  hipFunction_t again = nullptr;
+  CHECK((hipModuleGetFunction(&again, held.module, "add") == hipSuccess));
+  launchAdd(fixture, held.function);
+  CHECK((primaryActive() == 1));
+  CHECK((hipMemsetD8(held.device, 2, 16) == hipSuccess));
+  CHECK((hipFree(held.device) == hipSuccess));
+  CHECK((hipFree(held.managed) == hipSuccess));
+  CHECK((hipHostFree(held.pinned) == hipSuccess));
+  CHECK((hipHostUnregister(held.registered.data()) == hipSuccess));
+  CHECK((hipStreamDestroy(held.stream) == hipSuccess));
+  CHECK((hipEventDestroy(held.event) == hipSuccess));
+  CHECK((hipModuleUnload(held.module) == hipSuccess));
+}
+
+TEST_CASE("HIP device reset frees every allocation and keeps events and modules, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  const auto bundle = offloadBundle(image);
+  const std::array<const void *, 3> wrapper{nullptr, bundle.data(), nullptr};
+  void **const token = __hipRegisterFatBinary(wrapper.data());
+  __hipRegisterFunction(token, reinterpret_cast<const void *>(&occupancyStub), nullptr, "add", 0, nullptr, nullptr, nullptr, nullptr,
+                        nullptr);
+  Held held;
+  hold(held, image);
+  void *pooled = nullptr;
+  REQUIRE((hipMallocAsync(&pooled, 4096, nullptr) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(nullptr) == hipSuccess));
+  hipMemPool_t pool = nullptr;
+  REQUIRE((hipDeviceGetDefaultMemPool(&pool, 0) == hipSuccess));
+  const auto usage = [&](hipMemPoolAttr attribute) {
+    uint64_t value = 1;
+    REQUIRE((hipMemPoolGetAttribute(pool, attribute, &value) == hipSuccess));
+    return value;
+  };
+  CHECK((usage(hipMemPoolAttrUsedMemCurrent) >= 4096));
+  const hipChannelFormatDesc format{.x = 32, .y = 0, .z = 0, .w = 0, .f = hipChannelFormatKindSigned};
+  hipArray_t array = nullptr;
+  REQUIRE((hipMallocArray(&array, &format, 16, 16, 0) == hipSuccess));
+  hipMipmappedArray_t mipmapped = nullptr;
+  REQUIRE((hipMallocMipmappedArray(&mipmapped, &format, hipExtent{16, 16, 0}, 3, 0) == hipSuccess));
+  std::atomic_bool finished{false};
+  REQUIRE((hipLaunchHostFunc(held.stream, finishLate, &finished) == hipSuccess));
+
+  REQUIRE((hipDeviceReset() == hipSuccess));
+  CHECK(finished.load());
+  for (void *pointer : {held.device, held.pinned, held.managed, static_cast<void *>(held.registered.data()), pooled}) {
+    hipPointerAttribute_t attributes{};
+    CHECK((hipPointerGetAttributes(&attributes, pointer) == hipSuccess));
+    CHECK((attributes.type == hipMemoryTypeUnregistered && attributes.device == hipInvalidDeviceId));
+    hipDeviceptr_t base = nullptr;
+    size_t size = 0;
+    CHECK((hipMemGetAddressRange(&base, &size, pointer) == hipErrorNotFound));
+  }
+  unsigned int flags = 0;
+  void *alias = nullptr;
+  CHECK((hipHostGetFlags(&flags, held.pinned) == hipErrorInvalidValue));
+  CHECK((hipHostGetDevicePointer(&alias, held.pinned, 0) == hipErrorInvalidValue));
+  CHECK((hipHostGetDevicePointer(&alias, held.registered.data(), 0) == hipErrorInvalidValue));
+  CHECK((hipMemsetD8(held.device, 2, 16) == hipErrorInvalidValue));
+  CHECK((hipMemsetD32(held.device, 2, 4) == hipErrorInvalidValue));
+  CHECK((hipFree(held.device) == hipErrorInvalidValue));
+  CHECK((hipFree(held.managed) == hipErrorInvalidValue));
+  CHECK((hipHostFree(held.pinned) == hipErrorInvalidValue));
+  CHECK((hipHostUnregister(held.registered.data()) == hipErrorHostMemoryNotRegistered));
+  CHECK((hipHostRegister(held.registered.data(), sizeof(held.registered), 0) == hipSuccess));
+  CHECK((hipHostUnregister(held.registered.data()) == hipSuccess));
+  CHECK((usage(hipMemPoolAttrUsedMemCurrent) == 0));
+  CHECK((usage(hipMemPoolAttrUsedMemHigh) == 0));
+  void *replacement = nullptr;
+  REQUIRE((hipMalloc(&replacement, 1024) == hipSuccess));
+  CHECK((hipFreeArray(array) == hipSuccess));
+  CHECK((hipFreeMipmappedArray(mipmapped) == hipSuccess));
+  CHECK((hipMemsetD8(replacement, 1, 1024) == hipSuccess));
+  CHECK((hipFree(replacement) == hipSuccess));
+  CHECK((hipStreamQuery(held.stream) == hipErrorInvalidResourceHandle));
+  CHECK((hipEventQuery(held.event) == hipSuccess));
+  CHECK((hipEventSynchronize(held.event) == hipSuccess));
+  CHECK((hipEventRecord(held.event, nullptr) == hipSuccess));
+  CHECK((hipEventSynchronize(held.event) == hipSuccess));
+  CHECK((hipEventDestroy(held.event) == hipSuccess));
+  hipFunction_t again = nullptr;
+  CHECK((hipModuleGetFunction(&again, held.module, "add") == hipSuccess));
+  launchAdd(fixture, held.function);
+  void *output = nullptr;
+  REQUIRE((hipMalloc(&output, sizeof(uint32_t)) == hipSuccess));
+  uint32_t seed = 1;
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
+  void *arguments[] = {&output, &seed};
+  CHECK((hipLaunchKernel(reinterpret_cast<const void *>(&occupancyStub), dim3(1), dim3(1), arguments, 0, nullptr) == hipSuccess));
+  CHECK((hipDeviceSynchronize() == hipSuccess));
+  fixture.check();
+  CHECK((hipFree(output) == hipSuccess));
+  CHECK((hipModuleUnload(held.module) == hipSuccess));
+  __hipUnregisterFatBinary(token);
+}
+
+TEST_CASE("HIP frees take any allocation once, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *memory = nullptr;
+  REQUIRE((hipMalloc(&memory, 64) == hipSuccess));
+  CHECK((hipFree(memory) == hipSuccess));
+  CHECK((hipFree(memory) == hipErrorInvalidValue));
+  int local = 0;
+  CHECK((hipFree(&local) == hipErrorInvalidValue));
+  void *pinned = nullptr;
+  REQUIRE((hipHostMalloc(&pinned, 64, 0) == hipSuccess));
+  CHECK((hipFree(pinned) == hipSuccess));
+  CHECK((hipHostFree(pinned) == hipErrorInvalidValue));
+  void *managed = nullptr;
+  REQUIRE((hipMallocManaged(&managed, 64, hipMemAttachGlobal) == hipSuccess));
+  CHECK((hipFree(managed) == hipSuccess));
+  CHECK((hipFree(managed) == hipErrorInvalidValue));
+}
 
 TEST_CASE("HIP module loads a code object from a file", "[hip]") {
   gemstone_test::RpcFixture const fixture;

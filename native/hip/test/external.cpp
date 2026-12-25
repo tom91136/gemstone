@@ -165,7 +165,7 @@ TEST_CASE("HIP maps memory exported by Vulkan", "[hip][external]") {
   REQUIRE(words[1] == 13);
 
   REQUIRE((hipFree(part) == hipSuccess));
-  REQUIRE((hipFree(part) == hipErrorInvalidDevicePointer));
+  REQUIRE((hipFree(part) == hipErrorInvalidValue));
   REQUIRE((hipDestroyExternalMemory(memory) == hipSuccess));
   REQUIRE((word(whole) == 11));
   REQUIRE((hipFree(whole) == hipSuccess));
