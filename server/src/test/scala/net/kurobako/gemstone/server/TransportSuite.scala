@@ -170,6 +170,19 @@ class TransportSuite extends Suite {
     val _ = intercept[IOException](Sockets.listen(Bind.Tcp("host.invalid")))
   }
 
+  test("a TCP listener rebinds its port after the server closes an accepted connection first") {
+    val bind = Using.resource(Sockets.listen(Bind.Tcp())) { listener =>
+      val taken = Bind.parse(listener.endpoint.toString).fold(fail(_), identity)
+      Using.resource(Sockets.connect(listener.endpoint, 5000)) { client =>
+        val server = listener.accept()
+        server.close()
+        client.close()
+      }
+      taken
+    }
+    Using.resource(Sockets.listen(bind))(_ => ())
+  }
+
   for (unix <- Seq(false, true))
     test(s"closing a listener ends a blocked accept over unix=$unix") {
       files.temporary { directory =>

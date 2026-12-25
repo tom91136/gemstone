@@ -40,6 +40,7 @@ static int listening(const struct sockaddr *address, socklen_t size) {
     int only = 0;
     setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &only, sizeof(only));
   }
+  setOption(fd, SOL_SOCKET, SO_REUSEADDR, 1);
   if (bind(fd, address, size) < 0 || listen(fd, 50) < 0) {
     int error = errno;
     close(fd);
