@@ -11,6 +11,7 @@
 #include <CL/cl_ext.h>
 #include <aspartame/vector.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <gemstone/test_support.hpp>
 
@@ -725,6 +726,27 @@ TEST_CASE("OpenCL reports the compute units, clock and memory of the selected de
   CHECK(info<cl_ulong>(root, CL_DEVICE_GLOBAL_MEM_SIZE) == cl_ulong{16} << 30);
   CHECK(info<cl_device_mem_cache_type>(root, CL_DEVICE_GLOBAL_MEM_CACHE_TYPE) == CL_READ_WRITE_CACHE);
   CHECK(info<cl_ulong>(root, CL_DEVICE_GLOBAL_MEM_CACHE_SIZE) == 64ULL * 1024 * 1024);
+}
+
+TEST_CASE("OpenCL reports the device memory budget and sizes the largest allocation from it", "[opencl][capability]") {
+  struct Memory {
+    const char *preset;
+    const char *budget;
+    cl_ulong total;
+    cl_ulong largest;
+  };
+  constexpr cl_ulong MiB = cl_ulong{1} << 20;
+  const auto memory = GENERATE(Memory{.preset = nullptr, .budget = nullptr, .total = 2048 * MiB, .largest = 512 * MiB},
+                               Memory{.preset = nullptr, .budget = "1073741824", .total = 1024 * MiB, .largest = 256 * MiB},
+                               Memory{.preset = nullptr, .budget = "67108864", .total = 64 * MiB, .largest = 32 * MiB},
+                               Memory{.preset = nullptr, .budget = "16777216", .total = 16 * MiB, .largest = 16 * MiB},
+                               Memory{.preset = nullptr, .budget = "8589934592", .total = 2048 * MiB, .largest = 512 * MiB},
+                               Memory{.preset = "GeForce RTX 5080", .budget = "8589934592", .total = 8192 * MiB, .largest = 2048 * MiB});
+  const gemstone_test::Environment device(gemstone::environment::Device, memory.preset);
+  const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, memory.budget);
+  auto *const root = gpu();
+  CHECK(info<cl_ulong>(root, CL_DEVICE_GLOBAL_MEM_SIZE) == memory.total);
+  CHECK(info<cl_ulong>(root, CL_DEVICE_MAX_MEM_ALLOC_SIZE) == memory.largest);
 }
 
 TEST_CASE("OpenCL max allocation size meets the minimum for the memory of the selected device preset", "[opencl][capability]") {

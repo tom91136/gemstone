@@ -290,8 +290,6 @@ bool readRemote(Client &client, uint64_t id, uint64_t offset, void *bytes, size_
   return downloadAllocation(client, AllocationId{static_cast<int64_t>(id)}, offset, bytes, size, MaximumPayload / 2);
 }
 
-// Keep the advertised limit below the remote service's practical per-allocation envelope.
-constexpr cl_ulong MaxMemAllocSize = cl_ulong{1} << 28;
 constexpr cl_ulong LocalMemSize = cl_ulong{1} << 16;
 // Enqueue enforces the advertised bound.
 constexpr size_t MaxWorkGroupSize = gemstone::execution::OpenclMaxWorkGroupSize;
@@ -310,10 +308,13 @@ cl_uint maxClockFrequency() {
 
 cl_ulong globalMemSize() {
   const auto device = gemstone::environment::selectedDevicePreset();
-  return device ? static_cast<cl_ulong>(device->memoryBytes) : cl_ulong{0x80000000};
+  return gemstone::environment::budgetedDeviceMemory(device ? static_cast<cl_ulong>(device->memoryBytes) : cl_ulong{0x80000000});
 }
 
-cl_ulong maxMemAllocSize() { return gemstone::environment::selectedDevicePreset() ? globalMemSize() / 4 : MaxMemAllocSize; }
+cl_ulong maxMemAllocSize() {
+  const auto total = globalMemSize();
+  return std::max(total / 4, std::min(total, cl_ulong{32} << 20));
+}
 
 uint32_t computeUnitsOf(const _cl_device_id &device) {
   if (device.parent) return device.computeUnits;

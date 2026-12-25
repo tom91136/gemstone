@@ -684,8 +684,7 @@ ze_result_t ZE_APICALL deviceSubdevices(ze_device_handle_t, uint32_t *count, ze_
 
 uint64_t deviceMemorySize() {
   const auto preset = gemstone::environment::selectedDevicePreset();
-  const uint64_t configured = preset ? static_cast<uint64_t>(preset->memoryBytes) : DeviceMemorySize;
-  return gemstone::environment::unsignedValue(gemstone::environment::DeviceMemoryBytes, configured, configured);
+  return gemstone::environment::budgetedDeviceMemory(preset ? static_cast<uint64_t>(preset->memoryBytes) : DeviceMemorySize);
 }
 
 template <class T> ze_result_t clearPropertiesKeepHeader(T *properties) {

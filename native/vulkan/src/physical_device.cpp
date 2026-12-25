@@ -49,8 +49,7 @@ uint32_t multiprocessors() { return static_cast<uint32_t>(gemstone::device_ident
 
 VkDeviceSize deviceMemoryBytes() {
   const auto preset = gemstone::environment::selectedDevicePreset();
-  const auto configured = preset ? static_cast<VkDeviceSize>(preset->memoryBytes) : (VkDeviceSize{64} << 30);
-  return gemstone::environment::unsignedValue(gemstone::environment::DeviceMemoryBytes, configured, configured);
+  return gemstone::environment::budgetedDeviceMemory(preset ? static_cast<uint64_t>(preset->memoryBytes) : (uint64_t{64} << 30));
 }
 
 uint32_t deviceVendorId() {
