@@ -33,6 +33,7 @@ A preset changes what the device reports. It does not change costs, latency, or 
 ### 3. Selection
 
 - Add `--device` to `gemstone run`, passed as an environment key alongside `GEMSTONE_TARGET_ARCH`. Choosing a preset also chooses its target, and naming a conflicting target is an error.
+- Without `--device` or `GEMSTONE_TARGET_ARCH`, CUDA and NVML report the newest compute capability in the limits table.
 
 ## Non-goals
 
