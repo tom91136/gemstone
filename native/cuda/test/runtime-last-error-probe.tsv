@@ -74,3 +74,8 @@ cu_event_query_null	cu_event_query_null	400	0
 thread_main_error_seen_by_thread	free_bad	1	1
 thread_main_error_seen_by_thread	thread:peek	0	1
 thread_error_seen_by_main	thread:free_bad	1	0
+memset_async_bad_then_sync	memset_async	0	0
+memset_async_bad_then_sync	stream_sync_null	700	700
+memset_bad	memset_bad	700	700
+memset2d_bad	memset2d_bad	700	700
+cu_memset_bad	cu_memset	700	0

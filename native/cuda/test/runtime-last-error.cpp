@@ -248,6 +248,10 @@ const std::map<std::string, Call, std::less<>> Calls{
     {"cu_malloc", [](Session &) { return cuMemAlloc_v2(nullptr, 16); }},
     {"cu_free", [](Session &) { return cuMemFree_v2(static_cast<CUdeviceptr>(BadAddress)); }},
     {"cu_event_query_null", [](Session &) { return cuEventQuery(nullptr); }},
+    {"memset_async", [](Session &) { return cudaMemsetAsync(bad(), 0, 16, nullptr); }},
+    {"memset_bad", [](Session &) { return cudaMemset(bad(), 0, 16); }},
+    {"memset2d_bad", [](Session &) { return cudaMemset2D(bad(), 0, 0, 16, 1); }},
+    {"cu_memset", [](Session &) { return cuMemsetD8_v2(static_cast<CUdeviceptr>(BadAddress), 0, 16); }},
 };
 
 int run(Session &session, std::string_view name) {
