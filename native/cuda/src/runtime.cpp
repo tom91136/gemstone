@@ -1126,19 +1126,31 @@ bool unloadProgram(uint64_t program) noexcept {
   }
 }
 
-bool upload(const PointerBinding &binding, const void *bytes, size_t size) noexcept {
+CUresult transferred(bool succeeded, const gemstone::execution::Error &failure) {
+  if (succeeded) return CUDA_SUCCESS;
+  std::fprintf(stderr, "Gemstone CUDA transfer failed: %s\n", failure.detail.c_str());
+  return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
+}
+
+CUresult upload(const PointerBinding &binding, const void *bytes, size_t size) noexcept {
   try {
-    return uploadAllocation(*client, AllocationId{static_cast<int64_t>(binding.allocation)}, binding.offset, bytes, size, TransferChunk);
+    gemstone::execution::Error failure;
+    return transferred(uploadAllocation(*client, AllocationId{static_cast<int64_t>(binding.allocation)}, binding.offset, bytes, size,
+                                        TransferChunk, &failure),
+                       failure);
   } catch (...) {
-    return false;
+    return CUDA_ERROR_UNKNOWN;
   }
 }
 
-bool download(const PointerBinding &binding, void *bytes, size_t size) noexcept {
+CUresult download(const PointerBinding &binding, void *bytes, size_t size) noexcept {
   try {
-    return downloadAllocation(*client, AllocationId{static_cast<int64_t>(binding.allocation)}, binding.offset, bytes, size, TransferChunk);
+    gemstone::execution::Error failure;
+    return transferred(downloadAllocation(*client, AllocationId{static_cast<int64_t>(binding.allocation)}, binding.offset, bytes, size,
+                                          TransferChunk, &failure),
+                       failure);
   } catch (...) {
-    return false;
+    return CUDA_ERROR_UNKNOWN;
   }
 }
 
@@ -1147,19 +1159,23 @@ struct RemoteVolume {
   Rectangle rectangle;
 };
 
-bool uploadVolume(const RemoteVolume &volume, const void *bytes, size_t rowPitch, size_t slicePitch) noexcept {
+CUresult uploadVolume(const RemoteVolume &volume, const void *bytes, size_t rowPitch, size_t slicePitch) noexcept {
   try {
-    return uploadRectangle(*client, volume.allocation, volume.rectangle, bytes, rowPitch, slicePitch, TransferChunk);
+    gemstone::execution::Error failure;
+    return transferred(uploadRectangle(*client, volume.allocation, volume.rectangle, bytes, rowPitch, slicePitch, TransferChunk, &failure),
+                       failure);
   } catch (...) {
-    return false;
+    return CUDA_ERROR_UNKNOWN;
   }
 }
 
-bool downloadVolume(const RemoteVolume &volume, void *bytes, size_t rowPitch, size_t slicePitch) noexcept {
+CUresult downloadVolume(const RemoteVolume &volume, void *bytes, size_t rowPitch, size_t slicePitch) noexcept {
   try {
-    return downloadRectangle(*client, volume.allocation, volume.rectangle, bytes, rowPitch, slicePitch, TransferChunk);
+    gemstone::execution::Error failure;
+    return transferred(
+        downloadRectangle(*client, volume.allocation, volume.rectangle, bytes, rowPitch, slicePitch, TransferChunk, &failure), failure);
   } catch (...) {
-    return false;
+    return CUDA_ERROR_UNKNOWN;
   }
 }
 
@@ -1637,9 +1653,9 @@ std::optional<RemoteVolume> remoteVolume(CUdeviceptr device, const CopySide &sid
                                     .slicePitch = side.slicePitch}};
 }
 
-// nullopt leaves the copy to the row-by-row path, which also reports any error; otherwise the bool is the transfer result
-std::optional<bool> copyVolumeRectangles(const CUDA_MEMCPY3D &copy, const CopySide &source, const CopySide &destination,
-                                         const CudaArray *srcArray, const CudaArray *dstArray) {
+// nullopt leaves the copy to the row-by-row path, which also reports any error; otherwise the value is the transfer result
+std::optional<CUresult> copyVolumeRectangles(const CUDA_MEMCPY3D &copy, const CopySide &source, const CopySide &destination,
+                                             const CudaArray *srcArray, const CudaArray *dstArray) {
   const bool fromHost = copy.srcMemoryType == CU_MEMORYTYPE_HOST;
   const bool toHost = copy.dstMemoryType == CU_MEMORYTYPE_HOST;
   if (fromHost && toHost) return std::nullopt;
@@ -1663,8 +1679,8 @@ std::optional<bool> copyVolumeRectangles(const CUDA_MEMCPY3D &copy, const CopySi
   if (!sizeMul(copy.WidthInBytes, copy.Height, &packedSlice) || !sizeMul(packedSlice, copy.Depth, &packedBytes)) return std::nullopt;
   const std::unique_ptr<unsigned char[]> staging{new (std::nothrow) unsigned char[packedBytes]};
   if (!staging) return std::nullopt;
-  return downloadVolume(*origin, staging.get(), copy.WidthInBytes, packedSlice)
-         && uploadVolume(*target, staging.get(), copy.WidthInBytes, packedSlice);
+  const auto status = downloadVolume(*origin, staging.get(), copy.WidthInBytes, packedSlice);
+  return status == CUDA_SUCCESS ? uploadVolume(*target, staging.get(), copy.WidthInBytes, packedSlice) : status;
 }
 
 CUresult copyVolume(const CUDA_MEMCPY3D &copy) {
@@ -1677,8 +1693,7 @@ CUresult copyVolume(const CUDA_MEMCPY3D &copy) {
   const auto destination =
       copySide(copy.dstMemoryType, dstArray, copy.dstXInBytes, copy.dstY, copy.dstZ, copy.dstPitch, copy.dstHeight, copy);
   if (!source || !destination) return CUDA_ERROR_INVALID_VALUE;
-  if (const auto transferred = copyVolumeRectangles(copy, *source, *destination, srcArray, dstArray))
-    return *transferred ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+  if (const auto status = copyVolumeRectangles(copy, *source, *destination, srcArray, dstArray)) return *status;
 
   const auto row = std::unique_ptr<unsigned char[]>{new (std::nothrow) unsigned char[copy.WidthInBytes]};
   if (!row) return CUDA_ERROR_UNKNOWN;
@@ -5719,7 +5734,7 @@ namespace {
 bool deviceHeapUsed(CUdeviceptr region) {
   const auto binding = pointerBinding(region);
   uint64_t first = 0;
-  return !binding || !download(*binding, &first, sizeof(first)) || first != 0;
+  return !binding || download(*binding, &first, sizeof(first)) != CUDA_SUCCESS || first != 0;
 }
 
 // The heap region of the active context, reserved on first use at the context's limit.
@@ -7214,7 +7229,7 @@ CUresult cuMemcpyHtoD_v2(CUdeviceptr destination, const void *source, size_t siz
   uint32_t access = 0;
   if (virtualMappingAccess(destination, &access) && (access & VirtualAccessWrite) == 0) return CUDA_ERROR_INVALID_VALUE;
   if (copyMirrored(reinterpret_cast<void *>(destination), source, destination, size)) return CUDA_SUCCESS;
-  return upload(*binding, source, size) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+  return upload(*binding, source, size);
 }
 
 CUresult cuMemcpyDtoH_v2(void *destination, CUdeviceptr source, size_t size) {
@@ -7226,7 +7241,7 @@ CUresult cuMemcpyDtoH_v2(void *destination, CUdeviceptr source, size_t size) {
   if (copyMirrored(destination, reinterpret_cast<const void *>(source), source, size)) return CUDA_SUCCESS;
   const auto binding = pointerBinding(source);
   if (!binding || size > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
-  return download(*binding, destination, size) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+  return download(*binding, destination, size);
 }
 
 CUresult cuMemcpyDtoD_v2(CUdeviceptr destination, CUdeviceptr source, size_t size) {
@@ -7656,7 +7671,7 @@ CUresult writeLevels(const CudaMipmappedArray &chain, CUdeviceptr *table) {
 CUresult writeEntry(uint32_t index, const Entry &entry) {
   if (!tableAllocation) return CUDA_ERROR_UNKNOWN;
   const PointerBinding binding{.allocation = *tableAllocation, .offset = index * layout::Table::EntryBytes, .remaining = entry.size()};
-  return upload(binding, entry.data(), entry.size()) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+  return upload(binding, entry.data(), entry.size());
 }
 
 CUresult clearEntry(uint32_t index, bool kepler) {
@@ -7665,7 +7680,7 @@ CUresult clearEntry(uint32_t index, bool kepler) {
   const KeplerRecord record{};
   const PointerBinding binding{
       .allocation = *keplerAllocation, .offset = static_cast<uint64_t>(index * layout::Kepler::Bytes), .remaining = record.size()};
-  return upload(binding, record.data(), record.size()) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+  return upload(binding, record.data(), record.size());
 }
 
 CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE_DESC *resource, const CUDA_TEXTURE_DESC *texture,
@@ -7705,7 +7720,7 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
     }
     const PointerBinding binding{
         .allocation = *keplerAllocation, .offset = static_cast<uint64_t>(index * layout::Kepler::Bytes), .remaining = record.size()};
-    if (!upload(binding, record.data(), record.size())) return CUDA_ERROR_UNKNOWN;
+    if (const auto status = upload(binding, record.data(), record.size()); status != CUDA_SUCCESS) return status;
   } else if (const auto status = writeEntry(index, encode(object, geometry, texture, levelTable)); status != CUDA_SUCCESS) {
     if (levelTable) (void)cuMemFree_v2(levelTable);
     return status;

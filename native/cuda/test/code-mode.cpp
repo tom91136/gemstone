@@ -950,6 +950,45 @@ TEST_CASE("CUDA refused allocations report exhausted memory and clear the caller
   CHECK(pointer == nullptr);
 }
 
+TEST_CASE("CUDA transfers report the server's exhausted memory with its reason", "[cuda][code-mode]") {
+  namespace operation = gemstone::execution::operation;
+  FailureSession session;
+  std::array<uint32_t, 16> host{};
+  const auto refused = [&](auto rejected, auto &&transfer) {
+    session.fixture.rejectNext(rejected, gemstone::execution::FailureKind::OutOfResources);
+    gemstone_test::StandardErrorCapture capture;
+    const auto status = transfer();
+    const auto printed = capture.restore();
+    CHECK((status == CUDA_ERROR_OUT_OF_MEMORY));
+    CHECK((printed.find(" rejected") != std::string::npos));
+  };
+  CUdeviceptr device = 0;
+  CUdeviceptr peer = 0;
+  REQUIRE((cuMemAlloc_v2(&device, sizeof(host)) == CUDA_SUCCESS));
+  REQUIRE((cuMemAlloc_v2(&peer, sizeof(host)) == CUDA_SUCCESS));
+  refused(operation::WriteAllocation, [&] { return cuMemcpyHtoD_v2(device, host.data(), sizeof(host)); });
+  refused(operation::WriteAllocation, [&] { return cuMemsetD32_v2(device, 1, host.size()); });
+  refused(operation::WriteAllocation, [&] { return cuMemcpyDtoD_v2(peer, device, sizeof(host)); });
+  refused(operation::ReadAllocation, [&] { return cuMemcpyDtoH_v2(host.data(), device, sizeof(host)); });
+  CUDA_MEMCPY2D rows{};
+  rows.srcMemoryType = CU_MEMORYTYPE_HOST;
+  rows.srcHost = host.data();
+  rows.srcPitch = 32;
+  rows.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+  rows.dstDevice = device;
+  rows.dstPitch = 32;
+  rows.WidthInBytes = 16;
+  rows.Height = 2;
+  refused(operation::WriteAllocationRectangle, [&] { return cuMemcpy2D_v2(&rows); });
+  rows.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+  rows.srcDevice = device;
+  rows.dstMemoryType = CU_MEMORYTYPE_HOST;
+  rows.dstHost = host.data();
+  refused(operation::ReadAllocationRectangle, [&] { return cuMemcpy2D_v2(&rows); });
+  REQUIRE((cuMemFree_v2(peer) == CUDA_SUCCESS));
+  REQUIRE((cuMemFree_v2(device) == CUDA_SUCCESS));
+}
+
 TEST_CASE("CUDA host stubs launch through the runtime entry point", "[cuda][code-mode]") {
   FailureSession session;
   auto fatbin = ptxFatbin();
