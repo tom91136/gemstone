@@ -6281,13 +6281,14 @@ CUresult cuMemCreate(CUmemGenericAllocationHandle *handle, size_t size, const CU
       || prop->allocFlags.usage != 0)
     return CUDA_ERROR_INVALID_VALUE;
   if (size == 0 || size % VirtualMemoryGranularity != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR && !gemstone::platform::shareableSharedMemory())
+    return CUDA_ERROR_NOT_SUPPORTED;
   const int device = prop->location.id;
   const auto physical = physicalDevice(device);
   if (!deviceLedger.tryCharge(physical, size, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
   std::scoped_lock const lock{virtualMemoryMutex};
   uint64_t id = 0;
-  const bool exportable =
-      prop->requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR && gemstone::platform::shareableSharedMemory();
+  const bool exportable = prop->requestedHandleTypes == CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR;
   const auto status = exportable ? virtualMemory.adopt(gemstone::shared::create("gemstone-cuda-physical", gemstone::shared::Kind::Memory,
                                                                                 static_cast<int32_t>(physical), size),
                                                        size, ProcessOwner, &id)
