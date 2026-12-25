@@ -12,6 +12,7 @@ process, bracketing each with conformance-case-begin and conformance-case-end ma
 import argparse
 import ctypes
 import importlib.util
+import mmap
 import os
 import re
 import struct
@@ -30,6 +31,8 @@ BACKENDS = {
 }
 BACKEND = "cuda"
 SKIP_STATUS = 4
+HIP_SUCCESS = 0
+HIP_ERROR_INVALID_IMAGE = 200
 
 EMULATOR_ERRORS = (
     re.compile(r"CUDA error: [^\n]*\(code \d+"),
@@ -138,18 +141,54 @@ def library_pattern():
     return re.compile("(" + "|".join(libraries) + ")")
 
 
+def mapped_files():
+    with open("/proc/self/maps") as handle:
+        lines = [line.split() for line in handle]
+    return sorted({fields[5] for fields in lines if len(fields) >= 6 and fields[5].startswith("/")})
+
+
 def loaded_libraries():
     patterns = library_pattern()
-    libraries = set()
-    with open("/proc/self/maps") as handle:
-        for line in handle:
-            fields = line.split()
-            if len(fields) < 6 or not fields[5].startswith("/"):
-                continue
-            path = fields[5]
-            if patterns.search(path):
-                libraries.add(os.path.basename(path))
-    return sorted(libraries)
+    return sorted({os.path.basename(path) for path in mapped_files() if patterns.search(path)})
+
+
+def first_code_bundle(path):
+    with open(path, "rb") as handle:
+        image = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_COPY)
+    (table,) = struct.unpack_from("<Q", image, 0x28)
+    entry_size, count, names_index = struct.unpack_from("<HHH", image, 0x3A)
+    sections = [struct.unpack_from("<IIQQQQIIQQ", image, table + index * entry_size) for index in range(count)]
+    names = sections[names_index][4]
+    for name, _, _, _, offset, size, *_ in sections:
+        if image[names + name:image.find(b"\0", names + name)] != b".hip_fatbin":
+            continue
+        if image[offset:offset + 24].startswith((b"__CLANG_OFFLOAD_BUNDLE__", b"CCOB")):
+            return (ctypes.c_char * size).from_buffer(image, offset)
+    raise SystemExit(f"{path} holds no code bundle")
+
+
+def code_gap():
+    import torch
+
+    library = BACKENDS["amd"]["library"]
+    preloaded = preloaded_runtime(library)
+    runtimes = [preloaded] if preloaded else [path for path in mapped_files() if os.path.basename(path).startswith(library)]
+    if len(runtimes) != 1:
+        raise SystemExit(f"expected torch to have loaded one {library}, found {runtimes}")
+    runtime = ctypes.CDLL(runtimes[0])
+    kernels = os.path.join(os.path.dirname(torch.__file__), "lib", "libtorch_hip.so")
+    module = ctypes.c_void_p()
+    status = runtime.hipModuleLoadData(ctypes.byref(module), first_code_bundle(kernels))
+    if status == HIP_ERROR_INVALID_IMAGE:
+        target = torch.cuda.get_device_properties(0).gcnArchName
+        targets = torch.cuda.get_arch_list()
+        if target.split(":")[0] in {listed.split(":")[0] for listed in targets}:
+            raise SystemExit(f"torch lists {target}, but the runtime loads no code for it from {kernels}")
+        return f"torch {torch.__version__} has no code for {target}; its targets are {' '.join(targets)}"
+    if status != HIP_SUCCESS:
+        raise SystemExit(f"hipModuleLoadData on the first code bundle of {kernels} failed: {status}")
+    runtime.hipModuleUnload(module)
+    return None
 
 
 def preload_support_blas():
@@ -527,6 +566,11 @@ def run_discovery(stream):
 
 
 def list_cases():
+    if BACKEND == "amd":
+        gap = code_gap()
+        if gap:
+            print(f"# capability gap: python_torch_amd: {gap}")
+            return
     for identity in OWN_CASES:
         print(f"{identity}\ttorch")
     try:

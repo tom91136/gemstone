@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import struct
 import sys
 import tempfile
 import types
@@ -24,6 +25,37 @@ class Library:
     def __init__(self, exports):
         for name in exports:
             setattr(self, name, lambda *arguments: 0)
+
+
+def elf_with_section(name, content):
+    names = b"\0.shstrtab\0" + name.encode() + b"\0"
+    content_offset = 64
+    names_offset = content_offset + len(content)
+    table_offset = names_offset + len(names)
+    header = bytearray(64)
+    header[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<Q", header, 0x28, table_offset)
+    struct.pack_into("<HHH", header, 0x3A, 64, 3, 1)
+    section = "<IIQQQQIIQQ"
+    table = bytes(64)
+    table += struct.pack(section, 1, 3, 0, 0, names_offset, len(names), 0, 0, 1, 0)
+    table += struct.pack(section, 11, 1, 2, 0, content_offset, len(content), 0, 0, 4096, 0)
+    return bytes(header) + content + names + table
+
+
+class HipRuntime:
+    def __init__(self, status):
+        self.status = status
+        self.images = []
+        self.unloaded = 0
+
+    def hipModuleLoadData(self, module, image):
+        self.images.append(bytes(image))
+        return self.status
+
+    def hipModuleUnload(self, module):
+        self.unloaded += 1
+        return 0
 
 
 class TorchCases(unittest.TestCase):
@@ -109,6 +141,108 @@ class TorchCases(unittest.TestCase):
              mock.patch.object(sys, "argv", ["torch_cases.py", "amd", "--list"]):
             self.cases.main()
         self.assertEqual(self.opened, [blas])
+
+    BUNDLE = b"__CLANG_OFFLOAD_BUNDLE__" + bytes(40)
+
+    def wheel(self, content=BUNDLE, section=".hip_fatbin", target="gfx1010:xnack-"):
+        library = os.path.join(self.directory.name, "torch", "lib", "libtorch_hip.so")
+        os.makedirs(os.path.dirname(library), exist_ok=True)
+        with open(library, "wb") as handle:
+            handle.write(elf_with_section(section, content))
+        torch = fake_torch()
+        torch.__file__ = os.path.join(self.directory.name, "torch", "__init__.py")
+        torch.__version__ = "2.13.0+rocm7.1"
+        torch.cuda.get_arch_list = lambda: ["gfx900", "gfx1030"]
+        torch.cuda.get_device_properties = lambda device: types.SimpleNamespace(gcnArchName=target)
+        return torch
+
+    def list_cases(self, backend, torch, status, mapped=("/opt/libamdhip64.so.7",), environment={}):
+        runtime = HipRuntime(status)
+        output = io.StringIO()
+
+        def open_library(name, *arguments, **keywords):
+            self.opened.append(name)
+            return runtime
+
+        with mock.patch.dict(sys.modules, {"torch": torch}), \
+             mock.patch.dict(os.environ, environment, clear=True), \
+             mock.patch.object(self.cases.ctypes, "CDLL", open_library), \
+             mock.patch.object(self.cases, "mapped_files", lambda: list(mapped)), \
+             mock.patch.object(self.cases, "BACKEND", "cuda"), \
+             mock.patch.object(self.cases, "cases", lambda: {"TestCuda.test_streams": None}), \
+             mock.patch.object(sys, "argv", ["torch_cases.py", backend, "--list"]), \
+             contextlib.redirect_stdout(output):
+            try:
+                self.cases.main()
+            except SystemExit as exit:
+                return str(exit.code), output.getvalue().splitlines(), runtime
+        return None, output.getvalue().splitlines(), runtime
+
+    def every_case(self):
+        own = [f"{identity}\ttorch" for identity in self.cases.OWN_CASES]
+        return own + ["TestCuda.test_streams\ttest_cuda"]
+
+    def test_a_target_the_wheel_has_no_code_for_gets_no_case_and_the_listing_says_so(self):
+        failure, lines, runtime = self.list_cases("amd", self.wheel(), 200)
+        self.assertIsNone(failure)
+        self.assertEqual(
+            lines,
+            [
+                "# capability gap: python_torch_amd: torch 2.13.0+rocm7.1 has no code for gfx1010:xnack-; "
+                "its targets are gfx900 gfx1030"
+            ],
+        )
+        self.assertEqual(runtime.images, [self.BUNDLE])
+        self.assertEqual(self.opened, ["/opt/libamdhip64.so.7"])
+
+    def test_a_target_the_runtime_loads_the_wheels_code_for_gets_every_case(self):
+        failure, lines, runtime = self.list_cases("amd", self.wheel(), 0)
+        self.assertIsNone(failure)
+        self.assertEqual(lines, self.every_case())
+        self.assertEqual(runtime.images, [self.BUNDLE])
+        self.assertEqual(runtime.unloaded, 1)
+
+    def test_any_other_answer_of_the_runtime_fails_the_listing(self):
+        for status in (101, 209, 218):
+            failure, lines, _ = self.list_cases("amd", self.wheel(), status)
+            self.assertIn("hipModuleLoadData", failure)
+            self.assertIn(str(status), failure)
+            self.assertEqual(lines, [])
+
+    def test_a_refusal_of_a_target_the_wheel_lists_fails_the_listing(self):
+        failure, lines, _ = self.list_cases("amd", self.wheel(target="gfx900:xnack-"), 200)
+        self.assertIn("gfx900", failure)
+        self.assertEqual(lines, [])
+
+    def test_a_wheel_without_a_code_bundle_fails_the_listing(self):
+        for torch in (self.wheel(section=".data"), self.wheel(content=bytes(64))):
+            failure, lines, runtime = self.list_cases("amd", torch, 0)
+            self.assertIn("libtorch_hip.so", failure)
+            self.assertEqual((lines, runtime.images), ([], []))
+
+    def test_a_listing_fails_unless_exactly_one_hip_runtime_is_loaded(self):
+        for mapped in ((), ("/a/libamdhip64.so.7", "/b/libamdhip64.so")):
+            failure, lines, runtime = self.list_cases("amd", self.wheel(), 0, mapped=mapped)
+            self.assertIn("libamdhip64", failure)
+            self.assertEqual((lines, runtime.images), ([], []))
+
+    def test_the_preloaded_hip_runtime_is_the_one_asked_beside_the_wheels_own(self):
+        failure, lines, _ = self.list_cases(
+            "amd",
+            self.wheel(),
+            0,
+            mapped=("/wheel/libamdhip64.so", "/native/libamdhip64.so.7"),
+            environment={"LD_PRELOAD": "/native/libhsa-runtime64.so.1:/native/libamdhip64.so.7"},
+        )
+        self.assertIsNone(failure)
+        self.assertEqual(lines, self.every_case())
+        self.assertEqual(self.opened, ["/native/libamdhip64.so.7"])
+
+    def test_the_cuda_listing_asks_no_hip_runtime(self):
+        failure, lines, runtime = self.list_cases("cuda", self.wheel(), 200)
+        self.assertIsNone(failure)
+        self.assertEqual(lines, self.every_case())
+        self.assertEqual(self.opened, [])
 
 
 if __name__ == "__main__":
