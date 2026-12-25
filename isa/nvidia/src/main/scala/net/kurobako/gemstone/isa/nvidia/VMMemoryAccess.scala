@@ -156,17 +156,38 @@ private object VMMemoryAccess {
     builder.result()
   }
 
-  /** Faults the first active lane whose access of `size` bytes is [[misaligned]], then publishes the device ranges the
-    * lanes will read.
+  /** The lanes that carry out a read for the whole issue. A buffer read at an immediate address gives every lane the
+    * same bytes, so one lane reads for all, unless an observer learns of each lane's access.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  def readers(context: VMContext, access: MemoryAccess, address: Value, size: Int >= 0): VMLaneMask =
+    address match {
+      case Value.Immediate(raw) if context.observer == null =>
+        route(context, access, raw, size)(
+          (_, _) => context.active.first,
+          context.active,
+          _ => context.active,
+          context.active
+        )
+      case _ => context.active
+    }
+
+  /** Stages the register a read by `lane` loads, for every active lane when `lane` reads for all. */
+  def stageLoaded(context: VMContext, readers: VMLaneMask, lane: WorkgroupLane, register: Register, value: Long): Unit =
+    if (readers eq context.active) context.effects.stageRegister(lane, register, value)
+    else context.effects.stage(VMWrite.Registers(context.active, register, value))
+
+  /** Faults the first of `lanes` whose access of `size` bytes is [[misaligned]], then publishes the device ranges they
+    * will read.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
-  inline def prepareReads(context: VMContext, access: MemoryAccess, size: Int >= 0)(
+  inline def prepareReads(context: VMContext, lanes: VMLaneMask, access: MemoryAccess, size: Int >= 0)(
       inline address: WorkgroupLane => Long
   ): Either[Fault, Unit] = {
     var fault: Fault | Null = null
     access match {
       case MemoryAccess.Shared | MemoryAccess.Local =>
-        context.active.foreachLane(lane =>
+        lanes.foreachLane(lane =>
           if (fault == null) fault = misaligned(context, access, lane, address(lane), size)
         )
         fault match {
@@ -176,7 +197,7 @@ private object VMMemoryAccess {
       case _ =>
         val ranges = context.reads
         ranges.clear()
-        context.active.foreachLane { lane =>
+        lanes.foreachLane { lane =>
           val raw = address(lane)
           if (fault == null) fault = misaligned(context, access, lane, raw, size)
           route(context, access, raw, size)(
@@ -193,7 +214,7 @@ private object VMMemoryAccess {
              else context.device.memory.prepareReads(ranges)) match {
               case Left(unmapped) =>
                 // A batch fault names no lane, so attribute it to the first lane whose device range is unmapped.
-                val faulting = context.active.filterLanes { lane =>
+                val faulting = lanes.filterLanes { lane =>
                   val raw = address(lane)
                   route(context, access, raw, size)(
                     (_, _) => false,
@@ -205,7 +226,7 @@ private object VMMemoryAccess {
                 Left(VMWriteBuffer.located(
                   faulting.fold(unmapped)(lane => windowed(context.workgroup, unmapped, address(lane))),
                   context.pc,
-                  faulting.orElse(context.active.headOption).getOrElse(0)
+                  faulting.orElse(lanes.headOption).getOrElse(0)
                 ))
               case prepared => prepared
             }

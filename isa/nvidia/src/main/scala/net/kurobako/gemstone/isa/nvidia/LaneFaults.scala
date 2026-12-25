@@ -154,11 +154,15 @@ private object LaneFaults {
   }
 
   /** `function` on every active lane until the first fault, which it returns. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   inline def everyLane(context: VMContext)(inline function: WorkgroupLane => Either[Fault, Unit])
+      : Either[Fault, Unit] = everyLane(context.active)(function)
+
+  /** `function` on every lane of `lanes` until the first fault, which it returns. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  inline def everyLane(lanes: VMLaneMask)(inline function: WorkgroupLane => Either[Fault, Unit])
       : Either[Fault, Unit] = {
     var failure: Either[Fault, Unit] = Completed
-    context.active.foreachLane { lane =>
+    lanes.foreachLane { lane =>
       if (failure.isRight) failure = function(lane)
     }
     failure

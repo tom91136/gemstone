@@ -68,4 +68,13 @@ class LaneMaskSuite extends Suite {
     assert(scala.compiletime.testing.typeCheckErrors("VMLaneMask.Builder().add(1024)").nonEmpty)
   }
 
+  test("the first lane of a mask stands alone") {
+    val full = VMLaneMask.all(1024)
+    assertEquals(size(full.filterLanes(_ => false).first), 0)
+    for (lane <- Vector(0, 31, 32, 63, 64, 511, VMLaneMask.MaximumLanes - 1)) {
+      val first = full.filterLanes(_.toInt >= lane).first
+      assertEquals(first.headOption.map(_.toInt), Some(lane))
+      assertEquals(size(first), 1)
+    }
+  }
 }

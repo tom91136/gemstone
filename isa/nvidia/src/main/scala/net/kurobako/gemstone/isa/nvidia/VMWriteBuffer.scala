@@ -183,6 +183,8 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
     }
 
   private def applyOnChip(frame: VMLanes, workgroup: VMWorkgroup, write: VMWrite): Unit = write match {
+    case VMWrite.Registers(lanes, register, value) =>
+      lanes.foreachLane(lane => frame(lane).setRegister(register, value))
     case VMWrite.Predicate(lane, predicate, value)      => frame(lane).setPredicate(predicate, value)
     case VMWrite.ConditionFlag(lane, flag, value)       => frame(lane).conditionCodes.write(flag, value)
     case VMWrite.AddThreeCarry(lane, value)             => frame(lane).conditionCodes.writeThreeInputCarry(value)

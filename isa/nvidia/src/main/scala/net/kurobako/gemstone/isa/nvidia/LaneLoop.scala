@@ -613,26 +613,27 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   ): Either[Fault, Unit] = {
     def lanes(
         context: VMContext,
-        effects: VMWriteBuffer,
         destination: Register,
         address: Value,
         width: ScalarBitWidth,
         access: MemoryAccess
     ): Either[Fault, Unit] = {
-      val prepared =
-        VMMemoryAccess.prepareReads(context, access, width.toScalarByteWidth.widen[Int >= 0])(lane =>
+      val size: Int >= 0 = width.toScalarByteWidth
+      val readers        = VMMemoryAccess.readers(context, access, address, size)
+      val prepared       =
+        VMMemoryAccess.prepareReads(context, readers, access, size)(lane =>
           element(context.read(lane, address), 0L)
         )
       if (prepared.isLeft) prepared
-      else everyLane(context) { lane =>
+      else everyLane(readers) { lane =>
         val at = element(context.read(lane, address), 0L)
         VMObservation.access(context, lane, AccessKind.Read, access, at, width.toScalarByteWidth.toLong)
         val loaded = VMMemoryAccess.loadValue(context, lane, access, at, width)
-        if (loaded.isRight) effects.stageRegister(lane, destination, value(context.scalar.elem))
+        if (loaded.isRight) VMMemoryAccess.stageLoaded(context, readers, lane, destination, value(context.scalar.elem))
         loaded
       }
     }
-    lanes(context, effects, destination, address, width, access)
+    lanes(context, destination, address, width, access)
   }
 
   /** A load of consecutive elements, one access where [[VMMemoryAccess.splitVector]] does not split it. */
@@ -642,7 +643,6 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   ): Either[Fault, Unit] = {
     def lanes(
         context: VMContext,
-        effects: VMWriteBuffer,
         destinations: Vec[Register],
         address: Value,
         width: ScalarBitWidth,
@@ -650,10 +650,13 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     ): Either[Fault, Unit] = {
       val elementBytes = width.toScalarByteWidth
       val totalBytes   = destinations.nonNegativeSize * elementBytes
+      val readers      = VMMemoryAccess.readers(context, access, address, totalBytes)
       val prepared     =
-        VMMemoryAccess.prepareReads(context, access, totalBytes)(lane => element(context.read(lane, address), 0L))
+        VMMemoryAccess.prepareReads(context, readers, access, totalBytes)(lane =>
+          element(context.read(lane, address), 0L)
+        )
       if (prepared.isLeft) prepared
-      else everyLane(context) { lane =>
+      else everyLane(readers) { lane =>
         val base  = context.read(lane, address)
         val start = element(base, 0L)
         VMObservation.access(context, lane, AccessKind.Read, access, start, totalBytes.toLong)
@@ -662,7 +665,8 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
           var index  = 0
           while (index < destinations.size && result.isRight) {
             result = VMMemoryAccess.loadValue(context, lane, access, element(base, index.toLong), width)
-            if (result.isRight) effects.stageRegister(lane, destinations(index), value(context.scalar.elem))
+            if (result.isRight)
+              VMMemoryAccess.stageLoaded(context, readers, lane, destinations(index), value(context.scalar.elem))
             index += 1
           }
           result
@@ -675,7 +679,13 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
             case null =>
               var index = 0
               while (index < destinations.size) {
-                effects.stageRegister(lane, destinations(index), value(context.scalar.elem >>> (index * width)))
+                VMMemoryAccess.stageLoaded(
+                  context,
+                  readers,
+                  lane,
+                  destinations(index),
+                  value(context.scalar.elem >>> (index * width))
+                )
                 index += 1
               }
               Completed
@@ -687,7 +697,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
             case Right(bytes) =>
               var index = 0
               while (index < destinations.size) {
-                effects.stageRegister(
+                VMMemoryAccess.stageLoaded(
+                  context,
+                  readers,
                   lane,
                   destinations(index),
                   value(LittleEndian.decode(bytes, index * elementBytes, elementBytes))
@@ -698,7 +710,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
           }
       }
     }
-    lanes(context, effects, destinations, address, width, access)
+    lanes(context, destinations, address, width, access)
   }
 
   /** A load of consecutive elements of a lane's `.param` storage, from `offset`. */

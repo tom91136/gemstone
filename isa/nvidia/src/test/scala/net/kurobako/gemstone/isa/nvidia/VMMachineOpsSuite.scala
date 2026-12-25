@@ -16,7 +16,7 @@ import scala.collection.mutable
 class VMMachineOpsSuite extends Suite {
   private val sharedBase = VMAddressSpace.SharedBase
 
-  private class Fixture(lanes: Int in 1 ~ 1024 = 4) {
+  private class Fixture(lanes: Int in 1 ~ 1024 = 4, control: TaskControl = TaskControl()) {
     val memory: RegionMemory   = RegionMemory(AllocationId(1) -> 64)
     val global: Long           = GuestAddress(RegionMemory.Base).raw
     val workgroup: VMWorkgroup = VMWorkgroup(lanes)
@@ -25,7 +25,7 @@ class VMMachineOpsSuite extends Suite {
       LaunchGeometry.forLaunch(Dimensions(lanes, 1, 1), Dimensions.One).toOption.get,
       Coordinates(0, 0, 0),
       workgroup,
-      VMDevice(DeviceHeap(memory), TaskControl(), Workgroups.Sequential, handler = _ => Right(())),
+      VMDevice(DeviceHeap(memory), control, Workgroups.Sequential, handler = _ => Right(())),
       0,
       VMWriteBuffer(16),
       VMFrame(emptyRoutine, programs.frame(lanes), 0L, None, VMLaneMask.all(lanes)),
@@ -358,5 +358,28 @@ class VMMachineOpsSuite extends Suite {
     assertEquals(f.ops.compute(Primitive[Primitive.Unary]("negate", -_), 5L), -5L)
     assertEquals(f.ops.compute(Primitive[Primitive.Binary]("add", _ + _), 5L, 6L), 11L)
     assertEquals(f.ops.compute(Primitive[Primitive.Ternary]("fold", (a, b, c) => a * b + c), 5L, 6L, 7L), 37L)
+  }
+
+  test("one lane reads a parameter buffer at a fixed address for all, and every lane reads elsewhere") {
+    val parameter = VMAddressSpace.ParameterBase
+    val observer  = new LaunchObserver {
+      def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
+    }
+    def readers(f: Fixture, access: MemoryAccess, address: Value): Int = {
+      f.context.active = VMLaneMask.all(4).filterLanes(_.toInt > 0)
+      val _ = f.workgroup.allocateBuffer(Array.ofDim[Byte](16))
+      VMMemoryAccess.readers(f.context, access, address, 8).positiveSize.fold(0)(_.raw)
+    }
+    val buffered = Vec(MemoryAccess.Parameter, MemoryAccess.Global(false), MemoryAccess.Generic(false))
+    for (access <- buffered) {
+      assertEquals(readers(Fixture(), access, immediate(parameter + 8)), 1, clues(access))
+      assertEquals(readers(Fixture(), access, immediate(parameter + 12)), 3, clues(access))
+      assertEquals(readers(Fixture(), access, register(1)), 3, clues(access))
+      assertEquals(readers(Fixture(4, TaskControl(observer = Some(observer))), access, immediate(parameter)), 3)
+    }
+    for (access <- Vec(MemoryAccess.Shared, MemoryAccess.Local))
+      assertEquals(readers(Fixture(), access, immediate(0)), 3, clues(access))
+    assertEquals(readers(Fixture(), MemoryAccess.Generic(false), immediate(sharedBase)), 3)
+    assertEquals(readers(Fixture(), MemoryAccess.Global(false), immediate(RegionMemory.Base)), 3)
   }
 }

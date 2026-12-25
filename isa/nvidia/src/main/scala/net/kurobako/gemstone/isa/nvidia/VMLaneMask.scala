@@ -71,6 +71,11 @@ private class VMLaneMask @publicInBinary private (
       java.lang.Long.numberOfTrailingZeros(words(wordIndex))))
   }
 
+  /** The first lane alone. */
+  def first: VMLaneMask =
+    if (count <= 1) this
+    else headOption.fold(VMLaneMask.Empty)(lane => VMLaneMask.ofWarp(lane & ~31, 1L << (lane & 31)))
+
   def contains(lane: Int): Boolean =
     lane >= 0 && lane < VMLaneMask.MaximumLanes && (words(lane >>> 6) & (1L << (lane & 63))) != 0L
 
