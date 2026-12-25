@@ -10353,6 +10353,15 @@ CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
   return CUDA_SUCCESS;
 }
 
+CUresult cuGraphExecGetFlags(CUgraphExec exec, cuuint64_t *flags) {
+  if (!exec || !flags) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{graphMemoryMutex};
+  const auto found = graphExecAutoFree.find(exec);
+  if (found == graphExecAutoFree.end()) return CUDA_ERROR_INVALID_VALUE;
+  *flags = found->second ? CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH : 0;
+  return CUDA_SUCCESS;
+}
+
 CUresult cuGraphExecDestroy(CUgraphExec exec) {
   {
     std::scoped_lock const lock{graphMemoryMutex};

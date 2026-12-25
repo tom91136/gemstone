@@ -247,7 +247,7 @@ cuGraphExecEventRecordNodeSetEvent	stub
 cuGraphExecEventWaitNodeSetEvent	stub
 cuGraphExecExternalSemaphoresSignalNodeSetParams	stub
 cuGraphExecExternalSemaphoresWaitNodeSetParams	stub
-cuGraphExecGetFlags	stub
+cuGraphExecGetFlags	boundary
 cuGraphExecGetId	stub
 cuGraphExecHostNodeSetParams	stub
 cuGraphExecKernelNodeSetParams	boundary

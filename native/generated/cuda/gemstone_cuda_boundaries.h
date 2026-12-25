@@ -119,6 +119,7 @@ CUresult gemstone_boundary_cuGraphCreate(CUgraph *, unsigned int) noexcept __asm
 CUresult gemstone_boundary_cuGraphDebugDotPrint(CUgraph, const char *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphDebugDotPrint") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphDestroy(CUgraph) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphDestroy") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphExecDestroy(CUgraphExec) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphExecDestroy") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuGraphExecGetFlags(CUgraphExec, cuuint64_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphExecGetFlags") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphExecKernelNodeSetParams(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS_v1 *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphExecKernelNodeSetParams") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphExecKernelNodeSetParams_v2(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphExecKernelNodeSetParams_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphExecUpdate(CUgraphExec, CUgraph, CUgraphNode *, CUgraphExecUpdateResult *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphExecUpdate") GEMSTONE_PUBLIC_API;

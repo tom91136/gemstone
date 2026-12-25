@@ -1873,3 +1873,40 @@ TEST_CASE("synchronising or querying during a capture follows the thread capture
   REQUIRE(cuStreamDestroy_v2(captured) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("graph executables report only the auto free flag", "[cuda][graph][instantiate]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  CUgraphNode node = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphAddEmptyNode(&node, graph, nullptr, 0) == CUDA_SUCCESS);
+  const auto reported = [](CUgraphExec exec) {
+    cuuint64_t flags = 0x5a5a;
+    REQUIRE(cuGraphExecGetFlags(exec, &flags) == CUDA_SUCCESS);
+    REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+    return flags;
+  };
+  constexpr cuuint64_t autoFree = CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH;
+  constexpr cuuint64_t upload = CUDA_GRAPH_INSTANTIATE_FLAG_UPLOAD;
+  constexpr cuuint64_t priority = CUDA_GRAPH_INSTANTIATE_FLAG_USE_NODE_PRIORITY;
+  for (const auto requested : {cuuint64_t{0}, autoFree, priority, autoFree | priority}) {
+    CUgraphExec exec = nullptr;
+    REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, requested) == CUDA_SUCCESS);
+    REQUIRE(reported(exec) == (requested & autoFree));
+  }
+  for (const auto requested : {upload, upload | autoFree}) {
+    CUgraphExec exec = nullptr;
+    CUDA_GRAPH_INSTANTIATE_PARAMS params{};
+    params.flags = requested;
+    REQUIRE(cuGraphInstantiateWithParams(&exec, graph, &params) == CUDA_SUCCESS);
+    REQUIRE(reported(exec) == (requested & autoFree));
+  }
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, autoFree) == CUDA_SUCCESS);
+  cuuint64_t flags = 0;
+  REQUIRE(cuGraphExecGetFlags(exec, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphExecGetFlags(nullptr, &flags) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

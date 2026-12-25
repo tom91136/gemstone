@@ -119,6 +119,7 @@ CUresult cuGraphCreate(CUgraph *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gem
 CUresult cuGraphDebugDotPrint(CUgraph, const char *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphDebugDotPrint");
 CUresult cuGraphDestroy(CUgraph) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphDestroy");
 CUresult cuGraphExecDestroy(CUgraphExec) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphExecDestroy");
+CUresult cuGraphExecGetFlags(CUgraphExec, cuuint64_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphExecGetFlags");
 CUresult cuGraphExecKernelNodeSetParams(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS_v1 *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphExecKernelNodeSetParams");
 CUresult cuGraphExecKernelNodeSetParams_v2(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphExecKernelNodeSetParams_v2");
 CUresult cuGraphExecUpdate(CUgraphExec, CUgraph, CUgraphNode *, CUgraphExecUpdateResult *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphExecUpdate");

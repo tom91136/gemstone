@@ -232,6 +232,8 @@ CUresult gemstone_fault_cuGraphDestroy(CUgraph) __asm__(GEMSTONE_ASM_PREFIX GEMS
 CUresult gemstone_fault_cuGraphDestroy(CUgraph) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuGraphExecDestroy(CUgraphExec) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuGraphExecDestroy");
 CUresult gemstone_fault_cuGraphExecDestroy(CUgraphExec) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuGraphExecGetFlags(CUgraphExec, cuuint64_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuGraphExecGetFlags");
+CUresult gemstone_fault_cuGraphExecGetFlags(CUgraphExec, cuuint64_t *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuGraphExecKernelNodeSetParams(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS_v1 *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuGraphExecKernelNodeSetParams");
 CUresult gemstone_fault_cuGraphExecKernelNodeSetParams(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS_v1 *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuGraphExecKernelNodeSetParams_v2(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuGraphExecKernelNodeSetParams_v2");

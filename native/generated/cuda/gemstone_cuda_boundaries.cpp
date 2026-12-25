@@ -1466,6 +1466,20 @@ CUresult gemstone_boundary_cuGraphExecDestroy(CUgraphExec p0) noexcept {
   }
 }
 
+CUresult gemstone_boundary_cuGraphExecGetFlags(CUgraphExec p0, cuuint64_t * p1) noexcept {
+  gemstone::cuda::cupti::cuGraphExecGetFlags_params params{.hGraphExec = p0, .flags = p1};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuGraphExecGetFlags, &params};
+  try {
+    const CUresult status = cuGraphExecGetFlags(p0, p1);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuGraphExecKernelNodeSetParams(CUgraphExec p0, CUgraphNode p1, const CUDA_KERNEL_NODE_PARAMS_v1 * p2) noexcept {
   gemstone::cuda::cupti::cuGraphExecKernelNodeSetParams_params params{.hGraphExec = p0, .hNode = p1, .nodeParams = p2};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuGraphExecKernelNodeSetParams, &params};

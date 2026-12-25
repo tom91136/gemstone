@@ -2314,6 +2314,11 @@ struct cuGraphExecDestroy_params {
   CUgraphExec hGraphExec;
 };
 
+struct cuGraphExecGetFlags_params {
+  CUgraphExec hGraphExec;
+  cuuint64_t *flags;
+};
+
 #if defined(__CUDA_API_VERSION_INTERNAL)
 struct cuGraphExecKernelNodeSetParams_params {
   CUgraphExec hGraphExec;
