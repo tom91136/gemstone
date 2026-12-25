@@ -3,7 +3,6 @@ package net.kurobako.gemstone.server
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -18,7 +17,7 @@ import scala.util.control.NonFatal
 object Sockets {
 
   /** Socket adapter also keeps TCP options out of the RPC connection loop. */
-  private class TcpChannel(socket: Socket) extends Channel {
+  private[server] class TcpChannel(socket: Socket) extends Channel {
     socket.setTcpNoDelay(true)
     def input: InputStream                        = socket.getInputStream
     def output: OutputStream                      = socket.getOutputStream
@@ -42,12 +41,7 @@ object Sockets {
   }
 
   def listen(bind: Bind): Listener = bind match {
-    case Bind.Tcp(host, port) =>
-      val socket = ServerSocket()
-      try {
-        socket.bind(InetSocketAddress(host, port))
-        TcpListener(socket, host)
-      } catch { case NonFatal(error) => socket.close(); throw error }
+    case Bind.Tcp(host, port) => TcpTransport.listen(host, port)
     case Bind.Unix(requested) =>
       val path = SocketPath.of(requested)
       require(path.isAbsolute, "Unix listener path must be absolute")
@@ -62,19 +56,6 @@ object Sockets {
           throw error
       }
       UnixListener(listener, path, owner, created)
-  }
-
-  private class TcpListener(socket: ServerSocket, host: String) extends Listener {
-    val endpoint: Endpoint = Endpoint.Tcp(host, socket.getLocalPort.unsafe[Port])
-    def isClosed: Boolean  = socket.isClosed
-    def accept(): Channel  = {
-      val accepted = socket.accept()
-      try {
-        TcpKeepAlive(accepted)
-        TcpChannel(accepted)
-      } catch { case NonFatal(error) => accepted.close(); throw error }
-    }
-    def close(): Unit = socket.close()
   }
 
   /** Removes the socket file on close only while it is still the one this listener bound. */

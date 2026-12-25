@@ -3,10 +3,12 @@ package net.kurobako.gemstone.server
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.AddressLayout
@@ -15,6 +17,8 @@ import net.kurobako.gemstone.server.Transport.*
 import net.kurobako.gemstone.server.protocol.*
 import net.kurobako.gemstone.server.recording.*
 import net.kurobako.gemstone.testing.*
+import scala.util.Failure
+import scala.util.Try
 import scala.util.Using
 
 class TransportSuite extends Suite {
@@ -127,6 +131,64 @@ class TransportSuite extends Suite {
       }
     }
   }
+
+  for (
+    (bound, host) <- Seq(
+      "127.0.0.1" -> "127.0.0.1",
+      "localhost" -> "localhost",
+      "[::1]"     -> "::1",
+      "0.0.0.0"   -> "127.0.0.1",
+      "0.0.0.0"   -> "::1"
+    )
+  )
+    test(s"a TCP listener on $bound accepts a client of $host and reports its port") {
+      Using.resource(Sockets.listen(Bind.Tcp(bound))) { listener =>
+        val port = listener.endpoint match {
+          case Endpoint.Tcp(name, port) =>
+            assertEquals(name, bound)
+            port
+          case other => fail(s"expected a TCP endpoint, got $other")
+        }
+        Using.resource(Sockets.connect(Endpoint.Tcp(host, port), 5000)) { client =>
+          Using.resource(listener.accept()) { server =>
+            client.output.write(Array[Byte](1, 2, 3))
+            client.output.flush()
+            assertEquals(server.input.readNBytes(3).toVector, Vector[Byte](1, 2, 3))
+            server.readTimeout(100)
+            val _ = intercept[SocketTimeoutException](server.input.read())
+          }
+        }
+      }
+    }
+
+  test("a TCP listener refuses a port in use and a host that does not resolve") {
+    Using.resource(Sockets.listen(Bind.Tcp())) { listener =>
+      val taken = Bind.parse(listener.endpoint.toString).fold(fail(_), identity)
+      val error = intercept[IOException](Sockets.listen(taken))
+      assert(error.getMessage.nonEmpty, error)
+    }
+    val _ = intercept[IOException](Sockets.listen(Bind.Tcp("host.invalid")))
+  }
+
+  for (unix <- Seq(false, true))
+    test(s"closing a listener ends a blocked accept over unix=$unix") {
+      files.temporary { directory =>
+        val listener = Sockets.listen(if (unix) Bind.Unix(directory.resolve("accept.sock")) else Bind.Tcp())
+        try {
+          val accepted = CompletableFuture[Try[Channel]]()
+          Thread { () =>
+            val _ = accepted.complete(Try(listener.accept()))
+          }.start()
+          val _ = intercept[TimeoutException](accepted.get(300L, TimeUnit.MILLISECONDS))
+          listener.close()
+          accepted.get(5L, TimeUnit.SECONDS) match {
+            case Failure(_: IOException) => ()
+            case other                   => fail(s"expected the accept to end with an IOException, got $other")
+          }
+          assert(listener.isClosed)
+        } finally listener.close()
+      }
+    }
 
   test("Unix listeners preserve existing paths, including paths replaced after binding") {
     files.temporary { directory =>

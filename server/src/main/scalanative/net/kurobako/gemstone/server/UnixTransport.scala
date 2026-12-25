@@ -29,52 +29,69 @@ private object UnixTransport {
     @name("gemstone_unix_error") def error(result: CInt): CString                                       = extern
   }
 
-  private def checked(result: Int): Int =
+  def checked(result: Int): Int =
     if (result >= 0) result
-    else if (Bindings.timedOut(result) != 0) throw SocketTimeoutException("Unix socket timed out")
+    else if (Bindings.timedOut(result) != 0) throw SocketTimeoutException("socket timed out")
     else throw IOException(fromCString(Bindings.error(result)))
 
-  private class Descriptor(fd: Int) extends AutoCloseable {
+  private class Descriptor(val raw: Int) extends AutoCloseable {
     private val lock = ReentrantLock()
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     @volatile private var closed             = false
     def isClosed: Boolean                    = closed
     inline def use[A](inline f: Int => A): A = {
       val copy = lock.withLock {
-        if (closed) throw IOException("Unix socket closed")
-        checked(Bindings.duplicate(fd))
+        if (closed) throw IOException("socket closed")
+        checked(Bindings.duplicate(raw))
       }
       try f(copy)
       finally Bindings.close(copy)
     }
     def close(): Unit = lock.withLock {
-      if (!closed) { closed = true; Bindings.shutdown(fd) }
+      if (!closed) { closed = true; Bindings.shutdown(raw) }
     }
   }
 
   private def open(path: Path, listener: Boolean, timeout: Int): Descriptor = Zone {
     Descriptor(checked(Bindings.open(toCString(SocketPath.of(path).toString), if (listener) 1 else 0, timeout)))
   }
-  def connect(path: Path, timeout: Int > 0): Channel = UnixChannel(open(path, listener = false, timeout), timeout)
-  def listen(path: Path): Listener                   = UnixSocketListener(open(path, listener = true, 0), path)
-  private class UnixSocketListener(fd: Descriptor, path: Path) extends Listener {
-    val endpoint: Endpoint = Endpoint.Unix(path)
-    def isClosed: Boolean  = fd.isClosed
-    def close(): Unit      = fd.close()
-    def accept(): Channel  = {
+  def connect(path: Path, timeout: Int > 0): Channel =
+    DescriptorChannel(open(path, listener = false, timeout), timeout.widen[Int >= 0])
+  def listen(path: Path): Listener = {
+    val fd = open(path, listener = true, 0).raw
+    listener(fd, Endpoint.Unix(path), Bindings.accept(_), WriteTimeoutMillis.widen[Int >= 0])
+  }
+
+  def listener(descriptor: Int, endpoint: Endpoint, accept: Int => Int, writeTimeout: Int >= 0): Listener =
+    DescriptorListener(Descriptor(descriptor), endpoint, accept, writeTimeout)
+
+  private[server] def descriptor(channel: Channel): Option[Int] = channel match {
+    case channel: DescriptorChannel => Some(channel.fd.raw)
+    case _                          => None
+  }
+
+  private class DescriptorListener(
+      fd: Descriptor,
+      val endpoint: Endpoint,
+      acceptOne: Int => Int,
+      writeTimeout: Int >= 0
+  ) extends Listener {
+    def isClosed: Boolean = fd.isClosed
+    def close(): Unit     = fd.close()
+    def accept(): Channel = {
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
       var result = -1
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
       var waiting = true
       while (waiting) {
-        result = fd.use(Bindings.accept(_))
+        result = fd.use(acceptOne(_))
         waiting = Bindings.timedOut(result) != 0
       }
-      UnixChannel(Descriptor(checked(result)), WriteTimeoutMillis)
+      DescriptorChannel(Descriptor(checked(result)), writeTimeout)
     }
   }
 
-  private class UnixChannel(fd: Descriptor, writeTimeout: Int > 0) extends Channel {
+  private class DescriptorChannel(val fd: Descriptor, writeTimeout: Int >= 0) extends Channel {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     @volatile private var timeout                 = writeTimeout.raw
     def isClosed: Boolean                         = fd.isClosed
@@ -104,7 +121,7 @@ private object UnixTransport {
           var written = 0
           while (written < length) {
             val count = checked(Bindings.write(socket, bytes.at(offset + written), length - written, writeTimeout))
-            if (count == 0) throw IOException("Unix socket write made no progress")
+            if (count == 0) throw IOException("socket write made no progress")
             written += count
           }
         }

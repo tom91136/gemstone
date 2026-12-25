@@ -8,12 +8,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "gemstone_socket.h"
+
 #include <sys/socket.h>
 #include <sys/un.h>
 
 /* All descriptors are nonblocking and close-on-exec. Scala duplicates under a
  * lock before blocking, so concurrent close cannot reuse an in-flight fd. */
-static int configured(int fd) {
+int gemstone_unix_configured(int fd) {
   if (fd < 0) return -errno;
   if (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) < 0) {
     int error = errno;
@@ -53,9 +55,9 @@ int gemstone_unix_open(const char *path, int listen_socket, int timeout) {
   int result = address(path, &addr);
   if (result < 0) return result;
 #ifdef __linux__
-  int fd = configured(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+  int fd = gemstone_unix_configured(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
 #else
-  int fd = configured(socket(AF_UNIX, SOCK_STREAM, 0));
+  int fd = gemstone_unix_configured(socket(AF_UNIX, SOCK_STREAM, 0));
 #endif
   if (fd < 0) return fd;
   if (listen_socket) {
@@ -94,9 +96,9 @@ int gemstone_unix_accept(int fd) {
   int result = ready(fd, POLLIN, 100);
   if (result < 0) return result;
 #ifdef __linux__
-  result = configured(accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK));
+  result = gemstone_unix_configured(accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK));
 #else
-  result = configured(accept(fd, NULL, NULL));
+  result = gemstone_unix_configured(accept(fd, NULL, NULL));
 #endif
   return result == -EAGAIN || result == -EWOULDBLOCK ? -ETIMEDOUT : result;
 }
