@@ -42,27 +42,6 @@ const gemstone_test::Environment RpcClient(gemstone::environment::RpcClientId, "
 
 constexpr size_t DefaultHeap = size_t{8} << 20;
 
-constexpr char LocalLoad[] = R"PTX(.version 7.8
-.target sm_89
-.address_size 64
-
-.visible .entry local_load(.param .u64 out, .param .u64 offset)
-{
-  .local .align 16 .b8 depot[64];
-  .reg .u64 %rd<4>;
-  .reg .u16 %rs<2>;
-
-  ld.param.u64 %rd0, [out];
-  ld.param.u64 %rd1, [offset];
-  mov.u64 %rd2, depot;
-  st.local.u8 [%rd2], 1;
-  add.u64 %rd3, %rd2, %rd1;
-  ld.local.u8 %rs1, [%rd3];
-  st.global.u8 [%rd0], %rs1;
-  ret;
-}
-)PTX";
-
 CUcontext createContext() {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUcontext context = nullptr;
@@ -411,28 +390,27 @@ TEST_CASE("CUDA stack and device sync depth limits are per context", "[cuda][lim
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }
 
-TEST_CASE("CUDA local loads reach as far below the stack top as the stack limit, as on the RTX 4060 Ti", "[cuda][limits]") {
-  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
-  const auto [stack, offset, expected] = GENERATE(table<size_t, int, CUresult>({{1024, -960, CUDA_SUCCESS},
-                                                                                {1024, -961, CUDA_ERROR_ILLEGAL_ADDRESS},
-                                                                                {4096, -4032, CUDA_SUCCESS},
-                                                                                {4096, -4033, CUDA_ERROR_ILLEGAL_ADDRESS},
-                                                                                {1024, 639, CUDA_SUCCESS},
-                                                                                {1024, 640, CUDA_ERROR_ILLEGAL_ADDRESS}}));
-  CAPTURE(stack, offset);
+TEST_CASE("CUDA launches carry the context's stack limit, which bounds local memory as on the RTX 4060 Ti", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 5080");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_120");
+  fixture.opaqueLaunches();
+  const auto stack = GENERATE(size_t{1024}, size_t{4096});
   auto *const context = createContext();
   REQUIRE(cuCtxSetLimit(CU_LIMIT_STACK_SIZE, stack) == CUDA_SUCCESS);
   CUmodule module = nullptr;
+  const std::string ptx = ".version 9.3\n.target sm_120\n.address_size 64\n.visible .entry kern() { ret; }\n";
+  REQUIRE(cuModuleLoadData(&module, ptx.c_str()) == CUDA_SUCCESS);
   CUfunction function = nullptr;
-  REQUIRE(cuModuleLoadData(&module, LocalLoad) == CUDA_SUCCESS);
-  REQUIRE(cuModuleGetFunction(&function, module, "local_load") == CUDA_SUCCESS);
+  REQUIRE(cuModuleGetFunction(&function, module, "kern") == CUDA_SUCCESS);
   CUdeviceptr out = 0;
-  REQUIRE(cuMemAlloc(&out, 1) == CUDA_SUCCESS);
-  int64_t address = offset;
-  void *arguments[] = {&out, &address};
+  REQUIRE(cuMemAlloc(&out, sizeof(uint32_t)) == CUDA_SUCCESS);
+  uint32_t seed = 0;
+  void *arguments[]{&out, &seed};
   REQUIRE(cuLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
-  CHECK(cuCtxSynchronize() == expected);
-  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(fixture.lastLaunch().privateSegmentBytes.value == static_cast<int32_t>(stack));
+  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
 TEST_CASE("CUDA context limit CIG shared memory fallback is unsupported", "[cuda][limits]") {

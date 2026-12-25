@@ -6,7 +6,6 @@ import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 
-// outcomes of an RTX 4060 Ti, driver 620.85.02
 class LocalMemorySuite extends Suite {
   import Harness.*
 
@@ -47,7 +46,7 @@ class LocalMemorySuite extends Suite {
       assertEquals(found, Vec.from(expected).map((address, result) => address.toHexString -> result), access)
     }
 
-  test("the stack pointer starts 576 bytes below the end of the 16 MiB local window") {
+  test("the stack pointer starts 576 bytes below the end of the 16 MiB local window, as on an RTX 4060 Ti") {
     check(89, "MOV R1, c[0x0][0x28]; LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R1; EXIT", Vec(0xfffdc0))
   }
 

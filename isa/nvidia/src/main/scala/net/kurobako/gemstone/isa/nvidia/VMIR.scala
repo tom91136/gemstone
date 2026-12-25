@@ -1858,10 +1858,8 @@ private[isa] object VMIR {
       if (dynamicStack) staticBytes + VMAddressSpace.LocalFrameSize
       else staticBytes.max(VMAddressSpace.LocalFrameStride)
 
-    /** Where the frame's static storage ends, as a local address relative to the frame. */
     val localTop: Long = stackTop.getOrElse(staticBytes)
 
-    /** The first local address above the thread's local memory while this frame is the innermost. */
     val localEnd: Long =
       localTop + (if (dynamicStack) VMAddressSpace.LocalFrameSize else 0L) + VMAddressSpace.LocalReserveBytes
 

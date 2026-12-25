@@ -11,8 +11,7 @@ private[isa] object VMAddressSpace {
   // PTX bounds a thread's local storage to 512 KiB, which a frame that allocates from its stack may take whole.
   inline val LocalFrameSize = 0x80000L
   // frames this far apart keep literal local addresses private, and 512 of them fit the window
-  inline val LocalFrameStride = 0x8000L
-  // the driver keeps 576 bytes of each thread's local memory above its stack top, which ends the local window
+  inline val LocalFrameStride  = 0x8000L
   inline val LocalReserveBytes = 0x240L
   inline val StackTop          = WindowBytes - LocalReserveBytes
   inline val DefaultStackBytes = 1024L

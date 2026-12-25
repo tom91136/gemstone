@@ -225,9 +225,6 @@ private object VMMemoryAccess {
         (!VMAddressSpace.isShared(address) && !isLocal(context, address) &&
           context.workgroup.withBuffer(address, size)((_, _) => false)(true))))
 
-  /** The illegal-address fault of an access that starts outside the thread's local memory, which NVIDIA GPUs raise
-    * before they look at its alignment.
-    */
   private def outsideLocal(context: VMContext, lane: WorkgroupLane, address: Long, size: Int): Fault = Fault.Memory(
     s"pc ${context.pc}, lane $lane: $size-byte access at 0x${address.toHexString} is outside the thread's local memory"
   )

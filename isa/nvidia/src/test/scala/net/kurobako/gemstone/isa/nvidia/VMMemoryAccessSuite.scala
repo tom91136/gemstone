@@ -369,6 +369,20 @@ class VMMemoryAccessSuite extends Suite {
     assert(memory.systemReads.isEmpty)
   }
 
+  private def executeWithWholeWindow(instructions: Vec[Instruction], memory: AddressSpace): Either[Fault, Unit] = {
+    val compiled = kernel(instructions, Vec.empty)
+    val routine  = compiled.entry.routine.copy(stackTop = Some(VMAddressSpace.StackTop))
+    LaunchGeometry.forLaunch(Dimensions.One, Dimensions.One).left.map(Fault.InvalidRequest(_)).flatMap(
+      VMInterpreter.execute(
+        compiled.copy(entry = compiled.entry.copy(routine = routine)),
+        _,
+        Map.empty,
+        memory,
+        stackBytes = VMAddressSpace.StackTop.toInt.unsafe[Int >= 0]
+      )
+    )
+  }
+
   private def refusals(address: Long, access: MemoryAccess): Vec[Option[String]] = {
     val space = access match {
       case MemoryAccess.Global(_) => MemorySpace.Global
@@ -379,7 +393,7 @@ class VMMemoryAccessSuite extends Suite {
       Instruction.Store(Value.Immediate(address), Value.Immediate(1), 32, access),
       Instruction.Atomic(Some(r(0)), Value.Immediate(address), Value.Immediate(1), 32, space, AtomicOperation.Add)
     ).map(operation =>
-      execute(Vec(operation, Instruction.Return), ObservedMemory()).left.toOption.map(_.message.raw)
+      executeWithWholeWindow(Vec(operation, Instruction.Return), ObservedMemory()).left.toOption.map(_.message.raw)
     )
   }
 
@@ -417,7 +431,7 @@ class VMMemoryAccessSuite extends Suite {
             32,
             MemoryAccess.Generic(false)
           )
-        ).map(access => execute(Vec(access, Instruction.Return), ObservedMemory()))
+        ).map(access => executeWithWholeWindow(Vec(access, Instruction.Return), ObservedMemory()))
       }
       assertEquals(outcomes(edge - 16L, 4), Vec(Right(()), Right(())))
       assert(
