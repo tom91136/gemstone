@@ -494,6 +494,7 @@ void encodeGlobalPointers(RuntimeState &runtime, const AllocationRef &allocation
 }
 
 hsa_status_t transferStatus(const gemstone::execution::Error &failure) {
+  std::fprintf(stderr, "Gemstone HSA transfer failed: %s\n", failure.detail.c_str());
   return failure.kind == gemstone::execution::FailureKind::OutOfResources ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR;
 }
 

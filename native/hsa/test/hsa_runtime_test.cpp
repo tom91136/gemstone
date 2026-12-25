@@ -967,6 +967,26 @@ void closeDescriptor(int descriptor) {
 }
 } // namespace
 
+TEST_CASE("HSA transfers report the server's exhausted memory with its reason", "[hsa][memory]") {
+  MemoryLockSession session;
+  uint32_t *device = nullptr;
+  REQUIRE((hsa_memory_allocate(regionWithFlag(gpuAgent(), HSA_REGION_GLOBAL_FLAG_COARSE_GRAINED), sizeof(*device),
+                               reinterpret_cast<void **>(&device))
+           == HSA_STATUS_SUCCESS));
+  uint32_t host = 7;
+  const auto refused = [&](auto rejected, auto &&transfer) {
+    session.server.rejectNext(rejected, gemstone::execution::FailureKind::OutOfResources);
+    gemstone_test::StandardErrorCapture capture;
+    const auto status = transfer();
+    const auto printed = capture.restore();
+    CHECK((status == HSA_STATUS_ERROR_OUT_OF_RESOURCES));
+    CHECK((printed.find(" rejected") != std::string::npos));
+  };
+  refused(gemstone::execution::operation::WriteAllocationRectangle, [&] { return hsa_memory_copy(device, &host, sizeof(host)); });
+  refused(gemstone::execution::operation::ReadAllocationRectangle, [&] { return hsa_memory_copy(&host, device, sizeof(host)); });
+  REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
+}
+
 TEST_CASE("a code object read from a file names the path it opened", "[hsa][runtime]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

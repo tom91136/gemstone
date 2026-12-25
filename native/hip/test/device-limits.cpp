@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 #include <catch2/catch_test_macros.hpp>
 #include <hip/hip_runtime_api.h>
@@ -60,6 +61,21 @@ TEST_CASE("HIP malloc reports out of memory past the memory of the device", "[hi
   CHECK((hipMalloc(&pointer, total + 1) == hipErrorOutOfMemory));
   CHECK((hipMalloc(&pointer, SIZE_MAX) == hipErrorOutOfMemory));
   CHECK((pointer == nullptr));
+}
+
+TEST_CASE("HIP transfers report the server's exhausted memory with its reason", "[hip][limits]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  uint32_t host = 7;
+  REQUIRE((hipMalloc(&device, sizeof(host)) == hipSuccess));
+  fixture.rejectNext(gemstone::execution::operation::WriteAllocationRectangle, gemstone::execution::FailureKind::OutOfResources);
+  gemstone_test::StandardErrorCapture capture;
+  const auto status = hipMemcpy(device, &host, sizeof(host), hipMemcpyHostToDevice);
+  const auto printed = capture.restore();
+  CHECK((status == hipErrorOutOfMemory));
+  CHECK((printed.find(" rejected") != std::string::npos));
+  REQUIRE((hipFree(device) == hipSuccess));
 }
 
 TEST_CASE("HIP memory info reports the free memory of the selected device preset", "[hip][limits]") {
