@@ -667,7 +667,7 @@ private:
       if (!stallIfRequested(socket, operationTag)) return;
       std::scoped_lock const lock(stateMutex);
       const Session session{wire::readBigEndian<uint64_t>(header.data() + RequestClientOffset + sizeof(uint64_t)),
-                            wire::readBigEndian<uint64_t>(header.data() + RequestClientOffset + 2 * sizeof(uint64_t))};
+                            wire::readBigEndian<uint64_t>(header.data() + RequestClientOffset + (2 * sizeof(uint64_t)))};
       std::vector<uint8_t> result;
       bool failed = false;
       std::string failure = completionDetail;

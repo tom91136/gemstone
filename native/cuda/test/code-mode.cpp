@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@
 #include <cuda_runtime_api.h>
 
 #include <gemstone/child_test.hpp>
+#include <gemstone/environment.hpp>
 #include <gemstone/process.hpp>
 #include <gemstone/test_support.hpp>
 #include <gemstone_target_limits.hpp>
@@ -218,7 +220,7 @@ enum class ContextAtExit { Live, Reset, Destroyed };
 void **exitFatBinary = nullptr;
 void unregisterAtExit() { __cudaUnregisterFatBinary(exitFatBinary); }
 
-[[noreturn]] void exitWithRegisteredFatBinary(bool registeredFirst, ContextAtExit ending) {
+void registerFatBinaryUntilExit(bool registeredFirst, ContextAtExit ending) {
   static gemstone_test::RpcFixture fixture;
   static const std::string endpoint = fixture.endpoint();
   static const gemstone_test::Environment rpcEndpoint(gemstone::environment::RpcEndpoint, endpoint.c_str());
@@ -230,17 +232,17 @@ void unregisterAtExit() { __cudaUnregisterFatBinary(exitFatBinary); }
   exitFatBinary = __cudaRegisterFatBinary(fatbin.data());
   __cudaRegisterManagedVar(exitFatBinary, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
   __cudaRegisterFunction(exitFatBinary, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
-  if (registeredFirst && std::atexit(unregisterAtExit) != 0) std::_Exit(2);
+  if (registeredFirst) REQUIRE(std::atexit(unregisterAtExit) == 0);
   CUcontext owner = nullptr;
-  if (cuInit(0) != CUDA_SUCCESS) std::_Exit(3);
-  if (ending == ContextAtExit::Destroyed && cuCtxCreate_v2(&owner, 0, 0) != CUDA_SUCCESS) std::_Exit(4);
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  if (ending == ContextAtExit::Destroyed) REQUIRE(cuCtxCreate_v2(&owner, 0, 0) == CUDA_SUCCESS);
   describeManagedCounter(fixture);
   cudaFuncAttributes attributes{};
-  if (cudaFuncGetAttributes(&attributes, &hostProbe) != cudaSuccess || !hostPointer) std::_Exit(5);
-  if (!registeredFirst && std::atexit(unregisterAtExit) != 0) std::_Exit(2);
-  if (ending == ContextAtExit::Reset && cuDevicePrimaryCtxReset_v2(0) != CUDA_SUCCESS) std::_Exit(6);
-  if (ending == ContextAtExit::Destroyed && cuCtxDestroy_v2(owner) != CUDA_SUCCESS) std::_Exit(7);
-  std::exit(EXIT_SUCCESS);
+  REQUIRE(cudaFuncGetAttributes(&attributes, &hostProbe) == cudaSuccess);
+  REQUIRE(hostPointer != nullptr);
+  if (!registeredFirst) REQUIRE(std::atexit(unregisterAtExit) == 0);
+  if (ending == ContextAtExit::Reset) REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  if (ending == ContextAtExit::Destroyed) REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
 }
 
 // cuda.h spells these as C-style casts of integers
@@ -1580,7 +1582,7 @@ TEST_CASE("CUDA runtime launches again after a primary context reset", "[cuda][c
 
 TEST_CASE("CUDA fat binary exit child", "[.]") {
   const int variant = std::stoi(gemstone::environment::value(ExitCaseVariable).value_or("0"));
-  exitWithRegisteredFatBinary(variant % 2 == 0, static_cast<ContextAtExit>(variant / 2));
+  registerFatBinaryUntilExit(variant % 2 == 0, static_cast<ContextAtExit>(variant / 2));
 }
 
 TEST_CASE("CUDA fat binaries unregister at process exit", "[cuda][code-mode]") {
