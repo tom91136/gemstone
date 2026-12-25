@@ -672,9 +672,9 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
       const bool empty = content && metadataOnlyCubin(*content);
       onlyEmptyCubins = onlyEmptyCubins && empty;
       fatbin.metadataOnly = fatbin.metadataOnly && empty;
-      if (validating && (!content || !cubinImageSize(content->data(), std::min(MaximumCubinValidationSize, content->size()))))
+      if (validating && (!content || !cubinImageSize(content->data(), std::min(MaximumCubinValidationSize, content->size())))) {
         fatbin.entriesValid = false;
-      else if (content && !empty) {
+      } else if (content && !empty) {
         const bool runs = deviceChosen() ? binaryRuns(cubinTarget, target) : cubinTarget <= target;
         (runs ? fatbin.compatibleExecutable : fatbin.incompatibleExecutable) = true;
       }

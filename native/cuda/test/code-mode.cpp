@@ -2377,7 +2377,7 @@ TEST_CASE("CUDA loads only machine code a chosen device runs", "[cuda][code-mode
 }
 
 TEST_CASE("CUDA runtime launches report machine code the chosen device cannot run", "[cuda][code-mode]") {
-  FailureSession session;
+  const FailureSession session;
   auto fatbin = cubinFatbin(75, cubinOfArch(75));
   char hostProbe = 0;
   void **const handle = __cudaRegisterFatBinary(fatbin.data());
@@ -2443,7 +2443,7 @@ TEST_CASE("CUDA links only machine code a chosen device runs", "[cuda][code-mode
 }
 
 TEST_CASE("CUDA links a cubin of any kind and architecture when no device was chosen", "[cuda][code-mode]") {
-  FailureSession session(0, nullptr);
+  const FailureSession session(0, nullptr);
   const auto cubin = linkerCubin(75, Executable);
   CUlinkState state = nullptr;
   REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);

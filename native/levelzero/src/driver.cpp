@@ -57,7 +57,6 @@
 #include "objects.hpp"
 #include "spirv_resources.hpp"
 #include "transfer.hpp"
-#include <environment_keys.hpp>
 
 using namespace aspartame;
 

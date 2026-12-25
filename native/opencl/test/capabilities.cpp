@@ -735,13 +735,13 @@ TEST_CASE("OpenCL reports the device memory budget and sizes the largest allocat
     cl_ulong total;
     cl_ulong largest;
   };
-  constexpr cl_ulong MiB = cl_ulong{1} << 20;
-  const auto memory = GENERATE(Memory{.preset = nullptr, .budget = nullptr, .total = 2048 * MiB, .largest = 512 * MiB},
-                               Memory{.preset = nullptr, .budget = "1073741824", .total = 1024 * MiB, .largest = 256 * MiB},
-                               Memory{.preset = nullptr, .budget = "67108864", .total = 64 * MiB, .largest = 32 * MiB},
-                               Memory{.preset = nullptr, .budget = "16777216", .total = 16 * MiB, .largest = 16 * MiB},
-                               Memory{.preset = nullptr, .budget = "8589934592", .total = 2048 * MiB, .largest = 512 * MiB},
-                               Memory{.preset = "GeForce RTX 5080", .budget = "8589934592", .total = 8192 * MiB, .largest = 2048 * MiB});
+  constexpr cl_ulong mib = cl_ulong{1} << 20;
+  const auto memory = GENERATE(Memory{.preset = nullptr, .budget = nullptr, .total = 2048 * mib, .largest = 512 * mib},
+                               Memory{.preset = nullptr, .budget = "1073741824", .total = 1024 * mib, .largest = 256 * mib},
+                               Memory{.preset = nullptr, .budget = "67108864", .total = 64 * mib, .largest = 32 * mib},
+                               Memory{.preset = nullptr, .budget = "16777216", .total = 16 * mib, .largest = 16 * mib},
+                               Memory{.preset = nullptr, .budget = "8589934592", .total = 2048 * mib, .largest = 512 * mib},
+                               Memory{.preset = "GeForce RTX 5080", .budget = "8589934592", .total = 8192 * mib, .largest = 2048 * mib});
   const gemstone_test::Environment device(gemstone::environment::Device, memory.preset);
   const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, memory.budget);
   auto *const root = gpu();
