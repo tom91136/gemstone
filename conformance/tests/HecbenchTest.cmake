@@ -457,6 +457,24 @@ if(NOT script_command STREQUAL "./main one 7")
   message(FATAL_ERROR "a script run target was not resolved: [${script_command}]")
 endif()
 
+write("${directory}/launcher/main" "")
+write("${directory}/launcher/Makefile"
+  "LAUNCHER ?= mpirun -n 4\nprogram = main\n\n\$(program):\n\nrun: \$(program)\n\t\$(LAUNCHER) ./\$(program) --num_vector 4000 --num_field 90000\n")
+hecbench_run_command("${directory}/launcher" launched)
+hecbench_run_arguments("${launched}" sparkler launched_args launched_kind launched_directory)
+if(NOT launched_args STREQUAL "--num_vector;4000;--num_field;90000" OR NOT launched_kind STREQUAL "parsed")
+  message(FATAL_ERROR "an MPI launcher was not removed: [${launched}] [${launched_args}] ${launched_kind}")
+endif()
+foreach(launched IN ITEMS
+    "/usr/bin/mpirun -n 2 ./main 50"
+    "/opt/nvidia/hpc_sdk/comm_libs/mpi/bin/mpirun --mca coll ^hcoll -n 2 ./main-nccl 50"
+    "mpiexec -n 1   ./main 50")
+  hecbench_run_arguments("${launched}" ccl launched_args launched_kind launched_directory)
+  if(NOT launched_args STREQUAL "50" OR NOT launched_kind STREQUAL "parsed")
+    message(FATAL_ERROR "an MPI launcher was not removed: [${launched}] [${launched_args}] ${launched_kind}")
+  endif()
+endforeach()
+
 set(inputs "${directory}/inputs")
 write("${inputs}/benchmarks.yaml" "")
 function(benchmark name run source)
