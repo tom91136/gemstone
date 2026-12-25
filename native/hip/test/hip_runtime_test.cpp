@@ -1130,10 +1130,6 @@ void faultingLaunch(gemstone::execution::FailureKind kind, bool synchronise) {
 
 } // namespace
 
-TEST_CASE("HIP fault child IllegalAddress", "[.]") { faultingLaunch(gemstone::execution::FailureKind::IllegalAddress, true); }
-
-TEST_CASE("HIP fault child MisalignedAddress", "[.]") { faultingLaunch(gemstone::execution::FailureKind::MisalignedAddress, true); }
-
 TEST_CASE("HIP fault child OutOfResources", "[.]") { faultingLaunch(gemstone::execution::FailureKind::OutOfResources, true); }
 
 TEST_CASE("HIP fault child InvalidProgram", "[.]") { faultingLaunch(gemstone::execution::FailureKind::InvalidProgram, true); }
@@ -1146,11 +1142,10 @@ TEST_CASE("HIP fault child Unsupported", "[.]") { faultingLaunch(gemstone::execu
 
 TEST_CASE("HIP fault child Failed", "[.]") { faultingLaunch(gemstone::execution::FailureKind::Failed, true); }
 
-TEST_CASE("HIP fault child unobserved", "[.]") { faultingLaunch(gemstone::execution::FailureKind::IllegalAddress, false); }
+TEST_CASE("HIP fault child unobserved", "[.]") { faultingLaunch(gemstone::execution::FailureKind::IllegalInstruction, false); }
 
 TEST_CASE("HIP queue execution faults abort the process", "[hip]") {
-  for (const auto *kind : {"IllegalAddress", "MisalignedAddress", "OutOfResources", "InvalidProgram", "InvalidConfiguration",
-                           "IllegalInstruction", "Unsupported", "Failed"}) {
+  for (const auto *kind : {"OutOfResources", "InvalidProgram", "InvalidConfiguration", "IllegalInstruction", "Unsupported", "Failed"}) {
     CAPTURE(kind);
     const auto outcome = gemstone_test::runChildTest(std::string("HIP fault child ") + kind);
     CHECK((outcome.signal == SIGABRT));
@@ -1166,7 +1161,7 @@ TEST_CASE("HIP queue fault aborts without any call observing it", "[hip]") {
 
 namespace {
 
-void stickyLaunch(gemstone::execution::FailureKind kind) {
+void stickyLaunch(gemstone::execution::FailureKind kind, hipError_t fault) {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
@@ -1181,46 +1176,56 @@ void stickyLaunch(gemstone::execution::FailureKind kind) {
   fixture.failNextCompletion(kind);
   void *arguments[] = {&output, &seed};
   REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
-  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
-  CHECK((hipStreamQuery(nullptr) == hipErrorLaunchFailure));
-  CHECK((hipPeekAtLastError() == hipErrorLaunchFailure));
-  CHECK((hipGetLastError() == hipErrorLaunchFailure));
-  CHECK((hipGetLastError() == hipErrorLaunchFailure));
-  CHECK((std::strcmp(hipGetErrorName(hipErrorLaunchFailure), "hipErrorLaunchFailure") == 0));
-  CHECK((hipDeviceReset() == hipErrorLaunchFailure));
+  CHECK((hipDeviceSynchronize() == fault));
+  CHECK((hipStreamQuery(nullptr) == fault));
+  CHECK((hipPeekAtLastError() == fault));
+  CHECK((hipGetLastError() == fault));
+  CHECK((hipGetLastError() == fault));
+  CHECK((std::strcmp(hipGetErrorName(fault), fault == hipErrorLaunchFailure ? "hipErrorLaunchFailure" : "hipErrorIllegalAddress") == 0));
+  CHECK((hipDeviceReset() == fault));
   hipCtx_t context{};
-  CHECK((hipDevicePrimaryCtxRetain(&context, 0) == hipErrorLaunchFailure));
-  CHECK((hipDevicePrimaryCtxRelease(0) == hipErrorLaunchFailure));
-  CHECK((hipCtxCreate(&context, 0, 0) == hipErrorLaunchFailure));
-  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
+  CHECK((hipDevicePrimaryCtxRetain(&context, 0) == fault));
+  CHECK((hipDevicePrimaryCtxRelease(0) == fault));
+  CHECK((hipCtxCreate(&context, 0, 0) == fault));
+  CHECK((hipDeviceSynchronize() == fault));
   int count = 0;
-  CHECK((hipInit(0) == hipErrorLaunchFailure));
-  CHECK((hipGetDeviceCount(&count) == hipErrorLaunchFailure));
-  CHECK((hipSetDevice(0) == hipErrorLaunchFailure));
+  CHECK((hipInit(0) == fault));
+  CHECK((hipGetDeviceCount(&count) == fault));
+  CHECK((hipSetDevice(0) == fault));
   void *allocation = nullptr;
-  CHECK((hipMalloc(&allocation, 16) == hipErrorLaunchFailure));
-  CHECK((hipHostMalloc(&allocation, 16, 0) == hipErrorLaunchFailure));
+  CHECK((hipMalloc(&allocation, 16) == fault));
+  CHECK((hipHostMalloc(&allocation, 16, 0) == fault));
   const uint32_t source = 7;
   uint32_t destination = 3;
-  CHECK((hipMemcpy(&destination, &source, sizeof(source), hipMemcpyHostToHost) == hipErrorLaunchFailure));
+  CHECK((hipMemcpy(&destination, &source, sizeof(source), hipMemcpyHostToHost) == fault));
   CHECK((destination == 3));
-  CHECK((hipMemsetAsync(output, 0, 4, nullptr) == hipErrorLaunchFailure));
+  CHECK((hipMemsetAsync(output, 0, 4, nullptr) == fault));
   hipStream_t stream = nullptr;
-  CHECK((hipStreamCreate(&stream) == hipErrorLaunchFailure));
+  CHECK((hipStreamCreate(&stream) == fault));
   hipEvent_t event = nullptr;
-  CHECK((hipEventCreate(&event) == hipErrorLaunchFailure));
-  CHECK((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipErrorLaunchFailure));
-  CHECK((hipFree(output) == hipErrorLaunchFailure));
+  CHECK((hipEventCreate(&event) == fault));
+  CHECK((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == fault));
+  CHECK((hipFree(output) == fault));
 }
 
 } // namespace
 
-TEST_CASE("HIP sticky child Trapped", "[.]") { stickyLaunch(gemstone::execution::FailureKind::Trapped); }
+TEST_CASE("HIP sticky child Trapped", "[.]") { stickyLaunch(gemstone::execution::FailureKind::Trapped, hipErrorLaunchFailure); }
 
-TEST_CASE("HIP sticky child AssertionFailed", "[.]") { stickyLaunch(gemstone::execution::FailureKind::AssertionFailed); }
+TEST_CASE("HIP sticky child AssertionFailed", "[.]") {
+  stickyLaunch(gemstone::execution::FailureKind::AssertionFailed, hipErrorLaunchFailure);
+}
 
-TEST_CASE("HIP traps and assertions fail every later call for the life of the process, as on the RX 6550M", "[hip]") {
-  for (const auto *kind : {"Trapped", "AssertionFailed"}) {
+TEST_CASE("HIP sticky child IllegalAddress", "[.]") {
+  stickyLaunch(gemstone::execution::FailureKind::IllegalAddress, hipErrorIllegalAddress);
+}
+
+TEST_CASE("HIP sticky child MisalignedAddress", "[.]") {
+  stickyLaunch(gemstone::execution::FailureKind::MisalignedAddress, hipErrorIllegalAddress);
+}
+
+TEST_CASE("HIP traps, assertions, and bad accesses fail every later call for the life of the process, as on the RX 6550M", "[hip]") {
+  for (const auto *kind : {"Trapped", "AssertionFailed", "IllegalAddress", "MisalignedAddress"}) {
     CAPTURE(kind);
     const auto outcome = gemstone_test::runChildTest(std::string("HIP sticky child ") + kind);
     CAPTURE(outcome.output);
@@ -1317,7 +1322,7 @@ TEST_CASE("HIP device assertions print the execution failure", "[hip]") {
 
 TEST_CASE("HIP queue fault aborts silently when the queue fault message is disabled", "[hip]") {
   const gemstone_test::Environment quiet("HSA_ENABLE_QUEUE_FAULT_MESSAGE", "0");
-  const auto outcome = gemstone_test::runChildTest("HIP fault child IllegalAddress");
+  const auto outcome = gemstone_test::runChildTest("HIP fault child IllegalInstruction");
   CHECK((outcome.signal == SIGABRT));
   CHECK(!outcome.output.contains("inactivated due to async error"));
 }

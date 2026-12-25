@@ -42,6 +42,7 @@
 #include "gemstone/hsa/device_model.hpp"
 #include "gemstone/hsa/doorbell_monitor.hpp"
 #include "gemstone/hsa/executable_metadata.hpp"
+#include "gemstone/hsa/fault.hpp"
 #include "gemstone/hsa/host_path.hpp"
 #include "gemstone/hsa/hostcall.hpp"
 #include "gemstone/hsa/images.hpp"
@@ -207,9 +208,8 @@ struct AsyncHandler {
 
 struct QueueError {
   QueueRef queue;
-  hsa_status_t status;
+  gemstone::hsa::PacketFailure failure;
   std::string detail;
-  bool trap;
 };
 
 // The heap behind device-side malloc belongs to the device and lives in a region of its memory, laid out by the VM's
@@ -246,6 +246,7 @@ struct RuntimeState {
   std::condition_variable asyncChanged;
   std::vector<std::shared_ptr<AsyncHandler>> asyncHandlers;
   std::vector<QueueError> queueErrors;
+  std::vector<std::pair<hsa_amd_system_event_callback_t, void *>> systemEventHandlers;
   std::vector<std::thread> asyncWorkers;
   bool asyncStopping = false;
   std::mutex deviceHeapMutex;
@@ -666,7 +667,8 @@ hsa_status_t queueStatus(int32_t code) {
     case PacketFailure::ExecutionFailed: return HSA_STATUS_ERROR_EXCEPTION;
     case PacketFailure::UnreadableDependency:
     case PacketFailure::MalformedPacket: return HSA_STATUS_ERROR_INVALID_PACKET_FORMAT;
-    case PacketFailure::InvalidMemoryReference: return static_cast<hsa_status_t>(HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION);
+    case PacketFailure::InvalidMemoryReference:
+    case PacketFailure::MisalignedAccess: return static_cast<hsa_status_t>(HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION);
     case PacketFailure::InvalidDimensions: return HSA_STATUS_ERROR_INCOMPATIBLE_ARGUMENTS;
     case PacketFailure::InvalidGrid: return HSA_STATUS_ERROR_INVALID_ARGUMENT;
     case PacketFailure::IllegalInstruction: return static_cast<hsa_status_t>(HSA_STATUS_ERROR_ILLEGAL_INSTRUCTION);
@@ -678,11 +680,11 @@ hsa_status_t queueStatus(int32_t code) {
   return HSA_STATUS_ERROR_EXCEPTION;
 }
 
-void reportQueueError(RuntimeState &runtime, uint64_t queueId, hsa_status_t status, std::string detail, bool trap) {
+void reportQueueError(RuntimeState &runtime, uint64_t queueId, gemstone::hsa::PacketFailure failure, std::string detail) {
   std::scoped_lock const guard(runtime.lock);
   const auto found = runtime.queues ^ find_cref([&](const hsa_queue_t *, const QueueRef &queue) { return queue->value.id == queueId; });
   if (!found) return;
-  runtime.queueErrors.push_back(QueueError{.queue = found->get().second, .status = status, .detail = std::move(detail), .trap = trap});
+  runtime.queueErrors.push_back(QueueError{.queue = found->get().second, .failure = failure, .detail = std::move(detail)});
   runtime.asyncChanged.notify_all();
 }
 
@@ -696,8 +698,9 @@ bool isExecutionFault(hsa_status_t status) {
   }
 }
 
-// A queue without a callback aborts on any error, as ROCr's default handler does. Execution faults other than a trap
-// abort even after a callback has run: on hardware such a dispatch takes the whole process down.
+// A queue without a callback aborts on any error, as ROCr's default handler does. As on an RX 6550M, traps and
+// misaligned atomics leave the process running after the callback, and a page fault reaches the system event handlers
+// instead. The other execution faults abort even after a callback.
 [[noreturn]] void abortOnQueueFault(hsa_status_t status, hsa_queue_t *queue, const std::string &detail) {
   const char *enabled = std::getenv("HSA_ENABLE_QUEUE_FAULT_MESSAGE");
   if (!enabled || std::strcmp(enabled, "0") != 0) {
@@ -731,8 +734,7 @@ PacketResult consume(RuntimeState &runtime, uint64_t queueId, const void *packet
   if (result == PacketResult::Retry) return result;
   // A failed packet leaves its completion signal untouched and halts the queue, as the ROCr packet processor does.
   const auto halt = [&](int32_t code) {
-    reportQueueError(runtime, queueId, queueStatus(code), runtime.aql->lastError(),
-                     code == static_cast<int32_t>(gemstone::hsa::PacketFailure::Trapped));
+    reportQueueError(runtime, queueId, static_cast<gemstone::hsa::PacketFailure>(code), runtime.aql->lastError());
     return PacketResult::Fatal;
   };
   if (completion.failed) return halt(completion.error);
@@ -754,21 +756,52 @@ bool signalCondition(int64_t value, hsa_signal_condition_t condition, int64_t co
   return false;
 }
 
+thread_local const char *currentFaultDetail = "";
+thread_local const Queue *currentFaultQueue = nullptr;
+
+bool systemHandlersTake(const Queue &queue, const std::vector<std::pair<hsa_amd_system_event_callback_t, void *>> &handlers) {
+  hsa_amd_event_t event{};
+  event.event_type = HSA_AMD_GPU_MEMORY_FAULT_EVENT;
+  event.memory_fault.agent = hsa_agent_t{deviceHandle(GpuAgent, queue.device)};
+  event.memory_fault.fault_reason_mask = HSA_AMD_MEMORY_FAULT_PAGE_NOT_PRESENT;
+  bool taken = false;
+  for (const auto &[callback, data] : handlers)
+    taken = callback(&event, data) == HSA_STATUS_SUCCESS || taken;
+  return taken;
+}
+
+void handleQueueError(Queue &queue, gemstone::hsa::PacketFailure failure, const std::string &detail,
+                      const std::vector<std::pair<hsa_amd_system_event_callback_t, void *>> &handlers) {
+  using gemstone::hsa::PacketFailure;
+  currentFaultDetail = detail.c_str();
+  currentFaultQueue = &queue;
+  const auto status = queueStatus(static_cast<int32_t>(failure));
+  if (failure == PacketFailure::InvalidMemoryReference) {
+    if (!systemHandlersTake(queue, handlers)) abortOnQueueFault(status, &queue.value, detail);
+    return;
+  }
+  if (queue.callback) queue.callback(status, &queue.value, queue.callbackData);
+  const bool survivable = failure == PacketFailure::Trapped || failure == PacketFailure::MisalignedAccess;
+  if (!queue.callback || (isExecutionFault(status) && !survivable)) abortOnQueueFault(status, &queue.value, detail);
+}
+
 void runAsyncHandlers(RuntimeState &runtime) {
   std::unique_lock<std::mutex> lock(runtime.lock);
   while (!runtime.asyncStopping) {
     runtime.asyncChanged.wait_for(lock, std::chrono::microseconds(100));
     if (runtime.asyncStopping) break;
     if (!runtime.queueErrors.empty()) {
-      auto [queue, status, detail, trap] = std::move(runtime.queueErrors.front());
+      auto [queue, failure, detail] = std::move(runtime.queueErrors.front());
       runtime.queueErrors.erase(runtime.queueErrors.begin());
+      const auto handlers = runtime.systemEventHandlers;
       queue->errorHandlerRunning = true;
       runningQueueError = true;
       lock.unlock();
       // Queue callbacks may re-enter the runtime or destroy their queue. Run on
       // the notification pool, never on the queue consumer or under its locks.
-      if (queue->callback) queue->callback(status, &queue->value, queue->callbackData);
-      if (!queue->callback || (isExecutionFault(status) && !trap)) abortOnQueueFault(status, &queue->value, detail);
+      handleQueueError(*queue, failure, detail, handlers);
+      currentFaultDetail = "";
+      currentFaultQueue = nullptr;
       lock.lock();
       runningQueueError = false;
       queue->errorHandlerRunning = false;
@@ -1232,6 +1265,7 @@ extern "C" hsa_status_t hsa_shut_down() {
   runtime.monitor.reset();
   runtime.aql.reset();
   runtime.client.reset();
+  runtime.systemEventHandlers.clear();
   runtime.references = 0;
   return HSA_STATUS_SUCCESS;
 }
@@ -2652,6 +2686,14 @@ extern "C" hsa_status_t hsa_executable_destroy(hsa_executable_t executableHandle
   return HSA_STATUS_SUCCESS;
 }
 
+namespace gemstone::hsa {
+const char *faultDetail() { return currentFaultDetail; }
+
+void *faultData(QueueErrorCallback callback) {
+  return currentFaultQueue && currentFaultQueue->callback == callback ? currentFaultQueue->callbackData : nullptr;
+}
+} // namespace gemstone::hsa
+
 #ifdef GEMSTONE_HSA_RUNTIME_LIBRARY
   #include <gemstone/export.h>
   #define GEMSTONE_HSA_EXTENSION_API GEMSTONE_PUBLIC_API
@@ -3178,10 +3220,13 @@ extern "C" hsa_status_t hsa_amd_svm_attributes_set(void *ptr, size_t size, hsa_a
   return HSA_STATUS_SUCCESS;
 }
 
-extern "C" hsa_status_t hsa_amd_register_system_event_handler(hsa_amd_system_event_callback_t callback, void *) {
-  const auto &runtime = state();
+extern "C" hsa_status_t hsa_amd_register_system_event_handler(hsa_amd_system_event_callback_t callback, void *data) {
+  auto &runtime = state();
   if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
-  return !callback ? HSA_STATUS_ERROR_INVALID_ARGUMENT : HSA_STATUS_SUCCESS;
+  if (!callback) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  std::scoped_lock const guard(runtime.lock);
+  runtime.systemEventHandlers.emplace_back(callback, data);
+  return HSA_STATUS_SUCCESS;
 }
 
 // Images are linear, as the VM and the HIP provider lay them out: a 256-byte aligned base, 256-byte aligned rows and

@@ -52,8 +52,8 @@ PacketFailure packetFailure(FailureKind kind) {
     case FailureKind::InvalidConfiguration: return PacketFailure::InvalidDimensions;
     case FailureKind::OutOfResources: return PacketFailure::OutOfResources;
     case FailureKind::IllegalInstruction: return PacketFailure::IllegalInstruction;
-    case FailureKind::IllegalAddress:
-    case FailureKind::MisalignedAddress: return PacketFailure::InvalidMemoryReference;
+    case FailureKind::IllegalAddress: return PacketFailure::InvalidMemoryReference;
+    case FailureKind::MisalignedAddress: return PacketFailure::MisalignedAccess;
     case FailureKind::AssertionFailed: return PacketFailure::AssertionFailed;
     case FailureKind::Trapped: return PacketFailure::Trapped;
     default: return PacketFailure::ExecutionFailed;

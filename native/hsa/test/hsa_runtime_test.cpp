@@ -1216,6 +1216,99 @@ TEST_CASE("HSA queue callbacks survive a trap, as ROCr's do on the RX 6550M", "[
   REQUIRE((hsa_signal_destroy(completion) == HSA_STATUS_SUCCESS));
 }
 
+namespace {
+
+struct SystemEvents {
+  hsa_status_t answer;
+  std::atomic<unsigned> calls{0};
+  std::atomic<int> type{-1};
+
+  static hsa_status_t record(const hsa_amd_event_t *event, void *data) {
+    auto &events = *static_cast<SystemEvents *>(data);
+    events.type = static_cast<int>(event->event_type);
+    events.calls.fetch_add(1, std::memory_order_release);
+    return events.answer;
+  }
+  [[nodiscard]] bool await() const {
+    return gemstone_test::waitUntil([&] { return calls.load(std::memory_order_acquire) != 0; }, std::chrono::seconds(5));
+  }
+};
+
+struct FaultingDispatch {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment{fixture};
+  QueueErrors errors;
+  hsa_queue_t *queue = nullptr;
+  hsa_signal_t completion{};
+
+  FaultingDispatch(gemstone::execution::FailureKind kind, SystemEvents *events) {
+    REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+    if (events) REQUIRE((hsa_amd_register_system_event_handler(SystemEvents::record, events) == HSA_STATUS_SUCCESS));
+    const auto gpu = gpuAgent();
+    const auto object = loadAddKernel(gpu);
+    const auto kernarg = regionWithFlag(gpu, HSA_REGION_GLOBAL_FLAG_KERNARG);
+    void *arguments = nullptr;
+    REQUIRE((hsa_memory_allocate(kernarg, 16, &arguments) == HSA_STATUS_SUCCESS));
+    std::memset(arguments, 0, 16);
+    queue = createQueue(gpu, &errors);
+    completion = createSignal();
+    fixture.opaqueLaunches();
+    fixture.failNextCompletion(kind);
+    auto *packet = dispatchPacket(queue, 0, object, completion);
+    packet->kernarg_address = arguments;
+    publish(queue, packet, 1);
+  }
+
+  void destroy() const {
+    REQUIRE((hsa_queue_destroy(queue) == HSA_STATUS_SUCCESS));
+    REQUIRE((hsa_signal_destroy(completion) == HSA_STATUS_SUCCESS));
+  }
+};
+
+void unhandledMemoryFault(SystemEvents *events) {
+  const FaultingDispatch dispatch(gemstone::execution::FailureKind::IllegalAddress, events);
+  if (dispatch.errors.await()) std::fputs("queue callback ran\n", stderr);
+  std::this_thread::sleep_for(gemstone_test::scaled(std::chrono::seconds(30)));
+}
+
+} // namespace
+
+TEST_CASE("HSA system event handlers take memory faults from the queue callback, as on the RX 6550M", "[hsa][queue-error]") {
+  SystemEvents events{.answer = HSA_STATUS_SUCCESS};
+  const FaultingDispatch dispatch(gemstone::execution::FailureKind::IllegalAddress, &events);
+  REQUIRE(events.await());
+  CHECK((events.type.load() == HSA_AMD_GPU_MEMORY_FAULT_EVENT));
+  CHECK((hsa_signal_load_scacquire(dispatch.completion) == 1));
+  dispatch.destroy();
+  CHECK((dispatch.errors.calls.load() == 0));
+}
+
+TEST_CASE("HSA unhandled memory fault child", "[.]") { unhandledMemoryFault(nullptr); }
+
+TEST_CASE("HSA declined memory fault child", "[.]") {
+  SystemEvents events{.answer = HSA_STATUS_ERROR};
+  unhandledMemoryFault(&events);
+}
+
+TEST_CASE("HSA unhandled memory faults abort without the queue callback, as on the RX 6550M", "[hsa][queue-error]") {
+  for (const auto *child : {"HSA unhandled memory fault child", "HSA declined memory fault child"}) {
+    CAPTURE(child);
+    const auto outcome = gemstone_test::runChildTest(child);
+    CHECK((outcome.signal == SIGABRT));
+    CHECK(outcome.output.contains("inactivated due to async error"));
+    CHECK(!outcome.output.contains("queue callback ran"));
+  }
+}
+
+TEST_CASE("HSA misaligned atomics reach the queue callback, which the process survives, as on the RX 6550M", "[hsa][queue-error]") {
+  const FaultingDispatch dispatch(gemstone::execution::FailureKind::MisalignedAddress, nullptr);
+  REQUIRE(dispatch.errors.await());
+  CHECK((dispatch.errors.status.load() == static_cast<hsa_status_t>(HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION)));
+  CHECK((hsa_signal_load_scacquire(dispatch.completion) == 1));
+  dispatch.destroy();
+  CHECK((dispatch.errors.calls.load() == 1));
+}
+
 TEST_CASE("HSA executable loading reports a rejected code object synchronously", "[hsa]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

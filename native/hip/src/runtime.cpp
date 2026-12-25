@@ -56,6 +56,7 @@
 #include "gemstone/hsa/device_memory.hpp"
 #include "gemstone/hsa/device_model.hpp"
 #include "gemstone/hsa/executable_metadata.hpp"
+#include "gemstone/hsa/fault.hpp"
 #include "gemstone/hsa/global.hpp"
 #include "gemstone/hsa/hostcall.hpp"
 #include "gemstone/hsa/images.hpp"
@@ -95,7 +96,7 @@ gemstone::CommandQueue &commands() {
   return owner.queue;
 }
 
-// A device trap leaves the device unusable for the life of the process, as on an RX 6550M.
+// A device fault leaves the device unusable for the life of the process, as on an RX 6550M.
 std::atomic<hipError_t> stickyError{hipSuccess};
 
 hipError_t stickyStatus(hipError_t status) {
@@ -104,7 +105,7 @@ hipError_t stickyStatus(hipError_t status) {
 }
 
 hipError_t latchStatus(hipError_t status) {
-  if (status == hipErrorLaunchFailure) {
+  if (status == hipErrorLaunchFailure || status == hipErrorIllegalAddress) {
     auto expected = hipSuccess;
     stickyError.compare_exchange_strong(expected, status);
   }
@@ -602,6 +603,19 @@ template <hsa_region_global_flag_t Flag> hsa_status_t findRegion(hsa_region_t re
 // property queries answer without initialising, so they check the environment hsa_init would
 bool environmentAccepted() { return gemstone::environment::accepted(gemstone::hsa::invalidEnvironment()); }
 
+void onDispatchError(hsa_status_t status, hsa_queue_t *queue, void *fault);
+
+void reportKernelFault() { std::fprintf(stderr, "Gemstone HIP kernel fault: %s\n", gemstone::hsa::faultDetail()); }
+
+hsa_status_t onSystemEvent(const hsa_amd_event_t *event, void *) {
+  if (event->event_type != HSA_AMD_GPU_MEMORY_FAULT_EVENT) return HSA_STATUS_ERROR;
+  reportKernelFault();
+  (void)latchStatus(hipErrorIllegalAddress);
+  if (auto *raised = static_cast<std::atomic<hipError_t> *>(gemstone::hsa::faultData(onDispatchError)))
+    raised->store(hipErrorIllegalAddress);
+  return HSA_STATUS_SUCCESS;
+}
+
 bool ensureInitialised() {
   (void)commands();
   auto &runtime = state();
@@ -625,6 +639,7 @@ bool ensureInitialised() {
     runtime.kernargRegion = {};
     return false;
   }
+  (void)hsa_amd_register_system_event_handler(onSystemEvent, nullptr);
   runtime.initialised = true;
   if (!runtime.atexitRegistered) {
     // Runtime cleanup also drains commands when no compiler fatbinary was registered.
@@ -976,10 +991,14 @@ struct LaunchEvents {
   hipEvent_t stop = nullptr;
 };
 
-void onDispatchError(hsa_status_t status, hsa_queue_t *queue, void *faulted) {
+void onDispatchError(hsa_status_t status, hsa_queue_t *queue, void *fault) {
+  auto &raised = *static_cast<std::atomic<hipError_t> *>(fault);
   switch (static_cast<int>(status)) {
-    case HSA_STATUS_ERROR_EXCEPTION: static_cast<std::atomic<bool> *>(faulted)->store(true); return;
+    case HSA_STATUS_ERROR_EXCEPTION:
     case HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION:
+      reportKernelFault();
+      raised.store(static_cast<int>(status) == HSA_STATUS_ERROR_EXCEPTION ? hipErrorLaunchFailure : hipErrorIllegalAddress);
+      return;
     case HSA_STATUS_ERROR_MEMORY_FAULT:
     case HSA_STATUS_ERROR_ILLEGAL_INSTRUCTION: return;
     default: break;
@@ -1148,9 +1167,9 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
       stream,
       [=] mutable -> int32_t {
         hsa_queue_t *dispatchQueue{};
-        std::atomic<bool> faulted{false};
+        std::atomic<hipError_t> fault{hipSuccess};
         if (hsa_queue_create(gpuAgent(launchDevice), 64, cooperative ? HSA_QUEUE_TYPE_COOPERATIVE : HSA_QUEUE_TYPE_MULTI, onDispatchError,
-                             &faulted, UINT32_MAX, UINT32_MAX, &dispatchQueue)
+                             &fault, UINT32_MAX, UINT32_MAX, &dispatchQueue)
             != HSA_STATUS_SUCCESS)
           return hipErrorOutOfMemory;
         auto queueOwner = std::shared_ptr<hsa_queue_t>(dispatchQueue, [](hsa_queue_t *queue) { (void)hsa_queue_destroy(queue); });
@@ -1180,13 +1199,13 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
           const uint16_t header = HSA_PACKET_TYPE_KERNEL_DISPATCH << HSA_PACKET_HEADER_TYPE;
           __atomic_store_n(&packet->header, header, __ATOMIC_RELEASE);
           hsa_signal_store_screlease(dispatchQueue->doorbell_signal, static_cast<hsa_signal_value_t>(index));
-          while (hsa_signal_load_scacquire(completion) == 1 && !faulted.load())
+          while (hsa_signal_load_scacquire(completion) == 1 && fault.load() == hipSuccess)
             std::this_thread::yield();
           completionValue = hsa_signal_load_scacquire(completion);
           // The queue read index advances after the HSA worker mirrors pageable
           // writes back to host memory. Wait for that handoff before returning to a
           // caller that may immediately read or free a captured host pointer.
-          if (status == HSA_STATUS_SUCCESS && !faulted.load()) {
+          if (status == HSA_STATUS_SUCCESS && fault.load() == hipSuccess) {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
             while (hsa_queue_load_read_index_scacquire(dispatchQueue) <= index) {
               if (std::chrono::steady_clock::now() >= deadline) {
@@ -1197,15 +1216,12 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
             }
           }
         }
-        const bool trapped = faulted.load();
-        if (trapped) queueOwner.reset();
+        const auto raised = fault.load();
+        if (raised != hipSuccess) queueOwner.reset();
         owned.reset();
         ownedSyncInfo.reset();
         const hsa_status_t destroyed = hsa_signal_destroy(completion);
-        if (trapped) {
-          std::fprintf(stderr, "Gemstone HIP kernel trapped\n");
-          return latchStatus(hipErrorLaunchFailure);
-        }
+        if (raised != hipSuccess) return latchStatus(raised);
         if (status != HSA_STATUS_SUCCESS) {
           if (traceModules()) std::fprintf(stderr, "Gemstone HIP dispatch HSA status=%d\n", static_cast<int>(status));
           return dispatchError;

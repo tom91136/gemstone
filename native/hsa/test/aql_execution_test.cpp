@@ -303,7 +303,7 @@ TEST_CASE("AQL dispatch failures publish the code for the failure kind", "[hsa][
       {.kind = FailureKind::InvalidConfiguration, .code = static_cast<int64_t>(PacketFailure::InvalidDimensions)},
       {.kind = FailureKind::OutOfResources, .code = static_cast<int64_t>(PacketFailure::OutOfResources)},
       {.kind = FailureKind::IllegalAddress, .code = static_cast<int64_t>(PacketFailure::InvalidMemoryReference)},
-      {.kind = FailureKind::MisalignedAddress, .code = static_cast<int64_t>(PacketFailure::InvalidMemoryReference)},
+      {.kind = FailureKind::MisalignedAddress, .code = static_cast<int64_t>(PacketFailure::MisalignedAccess)},
       {.kind = FailureKind::IllegalInstruction, .code = static_cast<int64_t>(PacketFailure::IllegalInstruction)},
       {.kind = FailureKind::Trapped, .code = static_cast<int64_t>(PacketFailure::Trapped)},
       {.kind = FailureKind::AssertionFailed, .code = static_cast<int64_t>(PacketFailure::AssertionFailed)},
