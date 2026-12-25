@@ -75,11 +75,11 @@ inline Spec spec() noexcept {
     return {.multiprocessors = preset->multiprocessors,
             .clockRateKhz = preset->boostMhz * 1000,
             .memoryClockRateKhz = preset->memoryMTps * 500,
-            .totalGlobalMemoryBytes = static_cast<size_t>(preset->memoryBytes)};
+            .totalGlobalMemoryBytes = static_cast<size_t>(environment::budgetedDeviceMemory(static_cast<uint64_t>(preset->memoryBytes)))};
   return {.multiprocessors = FallbackMultiprocessors,
           .clockRateKhz = FallbackClockRateKhz,
           .memoryClockRateKhz = FallbackMemoryClockRateKhz,
-          .totalGlobalMemoryBytes = FallbackMemoryBytes};
+          .totalGlobalMemoryBytes = static_cast<size_t>(environment::budgetedDeviceMemory(FallbackMemoryBytes))};
 }
 
 } // namespace gemstone::device_identity

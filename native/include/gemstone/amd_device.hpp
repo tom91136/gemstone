@@ -145,7 +145,8 @@ inline Model model(std::string_view target) {
       .memoryClockMHz = device ? static_cast<uint32_t>(device->memoryMTps / 2) : 0U,
       .busWidthBits = device ? device->busWidthBits : memory.busWidthBits,
       .l2Bytes = device ? device->l2Bytes : memory.l2Bytes,
-      .globalMemoryBytes = device ? static_cast<size_t>(device->memoryBytes) : GlobalMemoryBytes,
+      .globalMemoryBytes = static_cast<size_t>(
+          gemstone::environment::budgetedDeviceMemory(device ? static_cast<uint64_t>(device->memoryBytes) : GlobalMemoryBytes)),
       .imageInstructions = !target.starts_with("gfx94") && !target.starts_with("gfx95"),
       .imageGatherLod = !target.starts_with("gfx90a") && !target.starts_with("gfx94") && !target.starts_with("gfx95"),
       .addressableVgprs = unifiedRegisters ? 512U : 256U,

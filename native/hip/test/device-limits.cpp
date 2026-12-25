@@ -63,6 +63,26 @@ TEST_CASE("HIP malloc reports out of memory past the memory of the device", "[hi
   CHECK((pointer == nullptr));
 }
 
+TEST_CASE("HIP allocations and memory info stop at the server's device memory budget", "[hip][limits]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, "16777216");
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE((hipMemGetInfo(&available, &total) == hipSuccess));
+  CHECK((total == (size_t{16} << 20)));
+  CHECK((available <= total));
+  hipDeviceProp_t properties{};
+  REQUIRE((hipGetDeviceProperties(&properties, 0) == hipSuccess));
+  CHECK((properties.totalGlobalMem == (size_t{16} << 20)));
+  void *first = nullptr;
+  void *second = nullptr;
+  REQUIRE((hipMalloc(&first, size_t{10} << 20) == hipSuccess));
+  CHECK((hipMalloc(&second, size_t{10} << 20) == hipErrorOutOfMemory));
+  CHECK((second == nullptr));
+  REQUIRE((hipFree(first) == hipSuccess));
+}
+
 TEST_CASE("HIP transfers report the server's exhausted memory with its reason", "[hip][limits]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

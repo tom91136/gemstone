@@ -104,6 +104,8 @@ inline uint64_t unsignedValue(const char *name, uint64_t fallback, uint64_t maxi
   return parsed && *parsed <= maximum ? *parsed : fallback;
 }
 
+inline uint64_t budgetedDeviceMemory(uint64_t configured) { return unsignedValue(DeviceMemoryBytes, configured, configured); }
+
 // Timeouts become signed 32-bit millisecond counts.
 inline constexpr uint64_t TimeoutSecondsMaximum = std::numeric_limits<int>::max() / 1000;
 

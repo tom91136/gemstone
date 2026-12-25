@@ -950,6 +950,20 @@ TEST_CASE("CUDA refused allocations report exhausted memory and clear the caller
   CHECK(pointer == nullptr);
 }
 
+TEST_CASE("CUDA allocations stop at the server's device memory budget", "[cuda][code-mode]") {
+  const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, "16777216");
+  FailureSession session;
+  size_t total = 0;
+  REQUIRE(cuDeviceTotalMem_v2(&total, 0) == CUDA_SUCCESS);
+  CHECK((total == (size_t{16} << 20)));
+  CUdeviceptr first = 0;
+  CUdeviceptr second = 0;
+  REQUIRE(cuMemAlloc_v2(&first, size_t{10} << 20) == CUDA_SUCCESS);
+  CHECK(cuMemAlloc_v2(&second, size_t{10} << 20) == CUDA_ERROR_OUT_OF_MEMORY);
+  CHECK(second == 0);
+  REQUIRE(cuMemFree_v2(first) == CUDA_SUCCESS);
+}
+
 TEST_CASE("CUDA transfers report the server's exhausted memory with its reason", "[cuda][code-mode]") {
   namespace operation = gemstone::execution::operation;
   FailureSession session;
