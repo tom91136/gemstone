@@ -2402,6 +2402,98 @@ TEST_CASE("Level Zero frees a virtual reservation a kernel ran on", "[level-zero
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+namespace {
+struct VirtualLaunch {
+  static constexpr size_t Page = size_t{64} * 1024;
+  gemstone_test::RpcFixture &server;
+  ContextHandles handles = createContext();
+  void *reservation = nullptr;
+  size_t reserved;
+  ze_physical_mem_handle_t physical = nullptr;
+  ze_module_handle_t module = nullptr;
+  ze_kernel_handle_t kernel = nullptr;
+  ze_command_list_handle_t list = nullptr;
+  ze_command_queue_handle_t queue = nullptr;
+
+  VirtualLaunch(gemstone_test::RpcFixture &fixture, size_t pages) : server(fixture), reserved(pages * Page) {
+    REQUIRE((zeVirtualMemReserve(handles.context, nullptr, reserved, &reservation) == ZE_RESULT_SUCCESS));
+    ze_physical_mem_desc_t desc{};
+    desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+    desc.size = Page;
+    REQUIRE((zePhysicalMemCreate(handles.context, handles.device, &desc, &physical) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeVirtualMemMap(handles.context, reservation, Page, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS));
+    server.kernelMetadata(
+        12, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 1}, {.width = 4, .offset = 8, .kind = 1, .containsPointers = 0}});
+    ze_module_desc_t moduleDesc{};
+    moduleDesc.stype = ZE_STRUCTURE_TYPE_MODULE_DESC;
+    moduleDesc.format = ZE_MODULE_FORMAT_IL_SPIRV;
+    moduleDesc.inputSize = sizeof(gemstone_test::RpcFixture::Spirv);
+    moduleDesc.pInputModule = reinterpret_cast<const uint8_t *>(gemstone_test::RpcFixture::Spirv);
+    REQUIRE((zeModuleCreate(handles.context, handles.device, &moduleDesc, &module, nullptr) == ZE_RESULT_SUCCESS));
+    ze_kernel_desc_t kernelDesc{};
+    kernelDesc.stype = ZE_STRUCTURE_TYPE_KERNEL_DESC;
+    kernelDesc.pKernelName = "add";
+    REQUIRE((zeKernelCreate(module, &kernelDesc, &kernel) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeKernelSetGroupSize(kernel, 1, 1, 1) == ZE_RESULT_SUCCESS));
+    const uint32_t seed = 1;
+    REQUIRE((zeKernelSetArgumentValue(kernel, 0, sizeof(reservation), &reservation) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeKernelSetArgumentValue(kernel, 1, sizeof(seed), &seed) == ZE_RESULT_SUCCESS));
+    server.opaqueLaunches();
+    const ze_group_count_t groups{.groupCountX = 1, .groupCountY = 1, .groupCountZ = 1};
+    list = regularListOn(handles, 0);
+    REQUIRE((zeCommandListAppendLaunchKernel(list, kernel, &groups, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeCommandListClose(list) == ZE_RESULT_SUCCESS));
+    queue = queueOn(handles, 0, 0, ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS);
+  }
+  VirtualLaunch(const VirtualLaunch &) = delete;
+  VirtualLaunch &operator=(const VirtualLaunch &) = delete;
+  ~VirtualLaunch() {
+    CHECK((zeCommandListDestroy(list) == ZE_RESULT_SUCCESS));
+    CHECK((zeCommandQueueDestroy(queue) == ZE_RESULT_SUCCESS));
+    CHECK((zeKernelDestroy(kernel) == ZE_RESULT_SUCCESS));
+    CHECK((zeModuleDestroy(module) == ZE_RESULT_SUCCESS));
+    CHECK((zeVirtualMemUnmap(handles.context, reservation, Page) == ZE_RESULT_SUCCESS));
+    CHECK((zeVirtualMemFree(handles.context, reservation, reserved) == ZE_RESULT_SUCCESS));
+    CHECK((zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS));
+    CHECK((zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS));
+  }
+  void run() const {
+    REQUIRE((execute(queue, list) == ZE_RESULT_SUCCESS));
+    REQUIRE((zeCommandQueueSynchronize(queue, 5'000'000'000ULL) == ZE_RESULT_SUCCESS));
+  }
+};
+} // namespace
+
+TEST_CASE("Level Zero launches on a partly mapped reservation", "[level-zero][memory][virtual]") {
+  gemstone_test::RpcFixture server;
+  const gemstone_test::RpcEnvironment environment(server);
+  VirtualLaunch const launch(server, 2);
+  launch.run();
+}
+
+TEST_CASE("Level Zero host writes to a reservation survive a kernel writing back beside them", "[level-zero][memory][virtual]") {
+  gemstone_test::RpcFixture server;
+  const gemstone_test::RpcEnvironment environment(server);
+  VirtualLaunch const launch(server, 1);
+  launch.run();
+  const auto region = std::get<gemstone::execution::ArgumentMemory>(server.lastLaunch().arguments.at(0)).region;
+  server.opaqueLaunches({{.allocation = region, .offset = {0}, .size = {64}}});
+  auto *const immediate = immediateListOn(launch.handles, 0, ZE_COMMAND_QUEUE_MODE_SYNCHRONOUS);
+  auto *const slot = static_cast<uint8_t *>(launch.reservation) + 32;
+  const uint32_t value = 7;
+  server.pauseNextCompletion();
+  REQUIRE((execute(launch.queue, launch.list) == ZE_RESULT_SUCCESS));
+  while (!server.completionEntered)
+    std::this_thread::yield();
+  REQUIRE((zeCommandListAppendMemoryCopy(immediate, slot, &value, sizeof(value), nullptr, 0, nullptr) == ZE_RESULT_SUCCESS));
+  server.releasePausedCompletion();
+  REQUIRE((zeCommandQueueSynchronize(launch.queue, 5'000'000'000ULL) == ZE_RESULT_SUCCESS));
+  uint32_t observed = 0;
+  REQUIRE((zeCommandListAppendMemoryCopy(immediate, &observed, slot, sizeof(observed), nullptr, 0, nullptr) == ZE_RESULT_SUCCESS));
+  CHECK((observed == value));
+  REQUIRE((zeCommandListDestroy(immediate) == ZE_RESULT_SUCCESS));
+}
+
 TEST_CASE("Level Zero context destroy releases the memory registry entries of its context", "[level-zero][memory]") {
   auto handles = createContext();
   ze_host_mem_alloc_desc_t hostDesc{};

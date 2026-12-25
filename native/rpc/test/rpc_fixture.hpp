@@ -1019,6 +1019,7 @@ private:
         const auto request = decodePayload<CompletionDirtyRanges>(payload);
         GEMSTONE_RPC_REQUIRE(completed);
         std::vector<DirtyRange> dirty = opaqueDirty.value_or(std::vector<DirtyRange>{});
+        std::erase_if(dirty, [&](const DirtyRange &range) { return hostBacked[static_cast<uint64_t>(range.allocation.value)]; });
         if (!opaqueDirty && !hostOutputAddress && !hostBacked[outputId])
           for (const auto &range : ranges)
             dirty.push_back(DirtyRange{.allocation = AllocationId{static_cast<int64_t>(outputId)},

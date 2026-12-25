@@ -1532,7 +1532,7 @@ ze_result_t ZE_APICALL listResetEvent(ze_command_list_handle_t handle, ze_event_
 
 bool uploadAllocations(Client &client, const std::vector<AllocationRef> &retained, Error *failure) {
   for (const auto &allocation : retained) {
-    if (allocation->type != ZE_MEMORY_TYPE_DEVICE || !allocation->id) continue;
+    if (allocation->type != ZE_MEMORY_TYPE_DEVICE || !allocation->id || allocation->reservation) continue;
     if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, allocation->base, allocation->size,
                           MirrorChunkSize, failure))
       return false;
@@ -2455,7 +2455,7 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
     std::scoped_lock const rpcLock(rpcTransactionMutex);
     gemstone::execution::Error failure;
     const auto registered =
-        registerAllocation(*remote.client(), size, reinterpret_cast<const void *>(address), false, contextDevices(context), &failure);
+        registerAllocation(*remote.client(), size, reinterpret_cast<const void *>(address), true, contextDevices(context), &failure);
     if (!registered) {
       recordRemoteError(failure.detail);
       (void)virtualMemory.addressFree(owner, address, size);
@@ -2472,7 +2472,8 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
                                                                 .type = ZE_MEMORY_TYPE_DEVICE,
                                                                 .id = allocationId,
                                                                 .device = 0,
-                                                                .charge = {}}));
+                                                                .charge = {},
+                                                                .reservation = true}));
   }
   virtualMemory.reservations[address].registration = allocationId.value_or(0);
   *result = reinterpret_cast<void *>(address);

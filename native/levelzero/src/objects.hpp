@@ -707,6 +707,7 @@ struct Allocation {
   uint32_t device;
   bool handleOwned = false;
   gemstone::DeviceLedger::Charge charge;
+  bool reservation = false;
 };
 
 } // namespace gemstone::levelzero
