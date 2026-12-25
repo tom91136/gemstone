@@ -9132,6 +9132,7 @@ const char *graphNodeKind(Kind kind) {
     case Kind::Work: return "work";
     case Kind::MemAlloc: return "memalloc";
     case Kind::MemFree: return "memfree";
+    case Kind::EventRecord: return "eventrecord";
   }
   return "empty";
 }
@@ -9533,6 +9534,7 @@ CUresult cuGraphNodeGetType(CUgraphNode node, CUgraphNodeType *type) {
     case Kind::Work: return CUDA_ERROR_NOT_SUPPORTED;
     case Kind::MemAlloc: *type = CU_GRAPH_NODE_TYPE_MEM_ALLOC; break;
     case Kind::MemFree: *type = CU_GRAPH_NODE_TYPE_MEM_FREE; break;
+    case Kind::EventRecord: *type = CU_GRAPH_NODE_TYPE_EVENT_RECORD; break;
   }
   return CUDA_SUCCESS;
 }

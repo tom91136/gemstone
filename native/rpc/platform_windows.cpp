@@ -155,6 +155,23 @@ SharedMemory createSharedMemory(std::string_view, size_t size) {
   return section ? reinterpret_cast<SharedMemory>(section) : InvalidSharedMemory;
 }
 
+SharedMemory createNamedSharedMemory(std::string_view name, size_t size) {
+  const HANDLE section = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
+                                            static_cast<DWORD>(size & 0xffffffffU), std::string(name).c_str());
+  if (section && GetLastError() == ERROR_ALREADY_EXISTS) {
+    (void)CloseHandle(section);
+    return InvalidSharedMemory;
+  }
+  return section ? reinterpret_cast<SharedMemory>(section) : InvalidSharedMemory;
+}
+
+SharedMemory openNamedSharedMemory(std::string_view name) {
+  const HANDLE section = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, std::string(name).c_str());
+  return section ? reinterpret_cast<SharedMemory>(section) : InvalidSharedMemory;
+}
+
+void removeNamedSharedMemory(std::string_view) {}
+
 bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection) {
   if (memory == InvalidSharedMemory) return false;
   DWORD access = FILE_MAP_READ;

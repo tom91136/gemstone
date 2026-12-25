@@ -23,7 +23,7 @@ target_include_directories(gemstone_execution_client PUBLIC
   "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated/rpc"
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated")
-target_link_libraries(gemstone_execution_client PUBLIC Threads::Threads glaze::glaze ${CMAKE_DL_LIBS})
+target_link_libraries(gemstone_execution_client PUBLIC Threads::Threads glaze::glaze ${CMAKE_DL_LIBS} $<$<PLATFORM_ID:Linux>:rt>)
 if(WIN32)
   target_link_libraries(gemstone_execution_client PUBLIC ws2_32 psapi)
 endif()

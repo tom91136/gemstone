@@ -189,7 +189,7 @@ TEST_CASE("HIP lists its unimplemented entry points beside the library", "[hip]"
   for (std::string name; std::getline(list, name);)
     stubs.push_back(name);
   const auto listed = [&](const char *name) { return std::find(stubs.begin(), stubs.end(), name) != stubs.end(); };
-  CHECK((listed("hipExtLaunchKernel")));
+  CHECK((listed("hipGetFuncBySymbol")));
   CHECK((listed("hipApiName")));
   CHECK_FALSE(listed("hipMalloc"));
   CHECK_FALSE(listed("hipDeviceGetAttribute"));

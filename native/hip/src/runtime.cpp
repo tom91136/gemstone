@@ -128,8 +128,126 @@ hipError_t graphResult(gemstone::graph::Outcome outcome) {
   return hipErrorUnknown;
 }
 
-hipError_t enqueueCommand(hipStream_t stream, std::function<int32_t()> work) {
-  if (gemstone::graph::divert(work) || captures.record(stream, gemstone::graph::Kind::Work, work)) return hipSuccess;
+struct IpcEventState {
+  static constexpr uint32_t Magic = 0x47534556;
+  std::atomic<uint32_t> magic;
+  uint32_t owner;
+  std::atomic<uint64_t> recorded;
+  std::atomic<uint64_t> completed;
+};
+static_assert(std::atomic<uint64_t>::is_always_lock_free);
+
+struct IpcEvent {
+  std::string name;
+  std::shared_ptr<IpcEventState> state;
+};
+
+class IpcEvents {
+  std::mutex mutex;
+  std::unordered_map<hipEvent_t, IpcEvent> events;
+
+public:
+  std::optional<IpcEvent> find(hipEvent_t event) {
+    std::scoped_lock const guard(mutex);
+    const auto found = events.find(event);
+    return found == events.end() ? std::nullopt : std::optional(found->second);
+  }
+  void add(hipEvent_t event, IpcEvent shared) {
+    std::scoped_lock const guard(mutex);
+    events.insert_or_assign(event, std::move(shared));
+  }
+  void erase(hipEvent_t event) {
+    std::scoped_lock const guard(mutex);
+    events.erase(event);
+  }
+};
+
+IpcEvents &ipcEvents() {
+  static IpcEvents value;
+  return value;
+}
+
+constexpr std::string_view IpcEventPrefix = "gs-hipev-";
+
+std::shared_ptr<IpcEventState> mapIpcEvent(gemstone::platform::SharedMemory memory, const std::string &owned) {
+  const auto size = gemstone::platform::allocationGranularity();
+  const auto address = gemstone::platform::reserveAny(size);
+  const bool mapped = address && gemstone::platform::mapSharedMemory(memory, address, size, 0, gemstone::platform::Protection::ReadWrite);
+  gemstone::platform::closeSharedMemory(memory);
+  const auto release = [address, size, owned] {
+    if (address) gemstone::platform::unmapRange(address, size);
+    if (!owned.empty()) gemstone::platform::removeNamedSharedMemory(owned);
+  };
+  if (!mapped) {
+    release();
+    return {};
+  }
+  return std::shared_ptr<IpcEventState>(reinterpret_cast<IpcEventState *>(address), [release](IpcEventState *) { release(); });
+}
+
+bool shareEvent(hipEvent_t event) {
+  static std::atomic<unsigned> counter{0};
+  for (int attempt = 0; attempt < 16; ++attempt) {
+    std::array<char, 32> name{};
+    std::snprintf(name.data(), name.size(), "%s%x-%x", IpcEventPrefix.data(), gemstone::platform::processId(), counter++);
+    const auto memory = gemstone::platform::createNamedSharedMemory(name.data(), gemstone::platform::allocationGranularity());
+    if (memory == gemstone::platform::InvalidSharedMemory) continue;
+    const auto shared = mapIpcEvent(memory, name.data());
+    if (!shared) return false;
+    shared->owner = gemstone::platform::processId();
+    shared->magic = IpcEventState::Magic;
+    ipcEvents().add(event, {.name = name.data(), .state = shared});
+    return true;
+  }
+  return false;
+}
+
+template <class Poll> void pollUntil(Poll &&poll) {
+  for (auto pause = std::chrono::microseconds(1); !executionShuttingDown.load() && !poll();
+       pause = std::min(pause * 2, std::chrono::microseconds(1000)))
+    std::this_thread::sleep_for(pause);
+}
+
+void awaitCompletion(const IpcEventState &shared, uint64_t sequence) {
+  pollUntil([&] { return shared.completed.load() >= sequence; });
+}
+
+bool recordStreamEvent(hipEvent_t event, hipStream_t stream) {
+  const auto shared = ipcEvents().find(event);
+  if (!shared) return commands().recordEvent(event, stream);
+  const auto sequence = shared->state->recorded.fetch_add(1) + 1;
+  return commands().recordEvent(event, stream, [state = shared->state, sequence] {
+    auto completed = state->completed.load();
+    while (completed < sequence && !state->completed.compare_exchange_weak(completed, sequence)) {
+    }
+    return 0;
+  });
+}
+
+void recordStartEvent(hipEvent_t event, hipStream_t stream) {
+  gemstone::graph::Work none = [] { return int32_t{0}; };
+  if (!captures.record(stream, gemstone::graph::Kind::EventRecord, none, event)) recordStreamEvent(event, stream);
+}
+
+struct KernelNodeParameters {
+  std::string name;
+  hipEvent_t stop = nullptr;
+};
+
+struct MemcpyNodeParameters {
+  const void *destination = nullptr;
+  const void *source = nullptr;
+  std::optional<size_t> bytes;
+};
+
+struct MemsetNodeParameters {
+  unsigned value = 0;
+  size_t bytes = 0;
+};
+
+hipError_t enqueueCommand(hipStream_t stream, std::function<int32_t()> work, gemstone::graph::Kind kind = gemstone::graph::Kind::Work,
+                          std::any parameters = {}) {
+  if (gemstone::graph::divert(work) || captures.record(stream, kind, work, std::move(parameters))) return hipSuccess;
   try {
     commands().submit(stream, std::move(work));
     return hipSuccess;
@@ -230,6 +348,7 @@ constexpr size_t CompressedBundleHeaderV3Size = 32;
 constexpr uint64_t MaximumBundleCount = 64;
 
 struct Kernel {
+  std::string name;
   uint64_t object = 0;
   gemstone::hsa::KernelLayout layout;
   std::atomic<bool> built{false};
@@ -373,6 +492,7 @@ struct State {
   std::unordered_map<hipStream_t, int> streamPriorities;
   std::unordered_map<hipStream_t, unsigned int> streamFlags;
   std::unordered_map<hipStream_t, hipLaunchAttributeValue> streamAttributes;
+  std::unordered_map<hipStream_t, std::vector<uint32_t>> streamCuMasks;
   hipLaunchAttributeValue defaultStreamAttributes{};
   std::unordered_map<void **, std::shared_ptr<Module>> modules;
   std::vector<std::weak_ptr<Module>> driverModules;
@@ -785,6 +905,7 @@ std::shared_ptr<Kernel> resolveModuleKernel(Module &module, const std::string &n
   uint64_t object = 0;
   if (hsa_executable_symbol_get_info(symbol, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_OBJECT, &object) != HSA_STATUS_SUCCESS) return {};
   auto kernel = std::make_shared<Kernel>();
+  kernel->name = metadata.name;
   kernel->object = object;
   kernel->layout = metadata.layout;
   instance.kernels.emplace(metadata.name, kernel);
@@ -845,8 +966,14 @@ void releaseSyncRecord(void *record, int device) {
   state().syncRecords[static_cast<size_t>(device)].push_back(record);
 }
 
+struct LaunchEvents {
+  hipEvent_t start = nullptr;
+  hipEvent_t stop = nullptr;
+};
+
 hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3 block, void **args, size_t shared, hipStream_t stream,
-                          const LaunchBuffer &launchBuffer = {}, const dim3 *globalWorkItems = nullptr, bool cooperative = false) {
+                          const LaunchBuffer &launchBuffer = {}, const dim3 *globalWorkItems = nullptr, bool cooperative = false,
+                          LaunchEvents events = {}) {
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   if (!kernel || (!args && !launchBuffer.data && kernel->layout.explicitArgumentCount != 0)) {
@@ -992,66 +1119,74 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
   auto ownedSyncInfo = std::shared_ptr<void>(syncInfo, [launchDevice](void *memory) {
     if (memory) releaseSyncRecord(memory, launchDevice);
   });
-  return remember(enqueueCommand(stream, [=] mutable -> int32_t {
-    hsa_queue_t *dispatchQueue{};
-    if (hsa_queue_create(gpuAgent(launchDevice), 64, cooperative ? HSA_QUEUE_TYPE_COOPERATIVE : HSA_QUEUE_TYPE_MULTI, nullptr, nullptr,
-                         UINT32_MAX, UINT32_MAX, &dispatchQueue)
-        != HSA_STATUS_SUCCESS)
-      return hipErrorOutOfMemory;
-    const auto queueOwner = std::shared_ptr<hsa_queue_t>(dispatchQueue, [](hsa_queue_t *queue) { (void)hsa_queue_destroy(queue); });
-    hsa_signal_t completion{};
-    hipError_t const dispatchError = hipErrorLaunchFailure;
-    int64_t completionValue = 1;
-    hsa_status_t status = hsa_signal_create(1, 0, nullptr, &completion);
-    if (status == HSA_STATUS_SUCCESS) {
-      const uint64_t index = hsa_queue_add_write_index_relaxed(dispatchQueue, 1);
-      auto *packet = &static_cast<hsa_kernel_dispatch_packet_t *>(dispatchQueue->base_address)[index & (dispatchQueue->size - 1U)];
-      // Keep the slot unpublished while its body is rebuilt.  Clearing the
-      // header with memset after publishing the write index briefly turns the
-      // slot into a vendor-specific (type 0) packet, which the doorbell worker
-      // is allowed to consume before the final dispatch header is released.
-      std::memset(reinterpret_cast<uint8_t *>(packet) + sizeof(packet->header), 0, sizeof(*packet) - sizeof(packet->header));
-      packet->setup = dispatchDimensions(grid, block) << HSA_KERNEL_DISPATCH_PACKET_SETUP_DIMENSIONS;
-      packet->workgroup_size_x = static_cast<uint16_t>(block.x);
-      packet->workgroup_size_y = static_cast<uint16_t>(block.y);
-      packet->workgroup_size_z = static_cast<uint16_t>(block.z);
-      packet->grid_size_x = global.x;
-      packet->grid_size_y = global.y;
-      packet->grid_size_z = global.z;
-      packet->group_segment_size = static_cast<uint32_t>(shared);
-      packet->kernel_object = kernel->object;
-      packet->kernarg_address = kernarg;
-      packet->completion_signal = completion;
-      const uint16_t header = HSA_PACKET_TYPE_KERNEL_DISPATCH << HSA_PACKET_HEADER_TYPE;
-      __atomic_store_n(&packet->header, header, __ATOMIC_RELEASE);
-      hsa_signal_store_screlease(dispatchQueue->doorbell_signal, static_cast<hsa_signal_value_t>(index));
-      while (hsa_signal_load_scacquire(completion) == 1)
-        std::this_thread::yield();
-      completionValue = hsa_signal_load_scacquire(completion);
-      // The queue read index advances after the HSA worker mirrors pageable
-      // writes back to host memory. Wait for that handoff before returning to a
-      // caller that may immediately read or free a captured host pointer.
-      if (status == HSA_STATUS_SUCCESS) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
-        while (hsa_queue_load_read_index_scacquire(dispatchQueue) <= index) {
-          if (std::chrono::steady_clock::now() >= deadline) {
-            status = HSA_STATUS_ERROR;
-            break;
+  if (events.start) recordStartEvent(events.start, stream);
+  const bool capturing = captures.capturing(stream);
+  const auto queued = enqueueCommand(
+      stream,
+      [=] mutable -> int32_t {
+        hsa_queue_t *dispatchQueue{};
+        if (hsa_queue_create(gpuAgent(launchDevice), 64, cooperative ? HSA_QUEUE_TYPE_COOPERATIVE : HSA_QUEUE_TYPE_MULTI, nullptr, nullptr,
+                             UINT32_MAX, UINT32_MAX, &dispatchQueue)
+            != HSA_STATUS_SUCCESS)
+          return hipErrorOutOfMemory;
+        const auto queueOwner = std::shared_ptr<hsa_queue_t>(dispatchQueue, [](hsa_queue_t *queue) { (void)hsa_queue_destroy(queue); });
+        hsa_signal_t completion{};
+        hipError_t const dispatchError = hipErrorLaunchFailure;
+        int64_t completionValue = 1;
+        hsa_status_t status = hsa_signal_create(1, 0, nullptr, &completion);
+        if (status == HSA_STATUS_SUCCESS) {
+          const uint64_t index = hsa_queue_add_write_index_relaxed(dispatchQueue, 1);
+          auto *packet = &static_cast<hsa_kernel_dispatch_packet_t *>(dispatchQueue->base_address)[index & (dispatchQueue->size - 1U)];
+          // Keep the slot unpublished while its body is rebuilt.  Clearing the
+          // header with memset after publishing the write index briefly turns the
+          // slot into a vendor-specific (type 0) packet, which the doorbell worker
+          // is allowed to consume before the final dispatch header is released.
+          std::memset(reinterpret_cast<uint8_t *>(packet) + sizeof(packet->header), 0, sizeof(*packet) - sizeof(packet->header));
+          packet->setup = dispatchDimensions(grid, block) << HSA_KERNEL_DISPATCH_PACKET_SETUP_DIMENSIONS;
+          packet->workgroup_size_x = static_cast<uint16_t>(block.x);
+          packet->workgroup_size_y = static_cast<uint16_t>(block.y);
+          packet->workgroup_size_z = static_cast<uint16_t>(block.z);
+          packet->grid_size_x = global.x;
+          packet->grid_size_y = global.y;
+          packet->grid_size_z = global.z;
+          packet->group_segment_size = static_cast<uint32_t>(shared);
+          packet->kernel_object = kernel->object;
+          packet->kernarg_address = kernarg;
+          packet->completion_signal = completion;
+          const uint16_t header = HSA_PACKET_TYPE_KERNEL_DISPATCH << HSA_PACKET_HEADER_TYPE;
+          __atomic_store_n(&packet->header, header, __ATOMIC_RELEASE);
+          hsa_signal_store_screlease(dispatchQueue->doorbell_signal, static_cast<hsa_signal_value_t>(index));
+          while (hsa_signal_load_scacquire(completion) == 1)
+            std::this_thread::yield();
+          completionValue = hsa_signal_load_scacquire(completion);
+          // The queue read index advances after the HSA worker mirrors pageable
+          // writes back to host memory. Wait for that handoff before returning to a
+          // caller that may immediately read or free a captured host pointer.
+          if (status == HSA_STATUS_SUCCESS) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
+            while (hsa_queue_load_read_index_scacquire(dispatchQueue) <= index) {
+              if (std::chrono::steady_clock::now() >= deadline) {
+                status = HSA_STATUS_ERROR;
+                break;
+              }
+              std::this_thread::yield();
+            }
           }
-          std::this_thread::yield();
         }
-      }
-    }
-    owned.reset();
-    ownedSyncInfo.reset();
-    const hsa_status_t destroyed = hsa_signal_destroy(completion);
-    if (status != HSA_STATUS_SUCCESS) {
-      if (traceModules()) std::fprintf(stderr, "Gemstone HIP dispatch HSA status=%d\n", static_cast<int>(status));
-      return dispatchError;
-    }
-    if (completionValue == static_cast<int64_t>(gemstone::hsa::PacketFailure::AssertionFailed)) return latchStatus(hipErrorLaunchFailure);
-    return mapHsa(destroyed);
-  }));
+        owned.reset();
+        ownedSyncInfo.reset();
+        const hsa_status_t destroyed = hsa_signal_destroy(completion);
+        if (status != HSA_STATUS_SUCCESS) {
+          if (traceModules()) std::fprintf(stderr, "Gemstone HIP dispatch HSA status=%d\n", static_cast<int>(status));
+          return dispatchError;
+        }
+        if (completionValue == static_cast<int64_t>(gemstone::hsa::PacketFailure::AssertionFailed))
+          return latchStatus(hipErrorLaunchFailure);
+        return mapHsa(destroyed);
+      },
+      gemstone::graph::Kind::Kernel, KernelNodeParameters{.name = kernel->name, .stop = events.stop});
+  if (events.stop && !capturing && queued == hipSuccess) recordStreamEvent(events.stop, stream);
+  return remember(queued);
 }
 
 // Every block of a cooperative launch must fit on the device at once.
@@ -2292,6 +2427,10 @@ void describeDevice(hipDeviceProp_tR0600 &properties, int device) {
   properties.major = static_cast<int>(version.major);
   properties.minor = static_cast<int>(version.minor);
   properties.multiProcessorCount = static_cast<int>(model.processors());
+  static std::array<std::array<unsigned, 2>, gemstone::MaximumDeviceCount> hdpFlush{};
+  properties.hdpMemFlushCntl = &hdpFlush[static_cast<size_t>(device)][0];
+  properties.hdpRegFlushCntl = &hdpFlush[static_cast<size_t>(device)][1];
+  properties.hostRegisterSupported = 1;
   properties.memoryBusWidth = model.busWidthBits;
   properties.l2CacheSize = model.l2Bytes;
   const auto pci = gemstone::devicePciAddress(static_cast<uint32_t>(device));
@@ -2321,6 +2460,12 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
   describeDevice(properties, device);
   const auto model = gemstone::hsa::deviceModel();
   switch (attribute) {
+    case hipDeviceAttributeCanUseStreamWaitValue: *value = 1; break;
+    case hipDeviceAttributeFineGrainSupport: *value = 0; break;
+    case hipDeviceAttributeHostRegisterSupported: *value = properties.hostRegisterSupported; break;
+    case hipDeviceAttributeMaxAvailableVgprsPerThread: *value = static_cast<int>(model.addressableVgprs); break;
+    case hipDeviceAttributeHdpMemFlushCntl: std::memcpy(value, &properties.hdpMemFlushCntl, sizeof(unsigned *)); break;
+    case hipDeviceAttributeHdpRegFlushCntl: std::memcpy(value, &properties.hdpRegFlushCntl, sizeof(unsigned *)); break;
     case hipDeviceAttributeMaxThreadsPerBlock: *value = properties.maxThreadsPerBlock; break;
     case hipDeviceAttributeMaxBlockDimX: *value = properties.maxThreadsDim[0]; break;
     case hipDeviceAttributeMaxBlockDimY: *value = properties.maxThreadsDim[1]; break;
@@ -2831,7 +2976,9 @@ extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *sy
 
 extern "C" hipError_t hipMemcpyAsync(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  const auto queued = enqueueCommand(stream, [=] { return hipMemcpy(destination, source, size, kind); });
+  const auto queued = enqueueCommand(
+      stream, [=] { return hipMemcpy(destination, source, size, kind); }, gemstone::graph::Kind::Memcpy,
+      MemcpyNodeParameters{.destination = destination, .source = source, .bytes = size});
   return awaitHostCopy(stream, queued, synchronousCopy(kind, destination, source, size));
 }
 namespace {
@@ -2864,8 +3011,9 @@ extern "C" hipError_t hipMemcpy2D(void *destination, size_t destinationPitch, co
 extern "C" hipError_t hipMemcpy2DAsync(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width,
                                        size_t height, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  const auto queued =
-      enqueueCommand(stream, [=] { return hipMemcpy2D(destination, destinationPitch, source, sourcePitch, width, height, kind); });
+  const auto queued = enqueueCommand(
+      stream, [=] { return hipMemcpy2D(destination, destinationPitch, source, sourcePitch, width, height, kind); },
+      gemstone::graph::Kind::Memcpy, MemcpyNodeParameters{.destination = destination, .source = source, .bytes = width * height});
   const auto span = height == 0 ? 0 : (destinationPitch * (height - 1)) + width;
   return awaitHostCopy(stream, queued, synchronousCopy(kind, destination, source, span));
 }
@@ -3067,7 +3215,9 @@ extern "C" hipError_t hipMemsetD32(hipDeviceptr_t destination, int value, size_t
 }
 extern "C" hipError_t hipMemsetAsync(void *destination, int value, size_t size, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemset(destination, value, size); }));
+  return remember(enqueueCommand(
+      stream, [=] { return hipMemset(destination, value, size); }, gemstone::graph::Kind::Memset,
+      MemsetNodeParameters{.value = static_cast<unsigned>(value), .bytes = size}));
 }
 
 namespace {
@@ -3086,15 +3236,21 @@ hipError_t fill16(hipDeviceptr_t destination, unsigned short value, size_t count
 
 extern "C" hipError_t hipMemsetD8Async(hipDeviceptr_t destination, unsigned char value, size_t count, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemsetD8(destination, value, count); }));
+  return remember(enqueueCommand(
+      stream, [=] { return hipMemsetD8(destination, value, count); }, gemstone::graph::Kind::Memset,
+      MemsetNodeParameters{.value = value, .bytes = count}));
 }
 extern "C" hipError_t hipMemsetD16Async(hipDeviceptr_t destination, unsigned short value, size_t count, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return fill16(destination, value, count); }));
+  return remember(enqueueCommand(
+      stream, [=] { return fill16(destination, value, count); }, gemstone::graph::Kind::Memset,
+      MemsetNodeParameters{.value = value, .bytes = count * sizeof(uint16_t)}));
 }
 extern "C" hipError_t hipMemsetD32Async(hipDeviceptr_t destination, int value, size_t count, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemsetD32(destination, value, count); }));
+  return remember(enqueueCommand(
+      stream, [=] { return hipMemsetD32(destination, value, count); }, gemstone::graph::Kind::Memset,
+      MemsetNodeParameters{.value = static_cast<unsigned>(value), .bytes = count * sizeof(uint32_t)}));
 }
 
 extern "C" GEMSTONE_PUBLIC_API hipError_t __hipPushCallConfiguration(dim3 grid, dim3 block, size_t shared, hipStream_t stream) {
@@ -3232,40 +3388,109 @@ extern "C" hipError_t hipGetLastError() {
 }
 extern "C" hipError_t hipExtGetLastError() { return hipGetLastError(); }
 extern "C" hipError_t hipPeekAtLastError() { return stickyStatus(lastError); }
-extern "C" const char *hipGetErrorName(hipError_t error) {
-  switch (error) {
-    case hipSuccess: return "hipSuccess";
-    case hipErrorNoDevice: return "hipErrorNoDevice";
-    case hipErrorInvalidValue: return "hipErrorInvalidValue";
-    case hipErrorInvalidDeviceFunction: return "hipErrorInvalidDeviceFunction";
-    case hipErrorAssert: return "hipErrorAssert";
-    case hipErrorLaunchFailure: return "hipErrorLaunchFailure";
-    case hipErrorInvalidConfiguration: return "hipErrorInvalidConfiguration";
-    case hipErrorInvalidImage: return "hipErrorInvalidImage";
-    case hipErrorIllegalAddress: return "hipErrorIllegalAddress";
-    case hipErrorLaunchOutOfResources: return "hipErrorLaunchOutOfResources";
-    case hipErrorCooperativeLaunchTooLarge: return "hipErrorCooperativeLaunchTooLarge";
-    case hipErrorNotInitialized: return "hipErrorNotInitialized";
-    case hipErrorOutOfMemory: return "hipErrorOutOfMemory";
-    case hipErrorInvalidContext: return "hipErrorInvalidContext";
-    case hipErrorInvalidDevice: return "hipErrorInvalidDevice";
-    case hipErrorInvalidDevicePointer: return "hipErrorInvalidDevicePointer";
-    case hipErrorInvalidSymbol: return "hipErrorInvalidSymbol";
-    case hipErrorFileNotFound: return "hipErrorFileNotFound";
-    case hipErrorInvalidHandle: return "hipErrorInvalidHandle";
-    case hipErrorNotFound: return "hipErrorNotFound";
-    case hipErrorNotReady: return "hipErrorNotReady";
-    case hipErrorHostMemoryAlreadyRegistered: return "hipErrorHostMemoryAlreadyRegistered";
-    case hipErrorHostMemoryNotRegistered: return "hipErrorHostMemoryNotRegistered";
-    case hipErrorNotSupported: return "hipErrorNotSupported";
-    case hipErrorStreamCaptureUnsupported: return "hipErrorStreamCaptureUnsupported";
-    case hipErrorStreamCaptureIsolation: return "hipErrorStreamCaptureIsolation";
-    case hipErrorStreamCaptureUnmatched: return "hipErrorStreamCaptureUnmatched";
-    case hipErrorGraphExecUpdateFailure: return "hipErrorGraphExecUpdateFailure";
-    default: return "hipErrorUnknown";
-  }
+namespace {
+struct ErrorText {
+  hipError_t code;
+  const char *name;
+  const char *description;
+};
+
+#define HIP_ERROR_TEXT(code, description)                                                                                                  \
+  ErrorText { code, #code, description }
+constexpr ErrorText ErrorTexts[] = {
+    HIP_ERROR_TEXT(hipSuccess, "no error"),
+    HIP_ERROR_TEXT(hipErrorInvalidValue, "invalid argument"),
+    HIP_ERROR_TEXT(hipErrorOutOfMemory, "out of memory"),
+    HIP_ERROR_TEXT(hipErrorNotInitialized, "initialization error"),
+    HIP_ERROR_TEXT(hipErrorDeinitialized, "driver shutting down"),
+    HIP_ERROR_TEXT(hipErrorProfilerDisabled, "profiler disabled while using external profiling tool"),
+    HIP_ERROR_TEXT(hipErrorProfilerNotInitialized, "profiler is not initialized"),
+    HIP_ERROR_TEXT(hipErrorProfilerAlreadyStarted, "profiler already started"),
+    HIP_ERROR_TEXT(hipErrorProfilerAlreadyStopped, "profiler already stopped"),
+    HIP_ERROR_TEXT(hipErrorInvalidConfiguration, "invalid configuration argument"),
+    HIP_ERROR_TEXT(hipErrorInvalidPitchValue, "invalid pitch argument"),
+    HIP_ERROR_TEXT(hipErrorInvalidSymbol, "invalid device symbol"),
+    HIP_ERROR_TEXT(hipErrorInvalidDevicePointer, "invalid device pointer"),
+    HIP_ERROR_TEXT(hipErrorInvalidMemcpyDirection, "invalid copy direction for memcpy"),
+    HIP_ERROR_TEXT(hipErrorInsufficientDriver, "driver version is insufficient for runtime version"),
+    HIP_ERROR_TEXT(hipErrorMissingConfiguration, "__global__ function call is not configured"),
+    HIP_ERROR_TEXT(hipErrorPriorLaunchFailure, "unspecified launch failure in prior launch"),
+    HIP_ERROR_TEXT(hipErrorInvalidDeviceFunction, "invalid device function"),
+    HIP_ERROR_TEXT(hipErrorNoDevice, "no ROCm-capable device is detected"),
+    HIP_ERROR_TEXT(hipErrorInvalidDevice, "invalid device ordinal"),
+    HIP_ERROR_TEXT(hipErrorInvalidImage, "device kernel image is invalid"),
+    HIP_ERROR_TEXT(hipErrorInvalidContext, "invalid device context"),
+    HIP_ERROR_TEXT(hipErrorContextAlreadyCurrent, "context is already current context"),
+    HIP_ERROR_TEXT(hipErrorMapFailed, "mapping of buffer object failed"),
+    HIP_ERROR_TEXT(hipErrorUnmapFailed, "unmapping of buffer object failed"),
+    HIP_ERROR_TEXT(hipErrorArrayIsMapped, "array is mapped"),
+    HIP_ERROR_TEXT(hipErrorAlreadyMapped, "resource already mapped"),
+    HIP_ERROR_TEXT(hipErrorNoBinaryForGpu, "no kernel image is available for execution on the device"),
+    HIP_ERROR_TEXT(hipErrorAlreadyAcquired, "resource already acquired"),
+    HIP_ERROR_TEXT(hipErrorNotMapped, "resource not mapped"),
+    HIP_ERROR_TEXT(hipErrorNotMappedAsArray, "resource not mapped as array"),
+    HIP_ERROR_TEXT(hipErrorNotMappedAsPointer, "resource not mapped as pointer"),
+    HIP_ERROR_TEXT(hipErrorECCNotCorrectable, "uncorrectable ECC error encountered"),
+    HIP_ERROR_TEXT(hipErrorUnsupportedLimit, "limit is not supported on this architecture"),
+    HIP_ERROR_TEXT(hipErrorContextAlreadyInUse, "exclusive-thread device already in use by a different thread"),
+    HIP_ERROR_TEXT(hipErrorPeerAccessUnsupported, "peer access is not supported between these two devices"),
+    HIP_ERROR_TEXT(hipErrorInvalidKernelFile, "invalid kernel file"),
+    HIP_ERROR_TEXT(hipErrorInvalidGraphicsContext, "invalid OpenGL or DirectX context"),
+    HIP_ERROR_TEXT(hipErrorInvalidSource, "device kernel image is invalid"),
+    HIP_ERROR_TEXT(hipErrorFileNotFound, "file not found"),
+    HIP_ERROR_TEXT(hipErrorSharedObjectSymbolNotFound, "shared object symbol not found"),
+    HIP_ERROR_TEXT(hipErrorSharedObjectInitFailed, "shared object initialization failed"),
+    HIP_ERROR_TEXT(hipErrorOperatingSystem, "OS call failed or operation not supported on this OS"),
+    HIP_ERROR_TEXT(hipErrorInvalidHandle, "invalid resource handle"),
+    HIP_ERROR_TEXT(hipErrorIllegalState, "the operation cannot be performed in the present state"),
+    HIP_ERROR_TEXT(hipErrorNotFound, "named symbol not found"),
+    HIP_ERROR_TEXT(hipErrorNotReady, "device not ready"),
+    HIP_ERROR_TEXT(hipErrorIllegalAddress, "an illegal memory access was encountered"),
+    HIP_ERROR_TEXT(hipErrorLaunchOutOfResources, "too many resources requested for launch"),
+    HIP_ERROR_TEXT(hipErrorLaunchTimeOut, "the launch timed out and was terminated"),
+    HIP_ERROR_TEXT(hipErrorPeerAccessAlreadyEnabled, "peer access is already enabled"),
+    HIP_ERROR_TEXT(hipErrorPeerAccessNotEnabled, "peer access has not been enabled"),
+    HIP_ERROR_TEXT(hipErrorSetOnActiveProcess, "cannot set while device is active in this process"),
+    HIP_ERROR_TEXT(hipErrorContextIsDestroyed, "context is destroyed"),
+    HIP_ERROR_TEXT(hipErrorAssert, "device-side assert triggered"),
+    HIP_ERROR_TEXT(hipErrorHostMemoryAlreadyRegistered, "part or all of the requested memory range is already mapped"),
+    HIP_ERROR_TEXT(hipErrorHostMemoryNotRegistered, "pointer does not correspond to a registered memory region"),
+    HIP_ERROR_TEXT(hipErrorLaunchFailure, "unspecified launch failure"),
+    HIP_ERROR_TEXT(hipErrorCooperativeLaunchTooLarge, "too many blocks in cooperative launch"),
+    HIP_ERROR_TEXT(hipErrorNotSupported, "operation not supported"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureUnsupported, "operation not permitted when stream is capturing"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureInvalidated, "operation failed due to a previous error during capture"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureMerge, "operation would result in a merge of separate capture sequences"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureUnmatched, "capture was not ended in the same stream as it began"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureUnjoined, "capturing stream has unjoined work"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureIsolation, "dependency created on uncaptured work in another stream"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureImplicit, "operation would make the legacy stream depend on a capturing blocking stream"),
+    HIP_ERROR_TEXT(hipErrorCapturedEvent, "operation not permitted on an event last recorded in a capturing stream"),
+    HIP_ERROR_TEXT(hipErrorStreamCaptureWrongThread, "attempt to terminate a thread-local capture sequence from another thread"),
+    HIP_ERROR_TEXT(
+        hipErrorGraphExecUpdateFailure,
+        "the graph update was not performed because it included changes which violated constraints specific to instantiated graph update"),
+    HIP_ERROR_TEXT(hipErrorUnknown, "unknown error"),
+    HIP_ERROR_TEXT(hipErrorRuntimeMemory, "runtime memory call returned error"),
+    HIP_ERROR_TEXT(hipErrorRuntimeOther, "runtime call other than memory returned error"),
+    HIP_ERROR_TEXT(hipErrorTbd, "unknown error"),
+};
+#undef HIP_ERROR_TEXT
+
+ErrorText errorText(hipError_t error) {
+  const auto *const found =
+      std::find_if(std::begin(ErrorTexts), std::end(ErrorTexts), [&](const ErrorText &each) { return each.code == error; });
+  return found == std::end(ErrorTexts) ? ErrorText{error, "hipErrorUnknown", "unknown error"} : *found;
 }
-extern "C" const char *hipGetErrorString(hipError_t error) { return hipGetErrorName(error); }
+} // namespace
+
+extern "C" const char *hipGetErrorName(hipError_t error) { return errorText(error).name; }
+extern "C" const char *hipGetErrorString(hipError_t error) { return errorText(error).description; }
+extern "C" hipError_t hipDrvGetErrorString(hipError_t error, const char **description) {
+  if (!description) return hipErrorInvalidValue;
+  *description = errorText(error).description;
+  return error == hipErrorUnknown || std::string_view(*description) != "unknown error" ? hipSuccess : hipErrorInvalidValue;
+}
 
 namespace {
 hipError_t createStream(hipStream_t *stream, unsigned int flags, int priority) {
@@ -3302,6 +3527,7 @@ extern "C" hipError_t hipStreamDestroy(hipStream_t stream) {
     state().streamPriorities.erase(stream);
     state().streamFlags.erase(stream);
     state().streamAttributes.erase(stream);
+    state().streamCuMasks.erase(stream);
   }
   return remember(hipSuccess);
 }
@@ -3324,6 +3550,13 @@ extern "C" hipError_t hipStreamAddCallback(hipStream_t stream, hipStreamCallback
 extern "C" hipError_t hipStreamWaitEvent(hipStream_t stream, hipEvent_t event, unsigned int) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   if (const auto captured = captures.waitEvent(stream, event)) return remember(graphResult(*captured));
+  if (const auto shared = ipcEvents().find(event)) {
+    commands().submit(stream, [state = shared->state, target = shared->state->recorded.load()] {
+      commands().blocking([&] { awaitCompletion(*state, target); });
+      return 0;
+    });
+    return remember(hipSuccess);
+  }
   return remember(commands().waitEvent(stream, event) ? hipSuccess : hipErrorInvalidResourceHandle);
 }
 extern "C" hipError_t hipStreamGetDevice(hipStream_t stream, hipDevice_t *device) {
@@ -3400,6 +3633,179 @@ namespace {
 using gemstone::graph::Kind;
 using gemstone::graph::Outcome;
 
+class UserObjects {
+  struct Object {
+    void *data;
+    hipHostFn_t destroy;
+    uint64_t references;
+  };
+
+  std::mutex mutex;
+  std::map<hipUserObject_t, Object> live;
+  std::map<const void *, std::map<hipUserObject_t, uint64_t>> holders;
+  uintptr_t next = 1;
+
+  void releaseLocked(hipUserObject_t object, uint64_t count, std::vector<Object> &dead) {
+    const auto found = live.find(object);
+    if (found == live.end() || count > found->second.references) return;
+    if ((found->second.references -= count) != 0) return;
+    dead.push_back(found->second);
+    live.erase(found);
+    for (auto &[_, held] : holders)
+      held.erase(object);
+  }
+
+  static void destroy(const std::vector<Object> &dead) {
+    for (const auto &object : dead)
+      object.destroy(object.data);
+  }
+
+public:
+  hipUserObject_t create(void *data, hipHostFn_t destructor, unsigned references) {
+    std::scoped_lock const guard(mutex);
+    const auto object = reinterpret_cast<hipUserObject_t>(next++);
+    live.emplace(object, Object{.data = data, .destroy = destructor, .references = references});
+    return object;
+  }
+
+  void retain(hipUserObject_t object, unsigned count) {
+    std::scoped_lock const guard(mutex);
+    if (const auto found = live.find(object); found != live.end()) found->second.references += count;
+  }
+
+  void release(hipUserObject_t object, unsigned count) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void hold(const void *holder, hipUserObject_t object, unsigned count, bool owned) {
+    std::scoped_lock const guard(mutex);
+    const auto found = live.find(object);
+    if (found == live.end()) return;
+    if (!owned) found->second.references += count;
+    holders[holder][object] += count;
+  }
+
+  void drop(const void *holder, hipUserObject_t object, unsigned count) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      const auto held = holders[holder].find(object);
+      const auto found = live.find(object);
+      if (held == holders[holder].end() || found == live.end() || count > found->second.references) return;
+      if ((held->second -= std::min<uint64_t>(held->second, count)) == 0) holders[holder].erase(held);
+      releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void releaseHolder(const void *holder) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      const auto held = holders.extract(holder);
+      if (held.empty()) return;
+      for (const auto &[object, count] : held.mapped())
+        releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void shareHolder(const void *original, const void *copy) {
+    std::scoped_lock const guard(mutex);
+    const auto held = holders.find(original);
+    if (held == holders.end()) return;
+    for (const auto &[object, count] : held->second)
+      if (const auto found = live.find(object); found != live.end()) {
+        ++found->second.references;
+        holders[copy][object] = 1;
+      }
+  }
+};
+
+UserObjects &userObjects() {
+  static auto *const value = new UserObjects();
+  return *value;
+}
+
+std::optional<std::pair<uintptr_t, size_t>> knownAllocation(const void *pointer) {
+  const auto address = reinterpret_cast<uintptr_t>(pointer);
+  {
+    std::scoped_lock const guard{hipVirtualMutex};
+    if (const auto [base, mapping] = hipVirtualMemory.mappingEntry(address); mapping) return std::pair{base, mapping->size};
+  }
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  if (const auto found = containingAllocation(runtime.deviceAllocations, pointer); found != runtime.deviceAllocations.end())
+    return std::pair{reinterpret_cast<uintptr_t>(found->first), found->second.size};
+  for (const auto &[base, size] : runtime.managedAllocations)
+    if (address - reinterpret_cast<uintptr_t>(base) < size) return std::pair{reinterpret_cast<uintptr_t>(base), size};
+  if (const auto *const view = runtime.hostRegistrations.find(address)) return std::pair{view->range.base, view->range.size};
+  return std::nullopt;
+}
+
+struct DotNode {
+  std::string_view style = "solid";
+  std::string_view shape = "rectangle";
+  std::string label;
+};
+
+DotNode dotNode(const gemstone::graph::Node &node) {
+  switch (node.kind) {
+    case Kind::Kernel: {
+      const auto *const kernel = std::any_cast<KernelNodeParameters>(&node.parameters);
+      return {.style = "bold", .shape = "octagon", .label = (kernel ? kernel->name : std::string()) + "\n"};
+    }
+    case Kind::Memcpy: {
+      const auto *const copy = std::any_cast<MemcpyNodeParameters>(&node.parameters);
+      if (!copy) return {.shape = "trapezium", .label = "MEMCPY"};
+      const auto side = [](const void *pointer) { return knownAllocation(pointer) ? "D" : "H"; };
+      auto label = std::string("MEMCPY\n(") + side(copy->source) + "to" + side(copy->destination);
+      if (copy->bytes) label += "," + std::to_string(*copy->bytes);
+      return {.shape = "trapezium", .label = label + ")"};
+    }
+    case Kind::Memset: {
+      const auto *const set = std::any_cast<MemsetNodeParameters>(&node.parameters);
+      if (!set) return {.shape = "invtrapezium", .label = "MEMSET"};
+      return {.shape = "invtrapezium", .label = "MEMSET\n(" + std::to_string(set->value) + "," + std::to_string(set->bytes) + ")"};
+    }
+    case Kind::Host: return {.label = "HOST"};
+    case Kind::Empty: return {.label = "EMPTY"};
+    case Kind::Work: return {.label = "WORK"};
+    case Kind::MemAlloc: return {.label = "MEM_ALLOC"};
+    case Kind::MemFree: return {.label = "MEM_FREE"};
+    case Kind::EventRecord: return {.label = "EVENT_RECORD"};
+  }
+  return {};
+}
+
+void writeDot(std::ostream &out, const gemstone::graph::Graph &graph) {
+  const auto name = [](size_t index) { return "\"graph_0_node_" + std::to_string(index) + "\""; };
+  out << "digraph dot {\nsubgraph cluster_0 {\nlabel=\"graph_0\"graph[style=\"dashed\"];\n\n";
+  for (size_t index = 0; index < graph.nodes.size(); ++index) {
+    const auto node = dotNode(*graph.nodes[index]);
+    out << name(index) << "[style=\"" << node.style << "\"shape=\"" << node.shape << "\"label=\"" << index << '\n'
+        << node.label << "\"];\n\n";
+  }
+  for (size_t from = 0; from < graph.nodes.size(); ++from)
+    for (size_t to = 0; to < graph.nodes.size(); ++to) {
+      const auto &parents = graph.nodes[to]->dependencies;
+      if (std::find(parents.begin(), parents.end(), graph.nodes[from].get()) != parents.end())
+        out << name(from) << " -> " << name(to) << '\n';
+    }
+  out << "}\n}\n";
+}
+
+hipEvent_t nodeEvent(Kind kind, const std::any &parameters) {
+  if (kind == Kind::EventRecord) return std::any_cast<hipEvent_t>(parameters);
+  const auto *const kernel = std::any_cast<KernelNodeParameters>(&parameters);
+  return kernel ? kernel->stop : nullptr;
+}
+
 gemstone::graph::Graph *graphOf(hipGraph_t graph) { return reinterpret_cast<gemstone::graph::Graph *>(graph); }
 
 gemstone::graph::Exec *execOf(hipGraphExec_t exec) { return reinterpret_cast<gemstone::graph::Exec *>(exec); }
@@ -3409,13 +3815,14 @@ hipError_t addNode(hipGraph_t graph, hipGraphNode_t *node, Kind kind, const hipG
   return graphResult(gemstone::graph::add(graphOf(graph), node, kind, dependencies, count, std::move(work), std::move(parameters)));
 }
 
-hipError_t recordKernel(const hipKernelNodeParams &params, gemstone::graph::Work &work) {
+hipError_t recordKernel(const hipKernelNodeParams &params, gemstone::graph::Work &work, std::string *name = nullptr) {
   if (!params.func) return hipErrorInvalidDeviceFunction;
   LaunchBuffer launchBuffer;
   if (!parseLaunchBuffer(params.extra, launchBuffer)) return hipErrorInvalidValue;
+  const auto kernel = resolveKernel(params.func, currentDevice);
+  if (kernel && name) *name = kernel->name;
   gemstone::graph::Recording const recording(work);
-  return dispatchKernel(resolveKernel(params.func, currentDevice), params.gridDim, params.blockDim, params.kernelParams,
-                        params.sharedMemBytes, nullptr, launchBuffer);
+  return dispatchKernel(kernel, params.gridDim, params.blockDim, params.kernelParams, params.sharedMemBytes, nullptr, launchBuffer);
 }
 
 hipError_t memsetRows(void *destination, size_t pitch, unsigned element, unsigned value, size_t width, size_t height) {
@@ -3635,6 +4042,7 @@ extern "C" hipError_t hipGraphDestroy(hipGraph_t graph) {
     std::scoped_lock const guard{hipGraphMemoryMutex};
     hipGraphHandles.erase(graph);
   }
+  userObjects().releaseHolder(graph);
   delete graphOf(graph);
   hipGraphReleaseUnreachable();
   return remember(hipSuccess);
@@ -3645,23 +4053,29 @@ extern "C" hipError_t hipGraphClone(hipGraph_t *clone, hipGraph_t original) {
     if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree) return remember(hipErrorNotSupported);
   *clone = reinterpret_cast<hipGraph_t>(std::make_unique<gemstone::graph::Graph>(graphOf(original)->clone()).release());
   hipRegisterGraph(*clone);
+  userObjects().shareHolder(original, *clone);
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphAddKernelNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
                                             const hipKernelNodeParams *params) {
   if (!params) return remember(hipErrorInvalidValue);
   gemstone::graph::Work work;
-  if (const auto status = recordKernel(*params, work); status != hipSuccess) return remember(status);
-  return remember(addNode(graph, node, Kind::Kernel, dependencies, count, std::move(work)));
+  std::string name;
+  if (const auto status = recordKernel(*params, work, &name); status != hipSuccess) return remember(status);
+  return remember(addNode(graph, node, Kind::Kernel, dependencies, count, std::move(work), KernelNodeParameters{.name = std::move(name)}));
 }
 extern "C" hipError_t hipGraphAddMemcpyNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
                                             const hipMemcpy3DParms *params) {
   if (!params) return remember(hipErrorInvalidValue);
-  return remember(addNode(graph, node, Kind::Memcpy, dependencies, count, [copy = *params] { return hipMemcpy3D(&copy); }));
+  return remember(addNode(
+      graph, node, Kind::Memcpy, dependencies, count, [copy = *params] { return hipMemcpy3D(&copy); },
+      MemcpyNodeParameters{.destination = params->dstPtr.ptr, .source = params->srcPtr.ptr, .bytes = std::nullopt}));
 }
 extern "C" hipError_t hipGraphAddMemcpyNode1D(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
                                               void *destination, const void *source, size_t size, hipMemcpyKind kind) {
-  return remember(addNode(graph, node, Kind::Memcpy, dependencies, count, [=] { return hipMemcpy(destination, source, size, kind); }));
+  return remember(addNode(
+      graph, node, Kind::Memcpy, dependencies, count, [=] { return hipMemcpy(destination, source, size, kind); },
+      MemcpyNodeParameters{.destination = destination, .source = source, .bytes = size}));
 }
 extern "C" hipError_t hipGraphAddMemsetNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
                                             const hipMemsetParams *params) {
@@ -3672,8 +4086,9 @@ extern "C" hipError_t hipGraphAddMemsetNode(hipGraphNode_t *node, hipGraph_t gra
   const auto width = params->width;
   const auto height = params->height;
   const auto pitch = height == 1 ? width * element : params->pitch;
-  return remember(addNode(graph, node, Kind::Memset, dependencies, count,
-                          [=] { return memsetRows(destination, pitch, element, value, width, height); }));
+  return remember(addNode(
+      graph, node, Kind::Memset, dependencies, count, [=] { return memsetRows(destination, pitch, element, value, width, height); },
+      MemsetNodeParameters{.value = value, .bytes = width * element * height}));
 }
 extern "C" hipError_t hipGraphAddHostNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
                                           const hipHostNodeParams *params) {
@@ -3830,6 +4245,7 @@ extern "C" hipError_t hipGraphInstantiateWithFlags(hipGraphExec_t *exec, hipGrap
   if ((flags & ~inert) != 0) return remember(hipErrorNotSupported);
   *exec = reinterpret_cast<hipGraphExec_t>(
       std::make_unique<gemstone::graph::Exec>(gemstone::graph::Exec::instantiate(*graphOf(graph))).release());
+  userObjects().shareHolder(graph, *exec);
   {
     std::scoped_lock const guard{hipGraphMemoryMutex};
     hipGraphExecAutoFree.emplace(*exec, (flags & hipGraphInstantiateFlagAutoFreeOnLaunch) != 0);
@@ -3854,6 +4270,9 @@ extern "C" hipError_t hipGraphLaunch(hipGraphExec_t exec, hipStream_t stream) {
     autoFree = found != hipGraphExecAutoFree.end() && found->second;
   }
   const auto &steps = execOf(exec)->steps;
+  for (const auto &step : steps)
+    if (const auto event = nodeEvent(step.kind, step.parameters); event && !commands().eventTicket(event))
+      return remember(hipErrorInvalidResourceHandle);
   std::set<void *> freedInExec;
   for (const auto &step : steps)
     if (step.kind == Kind::MemFree)
@@ -3872,8 +4291,12 @@ extern "C" hipError_t hipGraphLaunch(hipGraphExec_t exec, hipStream_t stream) {
       if (!freed) allocated.allocation->pendingLive = true;
     }
   }
-  for (const auto &step : steps)
-    if (const auto status = enqueueCommand(stream, step.work); status != hipSuccess) return remember(status);
+  for (const auto &step : steps) {
+    if (step.kind != Kind::EventRecord)
+      if (const auto status = enqueueCommand(stream, step.work, step.kind, step.parameters); status != hipSuccess) return remember(status);
+    if (const auto event = nodeEvent(step.kind, step.parameters))
+      if (const auto status = hipEventRecord(event, stream); status != hipSuccess) return remember(status);
+  }
   if (!autoFree) return remember(hipSuccess);
   for (const auto &step : steps) {
     if (step.kind != Kind::MemAlloc) continue;
@@ -3898,6 +4321,7 @@ extern "C" hipError_t hipGraphExecDestroy(hipGraphExec_t exec) {
     std::scoped_lock const guard{hipGraphMemoryMutex};
     hipGraphExecAutoFree.erase(exec);
   }
+  userObjects().releaseHolder(exec);
   delete execOf(exec);
   hipGraphReleaseUnreachable();
   return remember(hipSuccess);
@@ -4093,37 +4517,54 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipExtModuleLaunchKernel(hipFunction_t
   const dim3 global(globalX, globalY, globalZ);
   // Like the vendor extended launch path, fit a nominal workgroup inside a smaller whole grid.
   const dim3 local(std::min(localX, globalX), std::min(localY, globalY), std::min(localZ, globalZ));
-  if (start && !commands().recordEvent(start, stream)) return remember(hipErrorInvalidResourceHandle);
+  if (start && !recordStreamEvent(start, stream)) return remember(hipErrorInvalidResourceHandle);
   const hipError_t status = dispatchKernel(
       functionState->kernel, dim3(workgroupCount(globalX, local.x), workgroupCount(globalY, local.y), workgroupCount(globalZ, local.z)),
       local, args, shared, stream, launchBuffer, &global);
-  if (stop && !commands().recordEvent(stop, stream)) return remember(hipErrorInvalidResourceHandle);
+  if (stop && !recordStreamEvent(stop, stream)) return remember(hipErrorInvalidResourceHandle);
   return status;
 }
 
 extern "C" hipError_t hipEventCreateWithFlags(hipEvent_t *event, unsigned int flags) {
-  if (!event) return remember(hipErrorInvalidValue);
-  *event = static_cast<hipEvent_t>(commands().createEvent((flags & hipEventDisableTiming) == 0));
+  constexpr unsigned ReleaseScopes = hipEventReleaseToDevice | hipEventReleaseToSystem | hipEventDisableSystemFence;
+  constexpr unsigned Supported = hipEventBlockingSync | hipEventDisableTiming | hipEventInterprocess | ReleaseScopes;
+  const bool interprocess = (flags & hipEventInterprocess) != 0;
+  if (!event || (flags & ~Supported) != 0 || std::popcount(flags & ReleaseScopes) > 1
+      || (interprocess && (flags & hipEventDisableTiming) == 0))
+    return remember(hipErrorInvalidValue);
+  const auto created = static_cast<hipEvent_t>(commands().createEvent((flags & hipEventDisableTiming) == 0));
+  if (interprocess && !shareEvent(created)) {
+    commands().destroyEvent(created);
+    return remember(hipErrorOutOfMemory);
+  }
+  *event = created;
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipEventCreate(hipEvent_t *event) { return hipEventCreateWithFlags(event, 0); }
 extern "C" hipError_t hipEventDestroy(hipEvent_t event) {
+  ipcEvents().erase(event);
   return remember(commands().destroyEvent(event) ? hipSuccess : hipErrorInvalidResourceHandle);
 }
 extern "C" hipError_t hipEventRecordWithFlags(hipEvent_t event, hipStream_t stream, unsigned int) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   if (const auto captured = captures.recordEvent(event, stream)) return remember(graphResult(*captured));
-  return remember(commands().recordEvent(event, stream) ? hipSuccess : hipErrorInvalidResourceHandle);
+  return remember(recordStreamEvent(event, stream) ? hipSuccess : hipErrorInvalidResourceHandle);
 }
 extern "C" hipError_t hipEventRecord(hipEvent_t event, hipStream_t stream) { return hipEventRecordWithFlags(event, stream, 0); }
 extern "C" hipError_t hipEventSynchronize(hipEvent_t event) {
   const auto ticket = commands().eventTicket(event);
   if (!ticket) return remember(hipErrorInvalidResourceHandle);
+  if (const auto shared = ipcEvents().find(event)) {
+    commands().blocking([&] { awaitCompletion(*shared->state, shared->state->recorded.load()); });
+    return remember(hipSuccess);
+  }
   return remember(static_cast<hipError_t>(commands().wait(*ticket)));
 }
 extern "C" hipError_t hipEventQuery(hipEvent_t event) {
   const auto ticket = commands().eventTicket(event);
   if (!ticket) return remember(hipErrorInvalidResourceHandle);
+  if (const auto shared = ipcEvents().find(event))
+    return remember(shared->state->completed.load() >= shared->state->recorded.load() ? hipSuccess : hipErrorNotReady);
   return remember(static_cast<hipError_t>(commands().query(*ticket, hipErrorNotReady)));
 }
 extern "C" hipError_t hipEventElapsedTime(float *milliseconds, hipEvent_t start, hipEvent_t stop) {
@@ -4652,7 +5093,9 @@ extern "C" hipError_t hipMemcpy3DAsync(const struct hipMemcpy3DParms *p, hipStre
   if (!p) return remember(hipErrorInvalidValue);
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   const hipMemcpy3DParms copied = *p;
-  const auto queued = enqueueCommand(stream, [=] { return hipMemcpy3D(&copied); });
+  const auto queued = enqueueCommand(
+      stream, [=] { return hipMemcpy3D(&copied); }, gemstone::graph::Kind::Memcpy,
+      MemcpyNodeParameters{.destination = p->dstPtr.ptr, .source = p->srcPtr.ptr, .bytes = std::nullopt});
   const auto copy = layout3D(copied);
   const bool synchronous = copy && synchronousCopy(copied.kind, copy->destination.base, copy->source.base, destinationSpan(*copy));
   return awaitHostCopy(stream, queued, synchronous);
@@ -4727,3 +5170,250 @@ extern "C" hipError_t hipCreateTextureObject(hipTextureObject_t *pTexObject, con
 }
 
 extern "C" hipError_t hipDestroyTextureObject(hipTextureObject_t textureObject) { return hipFree(textureObject); }
+
+extern "C" hipError_t hipDeviceSetCacheConfig(hipFuncCache_t config) {
+  if (config != hipFuncCachePreferNone && config != hipFuncCachePreferShared && config != hipFuncCachePreferL1
+      && config != hipFuncCachePreferEqual)
+    return remember(hipErrorInvalidValue);
+  return remember(captures.active() ? hipErrorStreamCaptureUnsupported : hipSuccess);
+}
+
+namespace {
+std::vector<uint32_t> fullCuMask() {
+  const auto units = gemstone::hsa::deviceModel().processors();
+  std::vector<uint32_t> mask((units + 31) / 32, ~0U);
+  if (units % 32 != 0) mask.back() = (1U << (units % 32)) - 1;
+  return mask;
+}
+} // namespace
+
+extern "C" hipError_t hipExtStreamCreateWithCUMask(hipStream_t *stream, uint32_t cuMaskSize, const uint32_t *cuMask) {
+  if (!stream) return remember(hipErrorInvalidHandle);
+  if (cuMaskSize == 0 || !cuMask) return remember(hipErrorInvalidValue);
+  auto mask = fullCuMask();
+  for (size_t word = 0; word < mask.size(); ++word)
+    mask[word] &= word < cuMaskSize ? cuMask[word] : 0U;
+  if (std::all_of(mask.begin(), mask.end(), [](uint32_t word) { return word == 0; })) mask = fullCuMask();
+  if (const auto status = createStream(stream, hipStreamDefault, 0); status != hipSuccess) return status;
+  std::scoped_lock const guard(state().lock);
+  state().streamCuMasks.insert_or_assign(*stream, std::move(mask));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipExtStreamGetCUMask(hipStream_t stream, uint32_t cuMaskSize, uint32_t *cuMask) {
+  auto mask = fullCuMask();
+  if (!cuMask || cuMaskSize < mask.size()) return remember(hipErrorInvalidValue);
+  if (stream && !sentinelStream(stream)) {
+    if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+    std::scoped_lock const guard(state().lock);
+    if (const auto found = state().streamCuMasks.find(stream); found != state().streamCuMasks.end()) mask = found->second;
+  }
+  std::copy(mask.begin(), mask.end(), cuMask);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipExtLaunchKernel(const void *functionAddress, dim3 grid, dim3 block, void **args, size_t shared, hipStream_t stream,
+                                         hipEvent_t start, hipEvent_t stop, int) {
+  if (!functionAddress) return remember(hipErrorInvalidDeviceFunction);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto kernel = resolveKernel(functionAddress, streamDevice(stream));
+  if (!kernel) return remember(hipErrorInvalidDeviceFunction);
+  if (!args && kernel->layout.explicitArgumentCount != 0) return remember(hipErrorInvalidValue);
+  for (const auto event : {start, stop})
+    if (event && !commands().eventTicket(event)) return remember(hipErrorInvalidValue);
+  return dispatchKernel(kernel, grid, block, args, shared, stream, {}, nullptr, false, {.start = start, .stop = stop});
+}
+
+extern "C" const char *hipKernelNameRef(const hipFunction_t function) {
+  if (!function) return nullptr;
+  const auto &kernel = functionHandle(function)->kernel;
+  return kernel ? kernel->name.c_str() : nullptr;
+}
+
+extern "C" const char *hipKernelNameRefByPtr(const void *hostFunction, hipStream_t stream) {
+  if (!hostFunction || !ensureInitialised() || !validStream(stream)) return nullptr;
+  const auto kernel = resolveKernel(hostFunction, streamDevice(stream));
+  return kernel ? kernel->name.c_str() : nullptr;
+}
+
+extern "C" hipError_t hipMemGetAddressRange(hipDeviceptr_t *base, size_t *size, hipDeviceptr_t pointer) {
+  if (!base || !size) return remember(hipErrorInvalidValue);
+  const auto found = knownAllocation(pointer);
+  if (!found) return remember(hipErrorNotFound);
+  *base = reinterpret_cast<hipDeviceptr_t>(found->first);
+  *size = found->second;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemPtrGetInfo(void *pointer, size_t *size) {
+  if (!size) return remember(hipErrorInvalidValue);
+  if (!pointer) {
+    *size = 0;
+    return remember(hipSuccess);
+  }
+  const auto found = knownAllocation(pointer);
+  if (!found) return remember(hipErrorInvalidValue);
+  *size = found->second;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipGraphAddEventRecordNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
+                                                 hipEvent_t event) {
+  if (!event || !commands().eventTicket(event)) return remember(hipErrorInvalidValue);
+  const auto outcome =
+      gemstone::graph::add(graphOf(graph), node, Kind::EventRecord, dependencies, count, [] { return int32_t{0}; }, std::any(event));
+  return remember(outcome == Outcome::InvalidHandle ? hipErrorInvalidValue : graphResult(outcome));
+}
+
+extern "C" hipError_t hipGraphNodeGetDependencies(hipGraphNode_t node, hipGraphNode_t *dependencies, size_t *count) {
+  if (!node || !count) return remember(hipErrorInvalidValue);
+  const auto *const target = reinterpret_cast<gemstone::graph::Node *>(node);
+  bool known = captures.owns(target);
+  if (!known) {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    known = std::any_of(hipGraphHandles.begin(), hipGraphHandles.end(), [&](hipGraph_t graph) { return graphOf(graph)->owns(target); });
+  }
+  if (!known) return remember(hipErrorInvalidValue);
+  const auto total = target->dependencies.size();
+  if (!dependencies) {
+    *count = total;
+    return remember(hipSuccess);
+  }
+  for (size_t index = 0; index < *count; ++index)
+    dependencies[index] = index < total ? reinterpret_cast<hipGraphNode_t>(target->dependencies[index]) : nullptr;
+  *count = std::min(*count, total);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipGraphDebugDotPrint(hipGraph_t graph, const char *path, unsigned int) {
+  if (!graph || !path) return remember(hipErrorInvalidValue);
+  std::ofstream file(path);
+  if (!file) return remember(hipErrorOperatingSystem);
+  writeDot(file, *graphOf(graph));
+  return remember(file.flush() ? hipSuccess : hipErrorOperatingSystem);
+}
+
+extern "C" hipError_t hipStreamUpdateCaptureDependencies(hipStream_t stream, hipGraphNode_t *dependencies, size_t count,
+                                                         unsigned int flags) {
+  if (!validStream(stream)) return remember(hipErrorContextIsDestroyed);
+  if (!captures.capturing(stream)) return remember(hipErrorIllegalState);
+  if (flags != hipStreamAddCaptureDependencies && flags != hipStreamSetCaptureDependencies) return remember(hipErrorInvalidValue);
+  const auto outcome = captures.updateDependencies(stream, reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count,
+                                                   flags == hipStreamSetCaptureDependencies);
+  return remember(outcome ? graphResult(*outcome) : hipErrorIllegalState);
+}
+
+namespace {
+bool validReferenceCount(unsigned count) { return count != 0 && count <= static_cast<unsigned>(std::numeric_limits<int>::max()); }
+} // namespace
+
+extern "C" hipError_t hipUserObjectCreate(hipUserObject_t *object, void *data, hipHostFn_t destroy, unsigned int references,
+                                          unsigned int flags) {
+  if (!object || !destroy || !validReferenceCount(references) || flags != hipUserObjectNoDestructorSync)
+    return remember(hipErrorInvalidValue);
+  *object = userObjects().create(data, destroy, references);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipUserObjectRetain(hipUserObject_t object, unsigned int count) {
+  if (!object || !validReferenceCount(count)) return remember(hipErrorInvalidValue);
+  userObjects().retain(object, count);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipUserObjectRelease(hipUserObject_t object, unsigned int count) {
+  if (!object || !validReferenceCount(count)) return remember(hipErrorInvalidValue);
+  userObjects().release(object, count);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipGraphRetainUserObject(hipGraph_t graph, hipUserObject_t object, unsigned int count, unsigned int flags) {
+  if (!graph || !object || !validReferenceCount(count) || (flags != 0 && flags != hipGraphUserObjectMove))
+    return remember(hipErrorInvalidValue);
+  userObjects().hold(graph, object, count, flags == hipGraphUserObjectMove);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipGraphReleaseUserObject(hipGraph_t graph, hipUserObject_t object, unsigned int count) {
+  if (!graph || !object || !validReferenceCount(count)) return remember(hipErrorInvalidValue);
+  userObjects().drop(graph, object, count);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipIpcGetEventHandle(hipIpcEventHandle_t *handle, hipEvent_t event) {
+  if (!handle || !event || !commands().eventTicket(event)) return remember(hipErrorInvalidValue);
+  const auto shared = ipcEvents().find(event);
+  if (!shared) return remember(hipErrorInvalidConfiguration);
+  std::memset(handle, 0, sizeof(*handle));
+  shared->name.copy(handle->reserved, sizeof(handle->reserved) - 1);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipIpcOpenEventHandle(hipEvent_t *event, hipIpcEventHandle_t handle) {
+  if (!event) return remember(hipErrorInvalidValue);
+  const std::string_view reserved(handle.reserved, sizeof(handle.reserved));
+  const auto length = reserved.find('\0');
+  if (length == std::string_view::npos || !reserved.starts_with(IpcEventPrefix)) return remember(hipErrorInvalidValue);
+  const std::string name(reserved.substr(0, length));
+  const auto memory = gemstone::platform::openNamedSharedMemory(name);
+  if (memory == gemstone::platform::InvalidSharedMemory) return remember(hipErrorInvalidValue);
+  const auto shared = mapIpcEvent(memory, {});
+  if (!shared || shared->magic != IpcEventState::Magic) return remember(hipErrorInvalidValue);
+  if (shared->owner == gemstone::platform::processId()) return remember(hipErrorInvalidContext);
+  const auto opened = static_cast<hipEvent_t>(commands().createEvent(false));
+  ipcEvents().add(opened, {.name = name, .state = shared});
+  *event = opened;
+  return remember(hipSuccess);
+}
+
+namespace {
+hipError_t checkStreamValue(hipStream_t stream, const void *pointer, size_t width) {
+  if (!ensureInitialised()) return hipErrorNoDevice;
+  if (!validStream(stream)) return hipErrorContextIsDestroyed;
+  const auto found = knownAllocation(pointer);
+  if (!found || reinterpret_cast<uintptr_t>(pointer) - found->first + width > found->second) return hipErrorInvalidValue;
+  return hipSuccess;
+}
+
+template <class Value> hipError_t writeStreamValue(hipStream_t stream, void *pointer, Value value) {
+  if (const auto status = checkStreamValue(stream, pointer, sizeof(value)); status != hipSuccess) return remember(status);
+  commands().submit(stream, [pointer, value] { return hipMemcpy(pointer, &value, sizeof(value), hipMemcpyDefault); });
+  return remember(hipSuccess);
+}
+
+template <class Value> hipError_t waitStreamValue(hipStream_t stream, void *pointer, Value value, unsigned int condition, Value mask) {
+  if (const auto status = checkStreamValue(stream, pointer, sizeof(value)); status != hipSuccess) return remember(status);
+  if (condition > hipStreamWaitValueNor) return remember(hipErrorInvalidValue);
+  commands().submit(stream, [=] {
+    int32_t status = hipSuccess;
+    commands().blocking([&] {
+      pollUntil([&] {
+        Value read{};
+        status = hipMemcpy(&read, pointer, sizeof(read), hipMemcpyDefault);
+        if (status != hipSuccess) return true;
+        switch (condition) {
+          case hipStreamWaitValueGte: return static_cast<Value>(read & mask) >= value;
+          case hipStreamWaitValueEq: return static_cast<Value>(read & mask) == value;
+          case hipStreamWaitValueAnd: return static_cast<Value>(read & value & mask) != 0;
+          default: return static_cast<Value>(~(read | value) & mask) != 0;
+        }
+      });
+    });
+    return status;
+  });
+  return remember(hipSuccess);
+}
+} // namespace
+
+extern "C" hipError_t hipStreamWriteValue32(hipStream_t stream, void *pointer, uint32_t value, unsigned int) {
+  return writeStreamValue(stream, pointer, value);
+}
+extern "C" hipError_t hipStreamWriteValue64(hipStream_t stream, void *pointer, uint64_t value, unsigned int) {
+  return writeStreamValue(stream, pointer, value);
+}
+extern "C" hipError_t hipStreamWaitValue32(hipStream_t stream, void *pointer, uint32_t value, unsigned int flags, uint32_t mask) {
+  return waitStreamValue(stream, pointer, value, flags, mask);
+}
+extern "C" hipError_t hipStreamWaitValue64(hipStream_t stream, void *pointer, uint64_t value, unsigned int flags, uint64_t mask) {
+  return waitStreamValue(stream, pointer, value, flags, mask);
+}

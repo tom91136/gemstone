@@ -129,6 +129,25 @@ SharedMemory createSharedMemory(std::string_view name, size_t size) {
   return descriptor;
 }
 
+SharedMemory createNamedSharedMemory(std::string_view name, size_t size) {
+  const auto path = "/" + std::string(name);
+  const int descriptor = shm_open(path.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+  if (descriptor < 0) return InvalidSharedMemory;
+  if (ftruncate(descriptor, static_cast<int64_t>(size)) != 0) {
+    (void)::close(descriptor);
+    (void)shm_unlink(path.c_str());
+    return InvalidSharedMemory;
+  }
+  return descriptor;
+}
+
+SharedMemory openNamedSharedMemory(std::string_view name) {
+  const int descriptor = shm_open(("/" + std::string(name)).c_str(), O_RDWR, 0);
+  return descriptor < 0 ? InvalidSharedMemory : descriptor;
+}
+
+void removeNamedSharedMemory(std::string_view name) { (void)shm_unlink(("/" + std::string(name)).c_str()); }
+
 bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection) {
   if (memory == InvalidSharedMemory) return false;
   void *const mapped = mmap(reinterpret_cast<void *>(address), size, nativeProtection(protection), MAP_SHARED | MAP_FIXED,

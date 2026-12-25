@@ -103,6 +103,7 @@ struct Model {
   size_t globalMemoryBytes;
   bool imageInstructions;
   bool imageGatherLod;
+  uint32_t addressableVgprs;
 
   [[nodiscard]] uint32_t wavesPerComputeUnit() const { return simdsPerComputeUnit * wavesPerSimd; }
   [[nodiscard]] uint32_t processors() const { return computeUnits / computeUnitsPerProcessor; }
@@ -147,6 +148,7 @@ inline Model model(std::string_view target) {
       .globalMemoryBytes = device ? static_cast<size_t>(device->memoryBytes) : GlobalMemoryBytes,
       .imageInstructions = !target.starts_with("gfx94") && !target.starts_with("gfx95"),
       .imageGatherLod = !target.starts_with("gfx90a") && !target.starts_with("gfx94") && !target.starts_with("gfx95"),
+      .addressableVgprs = unifiedRegisters ? 512U : 256U,
   };
 }
 

@@ -101,6 +101,15 @@ if(BUILD_TESTING)
   gemstone_discover_tests(gemstone_hip_sharing_test
     TEST_PREFIX "hip/"
     PROPERTIES TIMEOUT 60)
+  add_executable(gemstone_hip_entry_points_test test/entry-points.cpp)
+  target_include_directories(gemstone_hip_entry_points_test SYSTEM PRIVATE ${HIP_INCLUDE_DIR})
+  target_include_directories(gemstone_hip_entry_points_test PRIVATE ../hsa/include ../generated ../generated/amdgpu)
+  target_compile_definitions(gemstone_hip_entry_points_test PRIVATE __HIP_PLATFORM_AMD__=1)
+  target_link_libraries(gemstone_hip_entry_points_test PRIVATE gemstone_hip_runtime)
+  gemstone_test_target(gemstone_hip_entry_points_test)
+  gemstone_discover_tests(gemstone_hip_entry_points_test
+    TEST_PREFIX "hip/"
+    PROPERTIES TIMEOUT 60)
   if(GEMSTONE_ENABLE_VULKAN)
     add_executable(gemstone_hip_external_test test/external.cpp)
     target_include_directories(gemstone_hip_external_test SYSTEM PRIVATE ${HIP_INCLUDE_DIR} "${VULKAN_INCLUDE_DIR}")

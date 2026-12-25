@@ -426,7 +426,13 @@ hipOccupancyMaxPotentialBlockSize
 hipPeekAtLastError hipPointerGetAttribute hipPointerGetAttributes hipRuntimeGetVersion hipSetDevice hipStreamAddCallback
 hipStreamBeginCapture hipStreamCreate hipStreamCreateWithFlags hipStreamCreateWithPriority hipStreamDestroy
 hipStreamEndCapture hipStreamGetDevice hipStreamGetFlags hipStreamGetPriority hipStreamIsCapturing hipStreamQuery hipStreamSynchronize hipStreamWaitEvent
-hipThreadExchangeStreamCaptureMode"""),
+hipThreadExchangeStreamCaptureMode
+hipDeviceSetCacheConfig hipDrvGetErrorString hipExtLaunchKernel hipExtStreamCreateWithCUMask
+hipExtStreamGetCUMask hipGraphAddEventRecordNode hipGraphDebugDotPrint hipGraphNodeGetDependencies
+hipGraphReleaseUserObject hipGraphRetainUserObject hipIpcGetEventHandle hipIpcOpenEventHandle hipKernelNameRef
+hipKernelNameRefByPtr hipMemGetAddressRange hipMemPtrGetInfo hipStreamUpdateCaptureDependencies
+hipStreamWaitValue32 hipStreamWaitValue64 hipStreamWriteValue32 hipStreamWriteValue64 hipUserObjectCreate
+hipUserObjectRelease hipUserObjectRetain"""),
         legacy = Vector(
           "hipKernelGetLibrary",
           "hipKernelGetName",

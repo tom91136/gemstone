@@ -282,11 +282,11 @@ public:
     std::scoped_lock const lock(mutex);
     return events.erase(event) == 1;
   }
-  bool recordEvent(const void *event, const void *stream) {
+  bool recordEvent(const void *event, const void *stream, std::function<int32_t()> work = [] { return 0; }) {
     std::unique_lock lock(mutex);
     const auto found = events.find(event);
     if (found == events.end()) return false;
-    found->second.ticket = submitLocked(streamKey(stream), [] { return 0; }, {}, Order::Ordered);
+    found->second.ticket = submitLocked(streamKey(stream), std::move(work), {}, Order::Ordered);
     drainStopped(lock);
     return true;
   }

@@ -62,6 +62,9 @@ void closeSharedMemory(SharedMemory memory);
 bool shareableSharedMemory();
 SharedMemory duplicateSharedMemory(SharedMemory memory);
 std::optional<size_t> sharedMemorySize(SharedMemory memory);
+SharedMemory createNamedSharedMemory(std::string_view name, size_t size);
+SharedMemory openNamedSharedMemory(std::string_view name);
+void removeNamedSharedMemory(std::string_view name);
 
 uint64_t virtualBytes();
 std::string addressSpaceLimit();

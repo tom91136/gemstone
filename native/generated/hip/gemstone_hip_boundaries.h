@@ -46,12 +46,14 @@ hipError_t gemstone_boundary_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned i
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRelease(hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxRelease") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDevicePrimaryCtxRetain") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceReset() noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceReset") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDeviceSetCacheConfig(hipFuncCache_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetCacheConfig") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSetGraphMemAttribute(int, hipGraphMemAttributeType, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetGraphMemAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSetLimit(enum hipLimit_t, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetLimit") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSetMemPool(int, hipMemPool_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSetMemPool") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceSynchronize() noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceSynchronize") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceTotalMem(size_t *, hipDevice_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDeviceTotalMem") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDriverGetVersion(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDriverGetVersion") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDrvGetErrorString(hipError_t, const char **) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipDrvGetErrorString") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventCreate(hipEvent_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventCreate") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventCreateWithFlags(hipEvent_t *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventCreateWithFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventDestroy(hipEvent_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventDestroy") GEMSTONE_PUBLIC_API;
@@ -61,8 +63,11 @@ hipError_t gemstone_boundary_hipEventRecord(hipEvent_t, hipStream_t) noexcept __
 hipError_t gemstone_boundary_hipEventRecordWithFlags(hipEvent_t, hipStream_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventRecordWithFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipEventSynchronize(hipEvent_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipEventSynchronize") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipExtGetLastError() noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtGetLastError") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipExtLaunchKernel(const void *, dim3, dim3, void **, size_t, hipStream_t, hipEvent_t, hipEvent_t, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtLaunchKernel") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipExtMallocWithFlags(void **, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtMallocWithFlags") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipExtModuleLaunchKernel(hipFunction_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t, hipStream_t, void **, void **, hipEvent_t, hipEvent_t, uint32_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtModuleLaunchKernel") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipExtStreamCreateWithCUMask(hipStream_t *, uint32_t, const uint32_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtStreamCreateWithCUMask") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipExtStreamGetCUMask(hipStream_t, uint32_t, uint32_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExtStreamGetCUMask") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipExternalMemoryGetMappedBuffer(void **, hipExternalMemory_t, const hipExternalMemoryBufferDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExternalMemoryGetMappedBuffer") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipExternalMemoryGetMappedMipmappedArray(hipMipmappedArray_t *, hipExternalMemory_t, const hipExternalMemoryMipmappedArrayDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipExternalMemoryGetMappedMipmappedArray") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipFree(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFree") GEMSTONE_PUBLIC_API;
@@ -90,6 +95,7 @@ hipError_t gemstone_boundary_hipGetSymbolAddress(void **, const void *) noexcept
 hipError_t gemstone_boundary_hipGetSymbolSize(size_t *, const void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGetSymbolSize") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphAddDependencies(hipGraph_t, const hipGraphNode_t *, const hipGraphNode_t *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddDependencies") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphAddEmptyNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddEmptyNode") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGraphAddEventRecordNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t, hipEvent_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddEventRecordNode") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphAddHostNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t, const hipHostNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddHostNode") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphAddKernelNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t, const hipKernelNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddKernelNode") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphAddMemAllocNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t, hipMemAllocNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddMemAllocNode") GEMSTONE_PUBLIC_API;
@@ -99,6 +105,7 @@ hipError_t gemstone_boundary_hipGraphAddMemcpyNode1D(hipGraphNode_t *, hipGraph_
 hipError_t gemstone_boundary_hipGraphAddMemsetNode(hipGraphNode_t *, hipGraph_t, const hipGraphNode_t *, size_t, const hipMemsetParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphAddMemsetNode") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphClone(hipGraph_t *, hipGraph_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphClone") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphCreate(hipGraph_t *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphCreate") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGraphDebugDotPrint(hipGraph_t, const char *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphDebugDotPrint") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphDestroy(hipGraph_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphDestroy") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphExecDestroy(hipGraphExec_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphExecDestroy") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphExecKernelNodeSetParams(hipGraphExec_t, hipGraphNode_t, const hipKernelNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphExecKernelNodeSetParams") GEMSTONE_PUBLIC_API;
@@ -110,6 +117,9 @@ hipError_t gemstone_boundary_hipGraphInstantiateWithFlags(hipGraphExec_t *, hipG
 hipError_t gemstone_boundary_hipGraphLaunch(hipGraphExec_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphLaunch") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphMemAllocNodeGetParams(hipGraphNode_t, hipMemAllocNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphMemAllocNodeGetParams") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGraphMemFreeNodeGetParams(hipGraphNode_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphMemFreeNodeGetParams") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGraphNodeGetDependencies(hipGraphNode_t, hipGraphNode_t *, size_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphNodeGetDependencies") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGraphReleaseUserObject(hipGraph_t, hipUserObject_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphReleaseUserObject") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGraphRetainUserObject(hipGraph_t, hipUserObject_t, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGraphRetainUserObject") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipHostAlloc(void **, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipHostAlloc") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipHostFree(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipHostFree") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipHostGetDevicePointer(void **, void *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipHostGetDevicePointer") GEMSTONE_PUBLIC_API;
@@ -121,8 +131,12 @@ hipError_t gemstone_boundary_hipImportExternalMemory(hipExternalMemory_t *, cons
 hipError_t gemstone_boundary_hipImportExternalSemaphore(hipExternalSemaphore_t *, const hipExternalSemaphoreHandleDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipImportExternalSemaphore") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipInit(unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipInit") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipIpcCloseMemHandle(void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcCloseMemHandle") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipIpcGetEventHandle(hipIpcEventHandle_t *, hipEvent_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcGetEventHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipIpcGetMemHandle(hipIpcMemHandle_t *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcGetMemHandle") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipIpcOpenEventHandle(hipEvent_t *, hipIpcEventHandle_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcOpenEventHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipIpcOpenMemHandle(void **, hipIpcMemHandle_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipIpcOpenMemHandle") GEMSTONE_PUBLIC_API;
+const char *gemstone_boundary_hipKernelNameRef(const hipFunction_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipKernelNameRef") GEMSTONE_PUBLIC_API;
+const char *gemstone_boundary_hipKernelNameRefByPtr(const void *, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipKernelNameRefByPtr") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchCooperativeKernel(const void *, dim3, dim3, void **, unsigned int, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchCooperativeKernel") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchHostFunc(hipStream_t, hipHostFn_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchHostFunc") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipLaunchKernel(const void *, dim3, dim3, void **, size_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipLaunchKernel") GEMSTONE_PUBLIC_API;
@@ -142,6 +156,7 @@ hipError_t gemstone_boundary_hipMemAdvise(const void *, size_t, hipMemoryAdvise,
 hipError_t gemstone_boundary_hipMemCreate(hipMemGenericAllocationHandle_t *, size_t, const hipMemAllocationProp *, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemCreate") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemExportToShareableHandle(void *, hipMemGenericAllocationHandle_t, hipMemAllocationHandleType, unsigned long long) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemExportToShareableHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemGetAccess(unsigned long long *, const hipMemLocation *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemGetAccess") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemGetAddressRange(hipDeviceptr_t *, size_t *, hipDeviceptr_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemGetAddressRange") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemGetAllocationGranularity(size_t *, const hipMemAllocationProp *, hipMemAllocationGranularity_flags) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemGetAllocationGranularity") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemGetAllocationPropertiesFromHandle(hipMemAllocationProp *, hipMemGenericAllocationHandle_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemGetAllocationPropertiesFromHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemGetInfo(size_t *, size_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemGetInfo") GEMSTONE_PUBLIC_API;
@@ -158,6 +173,7 @@ hipError_t gemstone_boundary_hipMemPoolImportPointer(void **, hipMemPool_t, hipM
 hipError_t gemstone_boundary_hipMemPoolSetAccess(hipMemPool_t, const hipMemAccessDesc *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolSetAccess") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolSetAttribute(hipMemPool_t, hipMemPoolAttr, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolSetAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemPoolTrimTo(hipMemPool_t, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPoolTrimTo") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemPtrGetInfo(void *, size_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemPtrGetInfo") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemRelease(hipMemGenericAllocationHandle_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemRelease") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemRetainAllocationHandle(hipMemGenericAllocationHandle_t *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemRetainAllocationHandle") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemSetAccess(void *, size_t, const hipMemAccessDesc *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemSetAccess") GEMSTONE_PUBLIC_API;
@@ -234,7 +250,15 @@ hipError_t gemstone_boundary_hipStreamIsCapturing(hipStream_t, hipStreamCaptureS
 hipError_t gemstone_boundary_hipStreamQuery(hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamQuery") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipStreamSetAttribute(hipStream_t, hipLaunchAttributeID, const hipLaunchAttributeValue *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamSetAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipStreamSynchronize(hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamSynchronize") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipStreamUpdateCaptureDependencies(hipStream_t, hipGraphNode_t *, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamUpdateCaptureDependencies") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipStreamWaitEvent(hipStream_t, hipEvent_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamWaitEvent") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipStreamWaitValue32(hipStream_t, void *, uint32_t, unsigned int, uint32_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamWaitValue32") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipStreamWaitValue64(hipStream_t, void *, uint64_t, unsigned int, uint64_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamWaitValue64") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipStreamWriteValue32(hipStream_t, void *, uint32_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamWriteValue32") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipStreamWriteValue64(hipStream_t, void *, uint64_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipStreamWriteValue64") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipThreadExchangeStreamCaptureMode(hipStreamCaptureMode *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipThreadExchangeStreamCaptureMode") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipUserObjectCreate(hipUserObject_t *, void *, hipHostFn_t, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipUserObjectCreate") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipUserObjectRelease(hipUserObject_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipUserObjectRelease") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipUserObjectRetain(hipUserObject_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipUserObjectRetain") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipWaitExternalSemaphoresAsync(const hipExternalSemaphore_t *, const hipExternalSemaphoreWaitParams *, unsigned int, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipWaitExternalSemaphoresAsync") GEMSTONE_PUBLIC_API;
 }

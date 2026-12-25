@@ -14,7 +14,7 @@
 
 namespace gemstone::graph {
 
-enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree };
+enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree, EventRecord };
 
 enum class Outcome { Ok, InvalidValue, InvalidHandle, Unsupported, Isolation, Unmatched, TopologyChanged, Invalidated };
 
@@ -306,6 +306,32 @@ public:
   bool capturing(Stream stream) {
     std::scoped_lock const lock(mutex);
     return captures.contains(stream);
+  }
+
+  bool active() {
+    std::scoped_lock const lock(mutex);
+    return std::any_of(captures.begin(), captures.end(), [self = std::this_thread::get_id()](const auto &entry) {
+      return entry.second->mode == CaptureMode::Global || entry.second->owner == self;
+    });
+  }
+
+  bool owns(const Node *node) {
+    std::scoped_lock const lock(mutex);
+    return std::any_of(captures.begin(), captures.end(), [&](const auto &entry) { return entry.second->graph->owns(node); });
+  }
+
+  std::optional<Outcome> updateDependencies(Stream stream, Node *const *dependencies, size_t count, bool replace) {
+    std::scoped_lock const lock(mutex);
+    const auto capture = captures.find(stream);
+    if (capture == captures.end()) return std::nullopt;
+    const auto &graph = *capture->second->graph;
+    if (count > graph.nodes.size() || (count && !dependencies)) return Outcome::InvalidValue;
+    if (!std::all_of(dependencies, dependencies + count, [&](const Node *node) { return graph.owns(node); })) return Outcome::InvalidValue;
+    auto &frontier = capture->second->frontier[stream];
+    if (replace) frontier.clear();
+    for (size_t index = 0; index < count; ++index)
+      if (std::find(frontier.begin(), frontier.end(), dependencies[index]) == frontier.end()) frontier.push_back(dependencies[index]);
+    return Outcome::Ok;
   }
 
   std::optional<Info> info(Stream stream) {
