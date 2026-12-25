@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.nvidia
 
 import net.kurobako.gemstone.constraint.*
-import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.vm.*
 
 /** What a grid runs against: the device heap, and the control and workgroup scheduling it shares with every grid its

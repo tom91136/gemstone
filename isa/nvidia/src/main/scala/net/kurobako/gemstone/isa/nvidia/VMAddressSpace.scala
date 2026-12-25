@@ -13,6 +13,7 @@ private[isa] object VMAddressSpace {
   // frames this far apart keep literal local addresses private, and 512 of them fit the window
   inline val LocalFrameStride  = 0x8000L
   inline val LocalReserveBytes = 0x240L
+  @SuppressWarnings(Array("scalafix:ExplicitResultTypes"))
   inline val StackTop          = WindowBytes - LocalReserveBytes
   inline val DefaultStackBytes = 1024L
   inline val SharedBase        = 0x10000000L
