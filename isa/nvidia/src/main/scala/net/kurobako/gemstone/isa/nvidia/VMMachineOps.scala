@@ -323,18 +323,17 @@ private[isa] object VMMachineOps {
       )
     } yield found.complete(if (parity) phase else MBarrier.tokenParity(phase))
 
-  /** The dynamic stack grows down from the top of the frame's local window, which is the window's fixed size above its
-    * aligned static storage, to that storage; stack pointers are frame-local addresses.
+  /** The dynamic stack grows down from the frame's static storage by at most the window's fixed size; stack pointers
+    * are local addresses.
     */
-  def stackBottom(context: VMContext): Long = (context.frame.routine.localBytes.toLong + 15L) & -16L
+  def stackBottom(context: VMContext): Long = context.frame.localBase - VMAddressSpace.LocalFrameSize
 
-  def stackTop(context: VMContext): Long = stackBottom(context) + VMAddressSpace.LocalFrameSize
+  def stackTop(context: VMContext): Long = context.frame.localBase
 
   def stackAllocate(context: VMContext, lane: WorkgroupLane, bytes: Long, alignment: Long): Either[Fault, Long] = {
     val storage = context.lane(lane)
     val top     = stackTop(context)
-    val base    = context.frame.localBase
-    val pointer = ((base + top - storage.stack - bytes) & -alignment) - base
+    val pointer = (top - storage.stack - bytes) & -alignment
     if (java.lang.Long.compareUnsigned(bytes, VMAddressSpace.LocalFrameSize) > 0 || pointer < stackBottom(context))
       Left(stackOverflow(context, lane, pointer))
     else { storage.stack = top - pointer; Right(pointer) }

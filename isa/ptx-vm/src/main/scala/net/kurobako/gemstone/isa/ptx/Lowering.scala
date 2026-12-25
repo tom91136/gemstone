@@ -192,7 +192,7 @@ private object Lowering {
 
     def symbol(name: NonEmpty[String]): Either[Error, Value] =
       kernelParameters.get(name).map(Value.Immediate(_))
-        .orElse(locals.get(name).map(Value.Immediate(_)))
+        .orElse(locals.get(name).map(Value.Address(Value.FrameBase, _)))
         .orElse(shared.get(name).map(address =>
           Value.Address(Value.SharedWindow, address - VMAddressSpace.SharedBase)
         ))

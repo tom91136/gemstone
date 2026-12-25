@@ -102,7 +102,7 @@ private object VMMemoryCompiler {
                 width        <- scalarWidth(modifiers)
                 destinations <- scope.registers(destination)
               } yield VMIR.Instruction.LoadParameter(destinations, parameter, start, width, form.signed)
-            )(local => plain(Value.Immediate(local + offset), MemoryAccess.Local))
+            )(local => plain(Value.Address(Value.FrameBase, local + offset), MemoryAccess.Local))
           case None => scope.address(address).flatMap(plain(_, MemoryAccess.Generic(false)))
         }
       case _ if form.ordered(Modifier.Acquire) && !Operand.isVectorLiteral(destination) =>
@@ -176,7 +176,7 @@ private object VMMemoryCompiler {
                 width     <- scalarWidth(modifiers)
                 value     <- scope.value(source)
               } yield VMIR.Instruction.StoreParameter(parameter, start, value, width)
-            )(local => plain(Value.Immediate(local + offset), MemoryAccess.Local))
+            )(local => plain(Value.Address(Value.FrameBase, local + offset), MemoryAccess.Local))
           case None => scope.address(address).flatMap(plain(_, MemoryAccess.Generic(false)))
         }
       case _ if form.ordered(Modifier.Release) && !Operand.isVectorLiteral(source) =>

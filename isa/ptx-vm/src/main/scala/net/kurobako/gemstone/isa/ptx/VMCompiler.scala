@@ -19,11 +19,6 @@ private object VMCompiler {
   /** The architecture a module without `.target` is lowered for, where an instruction's arithmetic depends on it. */
   private val DefaultArchitecture: Int = 89
 
-  /** The first offset of a frame's local storage, above the null address whose generic pointer the hardware holds in
-    * the global window.
-    */
-  private val LocalFrameBase: Long = 16L
-
   import Lowering.*
 
   enum SourceError derives CanEqual {
@@ -389,7 +384,7 @@ private object VMCompiler {
         case value: Statement.Data if value.addressSpace == DataAddressSpace.Local =>
           (value.name, alignment(value), extentBytes(value))
       }
-      val (offsets, end) = (data ++ spills).foldLeft(Map.empty[NonEmpty[String], Long] -> LocalFrameBase) {
+      val (offsets, end) = (data ++ spills).foldLeft(Map.empty[NonEmpty[String], Long] -> 0L) {
         case ((offsets, next), (name, alignment, size)) =>
           val address = next.alignUp(alignment)
           (offsets.updated(name, address), address + size)
@@ -428,7 +423,7 @@ private object VMCompiler {
         )
       })
       parts.flatMap { (offset, part) =>
-        val stack = Value.Immediate(local + offset)
+        val stack = Value.Address(Value.FrameBase, local + offset)
         if (direction == Spill.ToStack)
           Vec(
             VMIR.Instruction.LoadParameter(Vec(temporary), slot, offset, part, false),

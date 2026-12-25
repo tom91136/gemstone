@@ -302,6 +302,7 @@ class NvidiaHarness(val seed: Long, val localBase: Long = VMAddressSpace.LocalWi
     def alignStore(address: UInt[64], bytes: UInt[64]): Unit = wide(address, bytes)
 
     def localBase(): UInt[64]    = unstaged("localBase")
+    def frameBase(): UInt[64]    = unstaged("frameBase")
     def sharedWindow(): UInt[64] = unstaged("sharedWindow")
 
     def reduceGlobal(

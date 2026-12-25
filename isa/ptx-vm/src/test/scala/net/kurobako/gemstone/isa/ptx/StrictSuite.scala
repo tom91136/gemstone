@@ -17,6 +17,7 @@ class StrictSuite extends Suite {
     ".address_size 64",
     ".visible .entry strict(.param .u64 out) {",
     ".shared .align 4 .b8 buf[256];",
+    ".local .align 4 .b8 depot[16];",
     ".reg .u64 %out,%base,%offset,%addr;",
     ".reg .u32 %tid,%value;",
     "ld.param.u64 %out,[out];",
@@ -258,9 +259,9 @@ class StrictSuite extends Suite {
     assert(found.exists(_.kind == StrictMonitor.Kind.MaskMismatch), found.map(_.describe).toString)
   }
 
-  private val uninitialisedLocal = kernelOf(Vector("ld.local.u32 %value,[8];"))
+  private val uninitialisedLocal = kernelOf(Vector("ld.local.u32 %value,[depot+8];"))
 
-  private val initialisedLocal = kernelOf(Vector("st.local.u32 [8],%tid;", "ld.local.u32 %value,[8];"))
+  private val initialisedLocal = kernelOf(Vector("st.local.u32 [depot+8],%tid;", "ld.local.u32 %value,[depot+8];"))
 
   test("a load of local memory that the thread never stored reports the load") {
     val checked = monitor()

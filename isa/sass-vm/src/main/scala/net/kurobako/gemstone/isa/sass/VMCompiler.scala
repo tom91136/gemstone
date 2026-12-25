@@ -108,7 +108,6 @@ private object VMCompiler {
             registerCount,
             VMRegisters.PredicateCount,
             localBytes = kernel.localSizeBytes,
-            stackTop = Some(VMConstantBank.localWindow(module.sm) + VMAddressSpace.StackTop),
             predicateNames = predicates,
             registerNames = names,
             atomicReads = SpinPreamble.of(function)

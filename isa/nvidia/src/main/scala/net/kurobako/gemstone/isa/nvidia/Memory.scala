@@ -11,6 +11,9 @@ private[isa] trait Memory {
   /** The base of the lane's thread-local window, which local addresses are relative to. */
   def localBase(): UInt[64]
 
+  /** The local address of the executing frame's static storage. */
+  def frameBase(): UInt[64]
+
   /** The base of the CTA's shared::cta window, which shared variables are relative to. */
   def sharedWindow(): UInt[64]
 

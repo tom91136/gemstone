@@ -50,13 +50,12 @@ private class VMContext(
 
   val observer: LaunchObserver | Null = device.observer
 
-  val localFloor: Long = {
-    val limit = if (device.stackBytes == 0) VMAddressSpace.DefaultStackBytes else device.stackBytes.toLong
-    kernel.entry.routine.localTop - ((limit + 15L) & -16L).max(kernel.entry.routine.staticBytes)
-  }
+  val localCeiling: Long = kernel.stackTop + VMAddressSpace.LocalReserveBytes
 
-  inline def holdsLocal(address: Long): Boolean =
-    java.lang.Long.compareUnsigned(address - localFloor, frame.localCeiling - localFloor) < 0 || !kernel.localBounded
+  inline def holdsLocal(address: Long): Boolean = {
+    val floor = frame.localFloor
+    java.lang.Long.compareUnsigned(address - floor, localCeiling - floor) < 0 || !kernel.localBounded
+  }
 
   val tracked: Boolean =
     races != null || groupRace != null || init != null || globalInit != null || workgroup.localInit.length != 0
@@ -109,19 +108,23 @@ private class VMContext(
 
   private def readOther(lane: WorkgroupLane, value: Value): Long = (value: @unchecked) match {
     case Value.Predicate(predicate)  => if (frame.lanes(lane).predicate(predicate).getOrElse(false)) 1L else 0L
-    case Value.Address(base, offset) => (if (base eq Value.SharedWindow) sharedWindow else read(lane, base)) + offset
-    case Value.LocalBase             => workgroup.localWindow.base - workgroup.localWindow.origin + frame.localBase
-    case Value.SharedWindow          => sharedWindow
-    case Value.DynamicSharedBytes    => dynamicSharedBytes.toLong
-    case Value.LaneId                => (lane & 31).toLong
-    case Value.ActiveMask            => active.warpBits(lane.raw)
-    case Value.LiveMask              => frame.live.warpBits(lane.raw)
-    case Value.LaneMaskGreaterEqual  => (0xffffffffL << (lane & 31)) & 0xffffffffL
-    case Value.LaneMaskGreater       => (0xffffffffL << ((lane & 31) + 1)) & 0xffffffffL
-    case Value.LaneMaskLessEqual     => (1L << ((lane & 31) + 1)) - 1L
-    case Value.LaneMaskLess          => (1L << (lane & 31)) - 1L
-    case Value.LaneMaskEqual         => 1L << (lane & 31)
-    case Value.ThreadId(axis)        =>
+    case Value.Address(base, offset) =>
+      (if (base eq Value.SharedWindow) sharedWindow
+       else if (base eq Value.FrameBase) frame.localBase
+       else read(lane, base)) + offset
+    case Value.LocalBase            => workgroup.localWindow.base - workgroup.localWindow.origin
+    case Value.FrameBase            => frame.localBase
+    case Value.SharedWindow         => sharedWindow
+    case Value.DynamicSharedBytes   => dynamicSharedBytes.toLong
+    case Value.LaneId               => (lane & 31).toLong
+    case Value.ActiveMask           => active.warpBits(lane.raw)
+    case Value.LiveMask             => frame.live.warpBits(lane.raw)
+    case Value.LaneMaskGreaterEqual => (0xffffffffL << (lane & 31)) & 0xffffffffL
+    case Value.LaneMaskGreater      => (0xffffffffL << ((lane & 31) + 1)) & 0xffffffffL
+    case Value.LaneMaskLessEqual    => (1L << ((lane & 31) + 1)) - 1L
+    case Value.LaneMaskLess         => (1L << (lane & 31)) - 1L
+    case Value.LaneMaskEqual        => 1L << (lane & 31)
+    case Value.ThreadId(axis)       =>
       val sizeX = geometry.groupSize.x.raw
       (axis match {
         case Axis.X => lane           % sizeX

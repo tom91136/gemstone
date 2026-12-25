@@ -74,6 +74,7 @@ class VMMemoryAccessSuite extends Suite {
   test("shared, local, and generic vector accesses preserve their address routing") {
     val memory  = ObservedMemory()
     val base    = memory.base
+    val frame   = VMAddressSpace.LocalWindowBase + VMAddressSpace.StackTop
     val program = Vec(
       Instruction.Move(r(0), Value.Immediate(11), 32),
       Instruction.Move(r(1), Value.Immediate(22), 32),
@@ -87,12 +88,12 @@ class VMMemoryAccessSuite extends Suite {
       Instruction.Store(Value.Immediate(base.raw), register(2), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 4L), register(3), 32, MemoryAccess.Global(false)),
       Instruction.StoreVector(
-        Value.Immediate(0),
+        Value.FrameBase,
         Vec(register(0), register(1)),
         32,
         MemoryAccess.Local
       ),
-      Instruction.LoadVector(Vec(r(4), r(5)), Value.Immediate(0), 32, false, MemoryAccess.Local),
+      Instruction.LoadVector(Vec(r(4), r(5)), Value.FrameBase, 32, false, MemoryAccess.Local),
       Instruction.Store(Value.Immediate(base.raw + 8L), register(4), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 12L), register(5), 32, MemoryAccess.Global(false)),
       Instruction.StoreVector(
@@ -111,12 +112,12 @@ class VMMemoryAccessSuite extends Suite {
       Instruction.Store(Value.Immediate(base.raw + 16L), register(6), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 20L), register(7), 32, MemoryAccess.Global(false)),
       Instruction.StoreVector(
-        Value.Immediate(0x1000008L),
+        Value.Immediate(frame + 8L),
         Vec(register(0), register(1)),
         32,
         MemoryAccess.Generic(false)
       ),
-      Instruction.LoadVector(Vec(r(8), r(9)), Value.Immediate(0x1000008L), 32, false, MemoryAccess.Generic(false)),
+      Instruction.LoadVector(Vec(r(8), r(9)), Value.Immediate(frame + 8L), 32, false, MemoryAccess.Generic(false)),
       Instruction.Store(Value.Immediate(base.raw + 24L), register(8), 32, MemoryAccess.Global(false)),
       Instruction.Store(Value.Immediate(base.raw + 28L), register(9), 32, MemoryAccess.Global(false)),
       Instruction.Return
@@ -372,10 +373,9 @@ class VMMemoryAccessSuite extends Suite {
 
   private def executeWithWholeWindow(instructions: Vec[Instruction], memory: AddressSpace): Either[Fault, Unit] = {
     val compiled = kernel(instructions, Vec.empty)
-    val routine  = compiled.entry.routine.copy(stackTop = Some(VMAddressSpace.StackTop))
     LaunchGeometry.forLaunch(Dimensions.One, Dimensions.One).left.map(Fault.InvalidRequest(_)).flatMap(
       VMInterpreter.execute(
-        compiled.copy(entry = compiled.entry.copy(routine = routine)),
+        compiled,
         _,
         Map.empty,
         memory,

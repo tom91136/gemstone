@@ -9,9 +9,8 @@ private[isa] object VMAddressSpace {
   inline val WindowBytes     = 0x1000000L
   inline val LocalWindowBase = 0x1000000L
   // PTX bounds a thread's local storage to 512 KiB, which a frame that allocates from its stack may take whole.
-  inline val LocalFrameSize = 0x80000L
-  // frames this far apart keep literal local addresses private, and 512 of them fit the window
-  inline val LocalFrameStride  = 0x8000L
+  inline val LocalFrameSize    = 0x80000L
+  inline val CallDepthLimit    = 512
   inline val LocalReserveBytes = 0x240L
   @SuppressWarnings(Array("scalafix:ExplicitResultTypes"))
   inline val StackTop          = WindowBytes - LocalReserveBytes

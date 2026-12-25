@@ -31,8 +31,11 @@ private[isa] object VMIR {
     case Immediate(value: Long)
     case Address(base: Value, offset: Long)
 
-    /** The generic address of the executing frame's local window. */
+    /** The generic address of local address 0. */
     case LocalBase
+
+    /** The local address of the executing frame's static storage. */
+    case FrameBase
 
     /** Where the CTA's shared::cta window starts: a cluster CTA's addresses carry its rank from bit 24, as on the
       * hardware, so clearing a rank bit names another CTA's shared memory.
@@ -1843,8 +1846,7 @@ private[isa] object VMIR {
       predicateNames: Vec[NonEmpty[String]] = Vec.empty,
       registerNames: Vec[NonEmpty[String]] = Vec.empty,
       registerUnits: Vec[Int] = Vec.empty,
-      atomicReads: Set[Int] = Set.empty,
-      stackTop: Option[Long] = None
+      atomicReads: Set[Int] = Set.empty
   ) {
     val staticBytes: Long = (localBytes.toLong + 15L) & -16L
 
@@ -1853,15 +1855,8 @@ private[isa] object VMIR {
       case _                            => false
     })
 
-    /** What a frame takes of the local window. */
-    val frameBytes: Long =
-      if (dynamicStack) staticBytes + VMAddressSpace.LocalFrameSize
-      else staticBytes.max(VMAddressSpace.LocalFrameStride)
-
-    val localTop: Long = stackTop.getOrElse(staticBytes)
-
-    val localEnd: Long =
-      localTop + (if (dynamicStack) VMAddressSpace.LocalFrameSize else 0L) + VMAddressSpace.LocalReserveBytes
+    /** What a frame may take of the stack below its static storage. */
+    val dynamicBytes: Long = if (dynamicStack) VMAddressSpace.LocalFrameSize else 0L
 
     def describe(predicate: Predicate): String =
       predicateNames.lift(predicate.raw).fold(s"predicate ${predicate.raw}")(name => s"register $name")
@@ -1923,6 +1918,9 @@ private[isa] object VMIR {
         Left(Fault.Backend(s"cudaLaunchDevice target is not a lowered entry: $name"))
   ) {
     def name: NonEmpty[String] = entry.name
+
+    /** The local address of the top of every thread's stack, which grows down. */
+    def stackTop: Long = localWindow.origin + VMAddressSpace.StackTop
 
     /** The kernel a device-side launch names: an entry lowered with this one, or else one the program supplies. */
     def launchTarget(target: NonEmpty[String]): Either[Fault, Kernel] =

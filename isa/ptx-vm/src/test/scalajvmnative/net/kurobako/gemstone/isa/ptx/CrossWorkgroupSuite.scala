@@ -165,6 +165,7 @@ class CrossWorkgroupSuite extends Suite {
   private val isolationSource = """.visible .entry isolate(
     .param .u64 memory, .param .u32 epoch) {
     .shared .align 4 .b8 scratch[132];
+    .local .align 4 .b8 depot[4];
     .reg .pred %p<2>;
     .reg .u32 %r<12>;
     .reg .u64 %rd<4>;
@@ -175,14 +176,14 @@ class CrossWorkgroupSuite extends Suite {
     mov.u32 %r3, %tid.x;
     mad.lo.u32 %r4, %r1, %r2, %r3;
     add.u32 %r5, %r4, %r0;
-    st.local.u32 [0], %r5;
+    st.local.u32 [depot], %r5;
     mov.u32 %r6, scratch;
     mul.lo.u32 %r7, %r3, 4;
     add.u32 %r6, %r6, %r7;
     st.shared.u32 [%r6], %r5;
     bar.sync 0;
     ld.shared.u32 %r8, [%r6];
-    ld.local.u32 %r9, [0];
+    ld.local.u32 %r9, [depot];
     setp.ne.u32 %p0, %r8, %r5;
     @%p0 trap;
     setp.ne.u32 %p1, %r9, %r5;

@@ -15,13 +15,14 @@ class CallBarrierSuite extends Suite {
       |.func produce(.param .u64 buffer) {
       | .reg .u32 %r0;
       | .reg .u64 %out, %offset;
+      | .local .align 4 .b8 spill[4];
       | ld.param.u64 %out, [buffer];
       | mov.u32 %r0, %tid.x;
       | mul.wide.u32 %offset, %r0, 4;
       | add.u64 %out, %out, %offset;
       | add.u32 %r0, %r0, 100;
       | st.global.u32 [%out+4], %r0;
-      | st.local.u32 [8], 99;
+      | st.local.u32 [spill], 99;
       | bar.arrive 0, 64;
       | ret;
       |}
@@ -53,9 +54,10 @@ class CallBarrierSuite extends Suite {
       | .reg .pred %producer, %leader;
       | .param .u64 argument;
       | .param .u32 returned;
+      | .local .align 4 .b8 kept[4];
       | ld.param.u64 %out, [output];
       | st.param.u64 [argument], %out;
-      | st.local.u32 [8], 17;
+      | st.local.u32 [kept], 17;
       | mov.u32 %r0, 888;
       | mov.u32 %lane, %tid.x;
       | setp.lt.u32 %producer, %lane, 32;
@@ -67,7 +69,7 @@ class CallBarrierSuite extends Suite {
       | call produce, (argument);
       | setp.eq.u32 %leader, %lane, 0;
       | @%leader st.volatile.global.u32 [%out], 1;
-      | ld.local.u32 %result, [8];
+      | ld.local.u32 %result, [kept];
       | add.u32 %result, %result, %r0;
       |join:
       | bar.sync 1;

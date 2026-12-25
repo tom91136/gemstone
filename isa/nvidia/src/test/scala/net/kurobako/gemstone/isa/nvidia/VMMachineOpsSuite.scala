@@ -28,7 +28,7 @@ class VMMachineOpsSuite extends Suite {
       VMDevice(DeviceHeap(memory), control, Workgroups.Sequential, handler = _ => Right(())),
       0,
       VMWriteBuffer(16),
-      VMFrame(emptyRoutine, programs.frame(lanes), 0L, None, VMLaneMask.all(lanes)),
+      VMFrame(emptyRoutine, programs.frame(lanes), 0L, 0L, None, VMLaneMask.all(lanes)),
       (_, _, _, _, _) => Right(())
     )
     context.active = VMLaneMask.all(lanes)

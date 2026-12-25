@@ -8,15 +8,18 @@ import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 
 class LocalMemorySuite extends Suite {
-  private def run(access: String, stack: Int >= 0 = 0): Either[Fault, Unit] = {
+  private def run(access: String, stack: Int >= 0 = 0): Either[Fault, Unit] = launch(access, stack).map(_ => ())
+
+  private def launch(access: String, stack: Int >= 0 = 0): Either[Fault, Long] = {
     val source = s""".version 8.0
       |.target sm_89
       |.address_size 64
       |.global .align 1 .b8 table[4] = {1, 2, 3, 4};
       |.visible .entry access(.param .u64 buffer) {
       |  .local .align 16 .b8 depot[64];
-      |  .reg .u64 %p, %g;
+      |  .reg .u64 %p, %g, %out;
       |  .reg .u16 %h;
+      |  ld.param.u64 %out, [buffer];
       |  mov.u64 %p, depot;
       |  st.local.u8 [%p], 1;
       |  $access
@@ -30,7 +33,7 @@ class LocalMemorySuite extends Suite {
       Map(("buffer": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
       memory,
       stackBytes = stack
-    )
+    ).map(_ => memory.word(0))
   }
 
   private def illegal(result: Either[Fault, Unit]): Boolean =
@@ -41,10 +44,45 @@ class LocalMemorySuite extends Suite {
   private val generic =
     Vec("cvta.local.u64 %g, %p; ld.u8 %h, [%g+OFFSET];", "cvta.local.u64 %g, %p; st.u8 [%g+OFFSET], 1;")
 
-  for ((access, offsets) <- local.map(_ -> Vec(-960, -16, 63, 639)) ++ generic.map(_ -> Vec(-16, 63, 639)))
-    test(s"$access runs at offsets ${offsets.mkString(", ")} from the frame") {
-      offsets.foreach(offset => assertEquals(run(access.replace("OFFSET", offset.toString)), Right(()), offset))
+  for (access <- local ++ generic)
+    test(s"$access runs at offsets -960, -16, 63 and 639 from the frame") {
+      Vec(-960, -16, 63, 639).foreach { offset =>
+        assertEquals(run(access.replace("OFFSET", offset.toString)), Right(()), offset)
+      }
     }
+
+  test("a frame is at the top of the local window, as on an RTX 4060 Ti") {
+    assertEquals(launch("st.global.u64 [%out], %p;"), Right(0xfffd80L))
+  }
+
+  private def atLiteral(address: Long): Either[Fault, Unit] = run(s"mov.u64 %g, $address; ld.local.u8 %h, [%g];")
+
+  test("a literal local address runs where an RTX 4060 Ti runs it") {
+    Vec(0xfff9c0L, 0xfffd80L, 0xfffdc0L, 0xffffffL).foreach(address => assertEquals(atLiteral(address), Right(())))
+  }
+
+  test("a literal local address faults where an RTX 4060 Ti faults it") {
+    Vec(0L, 16L, 0x3f0L, 0xfff9bfL, 0x1000000L).foreach { address =>
+      val result = atLiteral(address)
+      assert(illegal(result), s"$address: $result")
+    }
+  }
+
+  test("recursion without end runs out of the local window") {
+    val source = """.version 8.0
+      |.target sm_89
+      |.address_size 64
+      |.func recurse() {
+      |  call recurse;
+      |  ret;
+      |}
+      |.visible .entry access() {
+      |  call recurse;
+      |  ret;
+      |}""".stripMargin
+    val result = execute(compileKernel(source), 1, 1, Map.empty, DeviceMemory(8))
+    assert(result.left.exists { case Fault.OutOfResources(_) => true; case _ => false }, result)
+  }
 
   for (access <- local ++ generic)
     test(s"$access outside the thread's local memory faults as illegal") {

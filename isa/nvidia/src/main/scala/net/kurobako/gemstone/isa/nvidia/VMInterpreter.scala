@@ -460,6 +460,12 @@ private[isa] object VMInterpreter {
           Fault.InvalidConfiguration(s"workgroups are limited to 1024 lanes, found ${geometry.groupVolume}")
         )
       shape <- clusterShape(kernel, geometry, cluster)
+      routine = kernel.entry.routine
+      _ <- Either.cond(
+        kernel.stackTop - routine.staticBytes - routine.dynamicBytes >= kernel.localWindow.origin,
+        (),
+        Fault.OutOfResources(s"the frame of ${routine.name} exceeds the local memory window")
+      )
       allLanes = VMLaneMask.all(laneCount)
       log      = PrintLog()
       _ <- shape match {
@@ -973,11 +979,10 @@ private[isa] object VMInterpreter {
     private val observing                         = device.observer != null
     private val checking: VMLane.Undefined | Null =
       if (device.control.strict.isDefined && kernel.isaName.raw == "PTX") this else null
-    private val root = VMFrame(
-      kernel.entry.routine,
+    private val root = VMFrame.entry(
+      kernel,
+      device.stackBytes,
       block.frames.acquire(kernel.entry.routine, observing, checking),
-      0L,
-      None,
       initialLive
     )
     private val context = VMContext(
@@ -1180,13 +1185,15 @@ private[isa] object VMInterpreter {
         }
       }
       // Each frame has its own window, so pointers into a caller frame stay valid.
-      val localBase = caller.localBase + caller.routine.frameBytes
-      if (localBase + function.routine.frameBytes > VMAddressSpace.WindowBytes)
+      val localBase = caller.localBottom - function.routine.staticBytes
+      val bottom    = localBase - function.routine.dynamicBytes
+      if (caller.depth + 1 >= VMAddressSpace.CallDepthLimit || bottom < kernel.localWindow.origin)
         fail(Fault.OutOfResources(s"call depth exceeds the local memory window at ${function.routine.name}"))
       val frame = VMFrame(
         function.routine,
         lanes,
         localBase,
+        caller.localFloor.min(bottom),
         Some(VMFrame.Continuation(caller, cohort.pc, returnParameters, function.returnParameters)),
         call.lanes
       )
@@ -1854,7 +1861,7 @@ private[isa] object VMInterpreter {
       }
       val active = issues.foldLeft(VMLaneMask.Empty) { case (all, (_, _, lanes, _)) => all.union(lanes) }
       val pc     = issues.head._2.pc
-      context.frame = VMFrame(first.routine, scratch, first.localBase, None, live)
+      context.frame = VMFrame(first.routine, scratch, first.localBase, first.localFloor, None, live)
       context.pc = pc
       context.active = active
       context.cohort = met

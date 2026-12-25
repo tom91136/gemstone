@@ -186,6 +186,7 @@ private[isa] object Machine {
   def bits(width: Int in 1 ~ 64): Type = Type.unsigned(width)
 
   val localBase: Term    = Term.context(memoryContext, MachineCall("localBase", Vec.empty, Vec.empty), Some(u64))
+  val frameBase: Term    = Term.context(memoryContext, MachineCall("frameBase", Vec.empty, Vec.empty), Some(u64))
   val sharedWindow: Term = Term.context(memoryContext, MachineCall("sharedWindow", Vec.empty, Vec.empty), Some(u64))
 
   def threadId(axis: Axis): Term     = launch(s"threadId$axis")

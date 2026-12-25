@@ -35,10 +35,11 @@ private[isa] class Names(naming: SlotNaming) extends Scope[Slot](naming) {
   def tpe(value: Value): Type = value match {
     case Value.Register(slot) => naming.resolve(Slot.Gpr(slot)).headOption.fold(Type.unsigned(64))(_.tpe.unranged)
     case Value.Predicate(_)   => Type.Bool
-    case Value.Immediate(_) | Value.Address(_, _) | Value.LocalBase | Value.SharedWindow => Type.unsigned(64)
-    case Value.Clock(CounterPart.Whole) | Value.GlobalTimer(CounterPart.Whole)           => Type.unsigned(64)
-    case Value.GridWorkspace(CounterPart.Whole)                                          => Type.unsigned(64)
-    case _                                                                               => Type.unsigned(32)
+    case Value.Immediate(_) | Value.Address(_, _) | Value.LocalBase | Value.FrameBase | Value.SharedWindow =>
+      Type.unsigned(64)
+    case Value.Clock(CounterPart.Whole) | Value.GlobalTimer(CounterPart.Whole) => Type.unsigned(64)
+    case Value.GridWorkspace(CounterPart.Whole)                                => Type.unsigned(64)
+    case _                                                                     => Type.unsigned(32)
   }
 
   /** Immediates as literals, addresses as their base plus offset and special registers as reads of the lane's contexts.
@@ -50,6 +51,7 @@ private[isa] class Names(naming: SlotNaming) extends Scope[Slot](naming) {
     case Value.Address(base, 0L)     => this.value(base)
     case Value.Address(base, offset) => Term.Binary("+", this.value(base), Term.Literal(offset))
     case Value.LocalBase             => Machine.localBase
+    case Value.FrameBase             => Machine.frameBase
     case Value.SharedWindow          => Machine.sharedWindow
     case Value.LaneId                => Machine.lane
     case Value.DynamicSharedBytes    => Machine.dynamicSharedBytes

@@ -204,10 +204,11 @@ class CallExecutionSuite extends Suite {
         }
         .func (.param .b$width result) spill(.param .b$width function) {
           .reg .b$width %pointer, %restored;
+          .local .align 8 .b8 depot[8];
           ld.param.b$width %pointer, [function];
-          st.local.b$width [0], %pointer;
+          st.local.b$width [depot], %pointer;
           mov.b$width %pointer, 0;
-          ld.local.b$width %restored, [0];
+          ld.local.b$width %restored, [depot];
           st.param.b$width [result], %restored;
           ret;
         }
@@ -276,10 +277,11 @@ class CallExecutionSuite extends Suite {
         .param .b64 target, buffer, stream;
         .param .b32 shared;
         .param .align 4 .b8 grid[12], block[12];
+        .local .align 8 .b8 depot[8];
         mov.b64 %function, child;
-        st.local.b64 [0], %function;
+        st.local.b64 [depot], %function;
         mov.b64 %function, 0;
-        ld.local.b64 %function, [0];
+        ld.local.b64 %function, [depot];
         st.param.b64 [target], %function;
         st.param.b64 [buffer], 0;
         st.param.b64 [stream], 0;

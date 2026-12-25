@@ -53,8 +53,7 @@ private object VMMemoryAccess {
   }
 
   /** Routes one access to the parameter buffers, the workgroup's shared or thread-local storage, or device memory.
-    * Generic addresses select a window by aperture; explicit global accesses still see parameter buffers. Explicit
-    * local addresses are relative to the executing frame, generic ones to the thread's whole local window.
+    * Generic addresses select a window by aperture; explicit global accesses still see parameter buffers.
     */
   // A null owner names a rank outside the cluster, which no shared window holds.
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -65,7 +64,7 @@ private object VMMemoryAccess {
       global: => A
   ): A = access match {
     case MemoryAccess.Shared => if (context.workgroup.sharedOwner(address) == null) global else shared
-    case MemoryAccess.Local  => local(context.frame.localBase + address)
+    case MemoryAccess.Local  => local(address)
     case _                   =>
       context.workgroup.withBuffer(address, size)(buffer)(
         if (access.generic && registeredBelowWindows(context, address, size)) global
@@ -251,7 +250,7 @@ private object VMMemoryAccess {
   )
 
   private inline def leavesLocal(context: VMContext, access: MemoryAccess, address: Long): Boolean =
-    if (access == MemoryAccess.Local) !context.holdsLocal(context.frame.localBase + address)
+    if (access == MemoryAccess.Local) !context.holdsLocal(address)
     else
       access.generic && isLocal(context, address) && !context.holdsLocal(localAddress(context, address)) &&
       !registeredBelowWindows(context, address, 1)

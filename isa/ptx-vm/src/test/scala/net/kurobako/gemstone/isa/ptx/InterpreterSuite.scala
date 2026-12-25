@@ -261,9 +261,10 @@ class InterpreterSuite extends Suite {
       |.visible .entry choose(.param .u64 output) {
       |  .reg .b32 %r<2>;
       |  .reg .b64 %rd<2>;
+      |  .local .align 8 .b8 depot[8];
       |  ld.param.u64 %rd0, [output];
-      |  st.local.v2.b32 [0], {0f00000000, 0f3f800000};
-      |  ld.local.v2.b32 {%r0, %r1}, [0];
+      |  st.local.v2.b32 [depot], {0f00000000, 0f3f800000};
+      |  ld.local.v2.b32 {%r0, %r1}, [depot];
       |  st.global.u32 [%rd0], %r0;
       |  add.u64 %rd1, %rd0, 4;
       |  st.global.u32 [%rd1], %r1;
