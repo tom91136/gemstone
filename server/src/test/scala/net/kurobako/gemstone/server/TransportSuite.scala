@@ -192,21 +192,38 @@ class TransportSuite extends Suite {
 
   test("Unix listeners preserve existing paths, including paths replaced after binding") {
     files.temporary { directory =>
-      val path = directory.resolve("socket")
-      Files.writeString(path, "existing")
-      val _ = intercept[IOException](Sockets.listen(Bind.Unix(path)))
-      assertEquals(Files.readString(path), "existing")
-      Files.delete(path)
-      val listener = Sockets.listen(Bind.Unix(path))
-      val moved    = directory.resolve("moved")
+      val path  = SocketPath.of(directory.resolve("socket"))
+      val moved = path.resolveSibling(s"${path.getFileName}.moved")
       try {
-        Files.move(path, moved)
-        Files.writeString(path, "replacement")
+        Files.writeString(path, "existing")
+        val _ = intercept[IOException](Sockets.listen(Bind.Unix(path)))
+        assertEquals(Files.readString(path), "existing")
+        Files.delete(path)
+        val listener = Sockets.listen(Bind.Unix(path))
+        try {
+          Files.move(path, moved)
+          Files.writeString(path, "replacement")
+        } finally {
+          listener.close()
+          listener.close()
+        }
+        assertEquals(Files.readString(path), "replacement")
       } finally {
-        listener.close()
-        listener.close()
+        val _ = Files.deleteIfExists(path)
+        val _ = Files.deleteIfExists(moved)
       }
-      assertEquals(Files.readString(path), "replacement")
+    }
+  }
+
+  test("long socket paths bind while another one is in use") {
+    files.temporary { directory =>
+      val deep = directory.resolve((1 to 6).map(_ => "0123456789abcdef").mkString("/"))
+      Files.createDirectories(deep)
+      Using.resource(Sockets.listen(Bind.Unix(deep.resolve("first")))) { first =>
+        Using.resource(Sockets.listen(Bind.Unix(deep.resolve("second")))) { second =>
+          assertNotEquals(first.endpoint, second.endpoint)
+        }
+      }
     }
   }
 
