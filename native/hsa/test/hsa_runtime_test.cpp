@@ -1181,18 +1181,15 @@ TEST_CASE("HSA queue without an error callback aborts, reporting unless queue fa
 TEST_CASE("HSA copies a range that starts in host memory and runs into a device allocation", "[hsa]") {
   MemoryLockSession const session;
   const auto coarse = regionWithFlag(gpuAgent(), HSA_REGION_GLOBAL_FLAG_COARSE_GRAINED);
-  void *destination = nullptr;
-  void *neighbour = nullptr;
-  REQUIRE((hsa_memory_allocate(coarse, 16, &destination) == HSA_STATUS_SUCCESS));
-  REQUIRE((hsa_memory_allocate(coarse, 16, &neighbour) == HSA_STATUS_SUCCESS));
+  void *device = nullptr;
+  REQUIRE((hsa_memory_allocate(coarse, 16, &device) == HSA_STATUS_SUCCESS));
   constexpr size_t leadingGuard = 4096;
-  auto *beforeBacking = static_cast<uint8_t *>(neighbour) - leadingGuard - 8;
+  auto *beforeBacking = static_cast<uint8_t *>(device) - leadingGuard - 8;
   ASAN_UNPOISON_MEMORY_REGION(beforeBacking, 8);
-  CHECK((hsa_memory_copy(destination, beforeBacking, 16) == HSA_STATUS_SUCCESS));
+  CHECK((hsa_memory_copy(device, beforeBacking, 16) == HSA_STATUS_SUCCESS));
   std::vector<uint8_t> overrun(size_t{1} << 16);
-  CHECK((hsa_memory_copy(overrun.data(), static_cast<uint8_t *>(neighbour) + 8, overrun.size()) == HSA_STATUS_ERROR_INVALID_ARGUMENT));
-  REQUIRE((hsa_memory_free(neighbour) == HSA_STATUS_SUCCESS));
-  REQUIRE((hsa_memory_free(destination) == HSA_STATUS_SUCCESS));
+  CHECK((hsa_memory_copy(overrun.data(), static_cast<uint8_t *>(device) + 8, overrun.size()) == HSA_STATUS_ERROR_INVALID_ARGUMENT));
+  REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));
 }
 
 TEST_CASE("HSA halted queue does not stall device-to-host copies", "[hsa][queue-error]") {
