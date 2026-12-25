@@ -8324,7 +8324,7 @@ void rollbackGlobal(Module *owner, size_t regionIndex, size_t regionOffset, CUde
   owner->globalRegions.erase(owner->globalRegions.begin() + static_cast<ptrdiff_t>(regionIndex));
 }
 
-CUresult unloadModule(CUmodule module) {
+extern "C++" CUresult unloadModule(CUmodule module) {
   try {
     Module *owner = findModule(module);
     if (!owner) return CUDA_ERROR_INVALID_VALUE;
