@@ -4,6 +4,7 @@ import VMIR.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
@@ -545,5 +546,125 @@ class VMMemoryAccessSuite extends Suite {
       Instruction.Return
     )
     assertEquals(faultLane(execute(program, memory, threads = 2)), Some("1"))
+  }
+
+  private val block                        = Vec(KernelParameter("block", 0, 16))
+  private val blockBytes                   = Vec.tabulate(16)(index => (0xf0 + index).toByte)
+  private def parameterAt(offset: Long)    = immediate(VMAddressSpace.ParameterBase + offset)
+  private def always(issued: Instruction)  = PredicatedInstruction(issued, None)
+  private def guarded(issued: Instruction) = PredicatedInstruction(issued, Some(ExecutionPredicate(p(0), false)))
+
+  private def executeBlock(
+      instructions: Vec[PredicatedInstruction],
+      memory: AddressSpace,
+      threads: Int > 0,
+      control: TaskControl = TaskControl()
+  ): Either[Fault, Unit] =
+    LaunchGeometry.forLaunch(Dimensions(threads, 1, 1), Dimensions.One).left.map(Fault.InvalidRequest(_)).flatMap(
+      VMInterpreter.execute(
+        Kernel(Entry(Routine("test", ExecutableProgram(instructions), 0, 0), block), "PTX"),
+        _,
+        Map(("block": NonEmpty[String]) -> Argument(blockBytes.unsafe)),
+        memory,
+        control
+      )
+    )
+
+  private def fromLane(first: Int) = always(
+    Instruction.SetPredicate(
+      p(0),
+      Comparison.GreaterThanOrEqual,
+      NumericFormat.Unsigned(32),
+      Value.LaneId,
+      immediate(first)
+    )
+  )
+
+  test("a parameter load at a fixed address reaches every active lane of every warp and no other") {
+    for (access <- Vec(MemoryAccess.Parameter, MemoryAccess.Global(false), MemoryAccess.Generic(false))) {
+      val threads = 70
+      val memory  = RegionMemory(allocation -> threads * 16)
+      val target  = r(9)
+      val program = Vec(
+        fromLane(3),
+        always(Instruction.Move(r(0), immediate(7), 32)),
+        always(Instruction.Move(r(1), immediate(8), 32)),
+        always(Instruction.Move(r(2), immediate(9), 32)),
+        always(Instruction.Move(r(3), immediate(10), 32)),
+        guarded(Instruction.Load(r(0), parameterAt(4), 8, true, access)),
+        guarded(Instruction.LoadVector(Vec(r(1), r(2), r(3)), parameterAt(4), 32, false, access)),
+        always(Instruction.IntegerBinary(
+          IntegerOperation.MultiplyLow,
+          target,
+          Value.ThreadId(LaunchGeometry.Axis.X),
+          immediate(16),
+          64
+        )),
+        always(Instruction.IntegerBinary(
+          IntegerOperation.Add,
+          target,
+          Value.Register(target),
+          immediate(RegionMemory.Base),
+          64
+        )),
+        always(Instruction.StoreVector(
+          Value.Register(target),
+          Vec(register(0), register(1), register(2), register(3)),
+          32,
+          MemoryAccess.Global(false)
+        )),
+        always(Instruction.Return)
+      )
+      assertEquals(executeBlock(program, memory, 70), Right(()))
+      for (lane <- 0 until threads) {
+        val words = Vec.tabulate(4)(index => memory.getInt(allocation, (lane * 16 + index * 4).unsafe[Int >= 0]))
+        assertEquals(
+          words,
+          if ((lane & 31) < 3) Vec(7, 8, 9, 10) else Vec(-12, 0xf7f6f5f4, 0xfbfaf9f8, 0xfffefdfc),
+          clues(access, lane)
+        )
+      }
+    }
+  }
+
+  test("an observed parameter load at a fixed address reports the access of each active lane") {
+    val seen     = mutable.ArrayBuffer.empty[(Int, Space, LaunchObserver.AccessKind, Long, Int)]
+    val observer = new LaunchObserver {
+      def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
+      override def access(
+          lane: Int >= 0,
+          space: Space,
+          kind: LaunchObserver.AccessKind,
+          address: Long,
+          bytes: Int >= 0,
+          scalar: Boolean
+      ): Unit = seen += ((lane.raw, space, kind, address, bytes.raw))
+    }
+    val program = Vec(
+      fromLane(30),
+      guarded(Instruction.Load(r(0), parameterAt(8), 32, false, MemoryAccess.Parameter)),
+      always(Instruction.Return)
+    )
+    assertEquals(executeBlock(program, RegionMemory(), 64, TaskControl(observer = Some(observer))), Right(()))
+    assertEquals(
+      seen.toVector,
+      Vector(30, 31, 62, 63).map(lane =>
+        (lane, Space.Constant, LaunchObserver.AccessKind.Read, VMAddressSpace.ParameterBase + 8L, 4)
+      )
+    )
+  }
+
+  test("a faulting parameter load at a fixed address names the first active lane") {
+    val faults = Vec(
+      Instruction.Load(r(0), parameterAt(1), 32, false, MemoryAccess.Generic(false)),
+      Instruction.Load(r(0), parameterAt(14), 32, false, MemoryAccess.Parameter),
+      Instruction.Load(r(0), parameterAt(64), 32, false, MemoryAccess.Parameter),
+      Instruction.LoadVector(Vec(r(0), r(1)), parameterAt(12), 32, false, MemoryAccess.Parameter),
+      Instruction.LoadVector(Vec(r(0), r(1)), parameterAt(4), 32, false, MemoryAccess.Generic(false))
+    )
+    for (load <- faults) {
+      val result = executeBlock(Vec(fromLane(5), guarded(load), always(Instruction.Return)), RegionMemory(), 64)
+      assert(result.left.exists(_.message.raw.contains("lane 5: ")), clues(load, result))
+    }
   }
 }
