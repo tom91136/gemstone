@@ -1227,6 +1227,27 @@ TEST_CASE("HIP traps and assertions fail every later call for the life of the pr
   }
 }
 
+TEST_CASE("HIP host-to-host copies reach device memory, as on the RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  void *other = nullptr;
+  REQUIRE((hipMalloc(&device, 16) == hipSuccess));
+  REQUIRE((hipMalloc(&other, 16) == hipSuccess));
+  const std::array<uint32_t, 4> first{1, 2, 3, 4};
+  const std::array<uint32_t, 4> second{5, 6, 7, 8};
+  std::array<uint32_t, 4> seen{};
+  CHECK((hipMemcpy(device, first.data(), sizeof(first), hipMemcpyHostToHost) == hipSuccess));
+  CHECK((hipMemcpy(seen.data(), device, sizeof(seen), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK((seen == first));
+  CHECK((hipMemcpyAsync(device, second.data(), sizeof(second), hipMemcpyHostToHost, nullptr) == hipSuccess));
+  CHECK((hipMemcpy(other, device, sizeof(second), hipMemcpyHostToHost) == hipSuccess));
+  CHECK((hipMemcpy(seen.data(), other, sizeof(seen), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK((seen == second));
+  REQUIRE((hipFree(other) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
 TEST_CASE("HIP device directions need an allocation on one side, as on the RX 6550M", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

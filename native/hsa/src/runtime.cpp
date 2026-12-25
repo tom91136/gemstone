@@ -1515,6 +1515,16 @@ bool untracked(RuntimeState &runtime, const gemstone::MemoryRange &input, const 
   return !tracked(input) && !tracked(output);
 }
 
+size_t leadIn(const RuntimeState &runtime, const gemstone::MemoryRange &range) {
+  size_t lead = range.size;
+  if (const auto owner = findAllocation(runtime, reinterpret_cast<void *>(range.base)); owner && owner->pool == GpuPool) return lead;
+  for (const auto &[_, allocation] : runtime.allocations) {
+    const auto base = reinterpret_cast<uintptr_t>(allocation->base);
+    if (allocation->pool == GpuPool && range.base < base) lead = std::min(lead, static_cast<size_t>(base - range.base));
+  }
+  return lead;
+}
+
 /** Copies `slices` slices of `rows` rows of `row` bytes between pitched layouts, each in order. A device side moves only its
  * rows, once in each direction. */
 hsa_status_t copyPitched(RuntimeState &runtime, Pitched<unsigned char> to, Pitched<const unsigned char> from, size_t row, size_t rows,
@@ -1579,9 +1589,15 @@ extern "C" hsa_status_t hsa_memory_copy(void *dst, const void *src, size_t size)
   const gemstone::MemoryRange output{.base = reinterpret_cast<uintptr_t>(dst), .size = size};
   if (size != 0 && input.valid() && output.valid()) {
     bool host = false;
+    size_t head = 0;
     {
       std::scoped_lock const guard(runtime.lock);
-      host = untracked(runtime, input, output);
+      head = std::min(leadIn(runtime, input), leadIn(runtime, output));
+      host = head >= size && untracked(runtime, input, output);
+    }
+    if (head < size) {
+      if (const auto status = hsa_memory_copy(dst, src, head); status != HSA_STATUS_SUCCESS) return status;
+      return hsa_memory_copy(static_cast<uint8_t *>(dst) + head, static_cast<const uint8_t *>(src) + head, size - head);
     }
     if (host) {
       std::memmove(dst, src, size);

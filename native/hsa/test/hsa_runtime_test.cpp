@@ -1246,6 +1246,14 @@ TEST_CASE("HSA copies a range that starts in host memory and runs into a device 
   auto *beforeBacking = static_cast<uint8_t *>(device) - leadingGuard - 8;
   ASAN_UNPOISON_MEMORY_REGION(beforeBacking, 8);
   CHECK((hsa_memory_copy(device, beforeBacking, 16) == HSA_STATUS_SUCCESS));
+  const std::array<uint8_t, 16> written{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+  std::vector<uint8_t> across(8 + leadingGuard + written.size());
+  std::memcpy(across.data(), beforeBacking, 8);
+  std::memcpy(across.data() + 8 + leadingGuard, written.data(), written.size());
+  CHECK((hsa_memory_copy(beforeBacking, across.data(), across.size()) == HSA_STATUS_SUCCESS));
+  std::array<uint8_t, 16> observed{};
+  CHECK((hsa_memory_copy(observed.data(), device, observed.size()) == HSA_STATUS_SUCCESS));
+  CHECK((observed == written));
   std::vector<uint8_t> overrun(size_t{1} << 16);
   CHECK((hsa_memory_copy(overrun.data(), static_cast<uint8_t *>(device) + 8, overrun.size()) == HSA_STATUS_ERROR_INVALID_ARGUMENT));
   REQUIRE((hsa_memory_free(device) == HSA_STATUS_SUCCESS));

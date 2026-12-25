@@ -2874,7 +2874,7 @@ extern "C" hipError_t hipMemcpy(void *destination, const void *source, size_t si
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (size == 0) return remember(hipSuccess);
   if (!destination || !source || directionWithoutAllocation(destination, source, size, kind)) return remember(hipErrorInvalidValue);
-  if (kind == hipMemcpyHostToHost) {
+  if (kind == hipMemcpyHostToHost && !ensureInitialised()) {
     std::memmove(destination, source, size);
     return remember(hipSuccess);
   }
