@@ -22,7 +22,6 @@
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
 
-#ifdef __linux__
 namespace {
 
 gemstone_test::RpcFixture fixture;
@@ -31,7 +30,6 @@ const gemstone_test::Environment RpcEndpoint(gemstone::environment::RpcEndpoint,
 const gemstone_test::Environment RpcClient(gemstone::environment::RpcClientId, "42");
 
 constexpr size_t Size = size_t{2} << 20;
-constexpr uint64_t Short = 20'000'000;
 
 struct Context {
   CUcontext context = nullptr;
@@ -45,8 +43,6 @@ struct Context {
   Context(const Context &) = delete;
   Context &operator=(const Context &) = delete;
 };
-
-bool isOpen(int descriptor) { return fcntl(descriptor, F_GETFD) != -1; }
 
 CUresult importMemory(CUexternalMemory *memory, int descriptor, size_t size,
                       CUexternalMemoryHandleType type = CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD) {
@@ -85,6 +81,64 @@ CUresult wait(CUexternalSemaphore semaphore, CUstream stream, uint64_t value = 0
   params.params.fence.value = value;
   return cuWaitExternalSemaphoresAsync(&semaphore, &params, 1, stream);
 }
+
+} // namespace
+
+TEST_CASE("CUDA rejects invalid external handle arguments", "[cuda][external]") {
+  Context const context;
+  constexpr int Unused = 9999;
+  CUexternalMemory memory = nullptr;
+  CHECK(importMemory(nullptr, Unused, Size) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuImportExternalMemory(&memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importMemory(&memory, Unused, Size, static_cast<CUexternalMemoryHandleType>(0)) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importMemory(&memory, Unused, Size, CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_HEAP) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importMemory(&memory, Unused, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(memory == nullptr);
+
+  CUdeviceptr address = 0;
+  CHECK(mapBuffer(&address, memory, 0, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(mapBuffer(&address, memory, 0, 16, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(mapBuffer(nullptr, memory, 0, 16) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuExternalMemoryGetMappedBuffer(&address, memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(mapBuffer(&address, memory, 0, 16) == CUDA_ERROR_INVALID_HANDLE);
+  CHECK(address == 0);
+  CUmipmappedArray mipmap = nullptr;
+  const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC levels{};
+  CHECK(cuExternalMemoryGetMappedMipmappedArray(nullptr, memory, &levels) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuExternalMemoryGetMappedMipmappedArray(&mipmap, memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuExternalMemoryGetMappedMipmappedArray(&mipmap, memory, &levels) == CUDA_ERROR_INVALID_HANDLE);
+  CHECK(mipmap == nullptr);
+  CHECK(cuDestroyExternalMemory(memory) == CUDA_ERROR_INVALID_HANDLE);
+
+  CUexternalSemaphore semaphore = nullptr;
+  constexpr int opaque = CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD;
+  CHECK(importSemaphore(nullptr, Unused, opaque) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuImportExternalSemaphore(&semaphore, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importSemaphore(&semaphore, Unused, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importSemaphore(&semaphore, Unused, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importSemaphore(&semaphore, Unused, opaque, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(semaphore == nullptr);
+
+  const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS signals{};
+  CHECK(cuSignalExternalSemaphoresAsync(&semaphore, &signals, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuSignalExternalSemaphoresAsync(nullptr, &signals, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuSignalExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(signal(semaphore, nullptr, 1, 0x80) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(signal(semaphore, nullptr, 1) == CUDA_ERROR_INVALID_HANDLE);
+  const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS waits{};
+  CHECK(cuWaitExternalSemaphoresAsync(&semaphore, &waits, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuWaitExternalSemaphoresAsync(nullptr, &waits, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuWaitExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(wait(semaphore, nullptr, 1) == CUDA_ERROR_INVALID_HANDLE);
+  CHECK(cuDestroyExternalSemaphore(semaphore) == CUDA_ERROR_INVALID_HANDLE);
+}
+
+#ifdef __linux__
+namespace {
+
+constexpr uint64_t Short = 20'000'000;
+
+bool isOpen(int descriptor) { return fcntl(descriptor, F_GETFD) != -1; }
 
 uint32_t word(CUdeviceptr address) {
   uint32_t value = 0;
@@ -207,11 +261,6 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
   REQUIRE(foreign >= 0);
 
   CUexternalMemory memory = nullptr;
-  REQUIRE(importMemory(nullptr, descriptor, Size) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuImportExternalMemory(&memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(importMemory(&memory, descriptor, Size, static_cast<CUexternalMemoryHandleType>(0)) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(importMemory(&memory, descriptor, Size, CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_HEAP) == CUDA_ERROR_NOT_SUPPORTED);
-  REQUIRE(importMemory(&memory, descriptor, 0) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(importMemory(&memory, 9999, Size) == CUDA_ERROR_UNKNOWN);
   REQUIRE(importMemory(&memory, foreign, Size) == CUDA_ERROR_UNKNOWN);
   REQUIRE(importMemory(&memory, counter, Size) == CUDA_ERROR_UNKNOWN);
@@ -222,10 +271,6 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
   CUdeviceptr address = 0;
   REQUIRE(mapBuffer(&address, memory, 0, Size * 2) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(mapBuffer(&address, memory, Size, 4096) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(mapBuffer(&address, memory, 0, 0) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(mapBuffer(&address, memory, 0, 16, 1) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(mapBuffer(nullptr, memory, 0, 16) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuExternalMemoryGetMappedBuffer(&address, memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
   CUmipmappedArray mipmap = nullptr;
   const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC levels{};
   REQUIRE(cuExternalMemoryGetMappedMipmappedArray(&mipmap, memory, &levels) == CUDA_ERROR_NOT_SUPPORTED);
@@ -235,21 +280,11 @@ TEST_CASE("CUDA refuses external handles that cannot be imported", "[cuda][exter
 
   CUexternalSemaphore semaphore = nullptr;
   constexpr int opaque = CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD;
-  REQUIRE(importSemaphore(nullptr, counter, opaque) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuImportExternalSemaphore(&semaphore, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(importSemaphore(&semaphore, counter, 0) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(importSemaphore(&semaphore, counter, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE) == CUDA_ERROR_NOT_SUPPORTED);
-  REQUIRE(importSemaphore(&semaphore, counter, opaque, 1) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(importSemaphore(&semaphore, 9999, opaque) == CUDA_ERROR_UNKNOWN);
   REQUIRE(importSemaphore(&semaphore, foreign, opaque) == CUDA_ERROR_UNKNOWN);
   REQUIRE(isOpen(counter));
 
   REQUIRE(importSemaphore(&semaphore, counter, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD) == CUDA_SUCCESS);
-  const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS params{};
-  REQUIRE(cuSignalExternalSemaphoresAsync(&semaphore, &params, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuSignalExternalSemaphoresAsync(nullptr, &params, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuSignalExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(signal(semaphore, nullptr, 1, 0x80) == CUDA_ERROR_INVALID_VALUE);
   REQUIRE(cuDestroyExternalSemaphore(semaphore) == CUDA_SUCCESS);
   REQUIRE(cuDestroyExternalSemaphore(semaphore) == CUDA_ERROR_INVALID_HANDLE);
   REQUIRE(signal(semaphore, nullptr, 1) == CUDA_ERROR_INVALID_HANDLE);
@@ -295,5 +330,34 @@ TEST_CASE("CUDA runtime imports external memory and semaphores", "[cuda][externa
   REQUIRE(cudaDestroyExternalSemaphore(semaphore) == cudaSuccess);
   REQUIRE(cudaFree(address) == cudaSuccess);
   REQUIRE(cudaDestroyExternalMemory(memory) == cudaSuccess);
+}
+#else
+TEST_CASE("CUDA imports no external handle without shareable memory", "[cuda][external]") {
+  Context const context;
+  constexpr int Unused = 9999;
+  CUexternalMemory memory = nullptr;
+  CHECK(importMemory(&memory, Unused, Size) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(memory == nullptr);
+  CUexternalSemaphore semaphore = nullptr;
+  for (const int type : {CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD})
+    CHECK(importSemaphore(&semaphore, Unused, type) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(semaphore == nullptr);
+}
+
+TEST_CASE("CUDA runtime imports no external handle without shareable memory", "[cuda][external]") {
+  constexpr int Unused = 9999;
+  cudaExternalMemoryHandleDesc memoryDesc{};
+  memoryDesc.type = cudaExternalMemoryHandleTypeOpaqueFd;
+  memoryDesc.handle.fd = Unused;
+  memoryDesc.size = Size;
+  cudaExternalMemory_t memory = nullptr;
+  CHECK(cudaImportExternalMemory(&memory, &memoryDesc) == cudaErrorNotSupported);
+  CHECK(memory == nullptr);
+  cudaExternalSemaphoreHandleDesc semaphoreDesc{};
+  semaphoreDesc.type = cudaExternalSemaphoreHandleTypeTimelineSemaphoreFd;
+  semaphoreDesc.handle.fd = Unused;
+  cudaExternalSemaphore_t semaphore = nullptr;
+  CHECK(cudaImportExternalSemaphore(&semaphore, &semaphoreDesc) == cudaErrorNotSupported);
+  CHECK(semaphore == nullptr);
 }
 #endif
