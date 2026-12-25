@@ -936,6 +936,8 @@ void detachFromContext(CUdeviceptr pointer) {
 }
 
 void forgetLaunchTimings(CUcontext context);
+void releaseContextModules(CUcontext context);
+void releaseContextMemory(CUcontext context);
 
 void untrackContext(CUcontext context) {
   releaseExternalResources(context);
@@ -943,7 +945,8 @@ void untrackContext(CUcontext context) {
     std::scoped_lock const lock{deviceHeapMutex};
     deviceHeaps.erase(context);
   }
-  untrackPointers([context](const PointerMetadata &p) { return p.context == context && p.kind != AllocationKind::Virtual; });
+  releaseContextModules(context);
+  releaseContextMemory(context);
   {
     std::scoped_lock const lock{contextMutex};
     contexts.erase(context);
@@ -1274,6 +1277,30 @@ std::optional<CUresult> freeMirror(uintptr_t pointer, gemstone::MemoryOwnership 
   }
   untrackDevice(pointer);
   return CUDA_SUCCESS;
+}
+
+void discardMirror(uintptr_t pointer) {
+  std::optional<gemstone::MemoryOwnership> ownership;
+  {
+    std::scoped_lock const lock{mirrorMutex};
+    if (const auto *view = mirrors.exact(pointer)) ownership = view->ownership;
+  }
+  if (ownership) (void)freeMirror(pointer, *ownership);
+}
+
+void releaseContextMemory(CUcontext context) {
+  const auto owned = [context](const PointerMetadata &p) { return p.context == context && !p.module && p.kind != AllocationKind::Virtual; };
+  std::vector<PointerMetadata> released;
+  {
+    std::scoped_lock const lock{pointerMutex};
+    released = pointers | filter(owned) | to_vector();
+  }
+  for (const auto &p : released) {
+    if (p.host() || p.managed()) discardMirror(p.base);
+    else if (p.imported()) (void)client->call(CloseImportedAllocation{AllocationId{static_cast<int64_t>(p.id)}});
+    else (void)releaseAllocation(p.id);
+  }
+  untrackPointers(owned);
 }
 
 bool pageableHost(const void *pointer, size_t size) {
@@ -1750,6 +1777,7 @@ struct Module {
   CUcontext context = activeContext();
   uint32_t serial = ++moduleSerials;
   bool loadedByTools = false;
+  bool library = false;
   uint64_t program{};
   ProgramEncoding encoding = ProgramEncoding::PTXText;
   const void *deferredImage = nullptr;
@@ -2275,11 +2303,16 @@ CUresult loadModuleImage(CUmodule *module, const void *image, bool byTools = fal
 CUresult loadLibraryImage(CUmodule *module, const void *image) noexcept {
   if (!module || !image) return CUDA_ERROR_INVALID_VALUE;
   try {
-    if (!deferrableLibraryImage(image)) return loadModuleImage(module, image);
+    if (!deferrableLibraryImage(image)) {
+      const auto status = loadModuleImage(module, image);
+      if (status == CUDA_SUCCESS) findModule(*module)->library = true;
+      return status;
+    }
     if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
     if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
     auto entry = std::make_unique<Module>();
     entry->deferredImage = image;
+    entry->library = true;
     *module = reinterpret_cast<CUmodule>(entry.get());
     const std::scoped_lock lock(stateMutex);
     modules.push_back(std::move(entry));
@@ -2445,6 +2478,27 @@ CUresult loadFatBinary(FatBinary &fat) {
     fat.module = nullptr;
   }
   return status;
+}
+
+void releaseContextModules(CUcontext context) {
+  std::vector<CUmodule> owned;
+  {
+    const std::scoped_lock lock(stateMutex);
+    for (const auto &module : modules)
+      if (module->context == context && !module->library) owned.push_back(reinterpret_cast<CUmodule>(module.get()));
+  }
+  if (owned.empty()) return;
+  {
+    std::scoped_lock const lock{registrationMutex};
+    for (const auto &fat : fatBinaries)
+      if (std::find(owned.begin(), owned.end(), fat->module) != owned.end()) fat->module = nullptr;
+    for (const auto &function : registeredFunctions)
+      if (!function->fatBinary->module) function->deviceFunction = nullptr;
+  }
+  for (auto *const module : owned) {
+    findModule(module)->globals.clear();
+    (void)cuModuleUnload(module);
+  }
 }
 
 std::optional<int> registeredPtxVersion(const void *function) {
@@ -5784,11 +5838,14 @@ CUresult cuDevicePrimaryCtxRetain(CUcontext *context, CUdevice device) {
 CUresult cuDevicePrimaryCtxRelease_v2(CUdevice device) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (!validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
-  std::scoped_lock const lock{primaryContextMutex};
-  auto &primary = primaryContexts[device];
-  if (!primary.context || primary.references == 0) return CUDA_ERROR_INVALID_VALUE;
-  if (--primary.references != 0) return CUDA_SUCCESS;
-  CUcontext context = std::exchange(primary.context, nullptr);
+  CUcontext context = nullptr;
+  {
+    std::scoped_lock const lock{primaryContextMutex};
+    auto &primary = primaryContexts[device];
+    if (!primary.context || primary.references == 0) return CUDA_ERROR_INVALID_VALUE;
+    if (--primary.references != 0) return CUDA_SUCCESS;
+    context = std::exchange(primary.context, nullptr);
+  }
   CUcontext implicit = context;
   implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
   clearPeerAccess(physicalDevice(device));
@@ -6885,6 +6942,7 @@ CUresult cuMemPoolImportPointer(CUdeviceptr *pointer, CUmemoryPool pool, CUmemPo
   std::fill_n(exported.begin() + PoolExportKeyBytes, sizeof(identity), uint8_t{0});
   CUdeviceptr address = 0;
   if (const auto status = openImportedAllocation(&address, std::move(exported)); status != CUDA_SUCCESS) return status;
+  detachFromContext(address);
   importedBlocks.emplace(address, ImportedBlock{.pool = handle, .key = key, .references = 1});
   *pointer = address;
   return CUDA_SUCCESS;
@@ -8159,15 +8217,17 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
     if (managedGlobals)
       if (const auto found = *managedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; }))
         managed = &found->get();
+    void *const held = managed ? *managed->hostPointerAddress : nullptr;
     auto status = CUDA_SUCCESS;
     if (managed) {
       if (managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
-      else status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
-      address = reinterpret_cast<CUdeviceptr>(managedHost);
+      else if (!held) status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
+      address = reinterpret_cast<CUdeviceptr>(held ? held : managedHost);
+      detachFromContext(address);
     } else {
       status = allocateGlobal(*owner, static_cast<size_t>(size), &address, &regionOffset, &regionIndex);
     }
-    if (status == CUDA_SUCCESS && !initial.empty()) status = cuMemcpyHtoD_v2(address, initial.data(), initial.size());
+    if (status == CUDA_SUCCESS && !held && !initial.empty()) status = cuMemcpyHtoD_v2(address, initial.data(), initial.size());
 
     const auto binding = status == CUDA_SUCCESS ? pointerBinding(address) : std::nullopt;
     const bool bound = binding
@@ -8184,7 +8244,7 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
     global->address = address;
     global->size = static_cast<size_t>(size);
     owner->globals.push_back(std::move(global));
-    if (managed) *managed->hostPointerAddress = managedHost;
+    if (managed && !held) *managed->hostPointerAddress = managedHost;
     if (pointer) *pointer = address;
     if (bytes) *bytes = static_cast<size_t>(size);
     return CUDA_SUCCESS;
@@ -11572,8 +11632,12 @@ void __cudaUnregisterFatBinary(void **handle) {
   if (!handle || !*handle) return;
   auto *fat = static_cast<FatBinary *>(*handle);
   std::unique_ptr<FatBinary> removed;
+  std::vector<uintptr_t> managed;
   {
     std::scoped_lock const lock{registrationMutex};
+    for (const auto &variable : registeredVariables)
+      if (variable->fatBinary == fat && variable->managed && variable->hostPointerAddress && *variable->hostPointerAddress)
+        managed.push_back(reinterpret_cast<uintptr_t>(*variable->hostPointerAddress));
     std::erase_if(registeredFunctions, [fat](const auto &entry) { return entry->fatBinary == fat; });
     std::erase_if(registeredVariables, [fat](const auto &entry) { return entry->fatBinary == fat; });
     const auto index = fatBinaries ^ index_where_maybe([fat](const auto &entry) { return entry.get() == fat; });
@@ -11582,6 +11646,9 @@ void __cudaUnregisterFatBinary(void **handle) {
     fatBinaries.erase(fatBinaries.begin() + static_cast<ptrdiff_t>(*index));
   }
   if (removed->module) (void)cuModuleUnload(removed->module);
+  else if (!executionShuttingDown.load())
+    for (const auto pointer : managed)
+      discardMirror(pointer);
   removed->token = nullptr;
 }
 
