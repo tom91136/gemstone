@@ -229,6 +229,9 @@ TEST_CASE("runtime memset past its allocation fails without writing", "[cuda][me
 TEST_CASE("device allocations past the memory of the selected device report out of memory", "[cuda][memory][capacity]") {
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce GTX 980");
   createContext();
+  CUmemoryPool defaultPool = nullptr;
+  REQUIRE(cuDeviceGetDefaultMemPool(&defaultPool, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolTrimTo(defaultPool, 0) == CUDA_SUCCESS);
   size_t available = 0;
   size_t total = 0;
   REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
@@ -410,6 +413,164 @@ TEST_CASE("memory pool accounting follows allocation, free and trim", "[cuda][me
   REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
   CHECK(poolUsage(defaultPool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == defaultUsed);
 
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+namespace {
+
+constexpr const char *SmallDeviceBytes = "268435456";
+
+CUmemoryPool createDevicePool() {
+  CUmemPoolProps properties{};
+  properties.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  properties.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &properties) == CUDA_SUCCESS);
+  return pool;
+}
+
+size_t freeDeviceBytes() {
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
+  return available;
+}
+
+void CUDA_CB holdStream(void *open) {
+  const auto deadline = std::chrono::steady_clock::now() + gemstone_test::scaled(std::chrono::seconds(5));
+  while (!*static_cast<std::atomic_bool *>(open) && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
+} // namespace
+
+TEST_CASE("CUDA pool memory freed asynchronously returns at a synchronisation, as on an RTX 4060 Ti", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  constexpr size_t bytes = size_t{32} << 20;
+  for (int release = 0; release < 5; ++release) {
+    CAPTURE(release);
+    auto *const pool = createDevicePool();
+    CUstream stream = nullptr;
+    CUstream other = nullptr;
+    CUevent event = nullptr;
+    REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
+    REQUIRE(cuStreamCreate(&other, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+    REQUIRE(cuEventCreate(&event, CU_EVENT_DEFAULT) == CUDA_SUCCESS);
+    const auto before = freeDeviceBytes();
+    CUdeviceptr pointer = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&pointer, bytes, pool, stream) == CUDA_SUCCESS);
+    REQUIRE(cuMemFreeAsync(pointer, stream) == CUDA_SUCCESS);
+    REQUIRE(cuEventRecord(event, stream) == CUDA_SUCCESS);
+
+    REQUIRE(cuStreamSynchronize(other) == CUDA_SUCCESS);
+    CHECK(cuStreamQuery(other) == CUDA_SUCCESS);
+    REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+    CUdeviceptr small = 0;
+    REQUIRE(cuMemAlloc_v2(&small, 4096) == CUDA_SUCCESS);
+    REQUIRE(cuMemFree_v2(small) == CUDA_SUCCESS);
+    CHECK(freeDeviceBytes() == before - bytes);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == bytes);
+
+    switch (release) {
+      case 0: REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS); break;
+      case 1: REQUIRE(cuStreamSynchronize(nullptr) == CUDA_SUCCESS); break;
+      case 2: REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS); break;
+      case 3: REQUIRE(cuEventSynchronize(event) == CUDA_SUCCESS); break;
+      default: REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS); break;
+    }
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == 0);
+    CHECK(freeDeviceBytes() == before);
+
+    if (release != 4) REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamDestroy_v2(other) == CUDA_SUCCESS);
+    REQUIRE(cuEventDestroy_v2(event) == CUDA_SUCCESS);
+    REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA allocations reclaim pool memory only after a synchronisation, as on an RTX 4060 Ti", "[cuda][memory-pool]") {
+  const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, SmallDeviceBytes);
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
+  constexpr size_t bytes = size_t{160} << 20;
+  for (const auto threshold : {uint64_t{0}, ~uint64_t{0}}) {
+    CAPTURE(threshold);
+    auto *const pool = createDevicePool();
+    auto kept = threshold;
+    REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &kept) == CUDA_SUCCESS);
+    CUdeviceptr pooled = 0;
+    REQUIRE(cuMemAllocFromPoolAsync(&pooled, bytes, pool, stream) == CUDA_SUCCESS);
+    REQUIRE(cuMemFreeAsync(pooled, stream) == CUDA_SUCCESS);
+    CUdeviceptr direct = 0;
+    CHECK(cuMemAlloc_v2(&direct, bytes) == CUDA_ERROR_OUT_OF_MEMORY);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == (threshold == 0 ? 0 : bytes));
+    REQUIRE(cuMemAlloc_v2(&direct, bytes) == CUDA_SUCCESS);
+    CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == 0);
+    REQUIRE(cuMemFree_v2(direct) == CUDA_SUCCESS);
+    REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA pool memory is reusable as soon as cuMemFreeAsync returns, as on an RTX 4060 Ti", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  auto *const pool = createDevicePool();
+  CUstream stream = nullptr;
+  CUstream other = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&other, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  constexpr size_t unit = size_t{4} << 20;
+  CUdeviceptr first = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&first, 2 * unit, pool, stream) == CUDA_SUCCESS);
+  std::atomic_bool open{false};
+  REQUIRE(cuLaunchHostFunc(stream, holdStream, &open) == CUDA_SUCCESS);
+
+  REQUIRE(cuMemFreeAsync(first, stream) == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 0);
+  CHECK(cuMemFreeAsync(first, stream) == CUDA_ERROR_INVALID_VALUE);
+  CUdeviceptr elsewhere = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&elsewhere, unit, pool, other) == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == unit);
+  CUdeviceptr again = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&again, 2 * unit, pool, stream) == CUDA_SUCCESS);
+  CHECK(again == first);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 3 * unit);
+  open = true;
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 3 * unit);
+
+  REQUIRE(cuMemFreeAsync(again, stream) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(again) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFreeAsync(elsewhere, other) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 0);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(other) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA pools make room for a smaller block from memory freed on the same stream", "[cuda][memory-pool]") {
+  const gemstone_test::Environment budget(gemstone::environment::DeviceMemoryBytes, SmallDeviceBytes);
+  auto *const context = createContext();
+  auto *const pool = createDevicePool();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
+  CUdeviceptr larger = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&larger, size_t{160} << 20, pool, stream) == CUDA_SUCCESS);
+  std::atomic_bool started{false};
+  REQUIRE(cuLaunchHostFunc(stream, delayStream, &started) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(larger, stream) == CUDA_SUCCESS);
+  CUdeviceptr smaller = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&smaller, size_t{120} << 20, pool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(smaller, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);

@@ -4815,7 +4815,7 @@ CUresult releaseDeviceMemory(CUdeviceptr pointer) {
 
 bool releaseToPool(CUdeviceptr pointer);
 bool poolOwns(CUdeviceptr pointer);
-CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle);
+CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle, std::optional<CUstream> stream = std::nullopt);
 
 struct GraphMemoryAllocation {
   CUdeviceptr address{};
@@ -4979,6 +4979,10 @@ CUresult capturedMemoryFreeStep(const std::shared_ptr<MemAllocNodeParameters> &p
 struct PoolBlock {
   CUdeviceptr pointer;
   size_t size;
+  const void *stream;
+  uint64_t order;
+  bool queued;
+  bool held;
 };
 
 struct PoolGhost {
@@ -5028,6 +5032,8 @@ std::map<uintptr_t, MemoryPool> memoryPools{{DefaultMemoryPool, MemoryPool{}}};
 std::map<CUdeviceptr, ImportedBlock> importedBlocks;
 std::map<CUdeviceptr, PoolAllocation> poolAllocations;
 uintptr_t nextMemoryPool = DefaultMemoryPool + 0x10;
+uint64_t lastPoolFree = 0;
+std::map<CUevent, std::pair<const void *, uint64_t>> poolEventMarks;
 std::vector<uintptr_t> currentMemoryPools(gemstone::MaximumDeviceCount, DefaultMemoryPool);
 
 constexpr uint64_t PoolReservationQuantum = uint64_t{32} << 20;
@@ -5081,26 +5087,27 @@ void addPoolGhost(MemoryPool &pool, PoolGhost ghost) {
   pool.ghosts.push_back(ghost);
 }
 
-void trimPool(MemoryPool &pool, uint64_t keep) {
-  while (!pool.idle.empty()) {
-    const auto current = poolReservationFor(pool.liveBytes + pool.idleBytes);
-    if (current <= keep || poolReservationFor(pool.liveBytes) == current) {
-      setPoolReserved(pool, current);
-      return;
-    }
-    const auto block = pool.idle.back();
-    pool.idle.pop_back();
-    pool.idleBytes -= block.size;
-    uint64_t flags = 0;
-    if (pool.managed()) {
-      (void)detachPoolMirror(block.pointer, &flags);
-    } else {
-      (void)releaseDeviceMemory(block.pointer);
-    }
-    addPoolGhost(pool, PoolGhost{.pointer = block.pointer, .size = block.size, .flags = flags});
-    setPoolReserved(pool, poolReservationFor(pool.liveBytes + pool.idleBytes));
+void releaseIdleBlock(MemoryPool &pool, size_t index) {
+  const auto block = pool.idle[index];
+  pool.idle.erase(pool.idle.begin() + static_cast<ptrdiff_t>(index));
+  pool.idleBytes -= block.size;
+  uint64_t flags = 0;
+  if (pool.managed()) {
+    (void)detachPoolMirror(block.pointer, &flags);
+  } else {
+    (void)releaseDeviceMemory(block.pointer);
   }
-  setPoolReserved(pool, poolReservationFor(pool.liveBytes));
+  addPoolGhost(pool, PoolGhost{.pointer = block.pointer, .size = block.size, .flags = flags});
+  refreshPoolReservation(pool);
+}
+
+void trimPool(MemoryPool &pool, uint64_t keep) {
+  for (size_t index = pool.idle.size(); index-- > 0;) {
+    const auto current = poolReservationFor(pool.liveBytes + pool.idleBytes);
+    if (current <= keep || poolReservationFor(pool.liveBytes) == current) break;
+    if (!pool.idle[index].queued && !pool.idle[index].held) releaseIdleBlock(pool, index);
+  }
+  refreshPoolReservation(pool);
 }
 
 auto livePool(uintptr_t handle) -> std::map<uintptr_t, MemoryPool>::iterator {
@@ -5110,15 +5117,17 @@ auto livePool(uintptr_t handle) -> std::map<uintptr_t, MemoryPool>::iterator {
 
 void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
   auto &pool = found->second;
-  for (const auto &block : pool.idle)
+  std::erase_if(pool.idle, [&pool](const PoolBlock &block) {
+    if (block.queued) return false;
     releasePoolBlock(pool, block.pointer);
-  pool.idle.clear();
-  pool.idleBytes = 0;
+    pool.idleBytes -= block.size;
+    return true;
+  });
   for (const auto &ghost : pool.ghosts)
     discardPoolGhost(pool, ghost);
   pool.ghosts.clear();
   pool.reservedCurrent = 0;
-  if (pool.liveBytes == 0) memoryPools.erase(found);
+  if (pool.liveBytes == 0 && pool.idle.empty()) memoryPools.erase(found);
 }
 
 CUresult rebindPoolBlock(CUdeviceptr pointer) {
@@ -5191,8 +5200,65 @@ CUresult allocateDeviceAt(CUdeviceptr pointer, size_t size) {
   return bindDeviceMemory(pointer, size, nullptr);
 }
 
-CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
+const void *poolStreamKey(CUstream stream) {
+  if (!stream || stream == CU_STREAM_LEGACY) return nullptr;
+  return stream == CU_STREAM_PER_THREAD ? gemstone::CommandQueue::perThreadStreamKey() : static_cast<const void *>(stream);
+}
+
+bool poolStreamCovers(const void *synchronised, const void *freed) {
+  return synchronised == freed || (!synchronised && !commands().isNonBlocking(freed));
+}
+
+bool reusablePoolBlock(const PoolBlock &block, size_t size, std::optional<CUstream> stream) {
+  return block.size == size && (!block.queued || (stream && block.stream == poolStreamKey(*stream)));
+}
+
+CUresult makePoolRoom(uintptr_t handle, size_t size, std::optional<CUstream> stream) {
+  const auto fits = [size] {
+    return deviceLedger.fits(physicalDevice(std::max(activeDevice(), 0)), size, deviceSpec().totalGlobalMemoryBytes);
+  };
+  std::optional<CUstream> freeing;
+  {
+    std::scoped_lock const lock{poolMutex};
+    const auto found = livePool(handle);
+    if (found == memoryPools.end() || found->second.managed() || fits()) return CUDA_SUCCESS;
+    for (const auto &block : found->second.idle) {
+      if (reusablePoolBlock(block, size, stream)) return CUDA_SUCCESS;
+      if (stream && block.queued && block.stream == poolStreamKey(*stream)) freeing = stream;
+    }
+  }
+  if (freeing)
+    if (const auto status = queueStatus(commands().wait(commands().snapshot(*freeing))); status != CUDA_SUCCESS) return status;
+  std::scoped_lock const lock{poolMutex};
+  const auto found = livePool(handle);
+  if (found == memoryPools.end()) return CUDA_SUCCESS;
+  for (size_t index = found->second.idle.size(); index-- > 0 && !fits();)
+    if (!found->second.idle[index].queued) releaseIdleBlock(found->second, index);
+  return CUDA_SUCCESS;
+}
+
+void reclaimSynchronisedPoolMemory() {
+  std::scoped_lock const lock{poolMutex};
+  for (auto &[_, pool] : memoryPools)
+    if (!pool.managed()) trimPool(pool, 0);
+}
+
+template <class Covers> void synchronisePools(Covers covers) {
+  std::scoped_lock const lock{poolMutex};
+  for (auto &[_, pool] : memoryPools) {
+    bool released = false;
+    for (auto &block : pool.idle)
+      if (block.held && covers(block)) {
+        block.held = false;
+        released = true;
+      }
+    if (released && !pool.destroyed) trimPool(pool, pool.releaseThreshold);
+  }
+}
+
+CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle, std::optional<CUstream> stream) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = makePoolRoom(handle, size, stream); status != CUDA_SUCCESS) return status;
   std::scoped_lock const lock{poolMutex};
   const auto found = livePool(handle);
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
@@ -5200,7 +5266,7 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   if (pool.imports != 0) return CUDA_ERROR_INVALID_VALUE;
   CUdeviceptr address = 0;
   auto reusable = pool.idle.begin();
-  while (reusable != pool.idle.end() && reusable->size != size)
+  while (reusable != pool.idle.end() && !reusablePoolBlock(*reusable, size, stream))
     ++reusable;
   if (reusable != pool.idle.end()) {
     address = reusable->pointer;
@@ -5238,33 +5304,56 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   return CUDA_SUCCESS;
 }
 
-bool releaseToPool(CUdeviceptr pointer) {
+std::optional<uint64_t> freeToPool(CUdeviceptr pointer, const void *stream) {
   std::scoped_lock const lock{poolMutex};
   const auto allocation = poolAllocations.find(pointer);
-  if (allocation == poolAllocations.end()) return false;
-  const auto handle = allocation->second.pool;
+  if (allocation == poolAllocations.end()) return std::nullopt;
   const auto size = allocation->second.size;
-  const auto found = memoryPools.find(handle);
-  auto &pool = found->second;
+  auto &pool = memoryPools.find(allocation->second.pool)->second;
   pool.usedCurrent -= size;
   pool.liveBytes -= size;
   poolAllocations.erase(allocation);
-  if (pool.destroyed) {
-    releasePoolBlock(pool, pointer);
-    reclaimPool(found);
-  } else {
-    pool.idle.push_back(PoolBlock{.pointer = pointer, .size = size});
-    pool.idleBytes += size;
-    refreshPoolReservation(pool);
-    trimPool(pool, pool.releaseThreshold);
+  const auto order = ++lastPoolFree;
+  pool.idle.push_back({.pointer = pointer, .size = size, .stream = stream, .order = order, .queued = true, .held = true});
+  pool.idleBytes += size;
+  refreshPoolReservation(pool);
+  return order;
+}
+
+void finishPoolFree(uint64_t order) {
+  std::scoped_lock const lock{poolMutex};
+  for (auto found = memoryPools.begin(); found != memoryPools.end(); ++found) {
+    auto &pool = found->second;
+    for (auto &block : pool.idle) {
+      if (block.order != order) continue;
+      block.queued = false;
+      if (pool.destroyed) reclaimPool(found);
+      else if (!block.held) trimPool(pool, pool.releaseThreshold);
+      return;
+    }
   }
-  return true;
+}
+
+bool releaseToPool(CUdeviceptr pointer) {
+  const auto order = freeToPool(pointer, nullptr);
+  if (order) finishPoolFree(*order);
+  return order.has_value();
+}
+
+bool poolIdles(CUdeviceptr pointer) {
+  for (const auto &[_, pool] : memoryPools)
+    for (const auto &block : pool.idle)
+      if (block.pointer == pointer) return true;
+  return false;
 }
 
 std::optional<CUresult> legacyFreePoolBlock(CUdeviceptr pointer) {
   std::scoped_lock const lock{poolMutex};
   const auto allocation = poolAllocations.find(pointer);
-  if (allocation == poolAllocations.end()) return std::nullopt;
+  if (allocation == poolAllocations.end()) {
+    if (poolIdles(pointer)) return CUDA_ERROR_INVALID_VALUE;
+    return std::nullopt;
+  }
   const auto handle = allocation->second.pool;
   const auto size = allocation->second.size;
   const auto found = memoryPools.find(handle);
@@ -5289,8 +5378,9 @@ std::optional<CUresult> legacyFreePoolBlock(CUdeviceptr pointer) {
   return CUDA_SUCCESS;
 }
 
-bool poolFreedByLegacyFree(CUdeviceptr pointer) {
+bool poolAlreadyFreed(CUdeviceptr pointer) {
   std::scoped_lock const lock{poolMutex};
+  if (poolIdles(pointer)) return true;
   for (const auto &[handle, pool] : memoryPools)
     for (const auto &ghost : pool.ghosts)
       if (ghost.pointer == pointer) return true;
@@ -5764,8 +5854,10 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
 
 namespace {
 CUresult synchronizeDriver() {
-  const auto status = liveContext();
-  return status == CUDA_SUCCESS ? waitCommands() : status;
+  if (const auto status = liveContext(); status != CUDA_SUCCESS) return status;
+  const auto status = waitCommands();
+  synchronisePools([](const PoolBlock &block) { return !block.queued; });
+  return status;
 }
 } // namespace
 
@@ -6147,6 +6239,8 @@ CUresult cuMemAlloc_v2(CUdeviceptr *pointer, size_t size) {
     logMessage("Requested 0 byte allocation");
     return reportFailure(CUDA_ERROR_INVALID_VALUE, "cuMemAlloc_v2");
   }
+  if (!deviceLedger.fits(physicalDevice(std::max(activeDevice(), 0)), size, deviceSpec().totalGlobalMemoryBytes))
+    reclaimSynchronisedPoolMemory();
   return allocate(pointer, size, nullptr);
 }
 
@@ -6975,7 +7069,7 @@ CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
     std::scoped_lock const lock{poolMutex};
     pool = currentMemoryPools[streamDevice(stream)];
   }
-  const auto status = allocateFromPool(pointer, size, pool);
+  const auto status = allocateFromPool(pointer, size, pool, stream);
   if (status != CUDA_SUCCESS) return status;
   if (captures.capturing(stream)) {
     const auto parameters = std::make_shared<MemAllocNodeParameters>();
@@ -6989,13 +7083,13 @@ CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
   return CUDA_SUCCESS;
 }
 
-CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool pool, CUstream) {
-  return allocateFromPool(pointer, size, reinterpret_cast<uintptr_t>(pool));
+CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool pool, CUstream stream) {
+  return allocateFromPool(pointer, size, reinterpret_cast<uintptr_t>(pool), stream);
 }
 
 CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
   if (pointer == 0) return CUDA_SUCCESS;
-  if (poolFreedByLegacyFree(pointer)) return CUDA_ERROR_INVALID_VALUE;
+  if (poolAlreadyFreed(pointer)) return CUDA_ERROR_INVALID_VALUE;
   std::shared_ptr<MemAllocNodeParameters> allocated;
   if (const auto capture = captures.info(stream))
     for (const auto &node : capture->graph->nodes) {
@@ -7013,7 +7107,12 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
     captures.record(stream, Kind::MemFree, work, parameters);
     return CUDA_SUCCESS;
   }
-  return enqueueCommand(stream, Kind::Work, [=] {
+  const auto freed = captures.capturing(stream) ? std::nullopt : freeToPool(pointer, poolStreamKey(stream));
+  const auto status = enqueueCommand(stream, Kind::Work, [=] {
+    if (freed) {
+      finishPoolFree(*freed);
+      return CUDA_SUCCESS;
+    }
     if (releaseToPool(pointer)) return CUDA_SUCCESS;
     if (const auto imported = releaseImportedBlock(pointer)) return *imported;
     if (releaseExternalBuffer(pointer)) return CUDA_SUCCESS;
@@ -7021,6 +7120,8 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
     if (const auto graph = graphMemoryFree(pointer)) return *graph;
     return releaseDeviceMemory(pointer);
   });
+  if (freed && status != CUDA_SUCCESS) finishPoolFree(*freed);
+  return status;
 }
 
 CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
@@ -9384,6 +9485,7 @@ CUresult cuStreamDestroy_v2(CUstream stream) {
   const auto work = commands().snapshot(stream);
   const bool unfinished = !commands().ready(work);
   const bool owned = commands().destroyStream(stream);
+  if (owned) synchronisePools([key = poolStreamKey(stream)](const PoolBlock &block) { return block.stream == key; });
   const auto status = owned && unfinished ? CUDA_SUCCESS : queueStatus(commands().wait(work));
   std::scoped_lock const lock{streamContextMutex};
   const auto found = streamContexts.find(stream);
@@ -9396,7 +9498,9 @@ CUresult cuStreamDestroy_v2(CUstream stream) {
 CUresult cuStreamSynchronize(CUstream stream) {
   if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   if (const auto dropped = droppedStream(stream)) return *dropped;
-  return queueStatus(commands().wait(commands().snapshot(stream)));
+  const auto status = queueStatus(commands().wait(commands().snapshot(stream)));
+  synchronisePools([key = poolStreamKey(stream)](const PoolBlock &block) { return !block.queued && poolStreamCovers(key, block.stream); });
+  return status;
 }
 
 CUresult cuStreamQuery(CUstream stream) {
@@ -10322,6 +10426,10 @@ CUresult cuEventCreate(CUevent *event, unsigned flags) {
 
 CUresult cuEventDestroy_v2(CUevent event) {
   if (!commands().destroyEvent(event)) return CUDA_ERROR_INVALID_HANDLE;
+  {
+    std::scoped_lock const lock{poolMutex};
+    poolEventMarks.erase(event);
+  }
   std::scoped_lock const lock{streamContextMutex};
   eventContexts.erase(event);
   return CUDA_SUCCESS;
@@ -10346,7 +10454,10 @@ CUresult cuEventQuery(CUevent event) {
 
 CUresult cuEventRecord(CUevent event, CUstream stream) {
   if (const auto captured = captures.recordEvent(event, stream)) return graphResult(*captured);
-  return commands().recordEvent(event, stream) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
+  if (!commands().recordEvent(event, stream)) return CUDA_ERROR_INVALID_HANDLE;
+  std::scoped_lock const lock{poolMutex};
+  poolEventMarks[event] = {poolStreamKey(stream), lastPoolFree};
+  return CUDA_SUCCESS;
 }
 
 CUresult cuEventRecordWithFlags(CUevent event, CUstream stream, unsigned) { return cuEventRecord(event, stream); }
@@ -10355,7 +10466,16 @@ CUresult cuEventSynchronize(CUevent event) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   if (captures.invalidateEvent(event)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
   const auto ticket = commands().eventTicket(event);
-  return ticket ? queueStatus(commands().wait(*ticket)) : CUDA_ERROR_INVALID_HANDLE;
+  if (!ticket) return CUDA_ERROR_INVALID_HANDLE;
+  std::pair<const void *, uint64_t> mark{nullptr, 0};
+  {
+    std::scoped_lock const lock{poolMutex};
+    if (const auto found = poolEventMarks.find(event); found != poolEventMarks.end()) mark = found->second;
+  }
+  const auto status = queueStatus(commands().wait(*ticket));
+  synchronisePools(
+      [mark](const PoolBlock &block) { return !block.queued && block.order <= mark.second && poolStreamCovers(mark.first, block.stream); });
+  return status;
 }
 
 CUresult cuGetErrorString(CUresult status, const char **message) { return describeError(status, message, &CudaErrorText::driverMessage); }
