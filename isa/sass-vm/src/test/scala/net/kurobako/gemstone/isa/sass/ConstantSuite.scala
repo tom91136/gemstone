@@ -30,6 +30,16 @@ class ConstantSuite extends Suite {
     assertEquals((run.words(0).head >>> 8) & 0xffL, 3L)
   }
 
+  for (sm <- Vec(75, 89))
+    test(s"sm_$sm a kernel without constant bank 2 reads zero from it, as on an RTX 4060 Ti") {
+      val run = program(
+        sm,
+        "LDC.64 R4, c[0x0][0x160]; LDC R2, c[0x0][0x168]; IMAD.MOV.U32 R3, RZ, RZ, 0x4; " +
+          "IMAD.WIDE.U32 R2, R2, R3, c[0x2][0x0]; STG.E.64 [R4.64], R2; EXIT"
+      ).launch(1)(Arg.zeros(8), Arg.u32(5L))
+      assertEquals(run.words(0, 8).head, 0x14L)
+    }
+
   test("sm_90 reads the parameter window base from c0[0xc0]") {
     val run = program(
       90,

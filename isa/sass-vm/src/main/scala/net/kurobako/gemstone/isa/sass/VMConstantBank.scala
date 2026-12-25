@@ -283,6 +283,7 @@ private object VMConstantBank {
     // Opaque global-memory descriptor. Global accesses use checked VM addresses.
     else if (c0 && offset == (if (sm >= 90) driverOffset(0x208, 0x358) else 0x118))
       constant(0L, if (bits == 64) 64 else 32)
+    else if (bank == 2 && section(bank).isEmpty) constant(0L, if (bits == 64) 64 else 32)
     else {
       val bankSection = section(bank).getOrElse(unsupported(s"unknown constant bank $bank offset $offset"))
       if (offset + bytes > bankSection.size) unsupported("constant load outside bank")
