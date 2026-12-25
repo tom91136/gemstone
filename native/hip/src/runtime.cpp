@@ -3350,6 +3350,10 @@ hipError_t fill16(hipDeviceptr_t destination, unsigned short value, size_t count
 }
 } // namespace
 
+extern "C" hipError_t hipMemsetD16(hipDeviceptr_t destination, unsigned short value, size_t count) {
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  return remember(fill16(destination, value, count));
+}
 extern "C" hipError_t hipMemsetD8Async(hipDeviceptr_t destination, unsigned char value, size_t count, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   return remember(enqueueCommand(

@@ -2909,6 +2909,34 @@ TEST_CASE("HIP entry points resolve to the revision the version asks for", "[hip
   CHECK((std::string(properties.gcnArchName).starts_with("gfx")));
 }
 
+TEST_CASE("HIP sets 16-bit elements synchronously", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *memory = nullptr;
+  REQUIRE((hipMalloc(&memory, 16) == hipSuccess));
+  auto *const destination = reinterpret_cast<hipDeviceptr_t>(memory);
+  std::array<unsigned char, 16> values{};
+  for (const size_t count : {size_t{1}, size_t{3}, size_t{4}}) {
+    CAPTURE(count);
+    values.fill(0xee);
+    REQUIRE((hipMemcpy(memory, values.data(), values.size(), hipMemcpyHostToDevice) == hipSuccess));
+    REQUIRE((hipMemsetD16(destination, 0xbeef, count) == hipSuccess));
+    REQUIRE((hipMemcpy(values.data(), memory, values.size(), hipMemcpyDeviceToHost) == hipSuccess));
+    for (size_t index = 0; index < values.size(); ++index)
+      CHECK((values[index] == (index >= count * 2 ? 0xee : index % 2 == 0 ? 0xef : 0xbe)));
+  }
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipMemsetD8Async(destination, 0x11, 16, stream) == hipSuccess));
+  REQUIRE((hipMemsetD16(destination, 0x2222, 1) == hipSuccess));
+  REQUIRE((hipMemcpy(values.data(), memory, values.size(), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK((values[0] == 0x22 && values[1] == 0x22 && values[2] == 0x11));
+  CHECK((hipMemsetD16(nullptr, 1, 0) == hipSuccess));
+  CHECK((hipMemsetD16(nullptr, 1, 1) == hipErrorInvalidValue));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(memory) == hipSuccess));
+}
+
 TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

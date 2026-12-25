@@ -180,7 +180,6 @@ GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemset3DAsync, gemstone_hip_unsupported
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemset3DAsync_spt, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemset3D_spt, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemsetAsync_spt, gemstone_hip_unsupported)
-GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemsetD16, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemsetD2D16, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemsetD2D16Async, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipMemsetD2D32, gemstone_hip_unsupported)

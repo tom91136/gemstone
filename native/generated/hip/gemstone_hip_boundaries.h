@@ -212,6 +212,7 @@ hipError_t gemstone_boundary_hipMemcpyToSymbolAsync(const void *, const void *, 
 hipError_t gemstone_boundary_hipMemcpyWithStream(void *, const void *, size_t, hipMemcpyKind, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemcpyWithStream") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemset(void *, int, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemset") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemsetAsync(void *, int, size_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemsetAsync") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipMemsetD16(hipDeviceptr_t, unsigned short, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemsetD16") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemsetD16Async(hipDeviceptr_t, unsigned short, size_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemsetD16Async") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemsetD32(hipDeviceptr_t, int, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemsetD32") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipMemsetD32Async(hipDeviceptr_t, int, size_t, hipStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipMemsetD32Async") GEMSTONE_PUBLIC_API;

@@ -382,7 +382,7 @@ hipMemset3DAsync_spt	stub
 hipMemset3D_spt	stub
 hipMemsetAsync	boundary
 hipMemsetAsync_spt	stub
-hipMemsetD16	stub
+hipMemsetD16	boundary
 hipMemsetD16Async	boundary
 hipMemsetD2D16	stub
 hipMemsetD2D16Async	stub

@@ -828,6 +828,10 @@ hipError_t gemstone_boundary_hipMemsetAsync(void * p0, int p1, size_t p2, hipStr
   try { return hipMemsetAsync(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipMemsetD16(hipDeviceptr_t p0, unsigned short p1, size_t p2) noexcept {
+  try { return hipMemsetD16(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipMemsetD16Async(hipDeviceptr_t p0, unsigned short p1, size_t p2, hipStream_t p3) noexcept {
   try { return hipMemsetD16Async(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }

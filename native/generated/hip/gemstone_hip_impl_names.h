@@ -214,6 +214,7 @@ hipError_t hipMemcpyToSymbolAsync(const void *, const void *, size_t, size_t, hi
 hipError_t hipMemcpyWithStream(void *, const void *, size_t, hipMemcpyKind, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemcpyWithStream");
 hipError_t hipMemset(void *, int, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemset");
 hipError_t hipMemsetAsync(void *, int, size_t, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemsetAsync");
+hipError_t hipMemsetD16(hipDeviceptr_t, unsigned short, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemsetD16");
 hipError_t hipMemsetD16Async(hipDeviceptr_t, unsigned short, size_t, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemsetD16Async");
 hipError_t hipMemsetD32(hipDeviceptr_t, int, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemsetD32");
 hipError_t hipMemsetD32Async(hipDeviceptr_t, int, size_t, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipMemsetD32Async");

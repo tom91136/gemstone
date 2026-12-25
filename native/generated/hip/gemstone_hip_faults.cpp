@@ -424,6 +424,8 @@ hipError_t gemstone_fault_hipMemset(void *, int, size_t) __asm__(GEMSTONE_ASM_PR
 hipError_t gemstone_fault_hipMemset(void *, int, size_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemsetAsync(void *, int, size_t, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemsetAsync");
 hipError_t gemstone_fault_hipMemsetAsync(void *, int, size_t, hipStream_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemsetD16(hipDeviceptr_t, unsigned short, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemsetD16");
+hipError_t gemstone_fault_hipMemsetD16(hipDeviceptr_t, unsigned short, size_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemsetD16Async(hipDeviceptr_t, unsigned short, size_t, hipStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemsetD16Async");
 hipError_t gemstone_fault_hipMemsetD16Async(hipDeviceptr_t, unsigned short, size_t, hipStream_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemsetD32(hipDeviceptr_t, int, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemsetD32");
