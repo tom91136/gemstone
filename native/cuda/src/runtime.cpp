@@ -1383,6 +1383,13 @@ bool pageableHost(const void *pointer, size_t size) {
   return !mirrors.find(reinterpret_cast<uintptr_t>(pointer), size);
 }
 
+bool managedHost(const void *pointer) {
+  const auto metadata = pointerMetadata(reinterpret_cast<uintptr_t>(pointer));
+  return metadata && metadata->managed();
+}
+
+bool unlockedHost(const void *pointer, size_t size) { return pageableHost(pointer, size) || managedHost(pointer); }
+
 bool streamDeferred(CUstream stream) { return gemstone::graph::recordSink || captures.capturing(stream); }
 
 CUresult awaitHostCopy(CUstream stream, CUresult queued, bool synchronous) {
@@ -1791,13 +1798,17 @@ std::optional<CopySide> hostSource(const CUDA_MEMCPY3D &copy) {
 }
 
 bool awaitsHost(const CUDA_MEMCPY3D &copy) {
-  if (copy.dstMemoryType != CU_MEMORYTYPE_HOST || copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
+  if (copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
+  if (copy.dstMemoryType != CU_MEMORYTYPE_HOST) {
+    const auto source = hostSource(copy);
+    return source && managedHost(static_cast<const unsigned char *>(copy.srcHost) + source->base);
+  }
   if (copy.srcMemoryType == CU_MEMORYTYPE_HOST) return true;
   const auto destination =
       copySide(CU_MEMORYTYPE_HOST, nullptr, copy.dstXInBytes, copy.dstY, copy.dstZ, copy.dstPitch, copy.dstHeight, copy);
   if (!destination || !copy.dstHost) return false;
   const auto span = volumeSpan(copy, *destination);
-  return span && pageableHost(static_cast<const unsigned char *>(copy.dstHost) + destination->base, *span);
+  return span && unlockedHost(static_cast<const unsigned char *>(copy.dstHost) + destination->base, *span);
 }
 
 std::shared_ptr<const std::vector<uint8_t>> stagePageableSource(CUDA_MEMCPY3D &copy) {
@@ -7640,13 +7651,14 @@ CUresult cuMemcpyHtoDAsync_v2(CUdeviceptr destination, const void *source, size_
       return CUDA_ERROR_OUT_OF_MEMORY;
     }
   }
-  return enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyHtoD_v2(destination, source, size); });
+  const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyHtoD_v2(destination, source, size); });
+  return awaitHostCopy(stream, queued, source != nullptr && size != 0 && managedHost(source));
 }
 
-// Copies into pageable memory complete before returning, as the driver does.
+// Copies into memory that is not page-locked complete before returning, as the driver does.
 CUresult cuMemcpyDtoHAsync_v2(void *destination, CUdeviceptr source, size_t size, CUstream stream) {
   const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyDtoH_v2(destination, source, size); });
-  return awaitHostCopy(stream, queued, destination != nullptr && size != 0 && pageableHost(destination, size));
+  return awaitHostCopy(stream, queued, destination != nullptr && size != 0 && unlockedHost(destination, size));
 }
 
 CUresult cuMemcpyHtoA_v2(CUarray destination, size_t offset, const void *source, size_t count) {

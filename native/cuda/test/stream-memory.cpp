@@ -1292,6 +1292,159 @@ TEST_CASE("async copies read page-locked memory when the stream reaches them, as
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("an explicit host copy from managed memory completes before returning, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  {
+    HostBytes source(HostKind::Managed);
+    const std::vector<uint8_t> original(source.data, source.data + HostVolumeBytes);
+    std::atomic<bool> delayed{false};
+    const auto completed = [&](CUresult status) {
+      REQUIRE(status == CUDA_SUCCESS);
+      CHECK(delayed.load());
+      std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
+      REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    };
+    const auto block = [&] {
+      std::copy(original.begin(), original.end(), source.data);
+      delayed = false;
+      REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+    };
+
+    for (const size_t depth : {size_t{1}, VolumeDepth})
+      for (const bool toArray : {false, true}) {
+        CAPTURE(depth, toArray);
+        const CopyTarget target(depth, toArray);
+        block();
+        const auto expected = copiedRows(source.data, depth);
+        completed(target.copyFrom(source.data, CU_MEMORYTYPE_HOST, stream));
+        CHECK(target.bytes() == expected);
+      }
+
+    constexpr size_t bytes = 64;
+    const std::vector<uint8_t> prefix(original.begin(), original.begin() + bytes);
+    const CopyTarget linear(1, false);
+    block();
+    completed(cuMemcpyHtoDAsync_v2(linear.device, source.data, bytes, stream));
+    CHECK(linear.bytes() == prefix);
+    block();
+    completed(static_cast<CUresult>(cudaMemcpyAsync(reinterpret_cast<void *>(linear.device), source.data, bytes, cudaMemcpyHostToDevice,
+                                                    reinterpret_cast<cudaStream_t>(stream))));
+    CHECK(linear.bytes() == prefix);
+    CUarray array = nullptr;
+    const CUDA_ARRAY_DESCRIPTOR descriptor{.Width = bytes, .Height = 0, .Format = CU_AD_FORMAT_UNSIGNED_INT8, .NumChannels = 1};
+    REQUIRE(cuArrayCreate_v2(&array, &descriptor) == CUDA_SUCCESS);
+    block();
+    completed(cuMemcpyHtoAAsync_v2(array, 0, source.data, bytes, stream));
+    std::vector<uint8_t> image(bytes);
+    REQUIRE(cuMemcpyAtoH_v2(image.data(), array, 0, bytes) == CUDA_SUCCESS);
+    CHECK(image == prefix);
+    REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
+  }
+
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("unified copies from managed memory read it when the stream reaches them, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
+  auto *const context = createContext();
+  constexpr size_t bytes = 64;
+  const std::vector<uint8_t> overwritten(bytes, 0xFF);
+  {
+    HostBytes source(HostKind::Managed);
+    CopyTarget target(1, false);
+    const auto late = [&](auto copy) {
+      std::fill_n(source.data, HostVolumeBytes, uint8_t{0x11});
+      HeldStream held;
+      REQUIRE(copy(held.stream) == CUDA_SUCCESS);
+      CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
+      std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
+      held.release();
+      CHECK(target.bytes() == overwritten);
+    };
+
+    late([&](CUstream stream) { return cuMemcpyAsync(target.device, reinterpret_cast<CUdeviceptr>(source.data), bytes, stream); });
+    late([&](CUstream stream) { return target.copyFrom(source.data, CU_MEMORYTYPE_DEVICE, stream); });
+    late([&](CUstream stream) {
+      return static_cast<CUresult>(cudaMemcpy2DAsync(reinterpret_cast<void *>(target.device), SliceRowBytes, source.data, SliceRowPitch,
+                                                     SliceRowBytes, SliceRows, cudaMemcpyDefault, reinterpret_cast<cudaStream_t>(stream)));
+    });
+  }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("an explicit host copy into managed memory completes before returning, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
+  auto *const context = createContext();
+  constexpr size_t bytes = 64;
+  CUdeviceptr device = 0;
+  REQUIRE(cuMemAlloc_v2(&device, bytes) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(device, 0x3C, bytes) == CUDA_SUCCESS);
+  CUarray array = nullptr;
+  const CUDA_ARRAY_DESCRIPTOR descriptor{.Width = bytes, .Height = 0, .Format = CU_AD_FORMAT_UNSIGNED_INT8, .NumChannels = 1};
+  REQUIRE(cuArrayCreate_v2(&array, &descriptor) == CUDA_SUCCESS);
+  REQUIRE(cuMemcpyHtoA_v2(array, 0, std::vector<uint8_t>(bytes, 0x3C).data(), bytes) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUdeviceptr managed = 0;
+  REQUIRE(cuMemAllocManaged(&managed, bytes, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+  auto *const host = reinterpret_cast<uint8_t *>(managed);
+
+  CUDA_MEMCPY2D flat{};
+  flat.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+  flat.srcDevice = device;
+  flat.srcPitch = 16;
+  flat.dstMemoryType = CU_MEMORYTYPE_HOST;
+  flat.dstHost = host;
+  flat.dstPitch = 16;
+  flat.WidthInBytes = 16;
+  flat.Height = 4;
+  CUDA_MEMCPY3D volume{};
+  volume.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+  volume.srcDevice = device;
+  volume.srcPitch = 16;
+  volume.srcHeight = 2;
+  volume.dstMemoryType = CU_MEMORYTYPE_HOST;
+  volume.dstHost = host;
+  volume.dstPitch = 16;
+  volume.dstHeight = 2;
+  volume.WidthInBytes = 16;
+  volume.Height = 2;
+  volume.Depth = 2;
+
+  std::atomic<bool> delayed{false};
+  const auto completed = [&](auto copy) {
+    std::fill_n(host, bytes, uint8_t{0});
+    delayed = false;
+    REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+    REQUIRE(copy() == CUDA_SUCCESS);
+    CHECK(delayed.load());
+    CHECK(std::vector<uint8_t>(host, host + bytes) == std::vector<uint8_t>(bytes, 0x3C));
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  };
+  completed([&] { return cuMemcpyDtoHAsync_v2(host, device, bytes, stream); });
+  completed([&] { return cuMemcpy2DAsync_v2(&flat, stream); });
+  completed([&] { return cuMemcpy3DAsync_v2(&volume, stream); });
+  completed([&] { return cuMemcpyAtoHAsync_v2(host, array, 0, bytes, stream); });
+  completed([&] {
+    return static_cast<CUresult>(cudaMemcpyAsync(host, reinterpret_cast<const void *>(device), bytes, cudaMemcpyDeviceToHost,
+                                                 reinterpret_cast<cudaStream_t>(stream)));
+  });
+
+  {
+    HeldStream held;
+    REQUIRE(cuMemcpyAsync(managed, device, bytes, held.stream) == CUDA_SUCCESS);
+    CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
+    held.release();
+  }
+
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
+  REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("2D async copy into pageable memory completes before returning", "[cuda][stream]") {
   auto *const context = createContext();
   CUdeviceptr device = 0;
