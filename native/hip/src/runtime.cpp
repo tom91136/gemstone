@@ -1669,11 +1669,12 @@ extern "C" hipError_t hipMemCreate(hipMemGenericAllocationHandle_t *handle, size
     return remember(hipErrorInvalidValue);
   if (prop->win32HandleMetaData != nullptr) return remember(hipErrorInvalidValue);
   if (size == 0 || size % hipVirtualGranularity() != 0) return remember(hipErrorInvalidValue);
+  const bool exportable = prop->requestedHandleTypes == hipMemHandleTypePosixFileDescriptor;
+  if (exportable && !gemstone::platform::shareableSharedMemory()) return remember(hipErrorNotSupported);
   auto charge = gemstone::hsa::holdDeviceMemory(static_cast<uint32_t>(prop->location.id), size);
   if (!charge) return remember(hipErrorOutOfMemory);
   std::scoped_lock const guard{hipVirtualMutex};
   uint64_t id = 0;
-  const bool exportable = prop->requestedHandleTypes == hipMemHandleTypePosixFileDescriptor && gemstone::platform::shareableSharedMemory();
   const auto status = exportable ? hipVirtualMemory.adopt(gemstone::shared::create("gemstone-hip-physical", gemstone::shared::Kind::Memory,
                                                                                    prop->location.id, size),
                                                           size, hipVirtualOwner(), &id)
