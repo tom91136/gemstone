@@ -41,7 +41,8 @@ inline void appendArgument(std::vector<uint8_t> &metadata, uint32_t offset, uint
   appendString(metadata, kind);
 }
 
-inline std::vector<uint8_t> codeObjectFixture(uint32_t metadataNoteCount = 1, bool singleOutput = false, bool withHidden = false) {
+inline std::vector<uint8_t> codeObjectFixture(uint32_t metadataNoteCount = 1, bool singleOutput = false, bool withHidden = false,
+                                              std::string_view target = {}) {
   uint8_t argumentArray = 0x93;
   uint32_t kernargSize = 20;
   if (singleOutput) {
@@ -51,7 +52,11 @@ inline std::vector<uint8_t> codeObjectFixture(uint32_t metadataNoteCount = 1, bo
   std::vector<uint8_t> metadata;
   // GCC 14 reports a false -Wstringop-overflow when this vector grows from empty
   metadata.reserve(256);
-  metadata.push_back(0x81);
+  metadata.push_back(target.empty() ? 0x81 : 0x82);
+  if (!target.empty()) {
+    appendString(metadata, "amdhsa.target");
+    appendString(metadata, std::string("amdgcn-amd-amdhsa--").append(target));
+  }
   appendString(metadata, "amdhsa.kernels");
   metadata.push_back(0x91);
   metadata.push_back(0x84);

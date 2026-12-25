@@ -404,6 +404,7 @@ struct Module {
   std::array<ModuleInstance, gemstone::MaximumDeviceCount> instances;
   bool loaded = false;
   std::string error;
+  hipError_t refusal = hipErrorInvalidImage;
   std::vector<uint8_t> decompressedImage;
   std::vector<uint8_t> fileImage;
   std::vector<gemstone::hsa::ExecutableKernelMetadata> metadata;
@@ -1246,11 +1247,24 @@ bool traceModules() {
   return enabled;
 }
 
+std::string_view codeObjectTarget(const void *image, size_t size) {
+  constexpr std::string_view prefix = "amdgcn-amd-amdhsa--";
+  const std::string_view bytes(static_cast<const char *>(image), size);
+  const auto start = bytes.find(prefix);
+  if (start == std::string_view::npos) return {};
+  return bytes.substr(start, bytes.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", start + prefix.size()) - start);
+}
+
 bool selectImage(Module &module, const void *input) {
   if (imageIsElf(input)) {
     const auto size = gemstone::elfImageSize(input);
     if (!size) {
       module.error = "invalid ELF64 AMDGPU code object";
+      return false;
+    }
+    if (const auto target = codeObjectTarget(input, *size); !target.empty() && bundleTargetRank(std::string(target)) < 0) {
+      module.error = std::string("HIP code object is not for ") + gemstone::hsa::targetArch();
+      module.refusal = hipErrorNoBinaryForGpu;
       return false;
     }
     module.image = input;
@@ -1261,6 +1275,7 @@ bool selectImage(Module &module, const void *input) {
     module.error = std::string("HIP module has no ") + gemstone::hsa::targetArch() + " code object";
     return false;
   }
+  module.refusal = hipErrorInvalidKernelFile;
   return true;
 }
 
@@ -1271,7 +1286,7 @@ std::shared_ptr<Module> createModule(const void *input) {
 }
 
 hipError_t publishModule(std::shared_ptr<Module> loaded, hipModule_t *module) {
-  if (!loaded->loaded) return hipErrorInvalidImage;
+  if (!loaded->loaded) return loaded->refusal;
   auto *handle = new (std::nothrow) ModuleHandle{std::move(loaded)};
   if (!handle) return hipErrorOutOfMemory;
   {

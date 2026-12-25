@@ -1648,6 +1648,29 @@ TEST_CASE("HIP bundle selection prefers a specific image and falls back to the f
   }
 }
 
+TEST_CASE("HIP module loads refuse code with the codes a card gives", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1034");
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1034");
+  const auto load = [](const std::vector<uint8_t> &input) {
+    hipModule_t module = nullptr;
+    const auto status = hipModuleLoadData(&module, input.data());
+    CHECK((hipGetLastError() == status));
+    if (module) REQUIRE((hipModuleUnload(module) == hipSuccess));
+    return status;
+  };
+  CHECK((load(offloadBundle(image, "gfx1034")) == hipSuccess));
+  CHECK((load(image) == hipSuccess));
+  for (const auto *const other : {"gfx900", "gfx1010", "gfx10-1-generic"}) {
+    CAPTURE(other);
+    CHECK((load(offloadBundle(image, other)) == hipErrorInvalidImage));
+    CHECK((load(gemstone::hsa::test::codeObjectFixture(1, true, true, other)) == hipErrorNoBinaryForGpu));
+  }
+  fixture.rejectNext(gemstone::execution::operation::LoadProgram, gemstone::execution::FailureKind::InvalidProgram);
+  CHECK((load(offloadBundle(image, "gfx1034")) == hipErrorInvalidKernelFile));
+}
+
 TEST_CASE("HIP symbol address and size resolve a registered device variable", "[hip]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
