@@ -71,7 +71,36 @@ TEST_CASE("cuda core: resetting a primary context invalidates its contexts", "[c
   REQUIRE(cuDevicePrimaryCtxGetState(0, &flags, &active) == CUDA_SUCCESS);
   CHECK(active == 0);
   unsigned long long id = 0;
-  CHECK(cuCtxGetId(context, &id) != CUDA_SUCCESS);
+  CHECK(cuCtxGetId(context, &id) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+}
+
+TEST_CASE("cuda core: a context gets a new ID each time it is made", "[cuda][core-cudadrv]") {
+  initialise();
+  const auto idOf = [](CUcontext context) {
+    unsigned long long id = 0;
+    REQUIRE(cuCtxGetId(context, &id) == CUDA_SUCCESS);
+    return id;
+  };
+  CUcontext primary = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&primary, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  const auto first = idOf(primary);
+  CHECK(idOf(nullptr) == first);
+
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  unsigned long long id = 0;
+  CHECK(cuCtxGetId(primary, &id) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+  CHECK(cuCtxGetId(nullptr, &id) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+  CUcontext again = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&again, 0) == CUDA_SUCCESS);
+  CHECK(again == primary);
+  CHECK(idOf(again) == first + 1);
+
+  CUcontext created = nullptr;
+  REQUIRE(cuCtxCreate_v2(&created, 0, 0) == CUDA_SUCCESS);
+  CHECK(idOf(created) == first + 2);
+  REQUIRE(cuCtxDestroy_v2(created) == CUDA_SUCCESS);
+  CHECK(cuCtxGetId(created, &id) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
 }
 
 TEST_CASE("cuda core: a device reports the pool it was set to", "[cuda][core-cudadrv]") {
