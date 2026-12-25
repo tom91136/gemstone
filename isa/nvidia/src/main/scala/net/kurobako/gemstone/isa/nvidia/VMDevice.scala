@@ -1,5 +1,7 @@
 package net.kurobako.gemstone.isa.nvidia
 
+import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.vm.*
 
 /** What a grid runs against: the device heap, and the control and workgroup scheduling it shares with every grid its
@@ -16,7 +18,8 @@ private case class VMDevice(
     handler: Event => Either[Fault, Unit],
     heap: Option[HeapRegion] = None,
     schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
-    globalRaces: GlobalRaceShadow | Null = null
+    globalRaces: GlobalRaceShadow | Null = null,
+    stackBytes: Int >= 0 = 0
 ) {
   val observer: LaunchObserver | Null = control.observer.orNull
 }

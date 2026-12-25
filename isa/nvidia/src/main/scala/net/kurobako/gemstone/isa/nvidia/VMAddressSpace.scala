@@ -12,9 +12,13 @@ private[isa] object VMAddressSpace {
   inline val LocalFrameSize = 0x80000L
   // frames this far apart keep literal local addresses private, and 512 of them fit the window
   inline val LocalFrameStride = 0x8000L
-  inline val SharedBase       = 0x10000000L
-  inline val SharedLimit      = 0x40000000L
-  inline val ParameterBase    = AddressLayout.NvidiaParameterBase
+  // the driver keeps 576 bytes of each thread's local memory above its stack top, which ends the local window
+  inline val LocalReserveBytes = 0x240L
+  inline val StackTop          = WindowBytes - LocalReserveBytes
+  inline val DefaultStackBytes = 1024L
+  inline val SharedBase        = 0x10000000L
+  inline val SharedLimit       = 0x40000000L
+  inline val ParameterBase     = AddressLayout.NvidiaParameterBase
   @SuppressWarnings(Array("scalafix:ExplicitResultTypes"))
   inline val ParameterLimit = AddressLayout.NvidiaParameterLimit
 

@@ -65,7 +65,8 @@ object Harness extends munit.Assertions {
       parameters: Vec[Int > 0],
       registers: Int = 0,
       shared: Int >= 0 = 0,
-      cluster: Int > 0 = 1
+      cluster: Int > 0 = 1,
+      localBytes: Int >= 0 = 0
   ) {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def offsets: Vec[Int >= 0] = {
@@ -150,6 +151,7 @@ object Harness extends munit.Assertions {
         parameters,
         registerCount = entry.registers.unsafe[Int >= 0],
         sharedSizeBytes = entry.shared,
+        localSizeBytes = entry.localBytes,
         requiredCluster = LaunchGeometry.Dimensions(entry.cluster, 1, 1)
       )
     }
@@ -168,7 +170,8 @@ object Harness extends munit.Assertions {
       base: Int >= 0 = 0x160,
       constants: Vec[(String, Vec[Byte])] = Vec.empty,
       globals: Vec[Cubin.Global] = Vec.empty,
-      cluster: Int > 0 = 1
+      cluster: Int > 0 = 1,
+      localBytes: Int >= 0 = 0
   ) {
     def function: DecodedFunction = functions.head
 
@@ -183,7 +186,8 @@ object Harness extends munit.Assertions {
         parameters.map(_.refine[Int > 0].fold(error => fail(error.raw), identity)),
         registers,
         shared,
-        cluster
+        cluster,
+        localBytes
       )),
       constants,
       globals

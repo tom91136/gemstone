@@ -45,7 +45,8 @@ private[isa] object VMKernelLaunch {
           task.cooperative,
           heap,
           context.handler,
-          context.schedule
+          context.schedule,
+          task.privateSegmentBytes
         )
     } yield ()
   }

@@ -20,6 +20,7 @@ private class VMFrame(
     val continuation: Option[VMFrame.Continuation],
     var live: VMLaneMask
 ) {
+  val localCeiling: Long = localBase + routine.localEnd
 
   /** The interpreter's handle for this frame in its ready queue, which assigns it when it first queues a cohort. */
   var readyId = 0

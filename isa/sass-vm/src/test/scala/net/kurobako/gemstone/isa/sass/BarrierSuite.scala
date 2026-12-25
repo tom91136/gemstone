@@ -67,11 +67,12 @@ class BarrierSuite extends Suite {
     check(
       86,
       """S2R R0, SR_TID.X
-        |STL [RZ], R0
+        |MOV R5, 0xfffdb0
+        |STL [R5], R0
         |ISETP.EQ.U32.AND P0, PT, R0, 17, PT
         |BAR.RED.OR.DEFER_BLOCKING 0, P0
         |B2R.RESULT RZ, P1
-        |LDL R4, [RZ]
+        |LDL R4, [R5]
         |SEL R4, R4, 0xffffffff, P1
         |LDC.64 R2, c[0x0][0x160]
         |IMAD.WIDE.U32 R2, R0, 4, R2

@@ -8810,6 +8810,11 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
       }
     }
 
+    size_t stackBytes = 0;
+    {
+      std::scoped_lock const lock{contextMutex};
+      stackBytes = std::clamp<size_t>(contextLimitsOf(entry->module->context).stackSize, 1, size_t{16} << 20);
+    }
     auto launch = Launch{
         .program = ProgramId{static_cast<int64_t>(entry->module->program)},
         .kernelName = {entry->name},
@@ -8822,7 +8827,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
                                        .z = {static_cast<int64_t>(globalZ)}},
         .workDim = {3},
         .globalOffset = Coordinates{},
-        .privateSegmentBytes = {0},
+        .privateSegmentBytes = {static_cast<int32_t>(stackBytes)},
         .groupSegmentBytes = {static_cast<int32_t>(sharedMemoryBytes)},
         .arguments = std::move(arguments)};
     if (!cluster && required ^ exists([](int size) { return size != 0; }))

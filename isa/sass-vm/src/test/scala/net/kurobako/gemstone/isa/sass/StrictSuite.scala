@@ -72,9 +72,9 @@ class StrictSuite extends Suite {
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
-  private val uninitialisedLocal = kernel(Vector("LDL R4, [RZ]"))
+  private val uninitialisedLocal = kernel(Vector("MOV R5, 0xfffdb0", "LDL R4, [R5]"))
 
-  private val initialisedLocal = kernel(Vector("STL [RZ], R0", "LDL R4, [RZ]"))
+  private val initialisedLocal = kernel(Vector("MOV R5, 0xfffdb0", "STL [R5], R0", "LDL R4, [R5]"))
 
   test("a load of local memory that the thread never stored reports the load") {
     val checked = monitor()
@@ -82,7 +82,7 @@ class StrictSuite extends Suite {
     assert(checked.detected > 0L, "nothing was reported")
     assert(
       checked.reports.forall(finding =>
-        finding.kind == StrictMonitor.Kind.Uninitialised && finding.instruction == 2 * 16L
+        finding.kind == StrictMonitor.Kind.Uninitialised && finding.instruction == 3 * 16L
       ),
       checked.reports.map(_.describe).toString
     )

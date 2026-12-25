@@ -92,7 +92,8 @@ private object execution extends munit.Assertions {
       dynamicSharedBytes: Int >= 0 = 0,
       cluster: Option[Dimensions] = None,
       cooperative: Boolean = false,
-      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+      stackBytes: Int >= 0 = 0
   ): Either[Fault, Unit] =
     VMInterpreter.execute(
       kernel,
@@ -104,6 +105,7 @@ private object execution extends munit.Assertions {
       dynamicSharedBytes,
       cluster,
       cooperative,
-      schedule = schedule
+      schedule = schedule,
+      stackBytes = stackBytes
     )
 }

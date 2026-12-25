@@ -225,22 +225,38 @@ private object VMMemoryAccess {
         (!VMAddressSpace.isShared(address) && !isLocal(context, address) &&
           context.workgroup.withBuffer(address, size)((_, _) => false)(true))))
 
-  /** The misaligned-address fault of an access of `size` bytes at `address`, or null where it is aligned to the largest
-    * power of two dividing `size`. NVIDIA GPUs fault such an access in every state space, kernel parameters reached
-    * through a generic or global address included. Reads of the parameter block that ptxas resolves by static offset
-    * are exempt.
+  /** The illegal-address fault of an access that starts outside the thread's local memory, which NVIDIA GPUs raise
+    * before they look at its alignment.
+    */
+  private def outsideLocal(context: VMContext, lane: WorkgroupLane, address: Long, size: Int): Fault = Fault.Memory(
+    s"pc ${context.pc}, lane $lane: $size-byte access at 0x${address.toHexString} is outside the thread's local memory"
+  )
+
+  private inline def leavesLocal(context: VMContext, access: MemoryAccess, address: Long): Boolean =
+    if (access == MemoryAccess.Local) !context.holdsLocal(context.frame.localBase + address)
+    else
+      access.generic && isLocal(context, address) && !context.holdsLocal(localAddress(context, address)) &&
+      !registeredBelowWindows(context, address, 1)
+
+  /** The fault of an access of `size` bytes at `address`, or null where it has none: it is outside the thread's local
+    * memory, or it is not aligned to the largest power of two dividing `size`. NVIDIA GPUs fault a misaligned access in
+    * every state space, kernel parameters reached through a generic or global address included. Reads of the parameter
+    * block that ptxas resolves by static offset are exempt.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   inline def misaligned(context: VMContext, access: MemoryAccess, lane: WorkgroupLane, address: Long, size: Int)
       : Fault | Null =
-    if ((address & ((size & -size) - 1).toLong) == 0L || access == MemoryAccess.Parameter) null
+    if (leavesLocal(context, access, address)) outsideLocal(context, lane, address, size)
+    else if ((address & ((size & -size) - 1).toLong) == 0L || access == MemoryAccess.Parameter) null
     else Fault.Misaligned(s"pc ${context.pc}, lane $lane: $size-byte access at 0x${address.toHexString}")
 
   /** [[misaligned]] for an atomic, which no state space exempts. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   inline def misalignedAtomic(context: VMContext, lane: WorkgroupLane, address: Long, width: ScalarBitWidth)
       : Fault | Null =
-    if ((address & (width.toScalarByteWidth.raw - 1).toLong) == 0L) null
+    if (leavesLocal(context, MemoryAccess.Generic(false), address))
+      outsideLocal(context, lane, address, width.toScalarByteWidth.raw)
+    else if ((address & (width.toScalarByteWidth.raw - 1).toLong) == 0L) null
     else
       Fault.Misaligned(
         s"pc ${context.pc}, lane $lane: ${width.toScalarByteWidth}-byte atomic at 0x${address.toHexString}"

@@ -69,7 +69,7 @@ object NvidiaHarness {
     LaunchGeometry.forLaunch(LaunchGeometry.Dimensions(lanes, 1, 1), LaunchGeometry.Dimensions.One).left.map(_.raw)
       .flatMap(geometry =>
         VMInterpreter.execute(
-          VMIR.Kernel(VMIR.Entry(routine, Vec.empty), Kernel, localWindow = window),
+          VMIR.Kernel(VMIR.Entry(routine, Vec.empty), Kernel, localWindow = window, localBounded = false),
           geometry,
           Map.empty,
           memory,

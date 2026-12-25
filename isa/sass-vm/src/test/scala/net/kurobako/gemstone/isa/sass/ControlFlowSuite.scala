@@ -552,17 +552,18 @@ class ControlFlowSuite extends Suite {
     check(
       86,
       """S2R R0, SR_TID.X
-        |BSSY B0, 0x100
+        |BSSY B0, 0x110
         |BMOV.32.CLEAR R31, B0
         |BMOV.32.CLEAR RZ, B11
-        |STL [RZ], R31
+        |MOV R5, 0xfffdb0
+        |STL [R5], R31
         |MOV R31, 0
-        |LDL R31, [RZ]
+        |LDL R31, [R5]
         |ISETP.LT.U32.AND P0, PT, R0, 16, PT
-        |@P0 BRA 0xc0
+        |@P0 BRA 0xd0
         |MOV R4, 2
         |STS [R0.X4], R4
-        |BRA 0xe0
+        |BRA 0xf0
         |MOV R4, 1
         |STS [R0.X4], R4
         |BMOV.32 B11, R31

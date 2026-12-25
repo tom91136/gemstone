@@ -12,8 +12,11 @@ class AlignmentSuite extends Suite {
 
   private def run(access: String, offset: Int): Either[Fault, Run] = {
     val located = access.replace("OFFSET", s"0x${offset.toHexString}")
-    program(89, s"LDC.64 R2, c[0x0][0x160]; MOV R4, 0x1; MOV R5, 0x2; MOV R6, 0x3; MOV R7, 0x4; $located; EXIT", 64)
-      .run(1)(Arg.zeros(64))
+    program(
+      89,
+      s"LDC.64 R2, c[0x0][0x160]; MOV R4, 0x1; MOV R5, 0x2; MOV R6, 0x3; MOV R7, 0x4; MOV R8, 0xfffda0; $located; EXIT",
+      64
+    ).run(1)(Arg.zeros(64))
   }
 
   private val accesses = Vec(
@@ -32,8 +35,8 @@ class AlignmentSuite extends Suite {
     "LDS.64 R4, [OFFSET]"                               -> 8,
     "STS.128 [OFFSET], R4"                              -> 16,
     "ATOMS.ADD R4, [OFFSET], R5"                        -> 4,
-    "LDL.64 R4, [OFFSET]"                               -> 8,
-    "STL [OFFSET], R4"                                  -> 4
+    "LDL.64 R4, [R8+OFFSET]"                            -> 8,
+    "STL [R8+OFFSET], R4"                               -> 4
   )
 
   for ((access, size) <- accesses) {

@@ -1843,20 +1843,27 @@ private[isa] object VMIR {
       predicateNames: Vec[NonEmpty[String]] = Vec.empty,
       registerNames: Vec[NonEmpty[String]] = Vec.empty,
       registerUnits: Vec[Int] = Vec.empty,
-      atomicReads: Set[Int] = Set.empty
+      atomicReads: Set[Int] = Set.empty,
+      stackTop: Option[Long] = None
   ) {
+    val staticBytes: Long = (localBytes.toLong + 15L) & -16L
+
+    private val dynamicStack: Boolean = program.instructions.exists(_.instruction match {
+      case _: Instruction.StackAllocate => true
+      case _                            => false
+    })
 
     /** What a frame takes of the local window. */
-    val frameBytes: Long = {
-      val statics = (localBytes.toLong + 15L) & -16L
-      if (
-        program.instructions.exists(_.instruction match {
-          case _: Instruction.StackAllocate => true
-          case _                            => false
-        })
-      ) statics + VMAddressSpace.LocalFrameSize
-      else statics.max(VMAddressSpace.LocalFrameStride)
-    }
+    val frameBytes: Long =
+      if (dynamicStack) staticBytes + VMAddressSpace.LocalFrameSize
+      else staticBytes.max(VMAddressSpace.LocalFrameStride)
+
+    /** Where the frame's static storage ends, as a local address relative to the frame. */
+    val localTop: Long = stackTop.getOrElse(staticBytes)
+
+    /** The first local address above the thread's local memory while this frame is the innermost. */
+    val localEnd: Long =
+      localTop + (if (dynamicStack) VMAddressSpace.LocalFrameSize else 0L) + VMAddressSpace.LocalReserveBytes
 
     def describe(predicate: Predicate): String =
       predicateNames.lift(predicate.raw).fold(s"predicate ${predicate.raw}")(name => s"register $name")
@@ -1913,6 +1920,7 @@ private[isa] object VMIR {
       staticSharedBytes: Long >= 0 = 0L,
       independentThreads: Boolean = false,
       localWindow: LocalWindow = LocalWindow(VMAddressSpace.LocalWindowBase, 0L),
+      localBounded: Boolean = true,
       launchTargets: NonEmpty[String] => Either[Fault, Kernel] = name =>
         Left(Fault.Backend(s"cudaLaunchDevice target is not a lowered entry: $name"))
   ) {

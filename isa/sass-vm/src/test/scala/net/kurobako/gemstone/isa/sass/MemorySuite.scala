@@ -223,10 +223,6 @@ class MemorySuite extends Suite {
     )
   }
 
-  test("the stack starts at the top of the 16 MiB local window") {
-    check(86, "MOV R1, c[0x0][0x28]; LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R1; EXIT", Vec(0x1000000))
-  }
-
   test("local stack bounds admit the 512 KiB a thread may use and nothing below them") {
     Vec("0xf80000" -> 1, "0xf7fff0" -> 0).foreach { (pointer, admitted) =>
       check(

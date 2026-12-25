@@ -279,7 +279,7 @@ private object VMConstantBank {
     }
     // Stack origin.
     else if (c0 && offset == (if (sm < 50) 0x44 else if (sm < 70) 0x20 else driverOffset(0x28, 0x37c)))
-      constant(VMAddressSpace.WindowBytes, if (bits == 64) 64 else 32)
+      constant(VMAddressSpace.StackTop, if (bits == 64) 64 else 32)
     // Opaque global-memory descriptor. Global accesses use checked VM addresses.
     else if (c0 && offset == (if (sm >= 90) driverOffset(0x208, 0x358) else 0x118))
       constant(0L, if (bits == 64) 64 else 32)

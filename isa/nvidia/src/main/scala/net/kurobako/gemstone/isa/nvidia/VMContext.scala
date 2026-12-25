@@ -50,6 +50,19 @@ private class VMContext(
 
   val observer: LaunchObserver | Null = device.observer
 
+  /** The lowest local address of a thread's local memory: the stack limit, or the larger static frame, below the top.
+    */
+  val localFloor: Long = {
+    val limit = if (device.stackBytes == 0) VMAddressSpace.DefaultStackBytes else device.stackBytes.toLong
+    kernel.entry.routine.localTop - ((limit + 15L) & -16L).max(kernel.entry.routine.staticBytes)
+  }
+
+  /** Whether the local `address` lies in the thread's local memory, whose bounds the hardware checks by the address an
+    * access starts at.
+    */
+  inline def holdsLocal(address: Long): Boolean =
+    java.lang.Long.compareUnsigned(address - localFloor, frame.localCeiling - localFloor) < 0 || !kernel.localBounded
+
   val tracked: Boolean =
     races != null || groupRace != null || init != null || globalInit != null || workgroup.localInit.length != 0
 

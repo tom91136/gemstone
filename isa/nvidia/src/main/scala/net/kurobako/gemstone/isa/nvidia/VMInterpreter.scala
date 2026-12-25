@@ -369,7 +369,8 @@ private[isa] object VMInterpreter {
       cooperative: Boolean = false,
       heap: Option[HeapRegion] = None,
       handler: Event => Either[Fault, Unit] = _ => Right(()),
-      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+      stackBytes: Int >= 0 = 0
   ): Either[Fault, Unit] =
     parameterBlock(kernel.entry, arguments).flatMap { block =>
       val device = VMDevice(
@@ -378,7 +379,8 @@ private[isa] object VMInterpreter {
         workgroups,
         handler = handler,
         heap = heap,
-        schedule = schedule
+        schedule = schedule,
+        stackBytes = stackBytes
       )
       device.observer.observed(_.launched(resources(kernel, geometry.groupVolume, dynamicSharedBytes.widen[Long >= 0])))
       launch(kernel, geometry, block, device, dynamicSharedBytes, cluster, cooperative)
