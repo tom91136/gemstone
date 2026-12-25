@@ -209,6 +209,7 @@ struct QueueError {
   QueueRef queue;
   hsa_status_t status;
   std::string detail;
+  bool trap;
 };
 
 // The heap behind device-side malloc belongs to the device and lives in a region of its memory, laid out by the VM's
@@ -670,16 +671,17 @@ hsa_status_t queueStatus(int32_t code) {
     case PacketFailure::IllegalInstruction: return static_cast<hsa_status_t>(HSA_STATUS_ERROR_ILLEGAL_INSTRUCTION);
     case PacketFailure::OutOfResources: return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
     case PacketFailure::InvalidCodeObject: return HSA_STATUS_ERROR_INVALID_CODE_OBJECT;
-    case PacketFailure::AssertionFailed: return HSA_STATUS_ERROR_EXCEPTION;
+    case PacketFailure::AssertionFailed:
+    case PacketFailure::Trapped: return HSA_STATUS_ERROR_EXCEPTION;
   }
   return HSA_STATUS_ERROR_EXCEPTION;
 }
 
-void reportQueueError(RuntimeState &runtime, uint64_t queueId, hsa_status_t status, std::string detail) {
+void reportQueueError(RuntimeState &runtime, uint64_t queueId, hsa_status_t status, std::string detail, bool trap) {
   std::scoped_lock const guard(runtime.lock);
   const auto found = runtime.queues ^ find_cref([&](const hsa_queue_t *, const QueueRef &queue) { return queue->value.id == queueId; });
   if (!found) return;
-  runtime.queueErrors.push_back(QueueError{.queue = found->get().second, .status = status, .detail = std::move(detail)});
+  runtime.queueErrors.push_back(QueueError{.queue = found->get().second, .status = status, .detail = std::move(detail), .trap = trap});
   runtime.asyncChanged.notify_all();
 }
 
@@ -693,8 +695,8 @@ bool isExecutionFault(hsa_status_t status) {
   }
 }
 
-// A queue without a callback aborts on any error, as ROCr's default handler does. Execution faults abort even after a
-// callback has run: on hardware a faulting dispatch takes the whole process down.
+// A queue without a callback aborts on any error, as ROCr's default handler does. Execution faults other than a trap
+// abort even after a callback has run: on hardware such a dispatch takes the whole process down.
 [[noreturn]] void abortOnQueueFault(hsa_status_t status, hsa_queue_t *queue, const std::string &detail) {
   const char *enabled = std::getenv("HSA_ENABLE_QUEUE_FAULT_MESSAGE");
   if (!enabled || std::strcmp(enabled, "0") != 0) {
@@ -728,7 +730,8 @@ PacketResult consume(RuntimeState &runtime, uint64_t queueId, const void *packet
   if (result == PacketResult::Retry) return result;
   // A failed packet leaves its completion signal untouched and halts the queue, as the ROCr packet processor does.
   const auto halt = [&](int32_t code) {
-    reportQueueError(runtime, queueId, queueStatus(code), runtime.aql->lastError());
+    reportQueueError(runtime, queueId, queueStatus(code), runtime.aql->lastError(),
+                     code == static_cast<int32_t>(gemstone::hsa::PacketFailure::Trapped));
     return PacketResult::Fatal;
   };
   if (completion.failed) return halt(completion.error);
@@ -756,7 +759,7 @@ void runAsyncHandlers(RuntimeState &runtime) {
     runtime.asyncChanged.wait_for(lock, std::chrono::microseconds(100));
     if (runtime.asyncStopping) break;
     if (!runtime.queueErrors.empty()) {
-      auto [queue, status, detail] = std::move(runtime.queueErrors.front());
+      auto [queue, status, detail, trap] = std::move(runtime.queueErrors.front());
       runtime.queueErrors.erase(runtime.queueErrors.begin());
       queue->errorHandlerRunning = true;
       runningQueueError = true;
@@ -764,7 +767,7 @@ void runAsyncHandlers(RuntimeState &runtime) {
       // Queue callbacks may re-enter the runtime or destroy their queue. Run on
       // the notification pool, never on the queue consumer or under its locks.
       if (queue->callback) queue->callback(status, &queue->value, queue->callbackData);
-      if (!queue->callback || isExecutionFault(status)) abortOnQueueFault(status, &queue->value, detail);
+      if (!queue->callback || (isExecutionFault(status) && !trap)) abortOnQueueFault(status, &queue->value, detail);
       lock.lock();
       runningQueueError = false;
       queue->errorHandlerRunning = false;

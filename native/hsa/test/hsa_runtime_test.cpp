@@ -1116,11 +1116,9 @@ TEST_CASE("HSA malformed packets report the matching queue status", "[hsa][queue
   }
 }
 
-TEST_CASE("HSA execution fault child", "[.]") {
-  gemstone_test::RpcFixture fixture;
-  const gemstone_test::RpcEnvironment environment(fixture);
-  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
-  const auto gpu = gpuAgent();
+namespace {
+
+uint64_t loadAddKernel(hsa_agent_t gpu) {
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true);
   hsa_code_object_reader_t reader{};
   hsa_executable_t executable{};
@@ -1132,6 +1130,17 @@ TEST_CASE("HSA execution fault child", "[.]") {
   REQUIRE((hsa_executable_freeze(executable, nullptr) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_executable_get_symbol_by_name(executable, "add.kd", &gpu, &symbol) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_executable_symbol_get_info(symbol, HSA_EXECUTABLE_SYMBOL_INFO_KERNEL_OBJECT, &object) == HSA_STATUS_SUCCESS));
+  return object;
+}
+
+} // namespace
+
+TEST_CASE("HSA execution fault child", "[.]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+  const auto gpu = gpuAgent();
+  const auto object = loadAddKernel(gpu);
 
   const auto kernarg = regionWithFlag(gpu, HSA_REGION_GLOBAL_FLAG_KERNARG);
   void *arguments = nullptr;
@@ -1158,6 +1167,33 @@ TEST_CASE("HSA execution faults abort the process after the queue callback", "[h
   const auto message = outcome.output.find("inactivated due to async error");
   CHECK((callback != std::string::npos && message != std::string::npos && callback < message));
   CHECK(outcome.output.contains("hardware exception"));
+}
+
+TEST_CASE("HSA queue callbacks survive a trap, as ROCr's do on the RX 6550M", "[hsa][queue-error]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+  const auto gpu = gpuAgent();
+  const auto object = loadAddKernel(gpu);
+  const auto kernarg = regionWithFlag(gpu, HSA_REGION_GLOBAL_FLAG_KERNARG);
+  void *arguments = nullptr;
+  REQUIRE((hsa_memory_allocate(kernarg, 16, &arguments) == HSA_STATUS_SUCCESS));
+  std::memset(arguments, 0, 16);
+
+  QueueErrors errors;
+  auto *queue = createQueue(gpu, &errors);
+  const auto completion = createSignal();
+  fixture.opaqueLaunches();
+  fixture.failNextCompletion(gemstone::execution::FailureKind::Trapped);
+  auto *packet = dispatchPacket(queue, 0, object, completion);
+  packet->kernarg_address = arguments;
+  publish(queue, packet, 1);
+  REQUIRE(errors.await());
+  CHECK((errors.status.load() == HSA_STATUS_ERROR_EXCEPTION));
+  CHECK((hsa_signal_load_scacquire(completion) == 1));
+  REQUIRE((hsa_queue_destroy(queue) == HSA_STATUS_SUCCESS));
+  CHECK((errors.calls.load() == 1));
+  REQUIRE((hsa_signal_destroy(completion) == HSA_STATUS_SUCCESS));
 }
 
 TEST_CASE("HSA executable loading reports a rejected code object synchronously", "[hsa]") {

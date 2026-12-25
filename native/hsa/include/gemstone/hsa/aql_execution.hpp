@@ -52,6 +52,7 @@ enum class PacketFailure : int32_t {
   OutOfResources = -10,
   InvalidCodeObject = -11,
   AssertionFailed = -12,
+  Trapped = -13,
 };
 
 /** Completion-signal access; ROCr and the public HSA runtime store signals differently. */

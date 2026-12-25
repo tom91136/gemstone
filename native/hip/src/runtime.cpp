@@ -973,6 +973,24 @@ struct LaunchEvents {
   hipEvent_t stop = nullptr;
 };
 
+void onDispatchError(hsa_status_t status, hsa_queue_t *queue, void *faulted) {
+  switch (static_cast<int>(status)) {
+    case HSA_STATUS_ERROR_EXCEPTION: static_cast<std::atomic<bool> *>(faulted)->store(true); return;
+    case HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION:
+    case HSA_STATUS_ERROR_MEMORY_FAULT:
+    case HSA_STATUS_ERROR_ILLEGAL_INSTRUCTION: return;
+    default: break;
+  }
+  const char *enabled = std::getenv("HSA_ENABLE_QUEUE_FAULT_MESSAGE");
+  if (!enabled || std::strcmp(enabled, "0") != 0) {
+    const char *message = "UNKNOWN ERROR";
+    (void)hsa_status_string(status, &message);
+    std::fprintf(stderr, "Queue at %p inactivated due to async error:\n\t%s\n", static_cast<void *>(queue), message);
+    std::fflush(stderr);
+  }
+  std::abort();
+}
+
 hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3 block, void **args, size_t shared, hipStream_t stream,
                           const LaunchBuffer &launchBuffer = {}, const dim3 *globalWorkItems = nullptr, bool cooperative = false,
                           LaunchEvents events = {}) {
@@ -1127,11 +1145,12 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
       stream,
       [=] mutable -> int32_t {
         hsa_queue_t *dispatchQueue{};
-        if (hsa_queue_create(gpuAgent(launchDevice), 64, cooperative ? HSA_QUEUE_TYPE_COOPERATIVE : HSA_QUEUE_TYPE_MULTI, nullptr, nullptr,
-                             UINT32_MAX, UINT32_MAX, &dispatchQueue)
+        std::atomic<bool> faulted{false};
+        if (hsa_queue_create(gpuAgent(launchDevice), 64, cooperative ? HSA_QUEUE_TYPE_COOPERATIVE : HSA_QUEUE_TYPE_MULTI, onDispatchError,
+                             &faulted, UINT32_MAX, UINT32_MAX, &dispatchQueue)
             != HSA_STATUS_SUCCESS)
           return hipErrorOutOfMemory;
-        const auto queueOwner = std::shared_ptr<hsa_queue_t>(dispatchQueue, [](hsa_queue_t *queue) { (void)hsa_queue_destroy(queue); });
+        auto queueOwner = std::shared_ptr<hsa_queue_t>(dispatchQueue, [](hsa_queue_t *queue) { (void)hsa_queue_destroy(queue); });
         hsa_signal_t completion{};
         hipError_t const dispatchError = hipErrorLaunchFailure;
         int64_t completionValue = 1;
@@ -1158,13 +1177,13 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
           const uint16_t header = HSA_PACKET_TYPE_KERNEL_DISPATCH << HSA_PACKET_HEADER_TYPE;
           __atomic_store_n(&packet->header, header, __ATOMIC_RELEASE);
           hsa_signal_store_screlease(dispatchQueue->doorbell_signal, static_cast<hsa_signal_value_t>(index));
-          while (hsa_signal_load_scacquire(completion) == 1)
+          while (hsa_signal_load_scacquire(completion) == 1 && !faulted.load())
             std::this_thread::yield();
           completionValue = hsa_signal_load_scacquire(completion);
           // The queue read index advances after the HSA worker mirrors pageable
           // writes back to host memory. Wait for that handoff before returning to a
           // caller that may immediately read or free a captured host pointer.
-          if (status == HSA_STATUS_SUCCESS) {
+          if (status == HSA_STATUS_SUCCESS && !faulted.load()) {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
             while (hsa_queue_load_read_index_scacquire(dispatchQueue) <= index) {
               if (std::chrono::steady_clock::now() >= deadline) {
@@ -1175,9 +1194,15 @@ hipError_t dispatchKernel(const std::shared_ptr<Kernel> &kernel, dim3 grid, dim3
             }
           }
         }
+        const bool trapped = faulted.load();
+        if (trapped) queueOwner.reset();
         owned.reset();
         ownedSyncInfo.reset();
         const hsa_status_t destroyed = hsa_signal_destroy(completion);
+        if (trapped) {
+          std::fprintf(stderr, "Gemstone HIP kernel trapped\n");
+          return latchStatus(hipErrorLaunchFailure);
+        }
         if (status != HSA_STATUS_SUCCESS) {
           if (traceModules()) std::fprintf(stderr, "Gemstone HIP dispatch HSA status=%d\n", static_cast<int>(status));
           return dispatchError;

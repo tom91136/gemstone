@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
 
@@ -1140,8 +1141,6 @@ TEST_CASE("HIP fault child InvalidConfiguration", "[.]") { faultingLaunch(gemsto
 
 TEST_CASE("HIP fault child IllegalInstruction", "[.]") { faultingLaunch(gemstone::execution::FailureKind::IllegalInstruction, true); }
 
-TEST_CASE("HIP fault child Trapped", "[.]") { faultingLaunch(gemstone::execution::FailureKind::Trapped, true); }
-
 TEST_CASE("HIP fault child Unsupported", "[.]") { faultingLaunch(gemstone::execution::FailureKind::Unsupported, true); }
 
 TEST_CASE("HIP fault child Failed", "[.]") { faultingLaunch(gemstone::execution::FailureKind::Failed, true); }
@@ -1150,7 +1149,7 @@ TEST_CASE("HIP fault child unobserved", "[.]") { faultingLaunch(gemstone::execut
 
 TEST_CASE("HIP queue execution faults abort the process", "[hip]") {
   for (const auto *kind : {"IllegalAddress", "MisalignedAddress", "OutOfResources", "InvalidProgram", "InvalidConfiguration",
-                           "IllegalInstruction", "Trapped", "Unsupported", "Failed"}) {
+                           "IllegalInstruction", "Unsupported", "Failed"}) {
     CAPTURE(kind);
     const auto outcome = gemstone_test::runChildTest(std::string("HIP fault child ") + kind);
     CHECK((outcome.signal == SIGABRT));
@@ -1164,7 +1163,8 @@ TEST_CASE("HIP queue fault aborts without any call observing it", "[hip]") {
   CHECK(outcome.output.contains("inactivated due to async error"));
 }
 
-TEST_CASE("HIP device assertions return hipErrorLaunchFailure until the device resets", "[hip]") {
+TEST_CASE("HIP device assertions and traps return hipErrorLaunchFailure until the device resets", "[hip]") {
+  const auto kind = GENERATE(gemstone::execution::FailureKind::AssertionFailed, gemstone::execution::FailureKind::Trapped);
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
@@ -1176,7 +1176,7 @@ TEST_CASE("HIP device assertions return hipErrorLaunchFailure until the device r
   REQUIRE((hipMalloc(&output, sizeof(uint32_t)) == hipSuccess));
   uint32_t seed = 1;
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = seed});
-  fixture.failNextCompletion(gemstone::execution::FailureKind::AssertionFailed);
+  fixture.failNextCompletion(kind);
   void *arguments[] = {&output, &seed};
   REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
   CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));

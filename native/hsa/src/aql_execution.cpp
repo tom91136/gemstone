@@ -55,6 +55,7 @@ PacketFailure packetFailure(FailureKind kind) {
     case FailureKind::IllegalAddress:
     case FailureKind::MisalignedAddress: return PacketFailure::InvalidMemoryReference;
     case FailureKind::AssertionFailed: return PacketFailure::AssertionFailed;
+    case FailureKind::Trapped: return PacketFailure::Trapped;
     default: return PacketFailure::ExecutionFailed;
   }
 }
