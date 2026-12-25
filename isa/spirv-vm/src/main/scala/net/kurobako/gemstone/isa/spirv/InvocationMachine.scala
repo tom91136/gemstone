@@ -638,57 +638,34 @@ private object InvocationMachine {
         )
         val invocation = execution.invocation
         if (elementSize <= 0) Left(Fault.InvalidRequest("OpGroupAsyncCopy element type has no data size"))
-        else if (invocation.local(0) != 0L || invocation.local(1) != 0L || invocation.local(2) != 0L)
-          Right(values.updateScalar(target, typeId, 0L))
         else
           try {
             val strideBytes = Math.multiplyExact(strideValue, elementSize.toLong)
             val packedBytes = Math.toIntExact(Math.multiplyExact(count, elementSize.toLong))
-            val sourceBytes =
-              if (destination.storageClass == StorageClass.Workgroup) {
-                val sourceSpan =
-                  if (count == 0L) 0
-                  else Math.toIntExact(Math.addExact(Math.multiplyExact(count - 1L, strideBytes), elementSize.toLong))
-                memory.read(source, sourceSpan.unsafe[Int >= 0]).map { strided =>
-                  if (strideValue == 1L) strided
-                  else {
-                    val packed = Array.ofDim[Byte](packedBytes)
-                    var index  = 0L
-                    while (index < count) {
-                      Array.copy(
-                        strided,
-                        Math.toIntExact(Math.multiplyExact(index, strideBytes)),
-                        packed,
-                        Math.toIntExact(Math.multiplyExact(index, elementSize.toLong)),
-                        elementSize
-                      )
-                      index += 1L
-                    }
-                    packed
-                  }
+            val gathering   = destination.storageClass == StorageClass.Workgroup
+            val sourceStep  = if (gathering) strideBytes else elementSize.toLong
+            val targetStep  = if (gathering) elementSize.toLong else strideBytes
+            val lanes       = invocation.workgroupSize(0) * invocation.workgroupSize(1) * invocation.workgroupSize(2)
+            val lane        = invocation.linearLocal
+            @tailrec
+            def copyElement(index: Long): Flow[Unit] =
+              if (index >= count) Right(())
+              else
+                memory.read(
+                  source.copy(address = source.address + Math.multiplyExact(index, sourceStep)),
+                  elementSize.unsafe[Int >= 0]
+                ).flatMap(memory.write(
+                  destination.copy(address = destination.address + Math.multiplyExact(index, targetStep)),
+                  _
+                )) match {
+                  case failure @ Left(_) => failure
+                  case Right(())         => copyElement(index + lanes)
                 }
-              } else memory.read(source, packedBytes.unsafe[Int >= 0])
-            sourceBytes.flatMap { packed =>
-              if (destination.storageClass == StorageClass.CrossWorkgroup && strideValue != 1L) {
-                @tailrec
-                def writeElement(index: Long): Either[Fault, Unit] =
-                  if (index == count) Right(())
-                  else
-                    memory.write(
-                      destination.copy(address = destination.address + Math.multiplyExact(index, strideBytes)),
-                      packed.slice(
-                        Math.toIntExact(Math.multiplyExact(index, elementSize.toLong)),
-                        Math.toIntExact(Math.multiplyExact(index + 1L, elementSize.toLong))
-                      )
-                    ) match {
-                      case failure @ Left(_) => failure
-                      case Right(())         => writeElement(index + 1L)
-                    }
-                writeElement(0L)
-              } else memory.write(destination, packed)
-            }.map { _ =>
-              memory.asynchronous(LaunchObserver.AsyncKind.Transfer, bytes = packedBytes.toLong)
-              memory.asynchronous(LaunchObserver.AsyncKind.Commit, bytes = 0L)
+            copyElement(lane).map { _ =>
+              if (lane == 0L) {
+                memory.asynchronous(LaunchObserver.AsyncKind.Transfer, bytes = packedBytes.toLong)
+                memory.asynchronous(LaunchObserver.AsyncKind.Commit, bytes = 0L)
+              }
               values.updateScalar(target, typeId, 0L)
             }
           } catch {
@@ -725,9 +702,7 @@ private object InvocationMachine {
       case Right(())   => next
     }
 
-  inline def waitEvents(execution: InvocationState, scopeId: Int, countId: Int, events: Int)(
-      inline next: => Flow[Unit]
-  ): Flow[Unit] = {
+  inline def waitEvents(execution: InvocationState, scopeId: Int, countId: Int, events: Int): Flow[Unit] = {
     val values = execution.values
     (for {
       scope <- scalar(values, scopeId)
@@ -741,7 +716,19 @@ private object InvocationMachine {
       _ <- Either.cond(count >= 0L, (), Fault.InvalidRequest(s"OpGroupWaitEvents has invalid event count $count"))
     } yield execution.memory.asynchronous(LaunchObserver.AsyncKind.WaitGroups, bytes = 0L)) match {
       case Left(error) => Left(error)
-      case Right(())   => next
+      case Right(())   => suspend(
+          execution,
+          CollectiveRequest(
+            CollectiveKind.Barrier,
+            _,
+            _,
+            Scope.Workgroup,
+            CollectivePayload.Barrier(
+              Scope.Workgroup,
+              MemorySemantics.WorkgroupMemory | MemorySemantics.CrossWorkgroupMemory | MemorySemantics.AcquireRelease
+            )
+          )
+        )
     }
   }
 
@@ -2464,8 +2451,8 @@ private class InvocationMachine(val execution: InvocationState) extends AnyVal
       element
     )(next)
 
-  inline def waitEvents(scope: Int, count: Int, events: Int)(inline next: => Flow[Unit]): Flow[Unit] =
-    InvocationMachine.waitEvents(execution, scope, count, events)(next)
+  inline def waitEvents(scope: Int, count: Int, events: Int): Flow[Unit] =
+    InvocationMachine.waitEvents(execution, scope, count, events)
 
   inline def atomicLoad(pointer: Int, size: Int in 1 ~ 8, target: Int, typeId: Int, scope: Int, semantics: Int)(
       inline next: => Flow[Unit]

@@ -375,8 +375,9 @@ private object CollectiveOps {
   ): Unit =
     if (memory.strict != null && request.kind == CollectiveKind.Barrier && participants.nonEmpty) {
       val control = program.module.instructions(request.pc) match {
-        case Instruction.ControlBarrier(_, _, _) | Instruction.ControlBarrierWaitEXT(_, _, _) => true
-        case _                                                                                => false
+        case Instruction.ControlBarrier(_, _, _) | Instruction.ControlBarrierWaitEXT(_, _, _) |
+            Instruction.GroupWaitEvents(_, _, _) => true
+        case _ => false
       }
       val reported = request.scope == Scope.Workgroup || (request.scope == Scope.Subgroup && !program.vulkan)
       if (control && reported) {

@@ -85,7 +85,7 @@ private object MemoryAccessSemantics {
       count: Int,
       events: Int
   ): F[Unit] =
-    machine.waitEvents(scope, count, events)(machine.advance)
+    machine.waitEvents(scope, count, events)
 
   inline def atomicLoad[V, D, F[_]](inline machine: SPIRVMachine[V, D, F])(
       pointer: Int,

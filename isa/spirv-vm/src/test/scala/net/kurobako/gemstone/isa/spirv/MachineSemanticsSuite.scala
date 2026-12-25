@@ -113,7 +113,7 @@ class MachineSemanticsSuite extends Suite {
     assert(shown("OpUntypedGroupAsyncCopyKHR").contains("elementBytes"), shown("OpUntypedGroupAsyncCopyKHR"))
   }
 
-  test("a group wait renders as a request on the copies, which are complete when issued") {
+  test("a group wait renders as a request on the copies") {
     assertEquals(
       shown("OpGroupWaitEvents"),
       """def OpGroupWaitEvents(scope: UInt[32], count: UInt[64], events: UInt[64])(using copies: Copies): Unit = {

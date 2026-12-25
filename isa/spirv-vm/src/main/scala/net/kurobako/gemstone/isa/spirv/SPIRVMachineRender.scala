@@ -278,8 +278,8 @@ private class SPIRVMachineRender(scope: Scope[Int])
     ) ++ next
   }
 
-  inline def waitEvents(scope: Int, count: Int, events: Int)(inline next: => Term.Steps): Term.Steps =
-    effect(Copy, "waitEvents", Vec(scope, count, events).map[Term](id => Term.Variable(name(id)))) ++ next
+  inline def waitEvents(scope: Int, count: Int, events: Int): Term.Steps =
+    effect(Copy, "waitEvents", Vec(scope, count, events).map[Term](id => Term.Variable(name(id))))
 
   inline def saveMemory(target: Int, typeId: Int)(inline next: => Term.Steps): Term.Steps =
     binding(name(target), Term.context(Variable, MachineCall("saveMemory", Vec.empty, Vec.empty), Some(Word))) ++ next

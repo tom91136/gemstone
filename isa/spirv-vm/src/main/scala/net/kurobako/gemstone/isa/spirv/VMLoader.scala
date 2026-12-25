@@ -1179,7 +1179,7 @@ private object VMLoader {
           _,
           _,
           _
-        ) | Instruction.ControlBarrierWaitEXT(_, _, _) |
+        ) | Instruction.ControlBarrierWaitEXT(_, _, _) | Instruction.GroupWaitEvents(_, _, _) |
         Instruction.MemoryNamedBarrier(
           _,
           _,

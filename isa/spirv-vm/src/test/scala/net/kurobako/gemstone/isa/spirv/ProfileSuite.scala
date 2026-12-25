@@ -338,7 +338,7 @@ class ProfileSuite extends Suite {
     assert(direct.forall(_.taken))
   }
 
-  test("a group async copy reports a transfer and commit from the copying lane and a wait from every lane") {
+  test("a group async copy reports each lane's share, one transfer and commit, and a wait from every lane") {
     val count  = 4
     val module = spv"""
       $openCL
@@ -374,10 +374,12 @@ class ProfileSuite extends Suite {
     val facts  = record(module, "async", memory, Vec(buffer(source)), Dimensions(4, 1, 1))
     assertEquals(
       facts.accessed("OpGroupAsyncCopy"),
-      Vector[Access](
-        (0, Space.Global, LaunchObserver.AccessKind.Read, base(memory, source), 4 * count),
-        (0, Space.Shared, LaunchObserver.AccessKind.Write, 0L, 4 * count)
-      )
+      Vector.tabulate(count)(lane =>
+        Vector[Access](
+          (lane, Space.Global, LaunchObserver.AccessKind.Read, base(memory, source) + 4 * lane, 4),
+          (lane, Space.Shared, LaunchObserver.AccessKind.Write, 4L * lane, 4)
+        )
+      ).flatten
     )
     assertEquals(
       facts.stepped("OpGroupAsyncCopy"),

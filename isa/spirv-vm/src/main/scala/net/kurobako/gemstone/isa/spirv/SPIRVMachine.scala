@@ -122,9 +122,10 @@ private trait SPIRVMachine[V, D, F[_]] extends Any with MachineAlgebra[V, Int, I
   inline def copyMemorySized(target: Int, origin: Int, size: Int)(inline next: => F[Unit]): F[Unit]
 
   /** The `count` elements of the `element` bytes the operand holds, or of the pointee of `destination` if `element` is
-    * -1, are copied from `source` to `destination` with `stride` elements between each, and `target`, typed `typeId`,
-    * is the event of the copy, then `next`. The instance faults unless the operands name the workgroup scope and
-    * pointers in workgroup and cross-workgroup storage.
+    * -1, are copied from `source` to `destination` with `stride` elements between each on the global side. The instance
+    * copies the element at its linear local index and every workgroup size after it, as Intel's compiler splits the
+    * copy, and `target`, typed `typeId`, is the event, then `next`. The instance faults unless the operands name the
+    * workgroup scope and pointers in workgroup and cross-workgroup storage.
     */
   inline def groupAsyncCopy(
       target: Int,
@@ -137,10 +138,11 @@ private trait SPIRVMachine[V, D, F[_]] extends Any with MachineAlgebra[V, Int, I
       element: Int
   )(inline next: => F[Unit]): F[Unit]
 
-  /** The `count` events at the address of `events` are complete, since a copy finishes when it is issued, then `next`;
-    * the instance faults unless the operands name the workgroup scope and a count of at least zero.
+  /** The `count` events at the address of `events` are complete once every invocation of the workgroup has made its
+    * copies, so the instance waits as at a workgroup barrier; it faults unless the operands name the workgroup scope
+    * and a count of at least zero.
     */
-  inline def waitEvents(scope: Int, count: Int, events: Int)(inline next: => F[Unit]): F[Unit]
+  inline def waitEvents(scope: Int, count: Int, events: Int): F[Unit]
 
   /** The atomic scalar of `size` bytes at the address of `pointer` is loaded into `target`, typed `typeId`, once
     * `scope` and `semantics` pass their checks, then `next`.
