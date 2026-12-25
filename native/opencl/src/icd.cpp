@@ -523,15 +523,20 @@ cl_int releaseAllocation(const std::shared_ptr<Allocation> &allocation, bool rel
   return result;
 }
 
-cl_int writeAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, const void *bytes, size_t size) {
-  if (!validRange(allocation, offset, size) || (size != 0 && !bytes)) return CL_INVALID_VALUE;
+template <class Fill> cl_int updateAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, size_t size, Fill &&fill) {
   auto &state = remote;
   const bool uploaded = state.ready() && size != 0 && !allocation->hostBacked;
   std::unique_lock lock(remoteMutex, std::defer_lock);
   if (uploaded) lock.lock();
-  if (size != 0) std::memcpy(static_cast<uint8_t *>(allocation->data()) + offset, bytes, size);
-  if (uploaded && !writeRemote(*state.client(), allocation->id, offset, bytes, size)) return CL_OUT_OF_RESOURCES;
+  auto *target = static_cast<uint8_t *>(allocation->data()) + offset;
+  if (size != 0) fill(target);
+  if (uploaded && !writeRemote(*state.client(), allocation->id, offset, target, size)) return CL_OUT_OF_RESOURCES;
   return CL_SUCCESS;
+}
+
+cl_int writeAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, const void *bytes, size_t size) {
+  if (!validRange(allocation, offset, size) || (size != 0 && !bytes)) return CL_INVALID_VALUE;
+  return updateAllocation(allocation, offset, size, [&](uint8_t *target) { std::memmove(target, bytes, size); });
 }
 
 cl_int readAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, void *bytes, size_t size) {
@@ -4221,10 +4226,8 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueCopyBuffer(cl_command_queue queueValue,
   return submitCommand(
       queue, CL_COMMAND_COPY_BUFFER, false, count, waits,
       [=] {
-        std::memmove(static_cast<uint8_t *>(target->allocation->data()) + allocationTargetOffset,
-                     static_cast<uint8_t *>(source->allocation->data()) + allocationSourceOffset, size);
         return writeAllocation(target->allocation, allocationTargetOffset,
-                               static_cast<uint8_t *>(target->allocation->data()) + allocationTargetOffset, size);
+                               static_cast<uint8_t *>(source->allocation->data()) + allocationSourceOffset, size);
       },
       event);
 }
@@ -4246,10 +4249,10 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueFillBuffer(cl_command_queue queueValue,
   return submitCommand(
       queue, CL_COMMAND_FILL_BUFFER, false, count, waits,
       [=] {
-        auto *bytes = static_cast<uint8_t *>(retained->allocation->data());
-        for (size_t index = 0; index < size; ++index)
-          bytes[targetOffset + index] = copiedPattern[index % patternSize];
-        return writeAllocation(retained->allocation, targetOffset, bytes + targetOffset, size);
+        return updateAllocation(retained->allocation, targetOffset, size, [&](uint8_t *target) {
+          for (size_t index = 0; index < size; ++index)
+            target[index] = copiedPattern[index % patternSize];
+        });
       },
       event);
 }
@@ -4623,16 +4626,9 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueSVMMemcpy(cl_command_queue queueValue, 
           result = readAllocation(sourceAllocation, sourceOffset, static_cast<uint8_t *>(sourceAllocation->data()) + sourceOffset, size);
           if (result != CL_SUCCESS) return result;
         }
-        if (destinationAllocation) {
-          const void *source = !sourceAllocation ? src : static_cast<const uint8_t *>(sourceAllocation->data()) + sourceOffset;
-          std::memmove(static_cast<uint8_t *>(destinationAllocation->data()) + destinationOffset, source, size);
-          result = writeAllocation(destinationAllocation, destinationOffset,
-                                   static_cast<uint8_t *>(destinationAllocation->data()) + destinationOffset, size);
-          if (result != CL_SUCCESS) return result;
-        } else {
-          const void *source = !sourceAllocation ? src : static_cast<const uint8_t *>(sourceAllocation->data()) + sourceOffset;
-          std::memcpy(dst, source, size);
-        }
+        const void *source = !sourceAllocation ? src : static_cast<const uint8_t *>(sourceAllocation->data()) + sourceOffset;
+        if (destinationAllocation) return writeAllocation(destinationAllocation, destinationOffset, source, size);
+        std::memcpy(dst, source, size);
         return CL_SUCCESS;
       },
       event, {}, allocationUses({sourceAllocation, destinationAllocation}));
@@ -4651,12 +4647,12 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueSVMMemFill(cl_command_queue queueValue,
   return submitCommand(
       queue, CL_COMMAND_SVM_MEMFILL, false, count, waits,
       [=] {
-        auto *bytes = allocation ? static_cast<uint8_t *>(allocation->data()) + offset : static_cast<uint8_t *>(pointer);
-        for (size_t index = 0; index < size; ++index)
-          bytes[index] = copiedPattern[index % patternSize];
-        if (!allocation) return CL_SUCCESS;
-        const auto result = writeAllocation(allocation, offset, bytes, size);
-        if (result != CL_SUCCESS) return result;
+        const auto fill = [&](uint8_t *target) {
+          for (size_t index = 0; index < size; ++index)
+            target[index] = copiedPattern[index % patternSize];
+        };
+        if (allocation) return updateAllocation(allocation, offset, size, fill);
+        fill(static_cast<uint8_t *>(pointer));
         return CL_SUCCESS;
       },
       event, {}, allocationUses({allocation}));

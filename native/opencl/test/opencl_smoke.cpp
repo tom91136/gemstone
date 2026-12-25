@@ -12,6 +12,8 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <variant>
 #include <vector>
 
 #include <CL/cl.h>
@@ -841,5 +843,95 @@ TEST_CASE("OpenCL finish from an event callback waits for the queue", "[opencl]"
   REQUIRE((clReleaseEvent(start) == CL_SUCCESS));
   REQUIRE((clReleaseCommandQueue(target) == CL_SUCCESS));
   REQUIRE((clReleaseCommandQueue(source) == CL_SUCCESS));
+  REQUIRE((clReleaseContext(context) == CL_SUCCESS));
+}
+
+TEST_CASE("OpenCL host writes survive a kernel writing back beside them", "[opencl]") {
+  gemstone_test::RpcFixture server;
+  server.programCatalogue({{.name = "groups", .linkageName = "groups"}}, {});
+  const gemstone_test::RpcEnvironment environment(server);
+  cl_device_id device = gpu();
+  cl_int error = CL_SUCCESS;
+  auto *context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
+  REQUIRE((context && error == CL_SUCCESS));
+  auto *queue = clCreateCommandQueueWithProperties(context, device, nullptr, &error);
+  REQUIRE((queue && error == CL_SUCCESS));
+  auto *other = clCreateCommandQueueWithProperties(context, device, nullptr, &error);
+  REQUIRE((other && error == CL_SUCCESS));
+  auto *program = clCreateProgramWithIL(context, gemstone_test::RpcFixture::Spirv, sizeof(gemstone_test::RpcFixture::Spirv), &error);
+  REQUIRE((program && error == CL_SUCCESS));
+  REQUIRE((clBuildProgram(program, 1, &device, nullptr, nullptr, nullptr) == CL_SUCCESS));
+  auto *kernel = clCreateKernel(program, "groups", &error);
+  REQUIRE((kernel && error == CL_SUCCESS));
+  constexpr size_t Size = 64;
+  constexpr size_t Offset = 32;
+  uint32_t value = 7;
+  const uint32_t seed = 1;
+  REQUIRE((clSetKernelArg(kernel, 1, sizeof(seed), &seed) == CL_SUCCESS));
+
+  auto *buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, Size, nullptr, &error);
+  REQUIRE((buffer && error == CL_SUCCESS));
+  auto *source = clCreateBuffer(context, CL_MEM_COPY_HOST_PTR, sizeof(value), &value, &error);
+  REQUIRE((source && error == CL_SUCCESS));
+  auto *usm = static_cast<uint8_t *>(clDeviceMemAllocINTEL(context, device, nullptr, Size, 0, &error));
+  REQUIRE((usm && error == CL_SUCCESS));
+
+  const auto launch = [&] {
+    const size_t one = 1;
+    const auto status = clEnqueueNDRangeKernel(queue, kernel, 1, nullptr, &one, &one, 0, nullptr, nullptr);
+    return status == CL_SUCCESS ? clFinish(queue) : status;
+  };
+  const auto writeBesideKernel = [&](auto &&write) {
+    server.opaqueLaunches();
+    REQUIRE((launch() == CL_SUCCESS));
+    const auto region = std::get<gemstone::execution::ArgumentMemory>(server.lastLaunch().arguments.at(0)).region;
+    server.opaqueLaunches({{.allocation = region, .offset = {0}, .size = {static_cast<int32_t>(Size)}}});
+    server.pauseNextRead();
+    cl_int launched = CL_SUCCESS;
+    cl_int written = CL_SUCCESS;
+    std::thread running([&] { launched = launch(); });
+    while (!server.readEntered)
+      std::this_thread::yield();
+    std::thread writing([&] { written = write(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    server.releasePausedRead();
+    writing.join();
+    running.join();
+    REQUIRE((launched == CL_SUCCESS));
+    REQUIRE((written == CL_SUCCESS));
+  };
+  const auto readBuffer = [&] {
+    uint32_t observed = 0;
+    REQUIRE((clEnqueueReadBuffer(other, buffer, CL_TRUE, Offset, sizeof(observed), &observed, 0, nullptr, nullptr) == CL_SUCCESS));
+    return observed;
+  };
+  const auto readUsm = [&] {
+    uint32_t observed = 0;
+    REQUIRE((clEnqueueMemcpyINTEL(other, CL_TRUE, &observed, usm + Offset, sizeof(observed), 0, nullptr, nullptr) == CL_SUCCESS));
+    return observed;
+  };
+
+  REQUIRE((clSetKernelArg(kernel, 0, sizeof(buffer), &buffer) == CL_SUCCESS));
+  writeBesideKernel([&] { return clEnqueueCopyBuffer(other, source, buffer, 0, Offset, sizeof(value), 0, nullptr, nullptr); });
+  CHECK((readBuffer() == value));
+  value = 11;
+  writeBesideKernel([&] { return clEnqueueFillBuffer(other, buffer, &value, sizeof(value), Offset, sizeof(value), 0, nullptr, nullptr); });
+  CHECK((readBuffer() == value));
+
+  REQUIRE((clSetKernelArgMemPointerINTEL(kernel, 0, usm) == CL_SUCCESS));
+  value = 13;
+  writeBesideKernel([&] { return clEnqueueMemcpyINTEL(other, CL_TRUE, usm + Offset, &value, sizeof(value), 0, nullptr, nullptr); });
+  CHECK((readUsm() == value));
+  value = 17;
+  writeBesideKernel([&] { return clEnqueueMemFillINTEL(other, usm + Offset, &value, sizeof(value), sizeof(value), 0, nullptr, nullptr); });
+  CHECK((readUsm() == value));
+
+  REQUIRE((clMemFreeINTEL(context, usm) == CL_SUCCESS));
+  REQUIRE((clReleaseMemObject(source) == CL_SUCCESS));
+  REQUIRE((clReleaseMemObject(buffer) == CL_SUCCESS));
+  REQUIRE((clReleaseKernel(kernel) == CL_SUCCESS));
+  REQUIRE((clReleaseProgram(program) == CL_SUCCESS));
+  REQUIRE((clReleaseCommandQueue(other) == CL_SUCCESS));
+  REQUIRE((clReleaseCommandQueue(queue) == CL_SUCCESS));
   REQUIRE((clReleaseContext(context) == CL_SUCCESS));
 }

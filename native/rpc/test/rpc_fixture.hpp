@@ -119,6 +119,7 @@ public:
   std::atomic<unsigned> accepted{0};
   std::atomic<unsigned> launches{0}, reads{0}, rectangleReads{0}, rectangleWrites{0}, programLoads{0}, programUnloads{0}, kernelBuilds{0};
   std::atomic_bool completionEntered{false};
+  std::atomic_bool readEntered{false};
 
   static bool supportsIpv6Loopback() {
     const auto family = gemstone::platform::internetAddresses("::1", "0");
@@ -473,6 +474,11 @@ public:
     pauseCompletion = true;
   }
   void releasePausedCompletion() { pauseCompletion = false; }
+  void pauseNextRead() {
+    readEntered = false;
+    pauseRead = true;
+  }
+  void releasePausedRead() { pauseRead = false; }
   // Launches are recorded without interpreting their arguments and complete with `dirty`.
   void opaqueLaunches(std::vector<DirtyRange> dirty = {}) {
     std::scoped_lock const lock(stateMutex);
@@ -781,6 +787,11 @@ private:
         const auto count = static_cast<size_t>(request.size.value);
         GEMSTONE_RPC_REQUIRE(offset + count <= bytes.size());
         encodePayload(result, std::vector<uint8_t>(bytes.data() + offset, bytes.data() + offset + count));
+        if (pauseRead.load()) {
+          readEntered = true;
+          while (pauseRead.load() && !stopped.load())
+            std::this_thread::yield();
+        }
       } else if (operationTag == operation::WriteAllocationRectangle) {
         ++rectangleWrites;
         const auto request = decodePayload<WriteAllocationRectangle>(payload);
@@ -1394,6 +1405,7 @@ private:
   std::string completionDetail = "completion failed";
   std::atomic_bool failCompletion{false};
   std::atomic_bool pauseCompletion{false};
+  std::atomic_bool pauseRead{false};
   bool hostMemoryEnabled = false;
   uint64_t hostOutputAddress = 0;
   std::vector<uint8_t> hostOutputBytes;
