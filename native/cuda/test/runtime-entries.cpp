@@ -543,3 +543,13 @@ TEST_CASE("device attribute queries report a bad device before a bad attribute, 
   int value = -7;
   CHECK(cudaDeviceGetAttribute(&value, static_cast<cudaDeviceAttr>(0), 0) == cudaErrorInvalidValue);
 }
+
+TEST_CASE("the driver PCI bus id reports a short buffer and an unknown device") {
+  auto *const context = createContext();
+  char id[32] = {};
+  REQUIRE(cuDeviceGetPCIBusId(id, 12, 0) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(std::strlen(id) == 11);
+  REQUIRE(cuDeviceGetPCIBusId(id, 13, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetPCIBusId(id, sizeof(id), 9) == CUDA_ERROR_INVALID_DEVICE);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

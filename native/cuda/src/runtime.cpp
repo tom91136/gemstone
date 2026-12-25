@@ -5688,7 +5688,10 @@ CUresult cuDeviceGetName(char *name, int length, CUdevice device) {
 }
 
 CUresult cuDeviceGetPCIBusId(char *busId, int length, CUdevice device) {
-  return validDevice(device) ? copyString(busId, length, gemstone::devicePciBusId(physicalDevice(device))) : CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  const auto id = gemstone::devicePciBusId(physicalDevice(device));
+  const auto status = copyString(busId, length, id);
+  return status == CUDA_SUCCESS && id.size() >= static_cast<size_t>(length) ? CUDA_ERROR_INVALID_VALUE : status;
 }
 
 CUresult cuDeviceGetByPCIBusId(CUdevice *device, const char *busId) {
