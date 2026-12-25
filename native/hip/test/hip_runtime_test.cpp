@@ -566,6 +566,39 @@ TEST_CASE("HIP 1D asynchronous copies read page-locked and managed memory late, 
   REQUIRE((hipFree(device) == hipSuccess));
 }
 
+TEST_CASE("HIP device-to-host and device-to-device asynchronous copies queue behind the stream", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  void *managed = nullptr;
+  REQUIRE((hipMalloc(&device, 64) == hipSuccess));
+  REQUIRE((hipMallocManaged(&managed, 64) == hipSuccess));
+  const auto ones = filled(0x11);
+  REQUIRE((hipMemcpy(device, ones.data(), ones.size(), hipMemcpyHostToDevice) == hipSuccess));
+  std::fill_n(static_cast<uint8_t *>(managed), 64, uint8_t{0});
+  const auto snapshot = [](const void *pointer) {
+    std::array<uint8_t, 64> bytes{};
+    std::copy_n(static_cast<const uint8_t *>(pointer), bytes.size(), bytes.data());
+    return bytes;
+  };
+  std::array<uint8_t, 64> host{};
+  REQUIRE((hipHostRegister(host.data(), host.size(), 0) == hipSuccess));
+  {
+    HeldHipStream held;
+    REQUIRE((hipMemcpyDtoHAsync(host.data(), reinterpret_cast<hipDeviceptr_t>(device), host.size(), held.stream) == hipSuccess));
+    REQUIRE((hipMemcpyDtoDAsync(reinterpret_cast<hipDeviceptr_t>(managed), reinterpret_cast<hipDeviceptr_t>(device), 64, held.stream)
+             == hipSuccess));
+    CHECK((host == filled(0)));
+    CHECK((snapshot(managed) == filled(0)));
+    held.release();
+    CHECK((host == ones));
+    CHECK((snapshot(managed) == ones));
+  }
+  REQUIRE((hipHostUnregister(host.data()) == hipSuccess));
+  REQUIRE((hipFree(managed) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
 TEST_CASE("HIP 2D and 3D asynchronous copies read pageable memory late, as on an RX 6550M", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

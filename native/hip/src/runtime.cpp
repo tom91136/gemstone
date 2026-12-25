@@ -3167,10 +3167,11 @@ extern "C" hipError_t hipMemcpyHtoDAsync(hipDeviceptr_t destination, const void 
   return hipMemcpyAsync(reinterpret_cast<void *>(destination), source, size, hipMemcpyHostToDevice, stream);
 }
 extern "C" hipError_t hipMemcpyDtoHAsync(void *destination, hipDeviceptr_t source, size_t size, hipStream_t stream) {
-  return validStream(stream) ? hipMemcpyDtoH(destination, source, size) : remember(hipErrorInvalidResourceHandle);
+  return hipMemcpyAsync(destination, reinterpret_cast<const void *>(source), size, hipMemcpyDeviceToHost, stream);
 }
 extern "C" hipError_t hipMemcpyDtoDAsync(hipDeviceptr_t destination, hipDeviceptr_t source, size_t size, hipStream_t stream) {
-  return validStream(stream) ? hipMemcpyDtoD(destination, source, size) : remember(hipErrorInvalidResourceHandle);
+  return hipMemcpyAsync(reinterpret_cast<void *>(destination), reinterpret_cast<const void *>(source), size, hipMemcpyDeviceToDevice,
+                        stream);
 }
 
 extern "C" hipError_t hipMallocManaged(void **pointer, size_t size, unsigned int) {
