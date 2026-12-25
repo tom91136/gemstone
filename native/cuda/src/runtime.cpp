@@ -929,6 +929,12 @@ void untrackDevice(CUdeviceptr pointer) {
   untrackPointers([pointer](const PointerMetadata &p) { return p.base == pointer; });
 }
 
+void detachFromContext(CUdeviceptr pointer) {
+  std::scoped_lock const lock{pointerMutex};
+  for (auto &p : pointers)
+    if (p.base == pointer) p.context = nullptr;
+}
+
 void forgetLaunchTimings(CUcontext context);
 
 void untrackContext(CUcontext context) {
@@ -4676,6 +4682,7 @@ CUresult graphMemoryBind(const std::shared_ptr<GraphMemoryAllocation> &allocatio
     (void)releaseAllocation(*id);
     return status;
   }
+  detachFromContext(allocation->address);
   graphMemoryMapped.insert(allocation->address);
   return CUDA_SUCCESS;
 }
@@ -4918,7 +4925,6 @@ void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
 CUresult rebindPoolBlock(CUdeviceptr pointer) {
   const auto device = std::max(activeDevice(), 0);
   const auto physical = physicalDevice(device);
-  auto *const context = activeContext();
   std::vector<uint64_t> ids;
   uint64_t size = 0;
   uint32_t previous = physical;
@@ -4939,10 +4945,7 @@ CUresult rebindPoolBlock(CUdeviceptr pointer) {
   {
     std::scoped_lock const lock{pointerMutex};
     for (auto &p : pointers)
-      if (p.base == pointer && deviceScoped(p.kind)) {
-        p.device = device;
-        p.context = context;
-      }
+      if (p.base == pointer && deviceScoped(p.kind)) p.device = device;
   }
   const auto devices = peerDevices(static_cast<int>(physical));
   for (const auto id : ids)
@@ -5029,6 +5032,7 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   pool.liveBytes += size;
   pool.usedCurrent += size;
   pool.usedHigh = std::max(pool.usedHigh, pool.usedCurrent);
+  detachFromContext(address);
   poolAllocations.emplace(address, PoolAllocation{.pool = handle, .size = size});
   refreshPoolReservation(pool);
   *pointer = address;
