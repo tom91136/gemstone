@@ -122,22 +122,22 @@ TEST_CASE("CUDA advertises file descriptor handles", "[cuda][sharing]") {
 
 TEST_CASE("CUDA rejects invalid sharing arguments", "[cuda][sharing]") {
   const Context context;
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   CUmemoryPool pool = nullptr;
   const auto managed = poolProperties(FileDescriptor, CU_MEM_ALLOCATION_TYPE_MANAGED);
   CHECK(cuMemPoolCreate(&pool, &managed) == CUDA_ERROR_INVALID_VALUE);
   const auto foreign = poolProperties(CU_MEM_HANDLE_TYPE_WIN32);
   CHECK(cuMemPoolCreate(&pool, &foreign) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(nullptr, Unused) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&pool, Unused, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&pool, Unused, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importPool(&pool, Unused, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importPool(nullptr, absentDescriptor) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&pool, absentDescriptor, FileDescriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&pool, absentDescriptor, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importPool(&pool, absentDescriptor, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(pool == nullptr);
 
   CUmemGenericAllocationHandle handle = 0;
-  CHECK(import(nullptr, Unused) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(import(&handle, Unused, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(import(&handle, Unused, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(import(nullptr, absentDescriptor) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(import(&handle, absentDescriptor, CU_MEM_HANDLE_TYPE_NONE) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(import(&handle, absentDescriptor, CU_MEM_HANDLE_TYPE_WIN32) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(import(&handle, 0) == CUDA_ERROR_INVALID_VALUE);
   CHECK(handle == 0);
 }
@@ -524,7 +524,7 @@ TEST_CASE("CUDA refuses shareable handles that cannot be exported or imported", 
 #else
 TEST_CASE("CUDA shares no memory without shareable memory", "[cuda][sharing]") {
   const Context context;
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   const auto physical = create(CU_MEM_HANDLE_TYPE_NONE);
   auto *const plain = createPool(CU_MEM_HANDLE_TYPE_NONE);
   const auto address = poolBlock(plain);
@@ -544,12 +544,12 @@ TEST_CASE("CUDA shares no memory without shareable memory", "[cuda][sharing]") {
   CHECK(descriptor == -1);
 
   CUmemGenericAllocationHandle handle = 0;
-  CHECK(import(&handle, Unused) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(import(&handle, absentDescriptor) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(handle == 0);
   CUmemoryPool pool = nullptr;
   const auto shareable = poolProperties();
   CHECK(cuMemPoolCreate(&pool, &shareable) == CUDA_ERROR_NOT_SUPPORTED);
-  CHECK(importPool(&pool, Unused) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importPool(&pool, absentDescriptor) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(pool == nullptr);
 
   CUmemPoolPtrExportData data{};
@@ -567,14 +567,15 @@ TEST_CASE("CUDA shares no memory without shareable memory", "[cuda][sharing]") {
 
 TEST_CASE("CUDA runtime shares no memory pool without shareable memory", "[cuda][sharing]") {
   constexpr auto handle = cudaMemHandleTypePosixFileDescriptor;
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   cudaMemPoolProps properties{};
   properties.allocType = cudaMemAllocationTypePinned;
   properties.handleTypes = handle;
   properties.location = {.type = cudaMemLocationTypeDevice, .id = 0};
   cudaMemPool_t pool = nullptr;
   CHECK(cudaMemPoolCreate(&pool, &properties) == cudaErrorNotSupported);
-  CHECK(cudaMemPoolImportFromShareableHandle(&pool, reinterpret_cast<void *>(uintptr_t{Unused}), handle, 0) == cudaErrorNotSupported);
+  CHECK(cudaMemPoolImportFromShareableHandle(&pool, reinterpret_cast<void *>(uintptr_t{absentDescriptor}), handle, 0)
+        == cudaErrorNotSupported);
   CHECK(pool == nullptr);
   REQUIRE(cudaDeviceGetDefaultMemPool(&pool, 0) == cudaSuccess);
   int descriptor = -1;

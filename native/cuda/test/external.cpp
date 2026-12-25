@@ -86,13 +86,13 @@ CUresult wait(CUexternalSemaphore semaphore, CUstream stream, uint64_t value = 0
 
 TEST_CASE("CUDA rejects invalid external handle arguments", "[cuda][external]") {
   Context const context;
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   CUexternalMemory memory = nullptr;
-  CHECK(importMemory(nullptr, Unused, Size) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importMemory(nullptr, absentDescriptor, Size) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuImportExternalMemory(&memory, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importMemory(&memory, Unused, Size, static_cast<CUexternalMemoryHandleType>(0)) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importMemory(&memory, Unused, Size, CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_HEAP) == CUDA_ERROR_NOT_SUPPORTED);
-  CHECK(importMemory(&memory, Unused, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importMemory(&memory, absentDescriptor, Size, static_cast<CUexternalMemoryHandleType>(0)) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importMemory(&memory, absentDescriptor, Size, CU_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_HEAP) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importMemory(&memory, absentDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
   CHECK(memory == nullptr);
 
   CUdeviceptr address = 0;
@@ -112,11 +112,11 @@ TEST_CASE("CUDA rejects invalid external handle arguments", "[cuda][external]") 
 
   CUexternalSemaphore semaphore = nullptr;
   constexpr int opaque = CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD;
-  CHECK(importSemaphore(nullptr, Unused, opaque) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importSemaphore(nullptr, absentDescriptor, opaque) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuImportExternalSemaphore(&semaphore, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importSemaphore(&semaphore, Unused, 0) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(importSemaphore(&semaphore, Unused, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE) == CUDA_ERROR_NOT_SUPPORTED);
-  CHECK(importSemaphore(&semaphore, Unused, opaque, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importSemaphore(&semaphore, absentDescriptor, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(importSemaphore(&semaphore, absentDescriptor, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importSemaphore(&semaphore, absentDescriptor, opaque, 1) == CUDA_ERROR_INVALID_VALUE);
   CHECK(semaphore == nullptr);
 
   const CUDA_EXTERNAL_SEMAPHORE_SIGNAL_PARAMS signals{};
@@ -334,28 +334,28 @@ TEST_CASE("CUDA runtime imports external memory and semaphores", "[cuda][externa
 #else
 TEST_CASE("CUDA imports no external handle without shareable memory", "[cuda][external]") {
   Context const context;
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   CUexternalMemory memory = nullptr;
-  CHECK(importMemory(&memory, Unused, Size) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(importMemory(&memory, absentDescriptor, Size) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(memory == nullptr);
   CUexternalSemaphore semaphore = nullptr;
   for (const int type : {CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_TIMELINE_SEMAPHORE_FD, CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD})
-    CHECK(importSemaphore(&semaphore, Unused, type) == CUDA_ERROR_NOT_SUPPORTED);
+    CHECK(importSemaphore(&semaphore, absentDescriptor, type) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(semaphore == nullptr);
 }
 
 TEST_CASE("CUDA runtime imports no external handle without shareable memory", "[cuda][external]") {
-  constexpr int Unused = 9999;
+  constexpr int absentDescriptor = 9999;
   cudaExternalMemoryHandleDesc memoryDesc{};
   memoryDesc.type = cudaExternalMemoryHandleTypeOpaqueFd;
-  memoryDesc.handle.fd = Unused;
+  memoryDesc.handle.fd = absentDescriptor;
   memoryDesc.size = Size;
   cudaExternalMemory_t memory = nullptr;
   CHECK(cudaImportExternalMemory(&memory, &memoryDesc) == cudaErrorNotSupported);
   CHECK(memory == nullptr);
   cudaExternalSemaphoreHandleDesc semaphoreDesc{};
   semaphoreDesc.type = cudaExternalSemaphoreHandleTypeTimelineSemaphoreFd;
-  semaphoreDesc.handle.fd = Unused;
+  semaphoreDesc.handle.fd = absentDescriptor;
   cudaExternalSemaphore_t semaphore = nullptr;
   CHECK(cudaImportExternalSemaphore(&semaphore, &semaphoreDesc) == cudaErrorNotSupported);
   CHECK(semaphore == nullptr);
