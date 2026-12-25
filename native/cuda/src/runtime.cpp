@@ -1002,13 +1002,15 @@ void retireContext(CUcontext context) {
   forgetLaunchTimings(context);
 }
 
+void uncoverContext() { currentContext = contextStackSize == 0 ? nullptr : contextStack[--contextStackSize]; }
+
 void untrackContext(CUcontext context) {
   retireContext(context);
   size_t output = 0;
   for (size_t index = 0; index < contextStackSize; ++index)
     if (contextStack[index] != context) contextStack[output++] = contextStack[index];
   contextStackSize = output;
-  if (currentContext == context) currentContext = output == 0 ? nullptr : contextStack[--contextStackSize];
+  if (currentContext == context) uncoverContext();
 }
 
 std::optional<PointerMetadata> pointerMetadata(CUdeviceptr pointer) {
@@ -5815,7 +5817,8 @@ CUresult cuCtxGetCurrent(CUcontext *context) {
 
 CUresult cuCtxSetCurrent(CUcontext context) {
   if (context && !knownContext(context)) return CUDA_ERROR_INVALID_VALUE;
-  currentContext = context;
+  if (context) currentContext = context;
+  else uncoverContext();
   return CUDA_SUCCESS;
 }
 
@@ -5828,9 +5831,9 @@ CUresult cuCtxPushCurrent_v2(CUcontext context) {
 }
 
 CUresult cuCtxPopCurrent_v2(CUcontext *context) {
-  if (!context) return CUDA_ERROR_INVALID_VALUE;
-  *context = currentContext;
-  currentContext = contextStackSize == 0 ? nullptr : contextStack[--contextStackSize];
+  if (!currentContext) return CUDA_ERROR_INVALID_CONTEXT;
+  if (context) *context = currentContext;
+  uncoverContext();
   return CUDA_SUCCESS;
 }
 
