@@ -2439,7 +2439,6 @@ struct LinkState {
   char *errorLog = nullptr;
   size_t errorLogCapacity = 0;
   bool noBinary = false;
-  bool skipped = false;
 };
 
 bool linksOnDevice(std::string_view cubin) {
@@ -8703,11 +8702,13 @@ CUresult cuLinkAddData_v2(CUlinkState state, CUjitInputType type, void *data, si
     if (sassCodeRequired()) link->modules.emplace_back(source, sourceSize);
     return CUDA_SUCCESS;
   }
-  const auto fatbin = parseFatbin(data);
-  if (fatbin && noBinaryForDevice(*fatbin)) {
-    link->skipped = true;
-    return CUDA_SUCCESS;
+  if (type == CU_JIT_INPUT_OBJECT) {
+    const auto *const object = static_cast<const char *>(data);
+    if (size < sizeof(Elf64_Ehdr) || std::string_view(object, SELFMAG) != ELFMAG) return CUDA_ERROR_UNKNOWN;
+    if (readNative<Elf64_Ehdr>(object).e_machine == EM_CUDA) return CUDA_SUCCESS;
   }
+  const auto fatbin = parseFatbin(data);
+  if (fatbin && noBinaryForDevice(*fatbin)) return CUDA_SUCCESS;
   if (const char *ptx = executablePtx(fatbin)) return linkAppend(link, ptx, std::strlen(ptx)) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
   if (size == 0 || size > MaximumImageSize) return CUDA_ERROR_NOT_SUPPORTED;
   if (deviceChosen()) {
@@ -8742,7 +8743,7 @@ CUresult cuLinkComplete(CUlinkState state, void **image, size_t *size) {
   if (link->noBinary) return CUDA_ERROR_NO_BINARY_FOR_GPU;
   if (link->size == 0) {
     const auto empty = emptyPtx();
-    if (!link->skipped || !linkAppend(link, empty.data(), empty.size())) return CUDA_ERROR_INVALID_VALUE;
+    if (!linkAppend(link, empty.data(), empty.size())) return CUDA_ERROR_UNKNOWN;
   }
   if (sassCodeRequired() && !link->modules.empty()) {
     if (link->cubin.empty())
