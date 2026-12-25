@@ -1,12 +1,18 @@
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 #include <cuda_runtime.h>
+#ifdef __linux__
+  #include <dlfcn.h>
+#endif
 
 #include <gemstone/test_support.hpp>
 
@@ -544,6 +550,186 @@ TEST_CASE("device attribute queries report a bad device before a bad attribute, 
   CHECK(cudaDeviceGetAttribute(&value, static_cast<cudaDeviceAttr>(0), 0) == cudaErrorInvalidValue);
 }
 
+TEST_CASE("3D allocation returns a pitched pointer and accepts empty extents") {
+  auto *const context = createContext();
+  cudaPitchedPtr pitched{};
+  REQUIRE(cudaMalloc3D(&pitched, make_cudaExtent(256, 3, 2)) == cudaSuccess);
+  REQUIRE(pitched.ptr != nullptr);
+  REQUIRE(pitched.pitch >= 256);
+  REQUIRE(pitched.xsize == 256);
+  REQUIRE(pitched.ysize == 3);
+  std::vector<unsigned char> volume(pitched.pitch * 3 * 2, 7);
+  REQUIRE(cudaMemcpy(pitched.ptr, volume.data(), volume.size(), cudaMemcpyHostToDevice) == cudaSuccess);
+  REQUIRE(cudaFree(pitched.ptr) == cudaSuccess);
+  for (const auto extent : {make_cudaExtent(0, 3, 2), make_cudaExtent(64, 0, 2), make_cudaExtent(64, 3, 0)}) {
+    cudaPitchedPtr empty{.ptr = volume.data(), .pitch = 1, .xsize = 1, .ysize = 1};
+    REQUIRE(cudaMalloc3D(&empty, extent) == cudaSuccess);
+    REQUIRE(empty.ptr == nullptr);
+    REQUIRE(empty.pitch == 0);
+    REQUIRE(empty.xsize == extent.width);
+    REQUIRE(empty.ysize == extent.height);
+  }
+  cudaPitchedPtr oversized{.ptr = volume.data(), .pitch = 1, .xsize = 222, .ysize = 333};
+  REQUIRE(cudaMalloc3D(&oversized, make_cudaExtent(MiB, MiB, 64)) == cudaErrorMemoryAllocation);
+  REQUIRE(oversized.ptr == nullptr);
+  REQUIRE(oversized.xsize == 222);
+  REQUIRE(oversized.ysize == 333);
+  REQUIRE(cudaMalloc3D(nullptr, make_cudaExtent(1, 1, 1)) == cudaErrorInvalidValue);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("the runtime exchanges the thread capture mode") {
+  auto *const context = createContext();
+  auto mode = static_cast<cudaStreamCaptureMode>(7);
+  REQUIRE(cudaThreadExchangeStreamCaptureMode(&mode) == cudaSuccess);
+  REQUIRE(mode == cudaStreamCaptureModeGlobal);
+  mode = cudaStreamCaptureModeRelaxed;
+  REQUIRE(cudaThreadExchangeStreamCaptureMode(&mode) == cudaSuccess);
+  REQUIRE(static_cast<int>(mode) == 7);
+  mode = cudaStreamCaptureModeGlobal;
+  REQUIRE(cudaThreadExchangeStreamCaptureMode(&mode) == cudaSuccess);
+  REQUIRE(mode == cudaStreamCaptureModeRelaxed);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+namespace {
+
+std::atomic<int> destroyed{0};
+void countDestroyed(void *) { ++destroyed; }
+
+int settledDestroyed(int expected) {
+  for (int attempt = 0; attempt < 200 && destroyed.load() < expected; ++attempt)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  return destroyed.load();
+}
+
+cudaUserObject_t userObject() {
+  cudaUserObject_t object = nullptr;
+  REQUIRE(cudaUserObjectCreate(&object, nullptr, countDestroyed, 1, cudaUserObjectNoDestructorSync) == cudaSuccess);
+  return object;
+}
+
+} // namespace
+
+TEST_CASE("user objects are destroyed once their last reference is gone") {
+  auto *const context = createContext();
+  cudaUserObject_t object = nullptr;
+  REQUIRE(cudaUserObjectCreate(&object, nullptr, countDestroyed, 1, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectCreate(&object, nullptr, countDestroyed, 1, 2) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectCreate(&object, nullptr, countDestroyed, 0, 1) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectCreate(&object, nullptr, nullptr, 1, 1) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectCreate(nullptr, nullptr, countDestroyed, 1, 1) == cudaErrorInvalidValue);
+
+  destroyed = 0;
+  object = userObject();
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  REQUIRE(cudaGraphRetainUserObject(nullptr, object, 1, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphRetainUserObject(graph, nullptr, 1, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphRetainUserObject(graph, object, 0, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphRetainUserObject(graph, object, 1, 2) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectRelease(object, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaUserObjectRelease(nullptr, 1) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphRetainUserObject(graph, object, 1, cudaGraphUserObjectMove) == cudaSuccess);
+  REQUIRE(destroyed.load() == 0);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(settledDestroyed(1) == 1);
+
+  destroyed = 0;
+  object = userObject();
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  REQUIRE(cudaGraphRetainUserObject(graph, object, 1, 0) == cudaSuccess);
+  REQUIRE(cudaUserObjectRelease(object, 1) == cudaSuccess);
+  cudaGraph_t clone = nullptr;
+  REQUIRE(cudaGraphClone(&clone, graph) == cudaSuccess);
+  cudaGraphExec_t exec = nullptr;
+  REQUIRE(cudaGraphInstantiate(&exec, graph, 0) == cudaSuccess);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cudaGraphDestroy(clone) == cudaSuccess);
+  REQUIRE(destroyed.load() == 0);
+  REQUIRE(cudaGraphExecDestroy(exec) == cudaSuccess);
+  REQUIRE(settledDestroyed(1) == 1);
+
+  destroyed = 0;
+  object = userObject();
+  REQUIRE(cudaUserObjectRelease(object, 1) == cudaSuccess);
+  REQUIRE(settledDestroyed(1) == 1);
+
+  destroyed = 0;
+  object = userObject();
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  REQUIRE(cudaGraphRetainUserObject(graph, object, 1, cudaGraphUserObjectMove) == cudaSuccess);
+  REQUIRE(cudaUserObjectRelease(object, 1) == cudaSuccess);
+  REQUIRE(settledDestroyed(1) == 1);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(destroyed.load() == 1);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("node dependencies are reported with empty edge data") {
+  auto *const context = createContext();
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  cudaGraphNode_t first = nullptr;
+  cudaGraphNode_t second = nullptr;
+  cudaGraphNode_t join = nullptr;
+  REQUIRE(cudaGraphAddEmptyNode(&first, graph, nullptr, 0) == cudaSuccess);
+  REQUIRE(cudaGraphAddEmptyNode(&second, graph, nullptr, 0) == cudaSuccess);
+  const cudaGraphNode_t parents[] = {first, second};
+  REQUIRE(cudaGraphAddEmptyNode(&join, graph, parents, 2) == cudaSuccess);
+
+  size_t count = 99;
+  REQUIRE(cudaGraphNodeGetDependencies(join, nullptr, nullptr, &count) == cudaSuccess);
+  REQUIRE(count == 2);
+  auto *const poison = reinterpret_cast<cudaGraphNode_t>(&count);
+  std::vector<cudaGraphNode_t> found(4, poison);
+  std::vector<cudaGraphEdgeData> edges(4, cudaGraphEdgeData{.from_port = 9, .to_port = 9, .type = 9, .reserved = {}});
+  count = 4;
+  REQUIRE(cudaGraphNodeGetDependencies(join, found.data(), edges.data(), &count) == cudaSuccess);
+  REQUIRE(count == 2);
+  REQUIRE(found == std::vector<cudaGraphNode_t>{first, second, nullptr, nullptr});
+  REQUIRE(edges[0].from_port == 0);
+  REQUIRE(edges[1].type == 0);
+  REQUIRE(edges[2].type == 9);
+  found.assign(4, poison);
+  count = 1;
+  REQUIRE(cudaGraphNodeGetDependencies(join, found.data(), nullptr, &count) == cudaSuccess);
+  REQUIRE(count == 1);
+  REQUIRE(found == std::vector<cudaGraphNode_t>{first, poison, poison, poison});
+  count = 0;
+  REQUIRE(cudaGraphNodeGetDependencies(join, found.data(), nullptr, &count) == cudaErrorInvalidValue);
+  count = 2;
+  REQUIRE(cudaGraphNodeGetDependencies(first, found.data(), nullptr, &count) == cudaSuccess);
+  REQUIRE(count == 0);
+  REQUIRE(found[0] == nullptr);
+  REQUIRE(found[1] == nullptr);
+  count = 2;
+  REQUIRE(cudaGraphNodeGetDependencies(join, found.data(), nullptr, nullptr) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphNodeGetDependencies(nullptr, found.data(), nullptr, &count) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphNodeGetDependencies(join, nullptr, edges.data(), &count) == cudaErrorInvalidValue);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("the PCI bus id is truncated and rejected when the buffer is short") {
+  auto *const context = createContext();
+  char full[32] = {};
+  REQUIRE(cudaDeviceGetPCIBusId(full, sizeof(full), 0) == cudaSuccess);
+  const std::string id = full;
+  REQUIRE(id.size() == 12);
+  for (const int length : {1, 5, 12}) {
+    char partial[32];
+    std::memset(partial, 'Z', sizeof(partial));
+    REQUIRE(cudaDeviceGetPCIBusId(partial, length, 0) == cudaErrorInvalidValue);
+    REQUIRE(std::string(partial) == id.substr(0, static_cast<size_t>(length) - 1));
+  }
+  REQUIRE(cudaDeviceGetPCIBusId(full, 13, 0) == cudaSuccess);
+  REQUIRE(cudaDeviceGetPCIBusId(full, 0, 0) == cudaErrorInvalidValue);
+  REQUIRE(cudaDeviceGetPCIBusId(full, sizeof(full), 9) == cudaErrorInvalidDevice);
+  REQUIRE(cudaDeviceGetPCIBusId(nullptr, sizeof(full), 0) == cudaErrorInvalidValue);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("the driver PCI bus id reports a short buffer and an unknown device") {
   auto *const context = createContext();
   char id[32] = {};
@@ -553,3 +739,27 @@ TEST_CASE("the driver PCI bus id reports a short buffer and an unknown device") 
   REQUIRE(cuDeviceGetPCIBusId(id, sizeof(id), 9) == CUDA_ERROR_INVALID_DEVICE);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+#ifdef __linux__
+TEST_CASE("cudart 11 and 12 node dependencies take no edge data") {
+  auto *const context = createContext();
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  cudaGraphNode_t parent = nullptr;
+  cudaGraphNode_t child = nullptr;
+  REQUIRE(cudaGraphAddEmptyNode(&parent, graph, nullptr, 0) == cudaSuccess);
+  REQUIRE(cudaGraphAddEmptyNode(&child, graph, &parent, 1) == cudaSuccess);
+  using Query = cudaError_t (*)(cudaGraphNode_t, cudaGraphNode_t *, size_t *);
+  for (const char *version : {"libcudart.so.11.0", "libcudart.so.12"}) {
+    const auto query = reinterpret_cast<Query>(dlvsym(RTLD_DEFAULT, "cudaGraphNodeGetDependencies", version));
+    REQUIRE(query != nullptr);
+    cudaGraphNode_t found = nullptr;
+    size_t count = 1;
+    REQUIRE(query(child, &found, &count) == cudaSuccess);
+    REQUIRE(count == 1);
+    REQUIRE(found == parent);
+  }
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+#endif

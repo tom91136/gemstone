@@ -133,7 +133,9 @@ CUresult gemstone_boundary_cuGraphKernelNodeGetParams_v2(CUgraphNode, CUDA_KERNE
 CUresult gemstone_boundary_cuGraphLaunch(CUgraphExec, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphLaunch") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphMemAllocNodeGetParams(CUgraphNode, CUDA_MEM_ALLOC_NODE_PARAMS *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphMemAllocNodeGetParams") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphMemFreeNodeGetParams(CUgraphNode, CUdeviceptr *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphMemFreeNodeGetParams") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuGraphNodeGetDependencies_v2(CUgraphNode, CUgraphNode *, CUgraphEdgeData *, size_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphNodeGetDependencies_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphNodeGetType(CUgraphNode, CUgraphNodeType *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphNodeGetType") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuGraphRetainUserObject(CUgraph, CUuserObject, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphRetainUserObject") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuGraphUpload(CUgraphExec, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuGraphUpload") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuImportExternalMemory(CUexternalMemory *, const CUDA_EXTERNAL_MEMORY_HANDLE_DESC *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuImportExternalMemory") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuImportExternalSemaphore(CUexternalSemaphore *, const CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuImportExternalSemaphore") GEMSTONE_PUBLIC_API;
@@ -312,6 +314,8 @@ CUresult gemstone_boundary_cuTexObjectGetResourceDesc(CUDA_RESOURCE_DESC *, CUte
 CUresult gemstone_boundary_cuTexObjectGetResourceViewDesc(CUDA_RESOURCE_VIEW_DESC *, CUtexObject) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuTexObjectGetResourceViewDesc") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuTexObjectGetTextureDesc(CUDA_TEXTURE_DESC *, CUtexObject) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuTexObjectGetTextureDesc") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuThreadExchangeStreamCaptureMode(CUstreamCaptureMode *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuThreadExchangeStreamCaptureMode") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuUserObjectCreate(CUuserObject *, void *, CUhostFn, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuUserObjectCreate") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuUserObjectRelease(CUuserObject, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuUserObjectRelease") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuWaitExternalSemaphoresAsync(const CUexternalSemaphore *, const CUDA_EXTERNAL_SEMAPHORE_WAIT_PARAMS *, unsigned int, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuWaitExternalSemaphoresAsync") GEMSTONE_PUBLIC_API;
 struct cudaChannelFormatDesc gemstone_boundary_cudaCreateChannelDesc(int, int, int, int, enum cudaChannelFormatKind) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaCreateChannelDesc") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaCreateSurfaceObject(cudaSurfaceObject_t *, const struct cudaResourceDesc *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaCreateSurfaceObject") GEMSTONE_PUBLIC_API;
@@ -328,6 +332,7 @@ cudaError_t gemstone_boundary_cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) 
 cudaError_t gemstone_boundary_cudaDeviceGetGraphMemAttribute(int, enum cudaGraphMemAttributeType, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGetGraphMemAttribute") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGetLimit(size_t *, enum cudaLimit) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGetLimit") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGetMemPool(cudaMemPool_t *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGetMemPool") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaDeviceGetPCIBusId(char *, int, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGetPCIBusId") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGetStreamPriorityRange(int *, int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGetStreamPriorityRange") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGraphMemTrim(int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceGraphMemTrim") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceReset() noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaDeviceReset") GEMSTONE_PUBLIC_API;
@@ -391,6 +396,8 @@ cudaError_t gemstone_boundary_cudaGraphInstantiateWithFlags(cudaGraphExec_t *, c
 cudaError_t gemstone_boundary_cudaGraphLaunch(cudaGraphExec_t, cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGraphLaunch") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGraphMemAllocNodeGetParams(cudaGraphNode_t, struct cudaMemAllocNodeParams *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGraphMemAllocNodeGetParams") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGraphMemFreeNodeGetParams(cudaGraphNode_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGraphMemFreeNodeGetParams") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGraphNodeGetDependencies(cudaGraphNode_t, cudaGraphNode_t *, cudaGraphEdgeData *, size_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGraphNodeGetDependencies") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGraphRetainUserObject(cudaGraph_t, cudaUserObject_t, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaGraphRetainUserObject") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaHostAlloc(void **, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaHostAlloc") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaHostGetDevicePointer(void **, void *, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaHostGetDevicePointer") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaHostGetFlags(unsigned int *, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaHostGetFlags") GEMSTONE_PUBLIC_API;
@@ -407,6 +414,7 @@ cudaError_t gemstone_boundary_cudaLaunchHostFunc(cudaStream_t, cudaHostFn_t, voi
 cudaError_t gemstone_boundary_cudaLaunchKernel(const void *, dim3, dim3, void **, size_t, cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaLaunchKernel") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaLaunchKernelExC(const cudaLaunchConfig_t *, const void *, void **) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaLaunchKernelExC") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMalloc(void **, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaMalloc") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaMalloc3D(struct cudaPitchedPtr *, struct cudaExtent) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaMalloc3D") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMalloc3DArray(cudaArray_t *, const struct cudaChannelFormatDesc *, struct cudaExtent, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaMalloc3DArray") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMallocArray(cudaArray_t *, const struct cudaChannelFormatDesc *, size_t, size_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaMallocArray") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMallocAsync(void **, size_t, cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaMallocAsync") GEMSTONE_PUBLIC_API;
@@ -480,6 +488,9 @@ cudaError_t gemstone_boundary_cudaStreamQuery(cudaStream_t) noexcept __asm__(GEM
 cudaError_t gemstone_boundary_cudaStreamSetAttribute(cudaStream_t, cudaLaunchAttributeID, const cudaLaunchAttributeValue *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaStreamSetAttribute") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamSynchronize(cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaStreamSynchronize") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamWaitEvent(cudaStream_t, cudaEvent_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaStreamWaitEvent") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaThreadExchangeStreamCaptureMode(enum cudaStreamCaptureMode *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaThreadExchangeStreamCaptureMode") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaUserObjectCreate(cudaUserObject_t *, void *, cudaHostFn_t, unsigned int, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaUserObjectCreate") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaUserObjectRelease(cudaUserObject_t, unsigned int) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaUserObjectRelease") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreWaitParams *, unsigned int, cudaStream_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "cudaWaitExternalSemaphoresAsync") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuDeviceGetUuid(CUuuid *, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuDeviceGetUuid") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuCtxCreate(CUcontext *, unsigned, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuCtxCreate") GEMSTONE_PUBLIC_API;

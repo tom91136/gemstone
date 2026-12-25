@@ -70,7 +70,7 @@ gemstone_require_abi_implementations(
   COMPAT_EXPORT __cudaRegisterManagedVar __cudaInitModule)
 if(UNIX AND NOT APPLE)
   set_property(TARGET gemstone_cuda APPEND PROPERTY GEMSTONE_COMPAT_EXPORTS
-    ",cudaGetDeviceProperties_v2,cudaGetDeviceProperties_compat11,cudaGetDeviceProperties_compat12,cudaGetDeviceProperties_compatV2")
+    ",cudaGetDeviceProperties_v2,cudaGetDeviceProperties_compat11,cudaGetDeviceProperties_compat12,cudaGetDeviceProperties_compatV2,cudaGraphNodeGetDependencies_compat11,cudaGraphNodeGetDependencies_compat12")
 endif()
 set_target_properties(gemstone_cuda PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
 if(BUILD_TESTING)

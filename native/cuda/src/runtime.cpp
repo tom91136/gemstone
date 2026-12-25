@@ -269,6 +269,11 @@ using gemstone::graph::Outcome;
 gemstone::graph::Captures<CUstream, CUevent> captures;
 thread_local CUstreamCaptureMode threadCaptureMode = CU_STREAM_CAPTURE_MODE_GLOBAL;
 
+gemstone::graph::UserObjects<CUuserObject, CUhostFn> &userObjects() {
+  static auto *const value = new gemstone::graph::UserObjects<CUuserObject, CUhostFn>();
+  return *value;
+}
+
 CUresult unlessCaptureProhibits() {
   return captures.prohibit(static_cast<gemstone::graph::CaptureMode>(threadCaptureMode)) ? CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED
                                                                                          : CUDA_SUCCESS;
@@ -9958,6 +9963,7 @@ CUresult cuGraphDestroy(CUgraph graph) {
     std::scoped_lock const lock{graphMemoryMutex};
     std::erase_if(graphExecOwners, [&](const auto &entry) { return entry.first == graph; });
   }
+  userObjects().releaseHolder(graph);
   delete reinterpret_cast<gemstone::graph::Graph *>(graph);
   return CUDA_SUCCESS;
 }
@@ -10037,6 +10043,32 @@ CUresult cuGraphNodeGetType(CUgraphNode node, CUgraphNodeType *type) {
     case Kind::MemFree: *type = CU_GRAPH_NODE_TYPE_MEM_FREE; break;
     case Kind::EventRecord: *type = CU_GRAPH_NODE_TYPE_EVENT_RECORD; break;
   }
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphNodeGetDependencies_v2(CUgraphNode node, CUgraphNode *dependencies, CUgraphEdgeData *edgeData, size_t *count) {
+  if (!node || !count || (edgeData && !dependencies) || (dependencies && *count == 0)) return CUDA_ERROR_INVALID_VALUE;
+  const auto &target = *reinterpret_cast<gemstone::graph::Node *>(node);
+  if (edgeData) std::fill_n(edgeData, std::min(*count, target.dependencies.size()), CUgraphEdgeData{});
+  gemstone::graph::listDependencies(target, dependencies, count);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuUserObjectCreate(CUuserObject *object, void *data, CUhostFn destroy, unsigned references, unsigned flags) {
+  if (!object || !destroy || references == 0 || flags != CU_USER_OBJECT_NO_DESTRUCTOR_SYNC) return CUDA_ERROR_INVALID_VALUE;
+  *object = userObjects().create(data, destroy, references);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuUserObjectRelease(CUuserObject object, unsigned count) {
+  if (!object || count == 0) return CUDA_ERROR_INVALID_VALUE;
+  userObjects().release(object, count);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphRetainUserObject(CUgraph graph, CUuserObject object, unsigned count, unsigned flags) {
+  if (!graph || !object || count == 0 || (flags != 0 && flags != CU_GRAPH_USER_OBJECT_MOVE)) return CUDA_ERROR_INVALID_VALUE;
+  userObjects().hold(graph, object, count, flags == CU_GRAPH_USER_OBJECT_MOVE);
   return CUDA_SUCCESS;
 }
 
@@ -10159,6 +10191,7 @@ CUresult cuGraphClone(CUgraph *clone, CUgraph original) {
   for (const auto &node : graphOf(original)->nodes)
     if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree) return CUDA_ERROR_NOT_SUPPORTED;
   *clone = reinterpret_cast<CUgraph>(std::make_unique<gemstone::graph::Graph>(graphOf(original)->clone()).release());
+  userObjects().shareHolder(original, *clone);
   return CUDA_SUCCESS;
 }
 
@@ -10185,6 +10218,7 @@ CUresult cuGraphInstantiateWithFlags(CUgraphExec *exec, CUgraph graph, unsigned 
     graphExecAutoFree[*exec] = (flags & CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) != 0;
     if (memoryNodes) graphExecOwners[graph] = *exec;
   }
+  userObjects().shareHolder(graph, *exec);
   return CUDA_SUCCESS;
 }
 
@@ -10306,6 +10340,7 @@ CUresult cuGraphExecDestroy(CUgraphExec exec) {
     graphExecAutoFree.erase(exec);
     std::erase_if(graphExecOwners, [&](const auto &entry) { return entry.second == exec; });
   }
+  userObjects().releaseHolder(exec);
   delete execOf(exec);
   return CUDA_SUCCESS;
 }
@@ -11026,6 +11061,11 @@ __attribute__((visibility("hidden"))) cudaError_t cudaGetDevicePropertiesV2(void
   return cudaSuccess;
 }
 
+__attribute__((visibility("hidden"))) cudaError_t cudaGraphNodeGetDependencies11(cudaGraphNode_t node, cudaGraphNode_t *dependencies,
+                                                                                 size_t *count) {
+  return runtimeStatus(cuGraphNodeGetDependencies_v2(node, dependencies, nullptr, count));
+}
+
 cudaError_t cudaFuncSetAttribute(const void *function, cudaFuncAttribute attribute, int value) {
   if (!function || attribute >= cudaFuncAttributeMax) return cudaErrorInvalidValue;
   Function *entry = nullptr;
@@ -11157,6 +11197,27 @@ cudaError_t cudaMallocPitch(void **pointer, size_t *pitch, size_t width, size_t 
 cudaError_t cudaMemGetInfo(size_t *freeBytes, size_t *totalBytes) {
   const auto status = ensureRuntimeContext();
   return runtimeStatus(status == CUDA_SUCCESS ? cuMemGetInfo_v2(freeBytes, totalBytes) : status);
+}
+
+cudaError_t cudaMalloc3D(cudaPitchedPtr *pitched, cudaExtent extent) {
+  if (!pitched) return cudaErrorInvalidValue;
+  if (extent.width == 0 || extent.height == 0 || extent.depth == 0) {
+    *pitched = {.ptr = nullptr, .pitch = 0, .xsize = extent.width, .ysize = extent.height};
+    return cudaSuccess;
+  }
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUdeviceptr device = 0;
+  size_t pitch = 0;
+  const auto status = extent.height > SIZE_MAX / extent.depth
+                          ? CUDA_ERROR_OUT_OF_MEMORY
+                          : cuMemAllocPitch_v2(&device, &pitch, extent.width, extent.height * extent.depth, 0);
+  pitched->ptr = reinterpret_cast<void *>(device);
+  pitched->pitch = status == CUDA_SUCCESS ? pitch : extent.width;
+  if (status == CUDA_SUCCESS) {
+    pitched->xsize = extent.width;
+    pitched->ysize = extent.height;
+  }
+  return runtimeStatus(status);
 }
 
 cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
@@ -12028,6 +12089,26 @@ cudaError_t cudaGraphInstantiate(cudaGraphExec_t *exec, cudaGraph_t graph, unsig
 cudaError_t cudaGraphLaunch(cudaGraphExec_t exec, cudaStream_t stream) { return runtimeStatus(cuGraphLaunch(exec, stream)); }
 
 cudaError_t cudaGraphExecDestroy(cudaGraphExec_t exec) { return runtimeStatus(cuGraphExecDestroy(exec)); }
+
+cudaError_t cudaGraphNodeGetDependencies(cudaGraphNode_t node, cudaGraphNode_t *dependencies, cudaGraphEdgeData *edgeData, size_t *count) {
+  return runtimeStatus(cuGraphNodeGetDependencies_v2(node, dependencies, reinterpret_cast<CUgraphEdgeData *>(edgeData), count));
+}
+
+cudaError_t cudaUserObjectCreate(cudaUserObject_t *object, void *data, cudaHostFn_t destroy, unsigned references, unsigned flags) {
+  return runtimeStatus(cuUserObjectCreate(object, data, destroy, references, flags));
+}
+
+cudaError_t cudaUserObjectRelease(cudaUserObject_t object, unsigned count) { return runtimeStatus(cuUserObjectRelease(object, count)); }
+
+cudaError_t cudaGraphRetainUserObject(cudaGraph_t graph, cudaUserObject_t object, unsigned count, unsigned flags) {
+  return runtimeStatus(cuGraphRetainUserObject(graph, object, count, flags));
+}
+
+cudaError_t cudaThreadExchangeStreamCaptureMode(cudaStreamCaptureMode *mode) {
+  return runtimeStatus(cuThreadExchangeStreamCaptureMode(reinterpret_cast<CUstreamCaptureMode *>(mode)));
+}
+
+cudaError_t cudaDeviceGetPCIBusId(char *busId, int length, int device) { return runtimeStatus(cuDeviceGetPCIBusId(busId, length, device)); }
 
 cudaError_t cudaGraphExecKernelNodeSetParams(cudaGraphExec_t exec, cudaGraphNode_t node, const cudaKernelNodeParams *params) {
   CUDA_KERNEL_NODE_PARAMS driver{};

@@ -30,4 +30,14 @@ cudaGetDeviceProperties_compatV2:
     tail_call cudaGetDeviceProperties_compatV2, cudaGetDevicePropertiesV2
 .symver cudaGetDeviceProperties_compatV2,cudaGetDeviceProperties_v2@libcudart.so.12
 
+.globl cudaGraphNodeGetDependencies_compat11
+cudaGraphNodeGetDependencies_compat11:
+    tail_call cudaGraphNodeGetDependencies_compat11, cudaGraphNodeGetDependencies11
+.symver cudaGraphNodeGetDependencies_compat11,cudaGraphNodeGetDependencies@libcudart.so.11.0
+
+.globl cudaGraphNodeGetDependencies_compat12
+cudaGraphNodeGetDependencies_compat12:
+    tail_call cudaGraphNodeGetDependencies_compat12, cudaGraphNodeGetDependencies11
+.symver cudaGraphNodeGetDependencies_compat12,cudaGraphNodeGetDependencies@libcudart.so.12
+
 .section .note.GNU-stack,"",%progbits

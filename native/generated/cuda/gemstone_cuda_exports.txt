@@ -286,7 +286,7 @@ cuGraphMemsetNodeGetParams	stub
 cuGraphMemsetNodeSetParams	stub
 cuGraphNodeFindInClone	stub
 cuGraphNodeGetContainingGraph	stub
-cuGraphNodeGetDependencies_v2	stub
+cuGraphNodeGetDependencies_v2	boundary
 cuGraphNodeGetDependentNodes_v2	stub
 cuGraphNodeGetEnabled	stub
 cuGraphNodeGetLocalId	stub
@@ -297,7 +297,7 @@ cuGraphNodeSetEnabled	stub
 cuGraphNodeSetParams	stub
 cuGraphReleaseUserObject	stub
 cuGraphRemoveDependencies_v2	stub
-cuGraphRetainUserObject	stub
+cuGraphRetainUserObject	boundary
 cuGraphUpload	boundary
 cuGraphicsD3D10RegisterResource	windows
 cuGraphicsD3D11RegisterResource	windows
@@ -634,8 +634,8 @@ cuTexRefSetMipmapLevelBias	stub
 cuTexRefSetMipmapLevelClamp	stub
 cuTexRefSetMipmappedArray	stub
 cuThreadExchangeStreamCaptureMode	boundary
-cuUserObjectCreate	stub
-cuUserObjectRelease	stub
+cuUserObjectCreate	boundary
+cuUserObjectRelease	boundary
 cuUserObjectRetain	stub
 cuWGLGetDevice	windows
 cuWaitExternalSemaphoresAsync	boundary
@@ -672,7 +672,7 @@ cudaDeviceGetMemPool	boundary
 cudaDeviceGetNvSciSyncAttributes	stub
 cudaDeviceGetP2PAtomicCapabilities	stub
 cudaDeviceGetP2PAttribute	stub
-cudaDeviceGetPCIBusId	stub
+cudaDeviceGetPCIBusId	boundary
 cudaDeviceGetSharedMemConfig	stub
 cudaDeviceGetStreamPriorityRange	boundary
 cudaDeviceGetTexture1DLinearMaxWidth	stub
@@ -813,7 +813,7 @@ cudaGraphMemsetNodeGetParams	stub
 cudaGraphMemsetNodeSetParams	stub
 cudaGraphNodeFindInClone	stub
 cudaGraphNodeGetContainingGraph	stub
-cudaGraphNodeGetDependencies	stub
+cudaGraphNodeGetDependencies	boundary
 cudaGraphNodeGetDependentNodes	stub
 cudaGraphNodeGetEnabled	stub
 cudaGraphNodeGetLocalId	stub
@@ -824,7 +824,7 @@ cudaGraphNodeSetEnabled	stub
 cudaGraphNodeSetParams	stub
 cudaGraphReleaseUserObject	stub
 cudaGraphRemoveDependencies	stub
-cudaGraphRetainUserObject	stub
+cudaGraphRetainUserObject	boundary
 cudaGraphUpload	stub
 cudaGraphicsMapResources	stub
 cudaGraphicsResourceGetMappedMipmappedArray	stub
@@ -868,7 +868,7 @@ cudaLogsDumpToMemory	stub
 cudaLogsRegisterCallback	stub
 cudaLogsUnregisterCallback	stub
 cudaMalloc	boundary
-cudaMalloc3D	stub
+cudaMalloc3D	boundary
 cudaMalloc3DArray	boundary
 cudaMallocArray	boundary
 cudaMallocAsync	boundary
@@ -971,8 +971,8 @@ cudaStreamSetAttribute	boundary
 cudaStreamSynchronize	boundary
 cudaStreamUpdateCaptureDependencies	stub
 cudaStreamWaitEvent	boundary
-cudaThreadExchangeStreamCaptureMode	stub
-cudaUserObjectCreate	stub
-cudaUserObjectRelease	stub
+cudaThreadExchangeStreamCaptureMode	boundary
+cudaUserObjectCreate	boundary
+cudaUserObjectRelease	boundary
 cudaUserObjectRetain	stub
 cudaWaitExternalSemaphoresAsync	boundary

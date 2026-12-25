@@ -2401,9 +2401,23 @@ struct cuGraphMemFreeNodeGetParams_params {
   CUdeviceptr *dptr_out;
 };
 
+struct cuGraphNodeGetDependencies_v2_params {
+  CUgraphNode hNode;
+  CUgraphNode *dependencies;
+  CUgraphEdgeData *edgeData;
+  size_t *numDependencies;
+};
+
 struct cuGraphNodeGetType_params {
   CUgraphNode hNode;
   CUgraphNodeType *type;
+};
+
+struct cuGraphRetainUserObject_params {
+  CUgraph graph;
+  CUuserObject object;
+  unsigned int count;
+  unsigned int flags;
 };
 
 struct cuGraphUpload_params {
@@ -3710,6 +3724,19 @@ struct cuTexObjectGetTextureDesc_params {
 
 struct cuThreadExchangeStreamCaptureMode_params {
   CUstreamCaptureMode *mode;
+};
+
+struct cuUserObjectCreate_params {
+  CUuserObject *object_out;
+  void *ptr;
+  CUhostFn destroy;
+  unsigned int initialRefcount;
+  unsigned int flags;
+};
+
+struct cuUserObjectRelease_params {
+  CUuserObject object;
+  unsigned int count;
 };
 
 struct cuWaitExternalSemaphoresAsync_params {

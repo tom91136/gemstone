@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -1789,5 +1790,33 @@ TEST_CASE("a graph with memory nodes instantiates once at a time", "[cuda][graph
   REQUIRE(cuGraphInstantiateWithFlags(&second, graph, 0) == CUDA_SUCCESS);
   REQUIRE(cuGraphExecDestroy(second) == CUDA_SUCCESS);
   REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("driver user objects and node dependencies follow the graph", "[cuda][graph][user-object]") {
+  auto *const context = createContext();
+  static std::atomic<int> destroyed{0};
+  CUuserObject object = nullptr;
+  REQUIRE(cuUserObjectCreate(&object, nullptr, [](void *) { ++destroyed; }, 1, CU_USER_OBJECT_NO_DESTRUCTOR_SYNC) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphRetainUserObject(graph, object, 1, CU_GRAPH_USER_OBJECT_MOVE) == CUDA_SUCCESS);
+  CUgraphNode parent = nullptr;
+  CUgraphNode child = nullptr;
+  REQUIRE(cuGraphAddEmptyNode(&parent, graph, nullptr, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphAddEmptyNode(&child, graph, &parent, 1) == CUDA_SUCCESS);
+  CUgraphNode found = nullptr;
+  CUgraphEdgeData edge{.from_port = 1, .to_port = 1, .type = 1, .reserved = {}};
+  size_t count = 1;
+  REQUIRE(cuGraphNodeGetDependencies_v2(child, &found, &edge, &count) == CUDA_SUCCESS);
+  REQUIRE(count == 1);
+  REQUIRE(found == parent);
+  REQUIRE(edge.from_port == 0);
+  REQUIRE(cuUserObjectRelease(object, 0) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(destroyed.load() == 0);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  for (int attempt = 0; attempt < 200 && destroyed.load() == 0; ++attempt)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  REQUIRE(destroyed.load() == 1);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
