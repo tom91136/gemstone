@@ -41,6 +41,8 @@
 #include <sys/wait.h>
 #include <vulkan/vulkan.h>
 
+extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
+
 namespace {
 
 using Catch::Matchers::ContainsSubstring;
@@ -279,6 +281,53 @@ void holdCuda(int ordinal) {
 }
 
 } // namespace
+
+TEST_CASE("hold a CUDA context", "[.hold-cuda-context]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  gemstone_test::holdUntilReleased(cudaUsed());
+}
+
+TEST_CASE("hold a CUDA primary context", "[.hold-cuda-context]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_SUCCESS);
+  gemstone_test::holdUntilReleased(0);
+}
+
+TEST_CASE("hold ended CUDA contexts", "[.hold-cuda-context]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  gemstone_test::holdUntilReleased(0);
+}
+
+TEST_CASE("NVML lists a process that has a CUDA context and no device memory", "[session-memory][nvml]") {
+  const PrivateRuntimeDirectory runtime;
+  const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 1080");
+  const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
+  REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+  for (const char *test : {"hold a CUDA context", "hold a CUDA primary context"}) {
+    INFO(test);
+    gemstone_test::Holder holder(executable(), test);
+    REQUIRE(holder.held() == 0);
+    CHECK(nvmlProcesses(0) == Listing{{holder.pid(), 0}});
+    CHECK(nvmlProcesses(1).empty());
+    CHECK(nvmlUsed(0) == 0);
+    CHECK(holder.release() == 0);
+    CHECK(nvmlProcesses(0).empty());
+  }
+  gemstone_test::Holder ended(executable(), "hold ended CUDA contexts");
+  CHECK(nvmlProcesses(0).empty());
+  CHECK(ended.release() == 0);
+  REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
 
 TEST_CASE("hold CUDA memory", "[.hold-cuda]") { holdCuda(0); }
 TEST_CASE("hold CUDA memory on the second device", "[.hold-cuda]") { holdCuda(1); }

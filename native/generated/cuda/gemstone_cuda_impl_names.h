@@ -330,6 +330,7 @@ cudaError_t cudaDeviceGetLimit(size_t *, enum cudaLimit) __asm__(GEMSTONE_ASM_PR
 cudaError_t cudaDeviceGetMemPool(cudaMemPool_t *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceGetMemPool");
 cudaError_t cudaDeviceGetStreamPriorityRange(int *, int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceGetStreamPriorityRange");
 cudaError_t cudaDeviceGraphMemTrim(int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceGraphMemTrim");
+cudaError_t cudaDeviceReset() __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceReset");
 cudaError_t cudaDeviceSetGraphMemAttribute(int, enum cudaGraphMemAttributeType, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceSetGraphMemAttribute");
 cudaError_t cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceSetLimit");
 cudaError_t cudaDeviceSetMemPool(int, cudaMemPool_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaDeviceSetMemPool");

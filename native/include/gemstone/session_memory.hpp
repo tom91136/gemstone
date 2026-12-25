@@ -38,7 +38,7 @@ using Usage = std::array<uint64_t, environment::DeviceCountMaximum>;
 
 inline constexpr std::string_view FolderName = "gemstone-memory";
 inline constexpr std::array<char, 8> Magic{'G', 'M', 'S', 'T', 'M', 'E', 'M', '\0'};
-inline constexpr uint32_t Version = 1;
+inline constexpr uint32_t Version = 2;
 
 struct Record {
   std::array<char, 8> magic;
@@ -46,6 +46,7 @@ struct Record {
   uint32_t pid;
   uint64_t sequence;
   Usage used;
+  uint64_t contexts;
 };
 
 struct DeviceProcess {
@@ -155,14 +156,15 @@ public:
     std::erase(detail::publications, this);
   }
 
-  void publish(const Usage &used) {
-    if (!record && (unavailable || used == Usage{} || !create())) return;
+  void publish(const Usage &used, uint64_t contexts = 0) {
+    if (!record && (unavailable || (used == Usage{} && contexts == 0) || !create())) return;
     const std::atomic_ref sequence(record->sequence);
     const auto next = sequence.load(std::memory_order_relaxed) + 1;
     sequence.store(next, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
     for (size_t device = 0; device < used.size(); ++device)
       std::atomic_ref(record->used[device]).store(used[device], std::memory_order_relaxed);
+    std::atomic_ref(record->contexts).store(contexts, std::memory_order_relaxed);
     sequence.store(next + 1, std::memory_order_release);
   }
 
@@ -200,7 +202,8 @@ private:
     std::string temporary = directory + ".new-XXXXXX";
     detail::Descriptor file(mkostemp(temporary.data(), O_CLOEXEC));
     if (file.get() < 0) return false;
-    const Record initial{.magic = Magic, .version = Version, .pid = static_cast<uint32_t>(getpid()), .sequence = 0, .used = {}};
+    const Record initial{
+        .magic = Magic, .version = Version, .pid = static_cast<uint32_t>(getpid()), .sequence = 0, .used = {}, .contexts = 0};
     void *mapped = MAP_FAILED;
     if (flock(file.get(), LOCK_EX | LOCK_NB) == 0 && pwrite(file.get(), &initial, sizeof(initial), 0) == sizeof(initial))
       mapped = mmap(nullptr, sizeof(Record), PROT_READ | PROT_WRITE, MAP_SHARED, file.get(), 0);
@@ -217,23 +220,29 @@ private:
     return true;
   }
 #else
-  void publish(const Usage &) {}
+  void publish(const Usage &, uint64_t = 0) {}
 #endif
 };
 
-inline std::map<uint32_t, Usage> snapshot() {
-  std::map<uint32_t, Usage> processes;
+namespace detail {
+template <class Visit> void forEachLive([[maybe_unused]] Visit visit) {
 #ifdef __linux__
-  const detail::Descriptor folder(detail::openFolder(false));
-  if (folder.get() < 0) return processes;
-  detail::forEachFile(folder.get(), [&](const char *name) {
-    const auto record = detail::readLive(folder.get(), name);
-    if (!record) return;
-    auto &used = processes[record->pid];
-    for (size_t device = 0; device < used.size(); ++device)
-      used[device] += record->used[device];
+  const Descriptor folder(openFolder(false));
+  if (folder.get() < 0) return;
+  forEachFile(folder.get(), [&](const char *name) {
+    if (const auto record = readLive(folder.get(), name)) visit(*record);
   });
 #endif
+}
+} // namespace detail
+
+inline std::map<uint32_t, Usage> snapshot() {
+  std::map<uint32_t, Usage> processes;
+  detail::forEachLive([&](const Record &record) {
+    auto &used = processes[record.pid];
+    for (size_t device = 0; device < used.size(); ++device)
+      used[device] += record.used[device];
+  });
   return processes;
 }
 
@@ -245,6 +254,18 @@ inline std::vector<DeviceProcess> deviceProcesses(uint32_t device, DeviceProcess
   if (own.bytes != 0) recorded[own.pid][device] = std::max(recorded[own.pid][device], own.bytes);
   for (const auto &[pid, used] : recorded)
     if (used[device] != 0) processes.push_back({.pid = pid, .bytes = used[device]});
+  return processes;
+}
+
+inline std::vector<DeviceProcess> contextProcesses(uint32_t device) {
+  std::vector<DeviceProcess> processes;
+  if (device >= environment::DeviceCountMaximum) return processes;
+  std::map<uint32_t, uint64_t> recorded;
+  detail::forEachLive([&](const Record &record) {
+    if (record.used[device] != 0 || (record.contexts >> device & 1U) != 0) recorded[record.pid] += record.used[device];
+  });
+  for (const auto &[pid, bytes] : recorded)
+    processes.push_back({.pid = pid, .bytes = bytes});
   return processes;
 }
 

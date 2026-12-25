@@ -654,6 +654,8 @@ cudaError_t gemstone_fault_cudaDeviceGetStreamPriorityRange(int *, int *) __asm_
 cudaError_t gemstone_fault_cudaDeviceGetStreamPriorityRange(int *, int *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceGraphMemTrim(int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaDeviceGraphMemTrim");
 cudaError_t gemstone_fault_cudaDeviceGraphMemTrim(int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaDeviceReset() __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaDeviceReset");
+cudaError_t gemstone_fault_cudaDeviceReset() { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSetGraphMemAttribute(int, enum cudaGraphMemAttributeType, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaDeviceSetGraphMemAttribute");
 cudaError_t gemstone_fault_cudaDeviceSetGraphMemAttribute(int, enum cudaGraphMemAttributeType, void *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cudaDeviceSetLimit");

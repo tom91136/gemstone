@@ -4248,6 +4248,10 @@ cudaError_t gemstone_boundary_cudaDeviceGraphMemTrim(int p0) noexcept {
   try { return cudaDeviceGraphMemTrim(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaDeviceReset() noexcept {
+  try { return cudaDeviceReset(); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaDeviceSetGraphMemAttribute(int p0, enum cudaGraphMemAttributeType p1, void * p2) noexcept {
   try { return cudaDeviceSetGraphMemAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }

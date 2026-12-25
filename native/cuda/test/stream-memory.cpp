@@ -1762,6 +1762,8 @@ TEST_CASE("memory pool blocks outlive the context they were allocated in", "[cud
 }
 
 TEST_CASE("destroying a context releases the memory it owns", "[cuda][memory]") {
+  while (cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS) {
+  }
   auto *const context = createContext();
   CUdeviceptr source = 0;
   REQUIRE(cuMemAlloc_v2(&source, 64) == CUDA_SUCCESS);
@@ -1822,7 +1824,10 @@ TEST_CASE("destroying a context releases the memory it owns", "[cuda][memory]") 
       REQUIRE(cuMemcpyDtoHAsync_v2(landing, plain, 64, nullptr) == CUDA_SUCCESS);
 
       if (ending == Ending::Destroy) REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
-      if (ending == Ending::PrimaryReset) REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+      if (ending == Ending::PrimaryReset) {
+        REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+        REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+      }
       if (ending == Ending::PrimaryRelease) REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
       REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
 

@@ -403,7 +403,7 @@ TEST_CASE("CUDA virtual memory needs device access before a kernel reads it", "[
   fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
   CUfunction read = nullptr;
-  auto *const module = loadKernel(&read);
+  loadKernel(&read);
   CUdeviceptr output = 0;
   REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
   const size_t size = AllocationGranularity;
@@ -412,7 +412,22 @@ TEST_CASE("CUDA virtual memory needs device access before a kernel reads it", "[
   REQUIRE(cuMemMap(address, size, 0, handle, 0) == CUDA_SUCCESS);
 
   CHECK(launchRead(read, address, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA virtual memory stops a kernel read once device access is removed", "[cuda][memory][virtual]") {
+  const Context context;
+  fixture.kernelMetadata(
+      16, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 0}, {.width = 8, .offset = 8, .kind = 2, .containsPointers = 0}});
+  fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
+  CUfunction read = nullptr;
+  loadKernel(&read);
+  CUdeviceptr output = 0;
+  REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
+  const size_t size = AllocationGranularity;
+  const auto address = reserve(size);
+  const auto handle = create(size);
+  REQUIRE(cuMemMap(address, size, 0, handle, 0) == CUDA_SUCCESS);
 
   const auto descriptor = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
   REQUIRE(cuMemSetAccess(address, size, &descriptor, 1) == CUDA_SUCCESS);
@@ -423,13 +438,6 @@ TEST_CASE("CUDA virtual memory needs device access before a kernel reads it", "[
   const auto none = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_NONE);
   REQUIRE(cuMemSetAccess(address, size, &none, 1) == CUDA_SUCCESS);
   CHECK(launchRead(read, address, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
-
-  REQUIRE(cuMemUnmap(address, size) == CUDA_SUCCESS);
-  REQUIRE(cuMemAddressFree(address, size) == CUDA_SUCCESS);
-  REQUIRE(cuMemRelease(handle) == CUDA_SUCCESS);
-  REQUIRE(cuMemFree(output) == CUDA_SUCCESS);
-  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
 }
 
 TEST_CASE("CUDA access is granted per mapped range", "[cuda][memory][virtual]") {
@@ -439,7 +447,7 @@ TEST_CASE("CUDA access is granted per mapped range", "[cuda][memory][virtual]") 
   fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
   CUfunction read = nullptr;
-  auto *const module = loadKernel(&read);
+  loadKernel(&read);
   CUdeviceptr output = 0;
   REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
   const auto address = reserve(2 * AllocationGranularity);
@@ -450,33 +458,19 @@ TEST_CASE("CUDA access is granted per mapped range", "[cuda][memory][virtual]") 
   const auto descriptor = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
   REQUIRE(cuMemSetAccess(address, AllocationGranularity, &descriptor, 1) == CUDA_SUCCESS);
 
-  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
   REQUIRE(launchRead(read, address, output) == CUDA_SUCCESS);
-
-  REQUIRE(cuMemUnmap(address, AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemUnmap(address + AllocationGranularity, AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemAddressFree(address, 2 * AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemRelease(first) == CUDA_SUCCESS);
-  REQUIRE(cuMemRelease(second) == CUDA_SUCCESS);
-  REQUIRE(cuMemFree(output) == CUDA_SUCCESS);
-  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
 }
 
 TEST_CASE("CUDA a kernel touching a reserved but unmapped address fails", "[cuda][memory][virtual]") {
   const Context context;
   CUfunction read = nullptr;
-  auto *const module = loadKernel(&read);
+  loadKernel(&read);
   CUdeviceptr output = 0;
   REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
   const auto address = reserve(AllocationGranularity);
 
   CHECK(launchRead(read, address, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
-
-  REQUIRE(cuMemAddressFree(address, AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemFree(output) == CUDA_SUCCESS);
-  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
 }
 
 TEST_CASE("CUDA revoking access on one mapping keeps the other mapping usable", "[cuda][memory][virtual]") {
@@ -486,7 +480,7 @@ TEST_CASE("CUDA revoking access on one mapping keeps the other mapping usable", 
   fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
   CUfunction read = nullptr;
-  auto *const module = loadKernel(&read);
+  loadKernel(&read);
   CUdeviceptr output = 0;
   REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
   const auto address = reserve(2 * AllocationGranularity);
@@ -499,20 +493,33 @@ TEST_CASE("CUDA revoking access on one mapping keeps the other mapping usable", 
   const auto none = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_NONE);
 
   REQUIRE(cuMemSetAccess(address + AllocationGranularity, AllocationGranularity, &none, 1) == CUDA_SUCCESS);
-  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
   REQUIRE(launchRead(read, address, output) == CUDA_SUCCESS);
-
-  REQUIRE(cuMemUnmap(address + AllocationGranularity, AllocationGranularity) == CUDA_SUCCESS);
   CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
-  REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
+}
 
-  REQUIRE(cuMemUnmap(address, AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemAddressFree(address, 2 * AllocationGranularity) == CUDA_SUCCESS);
-  REQUIRE(cuMemRelease(first) == CUDA_SUCCESS);
-  REQUIRE(cuMemRelease(second) == CUDA_SUCCESS);
-  REQUIRE(cuMemFree(output) == CUDA_SUCCESS);
-  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+TEST_CASE("CUDA an unmapped range stops a kernel beside a usable mapping", "[cuda][memory][virtual]") {
+  const Context context;
+  fixture.kernelMetadata(
+      16, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 0}, {.width = 8, .offset = 8, .kind = 2, .containsPointers = 0}});
+  fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
+  CUfunction read = nullptr;
+  loadKernel(&read);
+  CUdeviceptr output = 0;
+  REQUIRE(cuMemAlloc(&output, sizeof(uint32_t)) == CUDA_SUCCESS);
+  const auto address = reserve(2 * AllocationGranularity);
+  const auto first = create(AllocationGranularity);
+  const auto second = create(AllocationGranularity);
+  REQUIRE(cuMemMap(address, AllocationGranularity, 0, first, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemMap(address + AllocationGranularity, AllocationGranularity, 0, second, 0) == CUDA_SUCCESS);
+  const auto descriptor = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  REQUIRE(cuMemSetAccess(address, 2 * AllocationGranularity, &descriptor, 1) == CUDA_SUCCESS);
+  const auto none = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_NONE);
+
+  REQUIRE(cuMemSetAccess(address + AllocationGranularity, AllocationGranularity, &none, 1) == CUDA_SUCCESS);
+  REQUIRE(cuMemUnmap(address + AllocationGranularity, AllocationGranularity) == CUDA_SUCCESS);
+  REQUIRE(launchRead(read, address, output) == CUDA_SUCCESS);
+  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_ERROR_ILLEGAL_ADDRESS);
 }
 
 TEST_CASE("CUDA revoking access on the first mapping keeps the next one registered", "[cuda][memory][virtual]") {
@@ -535,15 +542,11 @@ TEST_CASE("CUDA revoking access on the first mapping keeps the next one register
   const auto none = deviceAccess(CU_MEM_ACCESS_FLAGS_PROT_NONE);
 
   REQUIRE(cuMemSetAccess(address, AllocationGranularity, &none, 1) == CUDA_SUCCESS);
-  const auto secondLaunch = launchRead(read, address + AllocationGranularity, output);
-  CHECK(secondLaunch == CUDA_SUCCESS);
-  if (secondLaunch != CUDA_SUCCESS) REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
+  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_SUCCESS);
 
   REQUIRE(cuMemSetAccess(address, AllocationGranularity, &descriptor, 1) == CUDA_SUCCESS);
   REQUIRE(cuMemUnmap(address, AllocationGranularity) == CUDA_SUCCESS);
-  const auto unmapLaunch = launchRead(read, address + AllocationGranularity, output);
-  CHECK(unmapLaunch == CUDA_SUCCESS);
-  if (unmapLaunch != CUDA_SUCCESS) REQUIRE(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
+  CHECK(launchRead(read, address + AllocationGranularity, output) == CUDA_SUCCESS);
 
   REQUIRE(cuMemUnmap(address + AllocationGranularity, AllocationGranularity) == CUDA_SUCCESS);
   REQUIRE(cuMemAddressFree(address, 2 * AllocationGranularity) == CUDA_SUCCESS);

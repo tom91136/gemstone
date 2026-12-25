@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -203,6 +204,108 @@ std::vector<uint8_t> cubinOfArch(uint8_t arch) {
   auto image = executableCubin();
   image[48] = arch;
   return image;
+}
+
+std::vector<uint8_t> managedCubin() {
+  std::vector<uint8_t> image(344);
+  constexpr uint8_t magic[]{0x7f, 'E', 'L', 'F', 2, 1};
+  constexpr char names[] = "\0value\0plain";
+  std::copy(std::begin(magic), std::end(magic), image.begin());
+  store16(image, 18, 190);
+  image[48] = 89;
+  store16(image, 52, 64);
+  store64(image, 40, 64);
+  store16(image, 58, 64);
+  store16(image, 60, 3);
+  store32(image, 128 + 4, 3);
+  store64(image, 128 + 24, 256);
+  store64(image, 128 + 32, sizeof(names));
+  store32(image, 192 + 4, 2);
+  store64(image, 192 + 24, 272);
+  store64(image, 192 + 32, 72);
+  store32(image, 192 + 40, 1);
+  store64(image, 192 + 56, 24);
+  std::memcpy(image.data() + 256, names, sizeof(names));
+  store32(image, 296, 1);
+  image[300] = 1;
+  image[301] = 4;
+  store32(image, 320, 7);
+  image[324] = 1;
+  return image;
+}
+
+constexpr char ModuleManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n"
+                                    ".global .attribute(.managed) .align 4 .u32 value = 7;\n.global .align 4 .u32 plain = 3;\n"
+                                    ".visible .entry probe() { ret; }\n";
+
+void describeModuleManaged(gemstone_test::RpcFixture &fixture) {
+  fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                           {{.name = "value", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}},
+                            {.name = "plain", .virtualAddress = 0x104, .size = 4, .pointerOffsets = {}}});
+  fixture.describeGlobal("value", 4, {7, 0, 0, 0});
+  fixture.describeGlobal("plain", 4, {3, 0, 0, 0});
+  fixture.expectGlobalBinding("value", 0, {});
+  fixture.expectGlobalBinding("plain", 0, {});
+}
+
+template <class T> T pointerAttribute(CUpointer_attribute attribute, CUdeviceptr pointer) {
+  T value{};
+  CAPTURE(static_cast<int>(attribute));
+  REQUIRE(cuPointerGetAttribute(&value, attribute, pointer) == CUDA_SUCCESS);
+  return value;
+}
+
+void checkModuleManagedPointer(CUdeviceptr pointer, size_t size) {
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_IS_MANAGED, pointer) == 1);
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_MEMORY_TYPE, pointer) == CU_MEMORYTYPE_DEVICE);
+  CHECK(pointerAttribute<CUcontext>(CU_POINTER_ATTRIBUTE_CONTEXT, pointer) == nullptr);
+  CHECK(pointerAttribute<int>(CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL, pointer) == 0);
+  CHECK(pointerAttribute<CUdeviceptr>(CU_POINTER_ATTRIBUTE_DEVICE_POINTER, pointer) == pointer);
+  CHECK(pointerAttribute<CUdeviceptr>(CU_POINTER_ATTRIBUTE_HOST_POINTER, pointer) == pointer);
+  CHECK(pointerAttribute<CUdeviceptr>(CU_POINTER_ATTRIBUTE_RANGE_START_ADDR, pointer) == pointer);
+  CHECK(pointerAttribute<size_t>(CU_POINTER_ATTRIBUTE_RANGE_SIZE, pointer) == size);
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_MAPPED, pointer) == 1);
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_SYNC_MEMOPS, pointer) == 1);
+  CHECK(cuMemFree_v2(pointer) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemFreeHost(reinterpret_cast<void *>(pointer)) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemHostUnregister(reinterpret_cast<void *>(pointer)) == CUDA_ERROR_INVALID_VALUE);
+}
+
+std::pair<unsigned, int> primaryState() {
+  unsigned flags = 99;
+  int active = -1;
+  REQUIRE(cuDevicePrimaryCtxGetState(0, &flags, &active) == CUDA_SUCCESS);
+  return {flags, active};
+}
+
+int primaryReferences() {
+  int released = 0;
+  while (released < 8 && cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS)
+    ++released;
+  return released;
+}
+
+CUcontext currentContextNow() {
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxGetCurrent(&context) == CUDA_SUCCESS);
+  return context;
+}
+
+CUcontext retainedPrimary() {
+  CUcontext context = nullptr;
+  REQUIRE(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_SUCCESS);
+  return context;
+}
+
+void *runtimeAllocation() {
+  void *pointer = nullptr;
+  REQUIRE(cudaMalloc(&pointer, 64) == cudaSuccess);
+  return pointer;
+}
+
+void delayedHostFunction(void *ran) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  static_cast<std::atomic<bool> *>(ran)->store(true);
 }
 
 constexpr char ManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
@@ -1240,7 +1343,11 @@ void checkStickyFailure(gemstone::execution::FailureKind kind, CUresult expected
   CHECK(cudaGetLastError() == static_cast<cudaError_t>(expected));
   CHECK(cudaGetLastError() == static_cast<cudaError_t>(expected));
   CHECK(cuDevicePrimaryCtxReset(0) == CUDA_SUCCESS);
-  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == expected);
+  CUcontext other = nullptr;
+  CHECK(cuCtxCreate_v2(&other, 0, 0) == expected);
+  CHECK(cuDevicePrimaryCtxRetain(&other, 0) == expected);
+  CHECK(cuCtxDestroy_v2(session.context) == CUDA_SUCCESS);
 }
 
 // A build the service could not answer or classify fails like a dispatch that did, so the context stays failed
@@ -1631,6 +1738,415 @@ TEST_CASE("CUDA runtime launches again after a primary context reset", "[cuda][c
   }
   __cudaUnregisterFatBinary(handle);
   CHECK(session.fixture.allocationCount() == allocations);
+}
+
+TEST_CASE("CUDA primary context references outlast a reset", "[cuda][code-mode]") {
+  const FailureSession session;
+  CHECK(cuDevicePrimaryCtxRelease_v2(0) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  auto *const first = retainedPrimary();
+  CHECK(retainedPrimary() == first);
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(primaryState() == std::pair{0U, 0});
+  CHECK(currentContextNow() == first);
+  CHECK(retainedPrimary() == first);
+  CHECK(primaryState() == std::pair{0U, 1});
+  CUdeviceptr memory = 0;
+  CHECK(cuMemAlloc_v2(&memory, 64) == CUDA_SUCCESS);
+  CHECK(primaryReferences() == 3);
+  CHECK(primaryState() == std::pair{0U, 0});
+  CHECK(cuDevicePrimaryCtxRelease_v2(0) == CUDA_ERROR_INVALID_CONTEXT);
+
+  retainedPrimary();
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(primaryReferences() == 1);
+
+  REQUIRE(cuDevicePrimaryCtxSetFlags_v2(0, CU_CTX_SCHED_BLOCKING_SYNC) == CUDA_SUCCESS);
+  CHECK(primaryState() == std::pair{static_cast<unsigned>(CU_CTX_SCHED_BLOCKING_SYNC), 0});
+  retainedPrimary();
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(primaryState() == std::pair{0U, 0});
+  CHECK(primaryReferences() == 1);
+  REQUIRE(cuDevicePrimaryCtxSetFlags_v2(0, CU_CTX_SCHED_SPIN) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(primaryState() == std::pair{0U, 0});
+
+  CUcontext context = nullptr;
+  unsigned flags = 0;
+  int active = 0;
+  CHECK(cuDevicePrimaryCtxRelease_v2(7) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(cuDevicePrimaryCtxReset_v2(7) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(cuDevicePrimaryCtxRetain(&context, 7) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(cuDevicePrimaryCtxRetain(&context, -1) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(cuDevicePrimaryCtxRetain(nullptr, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDevicePrimaryCtxGetState(7, &flags, &active) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(cuDevicePrimaryCtxSetFlags_v2(7, 0) == CUDA_ERROR_INVALID_DEVICE);
+}
+
+TEST_CASE("CUDA calls in a reset or released primary context report it destroyed", "[cuda][code-mode]") {
+  const FailureSession session;
+  auto fatbin = ptxFatbin();
+  for (const bool released : {false, true}) {
+    CAPTURE(released);
+    auto *const primary = retainedPrimary();
+    REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+    CUstream stream = nullptr;
+    REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+    CUevent event = nullptr;
+    REQUIRE(cuEventCreate(&event, 0) == CUDA_SUCCESS);
+    REQUIRE((released ? cuDevicePrimaryCtxRelease_v2(0) : cuDevicePrimaryCtxReset_v2(0)) == CUDA_SUCCESS);
+
+    CUdeviceptr memory = 0;
+    CHECK(cuMemAlloc_v2(&memory, 64) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuCtxSynchronize() == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CUstream another = nullptr;
+    CHECK(cuStreamCreate(&another, 0) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CUevent next = nullptr;
+    CHECK(cuEventCreate(&next, 0) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CUmodule module = nullptr;
+    CHECK(cuModuleLoadData(&module, fatbin.data()) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuStreamSynchronize(nullptr) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuStreamQuery(nullptr) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    void *host = nullptr;
+    CHECK(cuMemHostAlloc(&host, 4096, 0) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuMemFree_v2(0x1000) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    size_t available = 0;
+    size_t total = 0;
+    CHECK(cuMemGetInfo_v2(&available, &total) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuStreamSynchronize(stream) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuStreamQuery(stream) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    CHECK(cuStreamDestroy_v2(stream) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+    unsigned flags = 0;
+    CHECK(cuStreamGetFlags(stream, &flags) == CUDA_ERROR_INVALID_HANDLE);
+    CHECK(cuEventQuery(event) == CUDA_ERROR_INVALID_HANDLE);
+    CUdevice device = -1;
+    CHECK(cuCtxGetDevice(&device) == CUDA_SUCCESS);
+    CHECK(device == 0);
+    CHECK(cuCtxPushCurrent_v2(primary) == CUDA_SUCCESS);
+    CUcontext popped = nullptr;
+    CHECK(cuCtxPopCurrent_v2(&popped) == CUDA_SUCCESS);
+    CHECK(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+
+    CHECK(retainedPrimary() == primary);
+    CHECK(cuStreamQuery(stream) == CUDA_ERROR_INVALID_HANDLE);
+    CHECK(cuStreamSynchronize(stream) == CUDA_ERROR_INVALID_HANDLE);
+    CHECK(primaryReferences() == (released ? 1 : 2));
+    REQUIRE(cuCtxSetCurrent(session.context) == CUDA_SUCCESS);
+  }
+}
+
+TEST_CASE("CUDA refuses to destroy a primary context", "[cuda][code-mode]") {
+  const FailureSession session;
+  auto *const primary = retainedPrimary();
+  retainedPrimary();
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(primary) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(primaryState() == std::pair{0U, 1});
+  CUdeviceptr memory = 0;
+  CHECK(cuMemAlloc_v2(&memory, 64) == CUDA_SUCCESS);
+  CHECK(primaryReferences() == 2);
+}
+
+TEST_CASE("CUDA host unregistration reports memory that was never registered", "[cuda][code-mode]") {
+  const FailureSession session;
+  alignas(4096) static std::array<char, 1 << 16> block{};
+  alignas(4096) static std::array<char, 4096> other{};
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(other.data()) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  REQUIRE(cuCtxSetCurrent(session.context) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemHostUnregister(other.data()) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  REQUIRE(cuMemHostRegister_v2(block.data(), block.size(), 0) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(block.data() + 4096) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemHostUnregister(block.data() + 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemHostUnregister(other.data()) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  void *pinned = nullptr;
+  REQUIRE(cuMemHostAlloc(&pinned, 4096, 0) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(pinned) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFreeHost(pinned) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(pinned) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  CHECK(cuMemHostUnregister(reinterpret_cast<void *>(session.allocation)) == CUDA_ERROR_INVALID_VALUE);
+  CUdeviceptr managed = 0;
+  REQUIRE(cuMemAllocManaged(&managed, 4096, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(reinterpret_cast<void *>(managed)) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemFreeHost(other.data()) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemHostRegister_v2(block.data(), block.size(), 0) == CUDA_SUCCESS);
+  CHECK(cuMemFreeHost(block.data()) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_SUCCESS);
+  CHECK(cudaHostUnregister(other.data()) == cudaErrorHostMemoryNotRegistered);
+  CHECK(cudaHostUnregister(nullptr) == cudaErrorInvalidValue);
+
+  auto *const primary = retainedPrimary();
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  REQUIRE(cuMemHostRegister_v2(block.data(), block.size(), 0) == CUDA_SUCCESS);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+  retainedPrimary();
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED);
+  CHECK(cuMemHostRegister_v2(block.data(), block.size(), 0) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(block.data()) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cudaDeviceReset releases what the runtime holds in the primary context", "[cuda][code-mode]") {
+  FailureSession session;
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  auto fatbin = ptxFatbin(ManagedPtx);
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  int *hostPointer = nullptr;
+  __cudaRegisterManagedVar(handle, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
+  char hostProbe = 0;
+  __cudaRegisterFunction(handle, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryState().second == 0);
+
+  void *arguments[]{&session.allocation};
+  const auto launch = [&](cudaStream_t stream) { return cudaLaunchKernel(&hostProbe, dim3(1), dim3(1), arguments, 0, stream); };
+  describeManagedCounter(session.fixture);
+  session.fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  REQUIRE(launch(nullptr) == cudaSuccess);
+  REQUIRE(cudaDeviceSynchronize() == cudaSuccess);
+  REQUIRE(hostPointer != nullptr);
+  *hostPointer = 100;
+  auto *const counter = reinterpret_cast<void *>(hostPointer);
+  checkModuleManagedPointer(reinterpret_cast<CUdeviceptr>(counter), sizeof(int));
+  CHECK(cudaFree(counter) == cudaErrorInvalidValue);
+  CHECK(cudaHostUnregister(counter) == cudaErrorInvalidValue);
+  static_cast<void>(cudaGetLastError());
+
+  void *device = runtimeAllocation();
+  void *pinned = nullptr;
+  REQUIRE(cudaMallocHost(&pinned, 4096) == cudaSuccess);
+  alignas(4096) static std::array<char, 1 << 16> registered{};
+  REQUIRE(cudaHostRegister(registered.data(), registered.size(), 0) == cudaSuccess);
+  void *managed = nullptr;
+  REQUIRE(cudaMallocManaged(&managed, 4096, cudaMemAttachGlobal) == cudaSuccess);
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_SYNC_MEMOPS, reinterpret_cast<CUdeviceptr>(managed)) == 1);
+  CHECK(pointerAttribute<CUcontext>(CU_POINTER_ATTRIBUTE_CONTEXT, reinterpret_cast<CUdeviceptr>(managed)) == currentContextNow());
+  CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_SYNC_MEMOPS, reinterpret_cast<CUdeviceptr>(device)) == 0);
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
+  cudaEvent_t event = nullptr;
+  REQUIRE(cudaEventCreate(&event) == cudaSuccess);
+  REQUIRE(cudaEventRecord(event, stream) == cudaSuccess);
+  std::atomic<bool> ran{false};
+  REQUIRE(cudaLaunchHostFunc(stream, delayedHostFunction, &ran) == cudaSuccess);
+  auto *const primary = currentContextNow();
+
+  REQUIRE(cudaDeviceReset() == cudaSuccess);
+  CHECK(ran.load());
+  CHECK(primaryState() == std::pair{0U, 0});
+  CHECK(currentContextNow() == primary);
+  CHECK(cudaPeekAtLastError() == cudaSuccess);
+  CHECK(cudaStreamQuery(stream) == cudaErrorContextIsDestroyed);
+  CHECK(cudaStreamSynchronize(stream) == cudaErrorContextIsDestroyed);
+  CHECK(cudaStreamDestroy(stream) == cudaErrorContextIsDestroyed);
+  unsigned flags = 0;
+  CHECK(cudaStreamGetFlags(stream, &flags) == cudaErrorInvalidResourceHandle);
+  CHECK(launch(stream) == cudaErrorContextIsDestroyed);
+  CHECK(cudaFree(device) == cudaErrorInvalidValue);
+  CHECK(primaryState().second == 1);
+  CHECK(cudaFreeHost(pinned) == cudaErrorInvalidValue);
+  CHECK(cudaHostUnregister(registered.data()) == cudaErrorHostMemoryNotRegistered);
+  CHECK(cudaFree(managed) == cudaErrorInvalidValue);
+  CHECK(cudaStreamQuery(stream) == cudaErrorInvalidResourceHandle);
+  CHECK(cudaEventQuery(event) == cudaErrorInvalidResourceHandle);
+  CHECK(cudaHostRegister(registered.data(), registered.size(), 0) == cudaSuccess);
+  CHECK(cudaHostUnregister(registered.data()) == cudaSuccess);
+  CHECK(reinterpret_cast<void *>(hostPointer) == counter);
+  CHECK(*hostPointer == 100);
+  describeManagedCounter(session.fixture);
+  session.fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  CHECK(launch(nullptr) == cudaSuccess);
+  CHECK(cudaDeviceSynchronize() == cudaSuccess);
+  CHECK(*hostPointer == 100);
+  CHECK(primaryReferences() == 1);
+  __cudaUnregisterFatBinary(handle);
+}
+
+TEST_CASE("cudaDeviceReset resets only a primary context that is current", "[cuda][code-mode]") {
+  const FailureSession session;
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  auto *const primary = retainedPrimary();
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryState().second == 1);
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryState().second == 0);
+  CHECK(primaryReferences() == 1);
+
+  retainedPrimary();
+  runtimeAllocation();
+  CHECK(primaryReferences() == 2);
+  retainedPrimary();
+  runtimeAllocation();
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryReferences() == 1);
+
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  runtimeAllocation();
+  REQUIRE(cuCtxSetCurrent(session.context) == CUDA_SUCCESS);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryState().second == 1);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryState().second == 1);
+  CHECK(primaryReferences() == 1);
+
+  runtimeAllocation();
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryReferences() == 0);
+
+  runtimeAllocation();
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(primaryReferences() == 1);
+
+  runtimeAllocation();
+  CHECK(primaryReferences() == 1);
+  runtimeAllocation();
+  std::thread([] {
+    void *pointer = nullptr;
+    CHECK(cudaMalloc(&pointer, 64) == cudaSuccess);
+  }).join();
+  CHECK(primaryReferences() == 1);
+
+  runtimeAllocation();
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(cudaSetDevice(0) == cudaSuccess);
+  CHECK(primaryState().second == 0);
+  CHECK(primaryReferences() == 0);
+}
+
+TEST_CASE("CUDA runtime calls bring a reset primary context back", "[cuda][code-mode]") {
+  const FailureSession session;
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(cudaDeviceSynchronize() == cudaSuccess);
+  cudaStream_t stream = nullptr;
+  const std::array<std::function<cudaError_t()>, 4> reviving{[] { return cudaFree(nullptr); }, [] { return cudaDeviceSynchronize(); },
+                                                             [&] { return cudaStreamCreate(&stream); },
+                                                             [] { return cudaStreamQuery(nullptr); }};
+  for (size_t index = 0; index < reviving.size(); ++index) {
+    CAPTURE(index);
+    runtimeAllocation();
+    REQUIRE(cudaDeviceReset() == cudaSuccess);
+    REQUIRE(primaryState().second == 0);
+    CHECK(reviving[index]() == cudaSuccess);
+    CHECK(primaryState().second == 1);
+  }
+  REQUIRE(cudaDeviceReset() == cudaSuccess);
+  int device = -1;
+  CHECK(cudaGetDevice(&device) == cudaSuccess);
+  CHECK(cudaGetDeviceCount(&device) == cudaSuccess);
+  CHECK(cudaPeekAtLastError() == cudaSuccess);
+  CHECK(primaryState().second == 0);
+}
+
+TEST_CASE("CUDA a failed primary context cannot be made again", "[cuda][code-mode]") {
+  FailureSession session;
+  auto *const primary = retainedPrimary();
+  REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);
+  const std::string ptx(Ptx);
+  session.loadKernel(ptx.c_str());
+  session.fixture.failNextCompletion(gemstone::execution::FailureKind::IllegalAddress);
+  REQUIRE(session.launch() == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_ERROR_ILLEGAL_ADDRESS);
+  CHECK(retainedPrimary() == primary);
+  REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  CHECK(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_ERROR_ILLEGAL_ADDRESS);
+  CUdeviceptr memory = 0;
+  CHECK(cuMemAlloc_v2(&memory, 64) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
+  CHECK(primaryReferences() == 2);
+  CHECK(cuDevicePrimaryCtxRetain(&context, 0) == CUDA_ERROR_ILLEGAL_ADDRESS);
+  CHECK(cuCtxCreate_v2(&context, 0, 0) == CUDA_ERROR_ILLEGAL_ADDRESS);
+  void *pointer = nullptr;
+  CHECK(cudaMalloc(&pointer, 64) == cudaErrorDevicesUnavailable);
+  CHECK(cudaDeviceReset() == cudaSuccess);
+  CHECK(cudaMalloc(&pointer, 64) == cudaErrorDevicesUnavailable);
+  CHECK(cudaFree(nullptr) == cudaErrorDevicesUnavailable);
+}
+
+TEST_CASE("CUDA managed globals of a module loaded through the driver are managed memory", "[cuda][code-mode]") {
+  FailureSession session;
+  const std::string text(ModuleManagedPtx);
+  const auto fatbin = ptxFatbin(ModuleManagedPtx);
+  const auto cubin = managedCubin();
+  for (const void *image :
+       {static_cast<const void *>(text.c_str()), static_cast<const void *>(fatbin.data()), static_cast<const void *>(cubin.data())}) {
+    const auto allocations = session.fixture.allocationCount();
+    describeModuleManaged(session.fixture);
+    CUmodule module = nullptr;
+    REQUIRE(cuModuleLoadData(&module, image) == CUDA_SUCCESS);
+    CUdeviceptr value = 0;
+    CUdeviceptr plain = 0;
+    size_t bytes = 0;
+    REQUIRE(cuModuleGetGlobal_v2(&value, &bytes, module, "value") == CUDA_SUCCESS);
+    REQUIRE(cuModuleGetGlobal_v2(&plain, nullptr, module, "plain") == CUDA_SUCCESS);
+    CHECK(bytes == 4);
+    CHECK(pointerAttribute<unsigned>(CU_POINTER_ATTRIBUTE_IS_MANAGED, plain) == 0);
+    CHECK(pointerAttribute<CUcontext>(CU_POINTER_ATTRIBUTE_CONTEXT, plain) == session.context);
+    checkModuleManagedPointer(value, 4);
+    auto *const host = reinterpret_cast<uint32_t *>(value);
+    CHECK(*host == 7);
+    *host = 40;
+    uint32_t copied = 0;
+    REQUIRE(cuMemcpyDtoH_v2(&copied, value, sizeof(copied)) == CUDA_SUCCESS);
+    CHECK(copied == 40);
+    REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+    CHECK(*host == 40);
+    REQUIRE(cuCtxSetCurrent(session.context) == CUDA_SUCCESS);
+
+    describeModuleManaged(session.fixture);
+    CUmodule second = nullptr;
+    REQUIRE(cuModuleLoadData(&second, image) == CUDA_SUCCESS);
+    CUdeviceptr again = 0;
+    REQUIRE(cuModuleGetGlobal_v2(&again, nullptr, second, "value") == CUDA_SUCCESS);
+    CHECK(again != value);
+    CHECK(*reinterpret_cast<uint32_t *>(again) == 7);
+    REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+    REQUIRE(cuModuleUnload(second) == CUDA_SUCCESS);
+    unsigned managed = 0;
+    CHECK(cuPointerGetAttribute(&managed, CU_POINTER_ATTRIBUTE_IS_MANAGED, value) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(session.fixture.allocationCount() == allocations);
+  }
+
+  const auto allocations = session.fixture.allocationCount();
+  CUcontext owner = nullptr;
+  REQUIRE(cuCtxCreate_v2(&owner, 0, 0) == CUDA_SUCCESS);
+  describeModuleManaged(session.fixture);
+  CUmodule module = nullptr;
+  REQUIRE(cuModuleLoadData(&module, fatbin.data()) == CUDA_SUCCESS);
+  CUdeviceptr value = 0;
+  REQUIRE(cuModuleGetGlobal_v2(&value, nullptr, module, "value") == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
+  unsigned managed = 0;
+  CHECK(cuPointerGetAttribute(&managed, CU_POINTER_ATTRIBUTE_IS_MANAGED, value) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(session.fixture.allocationCount() == allocations);
+}
+
+TEST_CASE("CUDA libraries give their managed variables", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin(ModuleManagedPtx);
+  describeModuleManaged(session.fixture);
+  CUlibrary library = nullptr;
+  REQUIRE(cuLibraryLoadData(&library, fatbin.data(), nullptr, nullptr, 0, nullptr, nullptr, 0) == CUDA_SUCCESS);
+  CUdeviceptr managed = 0;
+  size_t bytes = 0;
+  REQUIRE(cuLibraryGetManaged(&managed, &bytes, library, "value") == CUDA_SUCCESS);
+  CHECK(bytes == 4);
+  CHECK(*reinterpret_cast<uint32_t *>(managed) == 7);
+  checkModuleManagedPointer(managed, 4);
+  CUdeviceptr global = 0;
+  REQUIRE(cuLibraryGetGlobal(&global, &bytes, library, "value") == CUDA_SUCCESS);
+  CHECK(global == managed);
+  CHECK(cuLibraryGetManaged(&global, &bytes, library, "plain") == CUDA_ERROR_NOT_FOUND);
+  CHECK(cuLibraryGetManaged(&global, &bytes, library, "absent") == CUDA_ERROR_NOT_FOUND);
+  REQUIRE(cuLibraryUnload(library) == CUDA_SUCCESS);
 }
 
 TEST_CASE("CUDA fat binary exit child", "[.]") {

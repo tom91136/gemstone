@@ -95,16 +95,23 @@ public:
     std::scoped_lock const lock(mutex);
     return usedBytes[device];
   }
+  void holdContexts(uint64_t devices) {
+    std::scoped_lock const lock(mutex);
+    if (contexts == devices) return;
+    contexts = devices;
+    publication.publish(usedBytes, contexts);
+  }
 
 private:
   mutable std::mutex mutex;
   std::array<uint64_t, MaximumDeviceCount> usedBytes{};
+  uint64_t contexts = 0;
   session_memory::Publication publication;
 
   void change(uint32_t device, uint64_t bytes) {
     if (usedBytes[device] == bytes) return;
     usedBytes[device] = bytes;
-    publication.publish(usedBytes);
+    publication.publish(usedBytes, contexts);
   }
 };
 

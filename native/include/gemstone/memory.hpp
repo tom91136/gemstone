@@ -23,7 +23,7 @@ struct MemoryRange {
   [[nodiscard]] bool overlaps(MemoryRange other) const { return base < other.end() && other.base < end(); }
 };
 
-enum class MemoryOwnership { Borrowed, Owned };
+enum class MemoryOwnership { Borrowed, Owned, Program };
 
 // API registrations are independent leases over backing bytes. Backing storage is
 // owned by each adapter; overlapping leases must never create duplicate mirrors.
@@ -46,8 +46,9 @@ public:
   }
   [[nodiscard]] const View *exact(uintptr_t base, size_t size = 0) const {
     using namespace aspartame;
-    return views ^ last_index_where_maybe([&](const View &view) { return view.range.base == base && (size == 0 || view.range.size == size); }) ^
-           map([&](size_t index) { return &views[index]; }) ^ get_or_else<const View *>(nullptr);
+    return views
+           ^ last_index_where_maybe([&](const View &view) { return view.range.base == base && (size == 0 || view.range.size == size); })
+           ^ map([&](size_t index) { return &views[index]; }) ^ get_or_else<const View *>(nullptr);
   }
   [[nodiscard]] const View *find(uintptr_t address, size_t bytes = 1) const {
     const View *found = nullptr;

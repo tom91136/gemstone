@@ -32,7 +32,7 @@ nvmlDevice_t toDevice(uint32_t ordinal) noexcept { return reinterpret_cast<nvmlD
 
 template <class Info> nvmlReturn_t computeProcesses(nvmlDevice_t device, unsigned int *infoCount, Info *infos) {
   if (!infoCount || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  const auto processes = gemstone::session_memory::deviceProcesses(deviceOrdinal(device));
+  const auto processes = gemstone::session_memory::contextProcesses(deviceOrdinal(device));
   const auto capacity = *infoCount;
   *infoCount = static_cast<unsigned int>(processes.size());
   if (processes.empty()) return NVML_SUCCESS;
@@ -63,7 +63,7 @@ static_assert(sizeof(ProcessDetail) == 4128);
 
 nvmlReturn_t computeProcessDetails(nvmlDevice_t device, unsigned int *count, ProcessDetail *entries) {
   if (!count || !entries || !validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  const auto processes = gemstone::session_memory::deviceProcesses(deviceOrdinal(device));
+  const auto processes = gemstone::session_memory::contextProcesses(deviceOrdinal(device));
   const auto capacity = *count;
   *count = static_cast<unsigned int>(processes.size());
   if (capacity < processes.size()) return NVML_ERROR_INSUFFICIENT_SIZE;

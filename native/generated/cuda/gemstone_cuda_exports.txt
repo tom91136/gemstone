@@ -678,7 +678,7 @@ cudaDeviceGetStreamPriorityRange	boundary
 cudaDeviceGetTexture1DLinearMaxWidth	stub
 cudaDeviceGraphMemTrim	boundary
 cudaDeviceRegisterAsyncNotification	stub
-cudaDeviceReset	stub
+cudaDeviceReset	boundary
 cudaDeviceSetCacheConfig	stub
 cudaDeviceSetGraphMemAttribute	boundary
 cudaDeviceSetLimit	boundary

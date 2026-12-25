@@ -289,7 +289,11 @@ CUresult graphResult(Outcome outcome) {
 
 void registerPerThreadStream(CUstream stream);
 
+std::optional<CUresult> droppedStream(CUstream stream);
+CUresult unloadModule(CUmodule module);
+
 CUresult enqueueCommand(CUstream stream, Kind kind, std::function<int32_t()> work, std::any parameters = {}) {
+  if (const auto dropped = droppedStream(stream)) return *dropped;
   if (gemstone::graph::divert(work) || captures.record(stream, kind, work, std::move(parameters))) return CUDA_SUCCESS;
   if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
   registerPerThreadStream(stream);
@@ -744,6 +748,7 @@ std::map<CUcontext, int> contexts;
 std::map<CUcontext, uint32_t> contextUids;
 std::atomic<uint32_t> nextContextUid{1};
 std::set<CUcontext> retiredContexts;
+std::map<CUcontext, int> primaryHandles;
 std::map<CUcontext, CUfunc_cache> cacheConfigs;
 std::map<CUcontext, ContextLimits> contextLimits;
 std::atomic<uint64_t> nextContext{1};
@@ -752,6 +757,7 @@ struct PrimaryContext {
   CUcontext context = nullptr;
   uint32_t references = 0;
   unsigned flags = 0;
+  bool runtimeReference = false;
 };
 std::mutex primaryContextMutex;
 PrimaryContext primaryContexts[gemstone::MaximumDeviceCount];
@@ -849,9 +855,32 @@ int contextDevice(CUcontext context) {
   return contextDeviceLocked(context);
 }
 
+std::optional<int> primaryDeviceOf(CUcontext context) {
+  std::scoped_lock const lock{contextMutex};
+  const auto found = primaryHandles.find(context);
+  return found == primaryHandles.end() ? std::nullopt : std::optional{found->second};
+}
+
+bool knownContext(CUcontext context) { return contextIsLive(context) || primaryDeviceOf(context).has_value(); }
+
+CUresult liveContext(CUresult missing = CUDA_ERROR_INVALID_CONTEXT) {
+  auto *const context = activeContext();
+  std::scoped_lock const lock{contextMutex};
+  if (context && contexts.contains(context)) return CUDA_SUCCESS;
+  return primaryHandles.contains(context) ? CUDA_ERROR_CONTEXT_IS_DESTROYED : missing;
+}
+
 int activeDevice() {
-  const auto device = contextDevice(activeContext());
-  return device >= 0 ? device : runtimeDevice;
+  auto *const context = activeContext();
+  if (const auto device = contextDevice(context); device >= 0) return device;
+  return primaryDeviceOf(context).value_or(runtimeDevice);
+}
+
+void publishContextDevices() {
+  uint64_t held = 0;
+  for (const auto &[_, device] : contexts)
+    held |= uint64_t{1} << physicalDevice(device);
+  deviceLedger.holdContexts(held);
 }
 
 CUresult trackContext(CUcontext context, int device) {
@@ -864,6 +893,7 @@ CUresult trackContext(CUcontext context, int device) {
     return CUDA_ERROR_UNKNOWN;
   }
   retiredContexts.erase(context);
+  publishContextDevices();
   return CUDA_SUCCESS;
 }
 
@@ -939,7 +969,7 @@ void forgetLaunchTimings(CUcontext context);
 void releaseContextModules(CUcontext context);
 void releaseContextMemory(CUcontext context);
 
-void untrackContext(CUcontext context) {
+void retireContext(CUcontext context) {
   releaseExternalResources(context);
   {
     std::scoped_lock const lock{deviceHeapMutex};
@@ -950,12 +980,17 @@ void untrackContext(CUcontext context) {
   {
     std::scoped_lock const lock{contextMutex};
     contexts.erase(context);
+    publishContextDevices();
     contextUids.erase(context);
     retiredContexts.insert(context);
     cacheConfigs.erase(context);
     contextLimits.erase(context);
   }
   forgetLaunchTimings(context);
+}
+
+void untrackContext(CUcontext context) {
+  retireContext(context);
   size_t output = 0;
   for (size_t index = 0; index < contextStackSize; ++index)
     if (contextStack[index] != context) contextStack[output++] = contextStack[index];
@@ -1208,7 +1243,8 @@ CUresult bindDeviceMemory(CUdeviceptr address, size_t bytes, const void *module)
 }
 
 CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
-  if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (!pointer) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   *pointer = 0;
   const size_t bytes = size == 0 ? 1 : size;
@@ -1248,8 +1284,10 @@ struct UnmapPages {
 using MirrorPages = std::unique_ptr<void, UnmapPages>;
 std::map<uintptr_t, MirrorPages> mirrorStorage;
 
-CUresult mirroredAllocate(void **pointer, size_t size, bool hostMemory, unsigned flags = 0) {
+CUresult mirroredAllocate(void **pointer, size_t size, bool hostMemory, unsigned flags = 0,
+                          gemstone::MemoryOwnership ownership = gemstone::MemoryOwnership::Owned) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   const size_t bytes = size == 0 ? 1 : size;
   const auto page = gemstone::platform::pageSize();
   const size_t length = (bytes + page - 1) & ~(page - 1);
@@ -1265,7 +1303,7 @@ CUresult mirroredAllocate(void **pointer, size_t size, bool hostMemory, unsigned
   std::scoped_lock const lock{mirrorMutex};
   try {
     auto &slot = mirrorStorage[address];
-    mirrors.add({.base = address, .size = bytes}, gemstone::MemoryOwnership::Owned, flags);
+    mirrors.add({.base = address, .size = bytes}, ownership, flags);
     slot = std::move(storage);
   } catch (const std::exception &) {
     mirrorStorage.erase(address);
@@ -1777,6 +1815,7 @@ struct Global {
   std::string name;
   CUdeviceptr address{};
   size_t size{};
+  bool registered{};
 };
 
 struct GlobalRegion {
@@ -2274,7 +2313,8 @@ CUresult loadModule(CUmodule *module, const void *image, bool allowMetadataOnly,
                     const std::vector<PendingManagedGlobal> *managedGlobals = nullptr) noexcept {
   std::optional<uint64_t> loadedProgram;
   try {
-    if (!module || !image || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+    if (!module || !image) return CUDA_ERROR_INVALID_VALUE;
+    if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
     if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
 
     auto entry = std::make_unique<Module>();
@@ -2323,7 +2363,7 @@ CUresult loadLibraryImage(CUmodule *module, const void *image) noexcept {
       if (status == CUDA_SUCCESS) findModule(*module)->library = true;
       return status;
     }
-    if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+    if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
     if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
     auto entry = std::make_unique<Module>();
     entry->deferredImage = image;
@@ -2451,11 +2491,45 @@ CUresult resolveManagedGlobal(RegisteredVariable &variable) {
   return status;
 }
 
-CUresult ensureRuntimeContext() {
-  if (currentContext) return CUDA_SUCCESS;
+CUresult activatePrimary(PrimaryContext &primary, int device) {
+  if (contextIsLive(primary.context)) return CUDA_SUCCESS;
+  if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
+  if (!primary.context) {
+    const uint64_t handle = nextContext.fetch_add(1);
+    if (handle == 0) return CUDA_ERROR_UNKNOWN;
+    primary.context = reinterpret_cast<CUcontext>(static_cast<uintptr_t>(handle));
+    std::scoped_lock const lock{contextMutex};
+    primaryHandles.emplace(primary.context, device);
+  }
+  return trackContext(primary.context, device);
+}
+
+CUresult retainRuntimeContext(int device) {
+  if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   CUcontext context = nullptr;
-  const auto status = cuDevicePrimaryCtxRetain(&context, runtimeDevice);
-  return status == CUDA_SUCCESS ? cuCtxSetCurrent(context) : status;
+  {
+    std::scoped_lock const lock{primaryContextMutex};
+    auto &primary = primaryContexts[device];
+    if (const auto status = activatePrimary(primary, device); status != CUDA_SUCCESS)
+      return stickyStatus(status) ? CUDA_ERROR_DEVICE_UNAVAILABLE : status;
+    if (!std::exchange(primary.runtimeReference, true)) ++primary.references;
+    context = primary.context;
+  }
+  implicitContext.store(context, std::memory_order_release);
+  currentContext = context;
+  return CUDA_SUCCESS;
+}
+
+CUresult ensureRuntimeContext() {
+  const auto primary = primaryDeviceOf(currentContext);
+  if (currentContext && !primary) return CUDA_SUCCESS;
+  return retainRuntimeContext(primary.value_or(runtimeDevice));
+}
+
+CUresult runtimeStreamContext(CUstream stream) {
+  if (const auto dropped = droppedStream(stream)) return *dropped;
+  return ensureRuntimeContext();
 }
 
 // Callers hold registrationMutex.
@@ -2511,8 +2585,8 @@ void releaseContextModules(CUcontext context) {
       if (!function->fatBinary->module) function->deviceFunction = nullptr;
   }
   for (auto *const module : owned) {
-    findModule(module)->globals.clear();
-    (void)cuModuleUnload(module);
+    std::erase_if(findModule(module)->globals, [](const auto &global) { return global->registered; });
+    (void)unloadModule(module);
   }
 }
 
@@ -3009,10 +3083,9 @@ public:
   ~ContextBinding() { currentContext = previous; }
 };
 
-std::vector<std::pair<uint64_t, std::string>> cubinFunctions(const std::vector<uint8_t> &cubin) {
-  std::vector<std::pair<uint64_t, std::string>> names;
+template <class Visit> void forEachCubinSymbol(const std::vector<uint8_t> &cubin, const Visit &visit) {
   const void *const image = cubin.data();
-  if (cubin.empty() || !cubinImageSize(image, cubin.size())) return names;
+  if (cubin.empty() || !cubinImageSize(image, cubin.size())) return;
   const auto header = readNative<Elf64_Ehdr>(image);
   const auto section = [&](uint64_t index) { return readNative<Elf64_Shdr>(image, header.e_shoff + (index * header.e_shentsize)); };
   for (uint16_t index = 0; index < header.e_shnum; ++index) {
@@ -3021,12 +3094,40 @@ std::vector<std::pair<uint64_t, std::string>> cubinFunctions(const std::vector<u
     const auto strings = section(table.sh_link);
     for (uint64_t offset = 0; offset + sizeof(Elf64_Sym) <= table.sh_size; offset += table.sh_entsize) {
       const auto symbol = readNative<Elf64_Sym>(image, table.sh_offset + offset);
-      if (ELF64_ST_TYPE(symbol.st_info) != STT_FUNC || symbol.st_name >= strings.sh_size) continue;
+      if (symbol.st_name >= strings.sh_size) continue;
       const std::string_view text{static_cast<const char *>(image) + strings.sh_offset + symbol.st_name,
                                   static_cast<size_t>(strings.sh_size - symbol.st_name)};
-      names.emplace_back(offset / table.sh_entsize, text.substr(0, text.find('\0')));
+      visit(offset / table.sh_entsize, symbol, text.substr(0, text.find('\0')));
     }
   }
+}
+
+constexpr unsigned char CudaSymbolManaged = 0x4;
+
+bool declaredManaged(const Module &module, std::string_view name) {
+  bool managed = false;
+  if (module.ptxImage.empty()) {
+    forEachCubinSymbol(module.cubin, [&](uint64_t, const Elf64_Sym &symbol, std::string_view candidate) {
+      managed |= candidate == name && ELF64_ST_TYPE(symbol.st_info) == STT_OBJECT && (symbol.st_other & CudaSymbolManaged) != 0;
+    });
+    return managed;
+  }
+  const std::string_view text{reinterpret_cast<const char *>(module.ptxImage.data()), module.ptxImage.size()};
+  constexpr std::string_view attribute = ".attribute(.managed)";
+  for (auto at = text.find(attribute); at != std::string_view::npos && !managed; at = text.find(attribute, at + 1)) {
+    auto declaration = text.substr(at + attribute.size());
+    declaration = declaration.substr(0, declaration.find_first_of("[=;"));
+    declaration = declaration.substr(0, declaration.find_last_not_of(" \t\r\n") + 1);
+    managed = declaration.substr(declaration.find_last_of(" \t\r\n") + 1) == name;
+  }
+  return managed;
+}
+
+std::vector<std::pair<uint64_t, std::string>> cubinFunctions(const std::vector<uint8_t> &cubin) {
+  std::vector<std::pair<uint64_t, std::string>> names;
+  forEachCubinSymbol(cubin, [&](uint64_t index, const Elf64_Sym &symbol, std::string_view name) {
+    if (ELF64_ST_TYPE(symbol.st_info) == STT_FUNC) names.emplace_back(index, name);
+  });
   return names;
 }
 
@@ -5053,7 +5154,7 @@ CUresult reattachPoolMirror(CUdeviceptr pointer, size_t size, uint64_t flags) {
 }
 
 CUresult allocateDeviceAt(CUdeviceptr pointer, size_t size) {
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   if (!deviceLedger.fits(physicalDevice(std::max(activeDevice(), 0)), size, deviceSpec().totalGlobalMemoryBytes))
     return CUDA_ERROR_OUT_OF_MEMORY;
@@ -5302,6 +5403,52 @@ void registerStream(CUstream created, int priority) {
   if (!waits.empty()) commands().submit(created, [] { return 0; }, std::move(waits));
 }
 
+std::set<CUstream> droppedStreams;
+
+void dropContextHandles(CUcontext context) {
+  std::scoped_lock const lock{streamContextMutex};
+  for (auto entry = streamContexts.begin(); entry != streamContexts.end();) {
+    const auto &[stream, registration] = *entry;
+    if (registration.context != context) {
+      ++entry;
+      continue;
+    }
+    if (!registration.destroyed) {
+      (void)commands().destroyStream(stream);
+      droppedStreams.insert(stream);
+    }
+    entry = streamContexts.erase(entry);
+  }
+  std::erase_if(eventContexts, [context](const auto &entry) {
+    if (entry.second != context) return false;
+    (void)commands().destroyEvent(entry.first);
+    captures.forget(entry.first);
+    return true;
+  });
+  contextWaits.erase(context);
+  contextPerThreadStreams.erase(context);
+}
+
+std::optional<CUresult> droppedStream(CUstream stream) {
+  {
+    std::scoped_lock const lock{streamContextMutex};
+    if (!droppedStreams.contains(stream)) return std::nullopt;
+  }
+  const auto status = liveContext(CUDA_ERROR_INVALID_HANDLE);
+  return status == CUDA_SUCCESS ? CUDA_ERROR_INVALID_HANDLE : status;
+}
+
+void deactivatePrimary(int device, CUcontext context) {
+  if (!contextIsLive(context)) return;
+  (void)waitCommands();
+  CUcontext implicit = context;
+  implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
+  clearPeerAccess(physicalDevice(device));
+  clearContextPeerAccess(context);
+  retireContext(context);
+  dropContextHandles(context);
+}
+
 int streamDevice(CUstream stream) {
   CUcontext context = nullptr;
   {
@@ -5525,6 +5672,7 @@ CUresult cuDeviceSetGraphMemAttribute(CUdevice device, CUgraphMem_attribute attr
 
 CUresult cuCtxCreate_v2(CUcontext *context, unsigned, CUdevice device) {
   if (!context || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
   const uint64_t handle = nextContext.fetch_add(1);
   if (handle == 0) return CUDA_ERROR_UNKNOWN;
   *context = reinterpret_cast<CUcontext>(static_cast<uintptr_t>(handle));
@@ -5573,8 +5721,9 @@ CUresult cuMemcpyPeerAsync(CUdeviceptr destination, CUcontext destinationContext
 }
 
 CUresult cuCtxDestroy_v2(CUcontext context) {
-  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
-  if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
+  if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+  if (!contextIsLive(context) || primaryDeviceOf(context)) return CUDA_ERROR_INVALID_CONTEXT;
+  (void)waitCommands();
   clearContextPeerAccess(context);
   untrackContext(context);
   std::scoped_lock const lock{streamContextMutex};
@@ -5584,7 +5733,10 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
 }
 
 namespace {
-CUresult synchronizeDriver() { return contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT; }
+CUresult synchronizeDriver() {
+  const auto status = liveContext();
+  return status == CUDA_SUCCESS ? waitCommands() : status;
+}
 } // namespace
 
 CUresult cuCtxSynchronize() { return synchronizeDriver(); }
@@ -5634,13 +5786,13 @@ CUresult cuCtxGetCurrent(CUcontext *context) {
 }
 
 CUresult cuCtxSetCurrent(CUcontext context) {
-  if (context && !contextIsLive(context)) return CUDA_ERROR_INVALID_VALUE;
+  if (context && !knownContext(context)) return CUDA_ERROR_INVALID_VALUE;
   currentContext = context;
   return CUDA_SUCCESS;
 }
 
 CUresult cuCtxPushCurrent_v2(CUcontext context) {
-  if (!contextIsLive(context)) return CUDA_ERROR_INVALID_VALUE;
+  if (!knownContext(context)) return CUDA_ERROR_INVALID_VALUE;
   if (contextStackSize == ContextCapacity) return CUDA_ERROR_UNKNOWN;
   contextStack[contextStackSize++] = currentContext;
   currentContext = context;
@@ -5656,8 +5808,8 @@ CUresult cuCtxPopCurrent_v2(CUcontext *context) {
 
 CUresult cuCtxGetDevice(CUdevice *device) {
   if (!device) return CUDA_ERROR_INVALID_VALUE;
-  if (!contextIsLive(currentContext)) return CUDA_ERROR_INVALID_CONTEXT;
-  *device = contextDevice(currentContext);
+  if (!knownContext(currentContext)) return CUDA_ERROR_INVALID_CONTEXT;
+  *device = primaryDeviceOf(currentContext).value_or(contextDevice(currentContext));
   return CUDA_SUCCESS;
 }
 
@@ -5833,16 +5985,11 @@ CUresult cuCtxSetLimit(CUlimit limit, size_t value) {
 }
 
 CUresult cuDevicePrimaryCtxRetain(CUcontext *context, CUdevice device) {
-  if (!context || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+  if (!context) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   std::scoped_lock const lock{primaryContextMutex};
   auto &primary = primaryContexts[device];
-  if (primary.context && !contextIsLive(primary.context)) primary = {};
-  if (!primary.context) {
-    auto status = cuCtxCreate_v2(&primary.context, primary.flags, device);
-    CUcontext created = nullptr;
-    if (status == CUDA_SUCCESS) status = cuCtxPopCurrent_v2(&created);
-    if (status != CUDA_SUCCESS) return status;
-  }
+  if (const auto status = activatePrimary(primary, device); status != CUDA_SUCCESS) return status;
   if (primary.references == UINT32_MAX) return CUDA_ERROR_UNKNOWN;
   ++primary.references;
   *context = primary.context;
@@ -5851,53 +5998,48 @@ CUresult cuDevicePrimaryCtxRetain(CUcontext *context, CUdevice device) {
 }
 
 CUresult cuDevicePrimaryCtxRelease_v2(CUdevice device) {
-  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
-  if (!validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+  if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   CUcontext context = nullptr;
   {
     std::scoped_lock const lock{primaryContextMutex};
     auto &primary = primaryContexts[device];
-    if (!primary.context || primary.references == 0) return CUDA_ERROR_INVALID_VALUE;
+    if (primary.references == 0) return CUDA_ERROR_INVALID_CONTEXT;
     if (--primary.references != 0) return CUDA_SUCCESS;
-    context = std::exchange(primary.context, nullptr);
+    primary.runtimeReference = false;
+    context = primary.context;
   }
-  CUcontext implicit = context;
-  implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
-  clearPeerAccess(physicalDevice(device));
-  return cuCtxDestroy_v2(context);
+  deactivatePrimary(device, context);
+  return CUDA_SUCCESS;
 }
 
 CUresult cuDevicePrimaryCtxGetState(CUdevice device, unsigned *flags, int *active) {
-  if (!validDevice(device) || !flags || !active) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  if (!flags || !active) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{primaryContextMutex};
   *flags = primaryContexts[device].flags;
-  *active = primaryContexts[device].references == 0 ? 0 : 1;
+  *active = contextIsLive(primaryContexts[device].context) ? 1 : 0;
   return CUDA_SUCCESS;
 }
 
 CUresult cuDevicePrimaryCtxSetFlags_v2(CUdevice device, unsigned flags) {
-  if (!validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   std::scoped_lock const lock{primaryContextMutex};
   primaryContexts[device].flags = flags;
   return CUDA_SUCCESS;
 }
 
 CUresult cuDevicePrimaryCtxReset_v2(CUdevice device) {
-  if (!validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
-  stickyError.store(CUDA_SUCCESS);
+  if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   CUcontext context = nullptr;
   {
     std::scoped_lock const lock{primaryContextMutex};
-    auto &primary = primaryContexts[device];
-    if (!primary.context) return CUDA_SUCCESS;
-    context = std::exchange(primary.context, nullptr);
-    primary.references = 0;
-    primary.flags = 0;
+    primaryContexts[device].flags = 0;
+    context = primaryContexts[device].context;
   }
-  CUcontext implicit = context;
-  implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
-  clearPeerAccess(physicalDevice(device));
-  return cuCtxDestroy_v2(context);
+  deactivatePrimary(device, context);
+  return CUDA_SUCCESS;
 }
 
 CUresult cuLogsRegisterCallback(CUlogsCallback callbackFunc, void *userData, CUlogsCallbackHandle *callbackOut) {
@@ -5978,6 +6120,7 @@ CUresult cuMemAlloc_v2(CUdeviceptr *pointer, size_t size) {
 
 CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (pointer == 0) return CUDA_SUCCESS;
   if (const auto imported = releaseImportedBlock(pointer)) return *imported;
@@ -6062,6 +6205,7 @@ CUresult cuMemHostAlloc(void **pointer, size_t size, unsigned flags) {
 }
 
 CUresult cuMemFreeHost(void *pointer) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (!pointer) return CUDA_SUCCESS;
   return freeMirror(reinterpret_cast<uintptr_t>(pointer)).value_or(CUDA_ERROR_INVALID_VALUE);
@@ -6085,6 +6229,7 @@ CUresult cuMemHostGetFlags(unsigned *flags, void *host) {
 }
 
 CUresult cuMemHostRegister_v2(void *pointer, size_t size, unsigned flags) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   const gemstone::MemoryRange range{.base = reinterpret_cast<uintptr_t>(pointer), .size = size};
   if (!range.valid() || (flags & ~15U)) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{mirrorMutex};
@@ -6095,9 +6240,13 @@ CUresult cuMemHostRegister_v2(void *pointer, size_t size, unsigned flags) {
 }
 
 CUresult cuMemHostUnregister(void *pointer) {
+  if (!pointer) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
-  if (ownsExternalBuffer(reinterpret_cast<uintptr_t>(pointer))) return CUDA_ERROR_INVALID_VALUE;
-  return freeMirror(reinterpret_cast<uintptr_t>(pointer), gemstone::MemoryOwnership::Borrowed).value_or(CUDA_ERROR_INVALID_VALUE);
+  const auto address = reinterpret_cast<uintptr_t>(pointer);
+  if (ownsExternalBuffer(address)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto released = freeMirror(address, gemstone::MemoryOwnership::Borrowed)) return *released;
+  return pointerMetadata(address) ? CUDA_ERROR_INVALID_VALUE : CUDA_ERROR_HOST_MEMORY_NOT_REGISTERED;
 }
 
 constexpr size_t VirtualMemoryGranularity = size_t{2} << 20;
@@ -6504,7 +6653,7 @@ CUresult cuImportExternalMemory(CUexternalMemory *memory, const CUDA_EXTERNAL_ME
     return desc->type > 0 && desc->type <= CU_EXTERNAL_MEMORY_HANDLE_TYPE_NVSCIBUF ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
   if (desc->size == 0 || (desc->flags & ~unsigned{CUDA_EXTERNAL_MEMORY_DEDICATED})) return CUDA_ERROR_INVALID_VALUE;
   if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
   const auto header = gemstone::shared::inspect(source);
   if (!header || header->kind != gemstone::shared::Kind::Memory) return CUDA_ERROR_UNKNOWN;
@@ -6570,7 +6719,7 @@ CUresult cuImportExternalSemaphore(CUexternalSemaphore *semaphore, const CUDA_EX
                                                                                                       : CUDA_ERROR_INVALID_VALUE;
   if (desc->flags != 0) return CUDA_ERROR_INVALID_VALUE;
   if (!gemstone::platform::shareableSharedMemory()) return CUDA_ERROR_NOT_SUPPORTED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   const auto source = static_cast<gemstone::platform::SharedMemory>(desc->handle.fd);
   auto counter = gemstone::shared::Counter::open(gemstone::platform::duplicateSharedMemory(source));
   if (!counter || (timeline && !counter->timeline())) return CUDA_ERROR_UNKNOWN;
@@ -6689,6 +6838,7 @@ CUresult cuMemGetAllocationGranularity(size_t *granularity, const CUmemAllocatio
 }
 
 CUresult cuMemGetInfo_v2(size_t *freeBytes, size_t *totalBytes) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!freeBytes || !totalBytes) return CUDA_ERROR_INVALID_VALUE;
   *totalBytes = deviceSpec().totalGlobalMemoryBytes;
   *freeBytes = *totalBytes - std::min<uint64_t>(deviceLedger.used(physicalDevice(activeDevice())), *totalBytes);
@@ -6763,7 +6913,8 @@ CUresult cuIpcGetMemHandle(CUipcMemHandle *handle, CUdeviceptr pointer) {
 }
 
 CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pointer, CUipcMemHandle handle, unsigned flags) {
-  if (!pointer || flags != CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (!pointer || flags != CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   return openImportedAllocation(pointer, {handle.reserved, handle.reserved + sizeof(handle.reserved)});
 }
@@ -6935,7 +7086,8 @@ CUresult cuMemPoolExportPointer(CUmemPoolPtrExportData *data, CUdeviceptr pointe
 }
 
 CUresult cuMemPoolImportPointer(CUdeviceptr *pointer, CUmemoryPool pool, CUmemPoolPtrExportData *data) {
-  if (!pointer || !data || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (!pointer || !data) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   const auto handle = reinterpret_cast<uintptr_t>(pool);
   std::scoped_lock const lock{poolMutex};
@@ -7141,7 +7293,7 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
     case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES:
       *static_cast<unsigned *>(data) = static_cast<unsigned>(poolHandleTypes(metadata.base));
       return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS:
+    case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS: *static_cast<unsigned *>(data) = metadata.managed(); return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: *static_cast<unsigned *>(data) = 0; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_MAPPED: *static_cast<unsigned *>(data) = 1; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_IS_MANAGED: *static_cast<unsigned *>(data) = metadata.managed(); return CUDA_SUCCESS;
@@ -7692,7 +7844,7 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
       && (view->format != CU_RES_VIEW_FORMAT_NONE || view->firstMipmapLevel != 0 || view->lastMipmapLevel != 0 || view->firstLayer != 0
           || view->lastLayer != 0))
     return CUDA_ERROR_NOT_SUPPORTED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   Geometry geometry{};
   if (const auto status = geometryOf(*resource, &geometry); status != CUDA_SUCCESS) return status;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
@@ -8161,7 +8313,7 @@ namespace {
 
 void rollbackGlobal(Module *owner, size_t regionIndex, size_t regionOffset, CUdeviceptr address, void *mirror) {
   if (mirror) {
-    (void)freeMirror(reinterpret_cast<uintptr_t>(mirror));
+    discardMirror(reinterpret_cast<uintptr_t>(mirror));
     return;
   }
   if (address == 0 || !owner) return;
@@ -8170,6 +8322,37 @@ void rollbackGlobal(Module *owner, size_t regionIndex, size_t regionOffset, CUde
   if (region.used != 0) return;
   (void)releaseAllocation(region.allocation);
   owner->globalRegions.erase(owner->globalRegions.begin() + static_cast<ptrdiff_t>(regionIndex));
+}
+
+CUresult unloadModule(CUmodule module) {
+  try {
+    Module *owner = findModule(module);
+    if (!owner) return CUDA_ERROR_INVALID_VALUE;
+    size_t imageBytes = 0;
+    if (moduleImage(*owner, imageBytes))
+      toolsNotify(ToolsModuleDomain, ToolsModuleUnloading, ToolsModuleUnloadingParams{.context = owner->context, .module = module});
+    if (!owner->deferredImage && !client->call(UnloadProgram{ProgramId{static_cast<int64_t>(owner->program)}})) return CUDA_ERROR_UNKNOWN;
+
+    std::unique_ptr<Module> removed;
+    {
+      const std::scoped_lock lock(stateMutex);
+      std::erase_if(functions, [owner](const auto &entry) { return entry->module == owner; });
+      if (const auto index = modules ^ index_where_maybe([owner](const auto &candidate) { return candidate.get() == owner; })) {
+        removed = std::move(modules[*index]);
+        modules.erase(modules.begin() + static_cast<ptrdiff_t>(*index));
+      }
+    }
+    if (!removed) return CUDA_ERROR_INVALID_VALUE;
+
+    untrackPointers([owner](const PointerMetadata &p) { return p.module == owner; });
+    for (const auto &global : removed->globals)
+      discardMirror(global->address);
+    for (const auto &region : removed->globalRegions)
+      (void)releaseAllocation(region.allocation);
+    return CUDA_SUCCESS;
+  } catch (...) {
+    return CUDA_ERROR_UNKNOWN;
+  }
 }
 
 } // namespace
@@ -8234,9 +8417,9 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
         managed = &found->get();
     void *const held = managed ? *managed->hostPointerAddress : nullptr;
     auto status = CUDA_SUCCESS;
-    if (managed) {
-      if (managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
-      else if (!held) status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
+    if (managed || declaredManaged(*owner, name)) {
+      if (managed && managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
+      else if (!held) status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false, 0, gemstone::MemoryOwnership::Program);
       address = reinterpret_cast<CUdeviceptr>(held ? held : managedHost);
       detachFromContext(address);
     } else {
@@ -8258,6 +8441,7 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
 
     global->address = address;
     global->size = static_cast<size_t>(size);
+    global->registered = managed != nullptr;
     owner->globals.push_back(std::move(global));
     if (managed && !held) *managed->hostPointerAddress = managedHost;
     if (pointer) *pointer = address;
@@ -8287,34 +8471,7 @@ CUresult cuModuleGetGlobal(CUdeviceptr_v1 *pointer, unsigned *bytes, CUmodule mo
 CUresult cuModuleUnload(CUmodule module) {
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
-  try {
-    Module *owner = findModule(module);
-    if (!owner) return CUDA_ERROR_INVALID_VALUE;
-    size_t imageBytes = 0;
-    if (moduleImage(*owner, imageBytes))
-      toolsNotify(ToolsModuleDomain, ToolsModuleUnloading, ToolsModuleUnloadingParams{.context = owner->context, .module = module});
-    if (!owner->deferredImage && !client->call(UnloadProgram{ProgramId{static_cast<int64_t>(owner->program)}})) return CUDA_ERROR_UNKNOWN;
-
-    std::unique_ptr<Module> removed;
-    {
-      const std::scoped_lock lock(stateMutex);
-      std::erase_if(functions, [owner](const auto &entry) { return entry->module == owner; });
-      if (const auto index = modules ^ index_where_maybe([owner](const auto &candidate) { return candidate.get() == owner; })) {
-        removed = std::move(modules[*index]);
-        modules.erase(modules.begin() + static_cast<ptrdiff_t>(*index));
-      }
-    }
-    if (!removed) return CUDA_ERROR_INVALID_VALUE;
-
-    untrackPointers([owner](const PointerMetadata &p) { return p.module == owner; });
-    for (const auto &global : removed->globals)
-      (void)freeMirror(global->address);
-    for (const auto &region : removed->globalRegions)
-      (void)releaseAllocation(region.allocation);
-    return CUDA_SUCCESS;
-  } catch (...) {
-    return CUDA_ERROR_UNKNOWN;
-  }
+  return unloadModule(module);
 }
 
 CUresult cuModuleGetTexRef(CUtexref *reference, CUmodule module, const char *name) { return moduleReference(reference, module, name); }
@@ -8357,11 +8514,15 @@ CUresult cuLibraryGetGlobal(CUdeviceptr *pointer, size_t *bytes, CUlibrary libra
 
 // cuBLAS probes every library for managed globals while building its dispatch catalogue; a miss is an ordinary
 // NOT_FOUND, whereas NOT_SUPPORTED aborts the catalogue with CUDA_ERROR_SYSTEM_DRIVER_MISMATCH.
-CUresult cuLibraryGetManaged(CUdeviceptr *pointer, size_t *bytes, CUlibrary, const char *) {
-  if (!pointer || !bytes) return CUDA_ERROR_INVALID_VALUE;
+CUresult cuLibraryGetManaged(CUdeviceptr *pointer, size_t *bytes, CUlibrary library, const char *name) {
+  if (!pointer || !bytes || !name) return CUDA_ERROR_INVALID_VALUE;
   *pointer = 0;
   *bytes = 0;
-  return CUDA_ERROR_NOT_FOUND;
+  auto *const module = reinterpret_cast<CUmodule>(library);
+  auto *const owner = findModule(module);
+  if (!owner) return CUDA_ERROR_NOT_FOUND;
+  if (const auto status = materialiseModule(module, *owner); status != CUDA_SUCCESS) return status;
+  return declaredManaged(*owner, name) ? cuModuleGetGlobal_v2(pointer, bytes, module, name) : CUDA_ERROR_NOT_FOUND;
 }
 
 CUresult cuKernelGetFunction(CUfunction *function, CUkernel kernel) {
@@ -9111,7 +9272,8 @@ CUresult cuTensorMapReplaceAddress(CUtensorMap *tensorMap, void *globalAddress) 
 }
 
 CUresult cuLaunchHostFunc(CUstream stream, CUhostFn callback, void *userData) {
-  if (!contextIsLive(activeContext()) || !callback) return CUDA_ERROR_INVALID_VALUE;
+  if (!callback) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   return enqueueCommand(stream, Kind::Host, [=] {
     callback(userData);
     return CUDA_SUCCESS;
@@ -9123,7 +9285,8 @@ CUresult cuLaunchHostFunc_v2(CUstream stream, CUhostFn callback, void *userData,
 }
 
 CUresult cuStreamAddCallback(CUstream stream, CUstreamCallback callback, void *userData, unsigned flags) {
-  if (flags != 0 || !contextIsLive(activeContext()) || !callback) return CUDA_ERROR_INVALID_VALUE;
+  if (flags != 0 || !callback) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_VALUE); status != CUDA_SUCCESS) return status;
   if (captures.capturing(stream)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
   return enqueueCommand(stream, Kind::Host, [=] {
     callback(stream, CUDA_SUCCESS, userData);
@@ -9132,6 +9295,7 @@ CUresult cuStreamAddCallback(CUstream stream, CUstreamCallback callback, void *u
 }
 
 CUresult cuStreamCreate(CUstream *stream, unsigned flags) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!stream) return CUDA_ERROR_INVALID_VALUE;
   auto *const created = static_cast<CUstream>(commands().createStream((flags & CU_STREAM_NON_BLOCKING) != 0));
   registerStream(created, 0);
@@ -9140,6 +9304,7 @@ CUresult cuStreamCreate(CUstream *stream, unsigned flags) {
 }
 
 CUresult cuStreamCreateWithPriority(CUstream *stream, unsigned flags, int priority) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!stream) return CUDA_ERROR_INVALID_VALUE;
   auto *const created = static_cast<CUstream>(commands().createStream((flags & CU_STREAM_NON_BLOCKING) != 0));
   registerStream(created, priority);
@@ -9150,7 +9315,7 @@ CUresult cuStreamCreateWithPriority(CUstream *stream, unsigned flags, int priori
 CUresult cuStreamGetPriority(CUstream stream, int *priority) {
   if (!priority) return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   if (stream == nullptr || stream == CU_STREAM_LEGACY || stream == CU_STREAM_PER_THREAD) {
     *priority = 0;
     return CUDA_SUCCESS;
@@ -9165,6 +9330,8 @@ CUresult cuStreamGetPriority(CUstream stream, int *priority) {
 // Pending work of a created stream completes after the call. Handles this queue did not create are drained like any
 // stream but leave the registry untouched.
 CUresult cuStreamDestroy_v2(CUstream stream) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
+  if (const auto dropped = droppedStream(stream)) return *dropped;
   const auto work = commands().snapshot(stream);
   const bool unfinished = !commands().ready(work);
   const bool owned = commands().destroyStream(stream);
@@ -9178,15 +9345,20 @@ CUresult cuStreamDestroy_v2(CUstream stream) {
 }
 
 CUresult cuStreamSynchronize(CUstream stream) {
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
+  if (const auto dropped = droppedStream(stream)) return *dropped;
   return queueStatus(commands().wait(commands().snapshot(stream)));
 }
 
-CUresult cuStreamQuery(CUstream stream) { return queueStatus(commands().query(commands().snapshot(stream), CUDA_ERROR_NOT_READY)); }
+CUresult cuStreamQuery(CUstream stream) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
+  if (const auto dropped = droppedStream(stream)) return *dropped;
+  return queueStatus(commands().query(commands().snapshot(stream), CUDA_ERROR_NOT_READY));
+}
 
 CUresult cuStreamAttachMemAsync(CUstream stream, CUdeviceptr, size_t, unsigned int flags) {
   if (flags != CU_MEM_ATTACH_GLOBAL && flags != CU_MEM_ATTACH_HOST && flags != CU_MEM_ATTACH_SINGLE) return CUDA_ERROR_INVALID_VALUE;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   return enqueueCommand(stream, Kind::Empty, [] { return CUDA_SUCCESS; });
 }
 
@@ -9266,7 +9438,7 @@ CUresult captureInfo(CUstream stream, CUstreamCaptureStatus *status, cuuint64_t 
                      const CUgraphEdgeData **edgeData, size_t *count) {
   if (!status) return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   const auto capture = captures.info(stream);
   if (!capture) {
     *status = CU_STREAM_CAPTURE_STATUS_NONE;
@@ -9495,7 +9667,7 @@ CUresult cuStreamBeginCapture_v2(CUstream stream, CUstreamCaptureMode mode) {
   if (mode != CU_STREAM_CAPTURE_MODE_GLOBAL && mode != CU_STREAM_CAPTURE_MODE_THREAD_LOCAL && mode != CU_STREAM_CAPTURE_MODE_RELAXED)
     return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode)));
 }
 
@@ -9507,7 +9679,7 @@ CUresult cuStreamBeginCaptureToGraph(CUstream stream, CUgraph graph, const CUgra
   if (edgeData) return CUDA_ERROR_NOT_SUPPORTED;
   if (count && !dependencies) return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode), graphOf(graph),
                                     reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count));
 }
@@ -9637,7 +9809,7 @@ CUresult cuGraphAddMemAllocNode(CUgraphNode *node, CUgraph graph, const CUgraphN
     if (descriptor.location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(descriptor.location.id)) return CUDA_ERROR_INVALID_VALUE;
     if (descriptor.flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE) return CUDA_ERROR_NOT_SUPPORTED;
   }
-  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
   const auto parameters = std::make_shared<MemAllocNodeParameters>();
   parameters->bytesize = params->bytesize;
   parameters->poolProps = params->poolProps;
@@ -10088,6 +10260,7 @@ CUresult cuStreamGetCaptureInfo_v3(CUstream stream, CUstreamCaptureStatus *statu
 }
 
 CUresult cuEventCreate(CUevent *event, unsigned flags) {
+  if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!event) return CUDA_ERROR_INVALID_VALUE;
   auto *const created = static_cast<CUevent>(commands().createEvent((flags & CU_EVENT_DISABLE_TIMING) == 0));
   {
@@ -10218,16 +10391,13 @@ cudaError_t cudaGetDevice(int *device) {
 cudaError_t cudaSetDevice(int device) {
   if (!validDevice(device)) return cudaErrorInvalidDevice;
   runtimeDevice = device;
-  if (currentContext ? contextDevice(currentContext) == device : device == 0) return cudaSuccess;
+  if (currentContext ? primaryDeviceOf(currentContext).value_or(contextDevice(currentContext)) == device : device == 0) return cudaSuccess;
   CUcontext context = nullptr;
   {
     std::scoped_lock const lock{primaryContextMutex};
     context = primaryContexts[device].context;
   }
-  if (!contextIsLive(context)) {
-    if (const auto status = cuDevicePrimaryCtxRetain(&context, device); status != CUDA_SUCCESS) return runtimeStatus(status);
-  }
-  return runtimeStatus(cuCtxSetCurrent(context));
+  return runtimeStatus(context ? cuCtxSetCurrent(context) : retainRuntimeContext(device));
 }
 
 cudaError_t cudaSetDeviceFlags(unsigned flags) {
@@ -10267,7 +10437,23 @@ cudaError_t cudaDriverGetVersion(int *version) { return runtimeStatus(cuDriverGe
 
 cudaError_t cudaRuntimeGetVersion(int *version) { return runtimeStatus(cuDriverGetVersion(version)); }
 
-cudaError_t cudaDeviceSynchronize() { return runtimeStatus(cuCtxSynchronize()); }
+cudaError_t cudaDeviceSynchronize() {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuCtxSynchronize() : status);
+}
+
+cudaError_t cudaDeviceReset() {
+  const auto device = primaryDeviceOf(currentContext);
+  if (!device || !contextIsLive(currentContext)) return cudaSuccess;
+  {
+    std::scoped_lock const lock{primaryContextMutex};
+    auto &primary = primaryContexts[*device];
+    if (std::exchange(primary.runtimeReference, false)) --primary.references;
+    primary.flags = 0;
+  }
+  deactivatePrimary(*device, currentContext);
+  return cudaSuccess;
+}
 
 cudaError_t cudaDeviceSetLimit(cudaLimit limit, size_t value) {
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
@@ -10661,7 +10847,10 @@ cudaError_t cudaMalloc(void **pointer, size_t size) {
   return runtimeStatus(status);
 }
 
-cudaError_t cudaFree(void *pointer) { return runtimeStatus(cuMemFree_v2(reinterpret_cast<uintptr_t>(pointer))); }
+cudaError_t cudaFree(void *pointer) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuMemFree_v2(reinterpret_cast<uintptr_t>(pointer)) : status);
+}
 
 cudaError_t cudaMallocPitch(void **pointer, size_t *pitch, size_t width, size_t height) {
   if (!pointer || !pitch) return cudaErrorInvalidValue;
@@ -10672,7 +10861,10 @@ cudaError_t cudaMallocPitch(void **pointer, size_t *pitch, size_t width, size_t 
   return runtimeStatus(status);
 }
 
-cudaError_t cudaMemGetInfo(size_t *freeBytes, size_t *totalBytes) { return runtimeStatus(cuMemGetInfo_v2(freeBytes, totalBytes)); }
+cudaError_t cudaMemGetInfo(size_t *freeBytes, size_t *totalBytes) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuMemGetInfo_v2(freeBytes, totalBytes) : status);
+}
 
 cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
   if (!pointer) return cudaErrorInvalidValue;
@@ -10846,7 +11038,10 @@ cudaError_t cudaHostAlloc(void **pointer, size_t size, unsigned flags) {
   return runtimeStatus(status == CUDA_SUCCESS ? cuMemHostAlloc(pointer, size, flags) : status);
 }
 
-cudaError_t cudaFreeHost(void *pointer) { return runtimeStatus(cuMemFreeHost(pointer)); }
+cudaError_t cudaFreeHost(void *pointer) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuMemFreeHost(pointer) : status);
+}
 
 cudaError_t cudaMallocManaged(void **pointer, size_t size, unsigned) {
   if (pointer) *pointer = nullptr;
@@ -10871,7 +11066,10 @@ cudaError_t cudaHostRegister(void *pointer, size_t size, unsigned flags) {
   return runtimeStatus(status == CUDA_SUCCESS ? cuMemHostRegister_v2(pointer, size, flags) : status);
 }
 
-cudaError_t cudaHostUnregister(void *pointer) { return runtimeStatus(cuMemHostUnregister(pointer)); }
+cudaError_t cudaHostUnregister(void *pointer) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuMemHostUnregister(pointer) : status);
+}
 
 cudaError_t cudaHostGetDevicePointer(void **pointer, void *host, unsigned flags) {
   if (!pointer) return cudaErrorInvalidValue;
@@ -11335,26 +11533,35 @@ cudaError_t cudaGetLastError() {
   return latched != CUDA_SUCCESS ? runtimeStatus(latched) : std::exchange(lastError, cudaSuccess);
 }
 
-cudaError_t cudaStreamCreate(cudaStream_t *stream) { return runtimeStatus(cuStreamCreate(stream, 0)); }
+cudaError_t cudaStreamCreate(cudaStream_t *stream) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuStreamCreate(stream, 0) : status);
+}
 
 cudaError_t cudaStreamCreateWithFlags(cudaStream_t *stream, unsigned flags) {
-  return (flags & ~cudaStreamNonBlocking) == 0 ? runtimeStatus(cuStreamCreate(stream, flags)) : cudaErrorInvalidValue;
+  if ((flags & ~cudaStreamNonBlocking) != 0) return cudaErrorInvalidValue;
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuStreamCreate(stream, flags) : status);
 }
 
 cudaError_t cudaStreamGetFlags(cudaStream_t stream, unsigned *flags) { return runtimeStatus(cuStreamGetFlags(stream, flags)); }
 
 cudaError_t cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallback_t callback, void *userData, unsigned flags) {
   if (!callback || flags != 0) return cudaErrorInvalidValue;
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   return runtimeStatus(cuStreamAddCallback(stream, reinterpret_cast<CUstreamCallback>(callback), userData, flags));
 }
 
 cudaError_t cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t function, void *userData) {
   if (!function) return cudaErrorInvalidValue;
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   return runtimeStatus(cuLaunchHostFunc(stream, function, userData));
 }
 
 cudaError_t cudaStreamCreateWithPriority(cudaStream_t *stream, unsigned flags, int priority) {
-  return (flags & ~cudaStreamNonBlocking) == 0 ? runtimeStatus(cuStreamCreateWithPriority(stream, flags, priority)) : cudaErrorInvalidValue;
+  if ((flags & ~cudaStreamNonBlocking) != 0) return cudaErrorInvalidValue;
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuStreamCreateWithPriority(stream, flags, priority) : status);
 }
 
 cudaError_t cudaStreamGetPriority(cudaStream_t stream, int *priority) {
@@ -11363,9 +11570,15 @@ cudaError_t cudaStreamGetPriority(cudaStream_t stream, int *priority) {
 
 cudaError_t cudaStreamDestroy(cudaStream_t stream) { return runtimeStatus(cuStreamDestroy_v2(stream)); }
 
-cudaError_t cudaStreamSynchronize(cudaStream_t stream) { return runtimeStatus(cuStreamSynchronize(stream)); }
+cudaError_t cudaStreamSynchronize(cudaStream_t stream) {
+  const auto status = runtimeStreamContext(stream);
+  return runtimeStatus(status == CUDA_SUCCESS ? cuStreamSynchronize(stream) : status);
+}
 
-cudaError_t cudaStreamQuery(cudaStream_t stream) { return runtimeStatus(cuStreamQuery(stream)); }
+cudaError_t cudaStreamQuery(cudaStream_t stream) {
+  const auto status = runtimeStreamContext(stream);
+  return runtimeStatus(status == CUDA_SUCCESS ? cuStreamQuery(stream) : status);
+}
 
 cudaError_t cudaStreamWaitEvent(cudaStream_t stream, cudaEvent_t event, unsigned flags) {
   return runtimeStatus(cuStreamWaitEvent(stream, event, flags));
@@ -11389,9 +11602,15 @@ cudaError_t cudaStreamGetCaptureInfo(cudaStream_t stream, cudaStreamCaptureStatu
                                                  reinterpret_cast<const CUgraphEdgeData **>(edgeData), count));
 }
 
-cudaError_t cudaEventCreate(cudaEvent_t *event) { return runtimeStatus(cuEventCreate(event, 0)); }
+cudaError_t cudaEventCreate(cudaEvent_t *event) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuEventCreate(event, 0) : status);
+}
 
-cudaError_t cudaEventCreateWithFlags(cudaEvent_t *event, unsigned flags) { return runtimeStatus(cuEventCreate(event, flags)); }
+cudaError_t cudaEventCreateWithFlags(cudaEvent_t *event, unsigned flags) {
+  const auto status = ensureRuntimeContext();
+  return runtimeStatus(status == CUDA_SUCCESS ? cuEventCreate(event, flags) : status);
+}
 
 cudaError_t cudaEventDestroy(cudaEvent_t event) { return runtimeStatus(cuEventDestroy_v2(event)); }
 
@@ -11698,6 +11917,7 @@ cudaError_t __cudaPopCallConfiguration(dim3 *grid, dim3 *block, size_t *sharedMe
 }
 
 cudaError_t __cudaLaunchKernel(cudaKernel_t kernel, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
   auto status = launchKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y, block.z,
                              static_cast<unsigned>(sharedMemory), stream, arguments, nullptr, std::nullopt);
   if (status != CUDA_SUCCESS) {
@@ -11708,6 +11928,7 @@ cudaError_t __cudaLaunchKernel(cudaKernel_t kernel, dim3 grid, dim3 block, void 
 }
 
 cudaError_t cudaLaunchKernel(const void *function, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
   if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
   return __cudaLaunchKernel(kernel, grid, block, arguments, sharedMemory, stream);
@@ -11715,6 +11936,7 @@ cudaError_t cudaLaunchKernel(const void *function, dim3 grid, dim3 block, void *
 
 cudaError_t cudaLaunchCooperativeKernel(const void *function, dim3 grid, dim3 block, void **arguments, size_t sharedMemory,
                                         cudaStream_t stream) {
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
   if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
   return lastError = runtimeStatus(cuLaunchCooperativeKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y,
@@ -11726,6 +11948,7 @@ static_assert(sizeof(cudaLaunchAttribute) == sizeof(CUlaunchAttribute)
 
 cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *config, const void *function, void **arguments) {
   if (!config) return lastError = cudaErrorInvalidValue;
+  if (const auto status = runtimeStreamContext(config->stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
   if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
   const CUlaunchConfig driver = driverLaunchConfig(*config);
