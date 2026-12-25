@@ -1201,9 +1201,9 @@ TEST_CASE("CUDA driver reports the shared size declared by a cubin", "[cuda][int
                                        "000000000000000050030000000000005003000000000000080000000000000001000000060000008008000000000000"
                                        "000000000000000000000000000000000000000000000000900100000000000008000000000000000100000005000000"
                                        "400c00000000000000000000000000000000000000000000e000000000000000e0000000000000000800000000000000";
-  const auto sharedSize = [](const char *hex) {
+  const auto sharedSize = [](const char *hex, const char *architecture) {
     const auto image = decodeHex(hex);
-    const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_90");
+    const gemstone_test::Environment target(gemstone::environment::TargetArch, architecture);
     const SharedLibrary library{cudaLibraryPath().c_str()};
     check(library.load<CUresult (*)(unsigned)>("cuInit")(0));
     CUcontext context = nullptr;
@@ -1219,6 +1219,6 @@ TEST_CASE("CUDA driver reports the shared size declared by a cubin", "[cuda][int
     check(library.load<CUresult (*)(CUcontext)>("cuCtxDestroy_v2")(context));
     return shared;
   };
-  CHECK(sharedSize(withReserveHex) == 400);
-  CHECK(sharedSize(withoutReserveHex) == 400);
+  CHECK(sharedSize(withReserveHex, "sm_90") == 400);
+  CHECK(sharedSize(withoutReserveHex, "sm_89") == 400);
 }
