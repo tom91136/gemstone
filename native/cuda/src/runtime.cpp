@@ -5864,8 +5864,9 @@ CUresult cuCtxResetPersistingL2Cache() { return CUDA_SUCCESS; }
 CUresult cuCtxGetId(CUcontext context, unsigned long long *id) {
   if (!id) return CUDA_ERROR_INVALID_VALUE;
   if (!context) context = activeContext();
-  if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
-  *id = static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(context));
+  const auto uid = contextUidOf(context);
+  if (uid == 0) return contextRetired(context) ? CUDA_ERROR_CONTEXT_IS_DESTROYED : CUDA_ERROR_INVALID_CONTEXT;
+  *id = uid;
   return CUDA_SUCCESS;
 }
 
