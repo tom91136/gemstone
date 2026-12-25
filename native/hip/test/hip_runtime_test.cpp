@@ -19,7 +19,6 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
 
@@ -1163,8 +1162,9 @@ TEST_CASE("HIP queue fault aborts without any call observing it", "[hip]") {
   CHECK(outcome.output.contains("inactivated due to async error"));
 }
 
-TEST_CASE("HIP device assertions and traps return hipErrorLaunchFailure until the device resets", "[hip]") {
-  const auto kind = GENERATE(gemstone::execution::FailureKind::AssertionFailed, gemstone::execution::FailureKind::Trapped);
+namespace {
+
+void stickyLaunch(gemstone::execution::FailureKind kind) {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
@@ -1180,16 +1180,51 @@ TEST_CASE("HIP device assertions and traps return hipErrorLaunchFailure until th
   void *arguments[] = {&output, &seed};
   REQUIRE((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipSuccess));
   CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
-  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
   CHECK((hipStreamQuery(nullptr) == hipErrorLaunchFailure));
   CHECK((hipPeekAtLastError() == hipErrorLaunchFailure));
   CHECK((hipGetLastError() == hipErrorLaunchFailure));
   CHECK((hipGetLastError() == hipErrorLaunchFailure));
   CHECK((std::strcmp(hipGetErrorName(hipErrorLaunchFailure), "hipErrorLaunchFailure") == 0));
+  CHECK((hipDeviceReset() == hipErrorLaunchFailure));
+  hipCtx_t context{};
+  CHECK((hipDevicePrimaryCtxRetain(&context, 0) == hipErrorLaunchFailure));
+  CHECK((hipDevicePrimaryCtxRelease(0) == hipErrorLaunchFailure));
+  CHECK((hipCtxCreate(&context, 0, 0) == hipErrorLaunchFailure));
+  CHECK((hipDeviceSynchronize() == hipErrorLaunchFailure));
+  int count = 0;
+  CHECK((hipInit(0) == hipErrorLaunchFailure));
+  CHECK((hipGetDeviceCount(&count) == hipErrorLaunchFailure));
+  CHECK((hipSetDevice(0) == hipErrorLaunchFailure));
+  void *allocation = nullptr;
+  CHECK((hipMalloc(&allocation, 16) == hipErrorLaunchFailure));
+  CHECK((hipHostMalloc(&allocation, 16, 0) == hipErrorLaunchFailure));
+  const uint32_t source = 7;
+  uint32_t destination = 3;
+  CHECK((hipMemcpy(&destination, &source, sizeof(source), hipMemcpyHostToHost) == hipErrorLaunchFailure));
+  CHECK((destination == 3));
+  CHECK((hipMemsetAsync(output, 0, 4, nullptr) == hipErrorLaunchFailure));
+  hipStream_t stream = nullptr;
+  CHECK((hipStreamCreate(&stream) == hipErrorLaunchFailure));
+  hipEvent_t event = nullptr;
+  CHECK((hipEventCreate(&event) == hipErrorLaunchFailure));
+  CHECK((hipModuleLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == hipErrorLaunchFailure));
   CHECK((hipFree(output) == hipErrorLaunchFailure));
-  REQUIRE((hipDeviceReset() == hipSuccess));
-  CHECK((hipDeviceSynchronize() == hipSuccess));
-  REQUIRE((hipModuleUnload(module) == hipSuccess));
+}
+
+} // namespace
+
+TEST_CASE("HIP sticky child Trapped", "[.]") { stickyLaunch(gemstone::execution::FailureKind::Trapped); }
+
+TEST_CASE("HIP sticky child AssertionFailed", "[.]") { stickyLaunch(gemstone::execution::FailureKind::AssertionFailed); }
+
+TEST_CASE("HIP traps and assertions fail every later call for the life of the process, as on the RX 6550M", "[hip]") {
+  for (const auto *kind : {"Trapped", "AssertionFailed"}) {
+    CAPTURE(kind);
+    const auto outcome = gemstone_test::runChildTest(std::string("HIP sticky child ") + kind);
+    CAPTURE(outcome.output);
+    CHECK((outcome.signal == 0));
+    CHECK((outcome.exitCode == 0));
+  }
 }
 
 namespace {

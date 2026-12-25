@@ -95,7 +95,7 @@ gemstone::CommandQueue &commands() {
   return owner.queue;
 }
 
-// A device assertion leaves the device unusable until it resets, as CUDA's sticky context error does.
+// A device trap leaves the device unusable for the life of the process, as on an RX 6550M.
 std::atomic<hipError_t> stickyError{hipSuccess};
 
 hipError_t stickyStatus(hipError_t status) {
@@ -249,6 +249,7 @@ struct MemsetNodeParameters {
 
 hipError_t enqueueCommand(hipStream_t stream, std::function<int32_t()> work, gemstone::graph::Kind kind = gemstone::graph::Kind::Work,
                           std::any parameters = {}) {
+  if (const auto latched = stickyStatus(hipSuccess); latched != hipSuccess) return latched;
   if (gemstone::graph::divert(work) || captures.record(stream, kind, work, std::move(parameters))) return hipSuccess;
   try {
     commands().submit(stream, std::move(work));
@@ -532,6 +533,7 @@ thread_local LaunchConfiguration launchConfiguration;
 // Queued work reports through its completion; the synchronising caller records that status as its own error.
 hipError_t remember(hipError_t error, std::source_location where = std::source_location::current()) {
   static const bool traced = traceHip("errors");
+  error = stickyStatus(error);
   if (traced && error != hipSuccess)
     std::fprintf(stderr, "Gemstone HIP %s returned error %d\n", where.function_name(), static_cast<int>(error));
   if (!commands().onWorker()) lastError = error;
@@ -2011,10 +2013,10 @@ extern "C" hipError_t hipMemRetainAllocationHandle(hipMemGenericAllocationHandle
 }
 
 extern "C" hipError_t hipDeviceReset() {
-  stickyError.store(hipSuccess);
   lastError = hipSuccess;
-  if (const auto pending = static_cast<hipError_t>(commands().waitAll()); pending != hipSuccess && pending != hipErrorLaunchFailure)
-    return remember(pending);
+  const auto pending = static_cast<hipError_t>(commands().waitAll());
+  if (const auto latched = stickyStatus(hipSuccess); latched != hipSuccess) return remember(latched);
+  if (pending != hipSuccess && pending != hipErrorLaunchFailure) return remember(pending);
   releaseHipVirtualMemory();
   releaseExternalResources();
   auto &runtime = state();
