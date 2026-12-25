@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <thread>
@@ -1818,5 +1819,57 @@ TEST_CASE("driver user objects and node dependencies follow the graph", "[cuda][
   for (int attempt = 0; attempt < 200 && destroyed.load() == 0; ++attempt)
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   REQUIRE(destroyed.load() == 1);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("synchronising or querying during a capture follows the thread capture mode", "[cuda][graph][capture]") {
+  auto *const context = createContext();
+  CUstream captured = nullptr;
+  CUstream other = nullptr;
+  CUevent event = nullptr;
+  REQUIRE(cuStreamCreate(&captured, 0) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&other, 0) == CUDA_SUCCESS);
+  REQUIRE(cuEventCreate(&event, 0) == CUDA_SUCCESS);
+  REQUIRE(cuEventRecord(event, other) == CUDA_SUCCESS);
+  REQUIRE(cuEventSynchronize(event) == CUDA_SUCCESS);
+  struct Call {
+    const char *name;
+    std::function<CUresult()> run;
+    bool touchesCapture;
+  };
+  const Call calls[] = {
+      {.name = "captured stream synchronise", .run = [&] { return cuStreamSynchronize(captured); }, .touchesCapture = true},
+      {.name = "captured stream query", .run = [&] { return cuStreamQuery(captured); }, .touchesCapture = true},
+      {.name = "context synchronise", .run = [] { return cuCtxSynchronize(); }, .touchesCapture = true},
+      {.name = "other stream synchronise", .run = [&] { return cuStreamSynchronize(other); }, .touchesCapture = false},
+      {.name = "other stream query", .run = [&] { return cuStreamQuery(other); }, .touchesCapture = false},
+      {.name = "per-thread stream synchronise", .run = [] { return cuStreamSynchronize(CU_STREAM_PER_THREAD); }, .touchesCapture = false},
+      {.name = "other event query", .run = [&] { return cuEventQuery(event); }, .touchesCapture = false},
+  };
+  for (const auto mode : {CU_STREAM_CAPTURE_MODE_GLOBAL, CU_STREAM_CAPTURE_MODE_THREAD_LOCAL, CU_STREAM_CAPTURE_MODE_RELAXED}) {
+    for (const auto &call : calls) {
+      DYNAMIC_SECTION(call.name << " in capture mode " << mode) {
+        const bool refused = call.touchesCapture || mode != CU_STREAM_CAPTURE_MODE_RELAXED;
+        REQUIRE(cuStreamBeginCapture_v2(captured, mode) == CUDA_SUCCESS);
+        CHECK(call.run() == (refused ? CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED : CUDA_SUCCESS));
+        CUgraph graph = nullptr;
+        CHECK(cuStreamEndCapture(captured, &graph) == (refused ? CUDA_ERROR_STREAM_CAPTURE_INVALIDATED : CUDA_SUCCESS));
+        if (graph) REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+      }
+    }
+    DYNAMIC_SECTION("captured event query in capture mode " << mode) {
+      CUevent recorded = nullptr;
+      REQUIRE(cuEventCreate(&recorded, 0) == CUDA_SUCCESS);
+      REQUIRE(cuStreamBeginCapture_v2(captured, mode) == CUDA_SUCCESS);
+      REQUIRE(cuEventRecord(recorded, captured) == CUDA_SUCCESS);
+      CHECK(cuEventQuery(recorded) == CUDA_ERROR_CAPTURED_EVENT);
+      CUgraph graph = nullptr;
+      CHECK(cuStreamEndCapture(captured, &graph) == CUDA_ERROR_STREAM_CAPTURE_INVALIDATED);
+      REQUIRE(cuEventDestroy_v2(recorded) == CUDA_SUCCESS);
+    }
+  }
+  REQUIRE(cuEventDestroy_v2(event) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(other) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(captured) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

@@ -279,6 +279,11 @@ CUresult unlessCaptureProhibits() {
                                                                                          : CUDA_SUCCESS;
 }
 
+CUresult unlessCaptureObserved(const std::vector<CUstream> &streams) {
+  const auto prohibited = unlessCaptureProhibits();
+  return captures.invalidate(streams) ? CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED : prohibited;
+}
+
 CUresult graphResult(Outcome outcome) {
   switch (outcome) {
     case Outcome::Ok: return CUDA_SUCCESS;
@@ -1404,9 +1409,11 @@ bool unlockedHost(const void *pointer, size_t size) { return pageableHost(pointe
 
 bool streamDeferred(CUstream stream) { return gemstone::graph::recordSink || captures.capturing(stream); }
 
+CUresult drainStream(CUstream stream);
+
 CUresult awaitHostCopy(CUstream stream, CUresult queued, bool synchronous) {
   if (queued != CUDA_SUCCESS || !synchronous || streamDeferred(stream)) return queued;
-  return cuStreamSynchronize(stream);
+  return drainStream(stream);
 }
 
 // Host-backed bytes are the allocation itself; false when `pointer` is not inside one registration.
@@ -5332,6 +5339,14 @@ template <class Covers> void synchronisePools(Covers covers) {
   }
 }
 
+CUresult drainStream(CUstream stream) {
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
+  if (const auto dropped = droppedStream(stream)) return *dropped;
+  const auto status = queueStatus(commands().wait(commands().snapshot(stream)));
+  synchronisePools([key = poolStreamKey(stream)](const PoolBlock &block) { return !block.queued && poolStreamCovers(key, block.stream); });
+  return status;
+}
+
 CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle, std::optional<CUstream> stream) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
   if (const auto status = makePoolRoom(handle, size, stream); status != CUDA_SUCCESS) return status;
@@ -5937,6 +5952,12 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
 namespace {
 CUresult synchronizeDriver() {
   if (const auto status = liveContext(); status != CUDA_SUCCESS) return status;
+  std::vector<CUstream> streams;
+  {
+    std::scoped_lock const lock{streamContextMutex};
+    streams = contextStreamsLocked(activeContext());
+  }
+  if (const auto observed = unlessCaptureObserved(streams); observed != CUDA_SUCCESS) return observed;
   const auto status = waitCommands();
   synchronisePools([](const PoolBlock &block) { return !block.queued; });
   return status;
@@ -9597,14 +9618,12 @@ CUresult cuStreamDestroy_v2(CUstream stream) {
 }
 
 CUresult cuStreamSynchronize(CUstream stream) {
-  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
-  if (const auto dropped = droppedStream(stream)) return *dropped;
-  const auto status = queueStatus(commands().wait(commands().snapshot(stream)));
-  synchronisePools([key = poolStreamKey(stream)](const PoolBlock &block) { return !block.queued && poolStreamCovers(key, block.stream); });
-  return status;
+  const auto observed = unlessCaptureObserved({stream});
+  return observed == CUDA_SUCCESS ? drainStream(stream) : observed;
 }
 
 CUresult cuStreamQuery(CUstream stream) {
+  if (const auto status = unlessCaptureObserved({stream}); status != CUDA_SUCCESS) return status;
   if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (const auto dropped = droppedStream(stream)) return *dropped;
   return queueStatus(commands().query(commands().snapshot(stream), CUDA_ERROR_NOT_READY));
@@ -10579,6 +10598,8 @@ CUresult cuEventElapsedTime_v2(float *milliseconds, CUevent start, CUevent end) 
 }
 
 CUresult cuEventQuery(CUevent event) {
+  if (captures.invalidateEvent(event)) return CUDA_ERROR_CAPTURED_EVENT;
+  if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   const auto ticket = commands().eventTicket(event);
   return ticket ? queueStatus(commands().query(*ticket, CUDA_ERROR_NOT_READY)) : CUDA_ERROR_INVALID_HANDLE;
 }
