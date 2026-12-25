@@ -1109,6 +1109,26 @@ TEST_CASE("a program whose discovery fails is one failed case and the others sti
   CHECK(executeCase(configuration, tests[3]).classification == "missing entry point");
 }
 
+TEST_CASE("discovery prints the capability gaps a listing reports", "[driver]") {
+  const TemporaryDirectory directory;
+  const auto artifact = directory.path / "artifact";
+  const auto reports = directory.path / "reports";
+  fs::create_directories(artifact);
+  fs::create_directories(reports);
+  std::ofstream(artifact / "test-programs.txt") << "gap_listed\t2\tcases\n";
+  const auto path = artifact / "gap_listed";
+  std::ofstream(path) << "#!/bin/sh\necho '# collected by the package suite'\necho '# capability gap: gap_listed: no code for sm_86'\n";
+  fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  Workload workload;
+  workload.specs = {"*"};
+  std::ostringstream const console;
+  auto *const standard = std::cout.rdbuf(console.rdbuf());
+  const auto tests = discoverCases(RunOptions{}, workload, artifact, {}, "cuda-sass/sm_86", reports);
+  std::cout.rdbuf(standard);
+  CHECK(tests.empty());
+  CHECK(console.str() == "[cuda-sass/sm_86/gap_listed discovery] # capability gap: gap_listed: no code for sm_86\n");
+}
+
 TEST_CASE("case inventories accept package test identifiers and reject malformed lines", "[driver]") {
   const auto cases = listedCases("# collected by the package suite\n"
                                  "cudadrv/test_driver.py::test_init\n"

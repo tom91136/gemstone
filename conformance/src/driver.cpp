@@ -24,6 +24,7 @@
 #include <regex>
 #include <set>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -861,6 +862,10 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
       } else if (gtest) {
         names = gtestCaseNames(listing.output, program.name);
       } else if (listed) {
+        std::istringstream lines(listing.output);
+        for (std::string line; std::getline(lines, line);)
+          if (line.starts_with("# capability gap: "))
+            conformance::SyncStream(std::cout) << fmt::format("[{}/{} discovery] {}\n", id, program.name, line) << std::flush;
         for (auto &entry : listedCases(listing.output, program.name)) {
           if (!entry.group.empty()) groups[entry.name] = std::move(entry.group);
           names.push_back(std::move(entry.name));
