@@ -1,6 +1,5 @@
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -81,7 +80,7 @@ struct Session {
     created.push_back(context);
     return context;
   }
-  std::vector<CUcontext> stack() {
+  static std::vector<CUcontext> stack() {
     std::vector<CUcontext> held;
     CUcontext context = nullptr;
     while (current() && cuCtxPopCurrent_v2(&context) == CUDA_SUCCESS)
@@ -118,11 +117,15 @@ struct Session {
 };
 
 void start(Session &session, const std::string &state) {
-  if (state == "active") session.primary();
-  else if (state == "primary") REQUIRE(cuCtxSetCurrent(session.primary()) == CUDA_SUCCESS);
-  else if (state == "runtime" || state == "thread") REQUIRE(allocate() == cudaSuccess);
-  else if (state == "created" || state == "thread_created") session.create("A");
-  else if (state == "created_active") {
+  if (state == "active") {
+    session.primary();
+  } else if (state == "primary") {
+    REQUIRE(cuCtxSetCurrent(session.primary()) == CUDA_SUCCESS);
+  } else if (state == "runtime" || state == "thread") {
+    REQUIRE(allocate() == cudaSuccess);
+  } else if (state == "created" || state == "thread_created") {
+    session.create("A");
+  } else if (state == "created_active") {
     session.primary();
     session.create("A");
   } else if (state == "two") {
@@ -144,7 +147,9 @@ void start(Session &session, const std::string &state) {
   } else if (state == "after_runtime") {
     REQUIRE(allocate() == cudaSuccess);
     session.create("A");
-  } else REQUIRE(state == "none");
+  } else {
+    REQUIRE(state == "none");
+  }
 }
 
 std::string call(const std::string &name) {
@@ -292,16 +297,17 @@ TEST_CASE("cudaInitDevice applies flags it is told are valid", "[cuda][runtime-c
     unsigned primary;
     bool left;
   };
-  for (const auto &row : std::array<Row, 10>{{{0, 0, cudaSuccess, 0, false},
-                                              {4, 0, cudaSuccess, 0, false},
-                                              {4, 1, cudaSuccess, 4, false},
-                                              {0, 1, cudaSuccess, 0, false},
-                                              {3, 1, cudaErrorInvalidValue, 0, true},
-                                              {0x20, 1, cudaSuccess, 0x20, false},
-                                              {0x1000, 1, cudaErrorInvalidValue, 0, true},
-                                              {4, 2, cudaSuccess, 0, false},
-                                              {4, 3, cudaSuccess, 4, false},
-                                              {0x1000, 0, cudaSuccess, 0, false}}}) {
+  for (const auto &row :
+       std::array<Row, 10>{{{.deviceFlags = 0, .flags = 0, .status = cudaSuccess, .primary = 0, .left = false},
+                            {.deviceFlags = 4, .flags = 0, .status = cudaSuccess, .primary = 0, .left = false},
+                            {.deviceFlags = 4, .flags = 1, .status = cudaSuccess, .primary = 4, .left = false},
+                            {.deviceFlags = 0, .flags = 1, .status = cudaSuccess, .primary = 0, .left = false},
+                            {.deviceFlags = 3, .flags = 1, .status = cudaErrorInvalidValue, .primary = 0, .left = true},
+                            {.deviceFlags = 0x20, .flags = 1, .status = cudaSuccess, .primary = 0x20, .left = false},
+                            {.deviceFlags = 0x1000, .flags = 1, .status = cudaErrorInvalidValue, .primary = 0, .left = true},
+                            {.deviceFlags = 4, .flags = 2, .status = cudaSuccess, .primary = 0, .left = false},
+                            {.deviceFlags = 4, .flags = 3, .status = cudaSuccess, .primary = 4, .left = false},
+                            {.deviceFlags = 0x1000, .flags = 0, .status = cudaSuccess, .primary = 0, .left = false}}}) {
     CAPTURE(row.deviceFlags, row.flags);
     CHECK(cudaInitDevice(0, row.deviceFlags, row.flags) == row.status);
     CHECK(primaryState() == std::pair{1, row.primary});
@@ -335,17 +341,17 @@ TEST_CASE("cudaSetValidDevices checks its list before it clears the current cont
     int length;
     cudaError_t status;
   };
-  for (const auto &row : std::array<Row, 11>{{{&first, 0, cudaSuccess},
-                                              {&first, 1, cudaSuccess},
-                                              {&outside, 1, cudaErrorInvalidDevice},
-                                              {nullptr, 1, cudaErrorInvalidValue},
-                                              {&negative, 1, cudaErrorInvalidDevice},
-                                              {many.data(), 2, cudaErrorInvalidValue},
-                                              {nullptr, 0, cudaSuccess},
-                                              {&outside, 0, cudaSuccess},
-                                              {&first, -1, cudaErrorInvalidValue},
-                                              {nullptr, -1, cudaErrorInvalidValue},
-                                              {many.data(), 5, cudaErrorInvalidValue}}}) {
+  for (const auto &row : std::array<Row, 11>{{{.devices = &first, .length = 0, .status = cudaSuccess},
+                                              {.devices = &first, .length = 1, .status = cudaSuccess},
+                                              {.devices = &outside, .length = 1, .status = cudaErrorInvalidDevice},
+                                              {.devices = nullptr, .length = 1, .status = cudaErrorInvalidValue},
+                                              {.devices = &negative, .length = 1, .status = cudaErrorInvalidDevice},
+                                              {.devices = many.data(), .length = 2, .status = cudaErrorInvalidValue},
+                                              {.devices = nullptr, .length = 0, .status = cudaSuccess},
+                                              {.devices = &outside, .length = 0, .status = cudaSuccess},
+                                              {.devices = &first, .length = -1, .status = cudaErrorInvalidValue},
+                                              {.devices = nullptr, .length = -1, .status = cudaErrorInvalidValue},
+                                              {.devices = many.data(), .length = 5, .status = cudaErrorInvalidValue}}}) {
     CAPTURE(row.length, row.status);
     auto *const primary = session.primary();
     REQUIRE(cuCtxSetCurrent(primary) == CUDA_SUCCESS);

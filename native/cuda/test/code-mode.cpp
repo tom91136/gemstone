@@ -2516,8 +2516,10 @@ TEST_CASE("CUDA links ignore a raw cubin passed as a host object", "[cuda][code-
     return linked;
   };
   const std::string source(Ptx);
-  const Input ptx{CU_JIT_INPUT_PTX, {source.c_str(), source.c_str() + source.size() + 1}, CUDA_SUCCESS};
-  const Input invalid{CU_JIT_INPUT_PTX, {'.', 't', 'a', 'r', 'g', 'e', 't', ' ', 's', 'm', '_', '1', '2', '0', 0}, CUDA_ERROR_INVALID_PTX};
+  const Input ptx{.type = CU_JIT_INPUT_PTX, .data = {source.c_str(), source.c_str() + source.size() + 1}, .status = CUDA_SUCCESS};
+  const Input invalid{.type = CU_JIT_INPUT_PTX,
+                      .data = {'.', 't', 'a', 'r', 'g', 'e', 't', ' ', 's', 'm', '_', '1', '2', '0', 0},
+                      .status = CUDA_ERROR_INVALID_PTX};
   const auto alone = link({ptx});
   const auto empty = link({});
   CHECK(empty.contains(".target sm_89"));
@@ -2525,14 +2527,14 @@ TEST_CASE("CUDA links ignore a raw cubin passed as a host object", "[cuda][code-
   for (const auto arch : {uint8_t{89}, uint8_t{90}})
     for (const auto type : {Relocatable, Executable}) {
       CAPTURE(int{arch}, int{type});
-      const Input object{CU_JIT_INPUT_OBJECT, linkerCubin(arch, type), CUDA_SUCCESS};
+      const Input object{.type = CU_JIT_INPUT_OBJECT, .data = linkerCubin(arch, type), .status = CUDA_SUCCESS};
       CHECK(link({object}) == empty);
       CHECK(link({object, ptx}) == alone);
       CHECK(link({ptx, object}) == alone);
     }
   for (const auto &refused :
        {cubinFatbin(89, linkerCubin(89, Relocatable)), std::vector<uint8_t>(source.begin(), source.end()), std::vector<uint8_t>(20, 'x')}) {
-    const Input object{CU_JIT_INPUT_OBJECT, refused, CUDA_ERROR_UNKNOWN};
+    const Input object{.type = CU_JIT_INPUT_OBJECT, .data = refused, .status = CUDA_ERROR_UNKNOWN};
     CHECK(link({object}) == empty);
     CHECK(link({object, ptx}) == alone);
   }
