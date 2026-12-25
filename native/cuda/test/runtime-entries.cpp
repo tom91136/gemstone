@@ -528,3 +528,18 @@ TEST_CASE("cudaMemcpy3D wants exactly one of array and pointer on each side") {
   REQUIRE(cudaFree(buffer) == cudaSuccess);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("device attribute queries report a bad device before a bad attribute, as on an RTX 4060 Ti") {
+  int count = 0;
+  REQUIRE(cudaGetDeviceCount(&count) == cudaSuccess);
+  for (const int device : {count, -1, 1000}) {
+    CAPTURE(device);
+    int value = -7;
+    CHECK(cudaDeviceGetAttribute(&value, cudaDevAttrMaxThreadsPerBlock, device) == cudaErrorInvalidDevice);
+    CHECK(cudaDeviceGetAttribute(&value, static_cast<cudaDeviceAttr>(0), device) == cudaErrorInvalidDevice);
+    CHECK(cudaDeviceGetAttribute(nullptr, cudaDevAttrMaxThreadsPerBlock, device) == cudaErrorInvalidValue);
+    CHECK(value == -7);
+  }
+  int value = -7;
+  CHECK(cudaDeviceGetAttribute(&value, static_cast<cudaDeviceAttr>(0), 0) == cudaErrorInvalidValue);
+}

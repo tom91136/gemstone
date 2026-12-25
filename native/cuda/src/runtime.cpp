@@ -10753,7 +10753,9 @@ cudaError_t cudaDeviceGetStreamPriorityRange(int *leastPriority, int *greatestPr
 }
 
 cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int device) {
-  if (!value || !validDevice(device)) return cudaErrorInvalidValue;
+  if (!value) return cudaErrorInvalidValue;
+  if (!validDevice(device)) return cudaErrorInvalidDevice;
+  if (static_cast<int>(attribute) <= 0) return cudaErrorInvalidValue;
   if (static_cast<int>(attribute) == 102) {
     *value = 1;
     return cudaSuccess;
