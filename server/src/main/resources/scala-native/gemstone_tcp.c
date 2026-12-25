@@ -25,6 +25,14 @@ extern int gemstone_tcp_keepidle(void);
 extern int gemstone_tcp_keepintvl(void);
 extern int gemstone_tcp_keepcnt(void);
 
+static void setOption(int fd, int level, int option, int value) { setsockopt(fd, level, option, &value, sizeof(value)); }
+static void tune(int fd, int idle, int interval, int count) {
+  setOption(fd, SOL_SOCKET, SO_KEEPALIVE, 1);
+  setOption(fd, IPPROTO_TCP, GEMSTONE_TCP_KEEPIDLE, idle);
+  setOption(fd, IPPROTO_TCP, TCP_KEEPINTVL, interval);
+  setOption(fd, IPPROTO_TCP, TCP_KEEPCNT, count);
+  setOption(fd, IPPROTO_TCP, TCP_NODELAY, 1);
+}
 static int listening(const struct sockaddr *address, socklen_t size) {
   int fd = gemstone_unix_configured(socket(address->sa_family, SOCK_STREAM, 0));
   if (fd < 0) return fd;
@@ -81,10 +89,9 @@ int gemstone_tcp_port(int fd) {
   return ntohs(((const struct sockaddr_in *)&address)->sin_port);
 }
 int gemstone_tcp_accept(int fd, int idle, int interval, int count) {
-  (void)idle;
-  (void)interval;
-  (void)count;
-  return gemstone_unix_accept(fd);
+  int accepted = gemstone_unix_accept(fd);
+  if (accepted >= 0) tune(accepted, idle, interval, count);
+  return accepted;
 }
 int gemstone_tcp_keepidle(void) { return GEMSTONE_TCP_KEEPIDLE; }
 int gemstone_tcp_keepintvl(void) { return TCP_KEEPINTVL; }
