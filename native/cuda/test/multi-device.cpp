@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -11,6 +13,8 @@
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 
+#include <gemstone/cudart_handshake.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 #include <gemstone_device_presets.hpp>
 
@@ -39,6 +43,29 @@ size_t freeBytes() {
   size_t total = 0;
   REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
   return available;
+}
+
+gemstone::cuda::CudartHandshakeDevice handshakeIdentity(CUdevice device) {
+  gemstone::cuda::CudartHandshakeDevice identity{};
+  CUuuid uuid{};
+  REQUIRE(cuDeviceGetUuid_v2(&uuid, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDomain, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciBus, CU_DEVICE_ATTRIBUTE_PCI_BUS_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDevice, CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID, device) == CUDA_SUCCESS);
+  std::memcpy(identity.uuid, uuid.bytes, sizeof(identity.uuid));
+  return identity;
+}
+
+std::vector<gemstone::cuda::CudartHandshakeDevice> visibleIdentities() {
+  int count = 0;
+  REQUIRE(cuDeviceGetCount(&count) == CUDA_SUCCESS);
+  std::vector<gemstone::cuda::CudartHandshakeDevice> identities;
+  for (int ordinal = 0; ordinal < count; ++ordinal) {
+    CUdevice device = 0;
+    REQUIRE(cuDeviceGet(&device, ordinal) == CUDA_SUCCESS);
+    identities.push_back(handshakeIdentity(device));
+  }
+  return identities;
 }
 
 } // namespace
@@ -597,4 +624,66 @@ TEST_CASE("CUDA pool reuse that cannot charge the device leaves the block in the
   REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+}
+
+TEST_CASE("runtime integrity handshake digests every visible device in ordinal order", "[cuda][multi-device]") {
+  constexpr std::array<unsigned char, 16> handshakeId{0xd4, 0x08, 0x20, 0x55, 0xbd, 0xe6, 0x70, 0x4b,
+                                                      0x8d, 0x34, 0xba, 0x12, 0x3c, 0x66, 0xe1, 0xf2};
+  constexpr std::array<unsigned char, 16> runtimeId{0x6b, 0xd5, 0xfb, 0x6c, 0x5b, 0xf4, 0xe7, 0x4a,
+                                                    0x89, 0x87, 0xd9, 0x39, 0x12, 0xfd, 0x9d, 0xf9};
+  constexpr uint32_t computedRevision = 12092;
+  constexpr uint64_t seconds = 1798000000;
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  const void *handshake = nullptr;
+  const void *runtime = nullptr;
+  REQUIRE(cuGetExportTable(&handshake, reinterpret_cast<const CUuuid *>(handshakeId.data())) == CUDA_SUCCESS);
+  REQUIRE(cuGetExportTable(&runtime, reinterpret_cast<const CUuuid *>(runtimeId.data())) == CUDA_SUCCESS);
+  using Check = CUresult (*)(uint32_t, uint64_t, uint64_t *);
+  const Check check = static_cast<const Check *>(handshake)[1];
+  int version = 0;
+  REQUIRE(cuDriverGetVersion(&version) == CUDA_SUCCESS);
+
+  const auto digest = [&](std::span<const gemstone::cuda::CudartHandshakeDevice> devices) {
+    std::array<uint64_t, 2> expected{};
+    gemstone::cuda::cudartHandshakeTransform({.driverVersion = static_cast<uint32_t>(version),
+                                              .version = computedRevision,
+                                              .currentProcess = gemstone::platform::processId(),
+                                              .currentThread = gemstone::platform::currentThreadId(),
+                                              .cudartTable = runtime,
+                                              .handshakeTable = handshake,
+                                              .handshakeFunction = reinterpret_cast<const void *>(check),
+                                              .unixSeconds = seconds},
+                                             devices, reinterpret_cast<uint8_t *>(expected.data()));
+    return expected;
+  };
+  const auto answer = [&] {
+    std::array<uint64_t, 2> answered{};
+    REQUIRE(check(computedRevision, seconds, answered.data()) == CUDA_SUCCESS);
+    return answered;
+  };
+
+  SECTION("digests both devices of the default configuration") {
+    const auto identities = visibleIdentities();
+    REQUIRE(identities.size() == 2);
+    CHECK(answer() == digest(identities));
+  }
+  SECTION("digests both devices after the thread switches device") {
+    const auto identities = visibleIdentities();
+    REQUIRE(identities.size() == 2);
+    REQUIRE(cudaSetDevice(1) == cudaSuccess);
+    CHECK(answer() == digest(identities));
+    CHECK(cudaSetDevice(0) == cudaSuccess);
+  }
+  SECTION("digests only the visible device") {
+    const gemstone_test::Environment visible("CUDA_VISIBLE_DEVICES", "1");
+    const auto identities = visibleIdentities();
+    REQUIRE(identities.size() == 1);
+    CHECK(answer() == digest(identities));
+  }
+  SECTION("digests the visible devices in the order the environment gives") {
+    const gemstone_test::Environment order("CUDA_VISIBLE_DEVICES", "1,0");
+    const auto identities = visibleIdentities();
+    REQUIRE(identities.size() == 2);
+    CHECK(answer() == digest(identities));
+  }
 }

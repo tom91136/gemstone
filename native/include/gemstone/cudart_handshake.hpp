@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace gemstone::cuda {
 
@@ -86,12 +87,13 @@ inline void cudartHandshakeFinish(uint8_t *value) {
     cudartHandshakeSinglePass(value, *cursor);
 }
 
-inline void cudartHandshakeTransform(const CudartHandshakeInput &input, const CudartHandshakeDevice &device, uint8_t output[16]) {
+inline void cudartHandshakeTransform(const CudartHandshakeInput &input, std::span<const CudartHandshakeDevice> devices,
+                                     uint8_t output[16]) {
   static const uint8_t pass1Result[16] = {0x14, 0x6a, 0xdd, 0xae, 0x53, 0xa9, 0xa7, 0x52, 0xaa, 0x08, 0x41, 0x36, 0x0b, 0xf5, 0x5a, 0x9f};
   uint8_t value[66] = {0};
   cudartHandshakeMixBytes(value, pass1Result, sizeof(pass1Result), 0x36);
   cudartHandshakeMixBytes(value, &input, sizeof(input), 0);
-  cudartHandshakeMixBytes(value, &device, sizeof(device), 0);
+  for (const auto &device : devices) cudartHandshakeMixBytes(value, &device, sizeof(device), 0);
   cudartHandshakeFinish(value);
   uint8_t pass5Result[16];
   std::memcpy(pass5Result, value, sizeof(pass5Result));

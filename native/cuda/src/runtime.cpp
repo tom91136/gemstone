@@ -3069,14 +3069,19 @@ void cudartHandshakeTransform(uint32_t version, uint64_t unixSeconds, const void
                                                       .handshakeTable = cudartHandshakeCheckTable,
                                                       .handshakeFunction = handshakeFunction,
                                                       .unixSeconds = unixSeconds};
-  gemstone::cuda::CudartHandshakeDevice device{};
-  const auto uuid = gemstone::deviceUuid(0);
-  const auto pci = gemstone::devicePciAddress(0);
-  std::memcpy(device.uuid, uuid.data(), uuid.size());
-  device.pciDomain = static_cast<int32_t>(pci.domain);
-  device.pciBus = static_cast<int32_t>(pci.bus);
-  device.pciDevice = static_cast<int32_t>(pci.device);
-  gemstone::cuda::cudartHandshakeTransform(input, device, output);
+  std::vector<gemstone::cuda::CudartHandshakeDevice> devices;
+  for (int ordinal = 0; ordinal < deviceCountValue(); ++ordinal) {
+    gemstone::cuda::CudartHandshakeDevice device{};
+    const auto physical = physicalDevice(ordinal);
+    const auto uuid = gemstone::deviceUuid(physical);
+    const auto pci = gemstone::devicePciAddress(physical);
+    std::memcpy(device.uuid, uuid.data(), uuid.size());
+    device.pciDomain = static_cast<int32_t>(pci.domain);
+    device.pciBus = static_cast<int32_t>(pci.bus);
+    device.pciDevice = static_cast<int32_t>(pci.device);
+    devices.push_back(device);
+  }
+  gemstone::cuda::cudartHandshakeTransform(input, devices, output);
 }
 
 CUresult cudartHandshakeCheck(uint32_t version, uint64_t unixSeconds, uint64_t *result) {

@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
@@ -233,7 +234,7 @@ TEST_CASE("CUDA driver answers the runtime's integrity check for the calling thr
                                             .handshakeTable = handshake,
                                             .handshakeFunction = reinterpret_cast<const void *>(check),
                                             .unixSeconds = seconds},
-                                           identity, reinterpret_cast<uint8_t *>(expected.data()));
+                                           std::span{&identity, 1}, reinterpret_cast<uint8_t *>(expected.data()));
   CHECK(answered == expected);
 }
 
