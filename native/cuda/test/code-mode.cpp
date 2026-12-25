@@ -203,6 +203,46 @@ std::vector<uint8_t> cubinOfArch(uint8_t arch) {
   return image;
 }
 
+constexpr char ManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
+                              ".visible .entry probe() { ret; }\n";
+
+void describeManagedCounter(gemstone_test::RpcFixture &fixture) {
+  fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                           {{.name = "managed_counter", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}}});
+  fixture.describeGlobal("managed_counter", 4, {7, 0, 0, 0});
+  fixture.expectGlobalBinding("managed_counter", 0, {});
+}
+
+constexpr char ExitCaseVariable[] = "CUDA_TEST_EXIT_CASE";
+enum class ContextAtExit { Live, Reset, Destroyed };
+void **exitFatBinary = nullptr;
+void unregisterAtExit() { __cudaUnregisterFatBinary(exitFatBinary); }
+
+[[noreturn]] void exitWithRegisteredFatBinary(bool registeredFirst, ContextAtExit ending) {
+  static gemstone_test::RpcFixture fixture;
+  static const std::string endpoint = fixture.endpoint();
+  static const gemstone_test::Environment rpcEndpoint(gemstone::environment::RpcEndpoint, endpoint.c_str());
+  static const gemstone_test::Environment rpcClient(gemstone::environment::RpcClientId, "42");
+  static const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, "compute_89");
+  static auto fatbin = ptxFatbin(ManagedPtx);
+  static int *hostPointer = nullptr;
+  static char hostProbe = 0;
+  exitFatBinary = __cudaRegisterFatBinary(fatbin.data());
+  __cudaRegisterManagedVar(exitFatBinary, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
+  __cudaRegisterFunction(exitFatBinary, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  if (registeredFirst && std::atexit(unregisterAtExit) != 0) std::_Exit(2);
+  CUcontext owner = nullptr;
+  if (cuInit(0) != CUDA_SUCCESS) std::_Exit(3);
+  if (ending == ContextAtExit::Destroyed && cuCtxCreate_v2(&owner, 0, 0) != CUDA_SUCCESS) std::_Exit(4);
+  describeManagedCounter(fixture);
+  cudaFuncAttributes attributes{};
+  if (cudaFuncGetAttributes(&attributes, &hostProbe) != cudaSuccess || !hostPointer) std::_Exit(5);
+  if (!registeredFirst && std::atexit(unregisterAtExit) != 0) std::_Exit(2);
+  if (ending == ContextAtExit::Reset && cuDevicePrimaryCtxReset_v2(0) != CUDA_SUCCESS) std::_Exit(6);
+  if (ending == ContextAtExit::Destroyed && cuCtxDestroy_v2(owner) != CUDA_SUCCESS) std::_Exit(7);
+  std::exit(EXIT_SUCCESS);
+}
+
 // cuda.h spells these as C-style casts of integers
 void *const LaunchParamBufferPointer = reinterpret_cast<void *>(uintptr_t{0x1});
 void *const LaunchParamBufferSize = reinterpret_cast<void *>(uintptr_t{0x2});
@@ -1447,6 +1487,111 @@ TEST_CASE("CUDA managed variable registration shares one address between host an
   CHECK(*hostPointer == 13);
   session.fixture.checkGlobalBindings();
   __cudaUnregisterFatBinary(handle);
+}
+
+TEST_CASE("CUDA modules unload with the context that loaded them", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin();
+  const auto programs = [&] { return session.fixture.programLoads.load() - session.fixture.programUnloads.load(); };
+  const auto loaded = programs();
+  const auto allocations = session.fixture.allocationCount();
+  for (int round = 0; round < 3; ++round) {
+    CAPTURE(round);
+    CUcontext owner = nullptr;
+    REQUIRE(cuCtxCreate_v2(&owner, 0, 0) == CUDA_SUCCESS);
+    session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                                     {{.name = "weight", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}}});
+    session.fixture.describeGlobal("weight", 4, {7, 0, 0, 0});
+    session.fixture.expectGlobalBinding("weight", 0, {});
+    CUmodule module = nullptr;
+    REQUIRE(cuModuleLoadData(&module, fatbin.data()) == CUDA_SUCCESS);
+    CUdeviceptr weight = 0;
+    size_t bytes = 0;
+    REQUIRE(cuModuleGetGlobal_v2(&weight, &bytes, module, "weight") == CUDA_SUCCESS);
+    REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
+    CHECK(programs() == loaded);
+    CHECK(session.fixture.allocationCount() == allocations);
+  }
+}
+
+TEST_CASE("CUDA libraries outlive the context they were first used in", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin();
+  CUcontext owner = nullptr;
+  REQUIRE(cuCtxCreate_v2(&owner, 0, 0) == CUDA_SUCCESS);
+  session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                                   {{.name = "weight", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}}});
+  session.fixture.describeGlobal("weight", 4, {7, 0, 0, 0});
+  session.fixture.expectGlobalBinding("weight", 0, {});
+  CUlibrary library = nullptr;
+  REQUIRE(cuLibraryLoadData(&library, fatbin.data(), nullptr, nullptr, 0, nullptr, nullptr, 0) == CUDA_SUCCESS);
+  CUdeviceptr weight = 0;
+  size_t bytes = 0;
+  REQUIRE(cuLibraryGetGlobal(&weight, &bytes, library, "weight") == CUDA_SUCCESS);
+  const auto unloads = session.fixture.programUnloads.load();
+  REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
+
+  CHECK(session.fixture.programUnloads.load() == unloads);
+  unsigned copied = 0;
+  CHECK(cuMemcpyDtoH_v2(&copied, weight, sizeof(copied)) == CUDA_SUCCESS);
+  CHECK(copied == 7);
+  CUkernel kernel = nullptr;
+  CHECK(cuLibraryGetKernel(&kernel, library, "probe") == CUDA_SUCCESS);
+  REQUIRE(cuLibraryUnload(library) == CUDA_SUCCESS);
+  CHECK(session.fixture.programUnloads.load() == unloads + 1);
+}
+
+TEST_CASE("CUDA runtime launches again after a primary context reset", "[cuda][code-mode]") {
+  FailureSession session;
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  auto fatbin = ptxFatbin(ManagedPtx);
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  int *hostPointer = nullptr;
+  __cudaRegisterManagedVar(handle, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
+  char hostProbe = 0;
+  __cudaRegisterFunction(handle, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  const auto allocations = session.fixture.allocationCount();
+  const auto programs = [&] { return session.fixture.programLoads.load() - session.fixture.programUnloads.load(); };
+  const auto loaded = programs();
+  void *arguments[]{&session.allocation};
+  int *first = nullptr;
+  for (int round = 0; round < 3; ++round) {
+    CAPTURE(round);
+    describeManagedCounter(session.fixture);
+    session.fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+    REQUIRE(cudaLaunchKernel(&hostProbe, dim3(1), dim3(1), arguments, 0, nullptr) == cudaSuccess);
+    REQUIRE(cudaDeviceSynchronize() == cudaSuccess);
+    REQUIRE(hostPointer != nullptr);
+    if (round == 0) {
+      CHECK(*hostPointer == 7);
+      *hostPointer = 100;
+      first = hostPointer;
+    }
+    REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+    CHECK(programs() == loaded);
+    CHECK(session.fixture.allocationCount() == allocations + 1);
+    REQUIRE(hostPointer == first);
+    CHECK(*hostPointer == 100);
+  }
+  __cudaUnregisterFatBinary(handle);
+  CHECK(session.fixture.allocationCount() == allocations);
+}
+
+TEST_CASE("CUDA fat binary exit child", "[.]") {
+  const int variant = std::stoi(gemstone::environment::value(ExitCaseVariable).value_or("0"));
+  exitWithRegisteredFatBinary(variant % 2 == 0, static_cast<ContextAtExit>(variant / 2));
+}
+
+TEST_CASE("CUDA fat binaries unregister at process exit", "[cuda][code-mode]") {
+  for (int variant = 0; variant < 6; ++variant) {
+    CAPTURE(variant);
+    const gemstone_test::Environment selected(ExitCaseVariable, std::to_string(variant).c_str());
+    const auto outcome = gemstone_test::runChildTest("CUDA fat binary exit child");
+    CAPTURE(outcome.output);
+    CHECK(outcome.signal == 0);
+    CHECK(outcome.exitCode == 0);
+  }
 }
 
 TEST_CASE("CUDA managed variable registration clears a pointer from a failed load", "[cuda][code-mode]") {

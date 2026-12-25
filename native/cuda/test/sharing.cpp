@@ -313,6 +313,32 @@ TEST_CASE("CUDA imports its own memory pool as an imported pool", "[cuda][sharin
   REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
 }
 
+TEST_CASE("CUDA imported pool blocks outlive the context that imported them", "[cuda][sharing]") {
+  const Context context;
+  auto *const pool = createPool();
+  const auto address = poolBlock(pool);
+  setWord(address, 0x12345678);
+  const int descriptor = exported(pool);
+  CUmemPoolPtrExportData data{};
+  REQUIRE(cuMemPoolExportPointer(&data, address) == CUDA_SUCCESS);
+  CUmemoryPool imported = nullptr;
+  REQUIRE(importPool(&imported, descriptor) == CUDA_SUCCESS);
+
+  CUcontext importer = nullptr;
+  REQUIRE(cuCtxCreate_v2(&importer, 0, 0) == CUDA_SUCCESS);
+  CUdeviceptr view = 0;
+  REQUIRE(cuMemPoolImportPointer(&view, imported, &data) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy(importer) == CUDA_SUCCESS);
+
+  CHECK(word(view) == 0x12345678);
+  CHECK(cuMemFree(view) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(imported) == CUDA_SUCCESS);
+  REQUIRE(close(descriptor) == 0);
+  REQUIRE(cuMemFreeAsync(address, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+}
+
 TEST_CASE("CUDA refuses memory pools and pointers that cannot be shared", "[cuda][sharing]") {
   const Context context;
   auto *const pool = createPool();

@@ -1761,6 +1761,92 @@ TEST_CASE("memory pool blocks outlive the context they were allocated in", "[cud
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("destroying a context releases the memory it owns", "[cuda][memory]") {
+  auto *const context = createContext();
+  CUdeviceptr source = 0;
+  REQUIRE(cuMemAlloc_v2(&source, 64) == CUDA_SUCCESS);
+  CUipcMemHandle handle{};
+  REQUIRE(cuIpcGetMemHandle(&handle, source) == CUDA_SUCCESS);
+  void *landing = nullptr;
+  REQUIRE(cuMemHostAlloc(&landing, 64, CU_MEMHOSTALLOC_PORTABLE) == CUDA_SUCCESS);
+  static std::array<uint8_t, 4096> registered{};
+  const auto allocations = fixture.allocationCount();
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
+
+  enum class Ending { Destroy, PrimaryReset, PrimaryRelease };
+  for (const auto ending : {Ending::Destroy, Ending::PrimaryReset, Ending::PrimaryRelease}) {
+    for (int round = 0; round < 3; ++round) {
+      CAPTURE(static_cast<int>(ending), round);
+      CUcontext owner = nullptr;
+      if (ending == Ending::Destroy) {
+        owner = createContext();
+      } else {
+        REQUIRE(cuDevicePrimaryCtxRetain(&owner, 0) == CUDA_SUCCESS);
+        REQUIRE(cuCtxSetCurrent(owner) == CUDA_SUCCESS);
+      }
+      CUdeviceptr plain = 0;
+      CUdeviceptr pitched = 0;
+      CUdeviceptr managed = 0;
+      CUdeviceptr opened = 0;
+      size_t pitch = 0;
+      void *host = nullptr;
+      void *portable = nullptr;
+      REQUIRE(cuMemAlloc_v2(&plain, 4096) == CUDA_SUCCESS);
+      REQUIRE(cuMemAllocPitch_v2(&pitched, &pitch, 100, 4, 4) == CUDA_SUCCESS);
+      REQUIRE(cuMemAllocManaged(&managed, 4096, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+      REQUIRE(cuMemAllocHost_v2(&host, 4096) == CUDA_SUCCESS);
+      REQUIRE(cuMemHostAlloc(&portable, 4096, CU_MEMHOSTALLOC_PORTABLE) == CUDA_SUCCESS);
+      REQUIRE(cuMemHostRegister_v2(registered.data(), registered.size(), 0) == CUDA_SUCCESS);
+      REQUIRE(cuIpcOpenMemHandle_v2(&opened, handle, CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS) == CUDA_SUCCESS);
+      CUDA_ARRAY_DESCRIPTOR flat{};
+      flat.Width = 64;
+      flat.Height = 64;
+      flat.Format = CU_AD_FORMAT_UNSIGNED_INT8;
+      flat.NumChannels = 1;
+      CUarray array = nullptr;
+      REQUIRE(cuArrayCreate_v2(&array, &flat) == CUDA_SUCCESS);
+      CUDA_ARRAY3D_DESCRIPTOR chain{};
+      chain.Width = 64;
+      chain.Height = 64;
+      chain.Format = CU_AD_FORMAT_UNSIGNED_INT8;
+      chain.NumChannels = 1;
+      CUmipmappedArray mipmapped = nullptr;
+      REQUIRE(cuMipmappedArrayCreate(&mipmapped, &chain, 3) == CUDA_SUCCESS);
+
+      std::atomic<bool> delayed{false};
+      std::memset(landing, 0, 64);
+      REQUIRE(cuLaunchHostFunc(nullptr, delayStream, &delayed) == CUDA_SUCCESS);
+      REQUIRE(cuMemsetD8Async(plain, 0x5A, 64, nullptr) == CUDA_SUCCESS);
+      REQUIRE(cuMemcpyDtoHAsync_v2(landing, plain, 64, nullptr) == CUDA_SUCCESS);
+
+      if (ending == Ending::Destroy) REQUIRE(cuCtxDestroy_v2(owner) == CUDA_SUCCESS);
+      if (ending == Ending::PrimaryReset) REQUIRE(cuDevicePrimaryCtxReset_v2(0) == CUDA_SUCCESS);
+      if (ending == Ending::PrimaryRelease) REQUIRE(cuDevicePrimaryCtxRelease_v2(0) == CUDA_SUCCESS);
+      REQUIRE(cuCtxSetCurrent(context) == CUDA_SUCCESS);
+
+      CHECK(delayed.load());
+      CHECK(static_cast<const uint8_t *>(landing)[63] == 0x5A);
+      CHECK(fixture.allocationCount() == allocations);
+      size_t remaining = 0;
+      CHECK(cuMemGetInfo_v2(&remaining, &total) == CUDA_SUCCESS);
+      CHECK(remaining == available);
+      CHECK(cuMemFree_v2(plain) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuMemFree_v2(pitched) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuMemFree_v2(managed) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuMemFreeHost(host) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuMemFreeHost(portable) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuIpcCloseMemHandle(opened) == CUDA_ERROR_INVALID_VALUE);
+    }
+  }
+  REQUIRE(cuMemHostRegister_v2(registered.data(), registered.size(), 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemHostUnregister(registered.data()) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeHost(landing) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(source) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("cuMemAdvise rejects memory pool blocks", "[cuda][memory][managed][memory-pool]") {
   auto *const context = createContext();
   CUstream stream = nullptr;
