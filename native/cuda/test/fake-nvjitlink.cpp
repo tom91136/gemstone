@@ -86,7 +86,7 @@ int nvJitLinkAddData(Link *handle, int type, const void *data, size_t, const cha
     handle->log = "ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n";
     return PtxCompile;
   }
-  if (!text.contains("{")) {
+  if (!text.contains('{')) {
     handle->emptyModule = true;
     return Success;
   }

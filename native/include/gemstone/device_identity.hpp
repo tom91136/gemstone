@@ -1,10 +1,10 @@
 #pragma once
 
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -36,19 +36,21 @@ inline std::optional<int> targetVersion(std::string_view target) noexcept {
   return parsed.ec == std::errc{} ? std::optional{version} : std::nullopt;
 }
 
-inline int newestTargetVersion() noexcept {
-  static const int newest = [] {
-    int version = 999;
-    while (version > 0 && !targetLimits("sm_" + std::to_string(version)))
-      --version;
-    return version;
+inline const std::pair<int, TargetLimits> &newestTarget() noexcept {
+  static const auto newest = [] {
+    std::array<char, 8> name{'s', 'm', '_'};
+    for (int version = 999; version > 0; --version) {
+      const char *const end = std::to_chars(name.data() + 3, name.data() + name.size(), version).ptr;
+      if (const auto limits = targetLimits({name.data(), static_cast<size_t>(end - name.data())})) return std::pair{version, *limits};
+    }
+    return std::pair{0, TargetLimits{}};
   }();
   return newest;
 }
 
 inline int effectiveTargetVersion() noexcept {
   const auto target = environment::targetArch();
-  return (target ? targetVersion(*target) : std::nullopt).value_or(newestTargetVersion());
+  return (target ? targetVersion(*target) : std::nullopt).value_or(newestTarget().first);
 }
 
 inline std::pair<int, int> computeCapability() noexcept {

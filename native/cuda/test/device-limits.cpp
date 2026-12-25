@@ -674,8 +674,8 @@ TEST_CASE("CUDA reports the newest target of the limits table when no device was
   REQUIRE(cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, 0) == CUDA_SUCCESS);
   REQUIRE(cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, 0) == CUDA_SUCCESS);
   const auto version = (major * 10) + minor;
-  const auto limits = gemstone::targetLimits("sm_" + std::to_string(version));
-  REQUIRE(limits);
+  const auto limits = gemstone::targetLimits("sm_" + std::to_string(version)).value_or(gemstone::TargetLimits{});
+  REQUIRE(limits.maxThreadsPerBlock > 0);
   for (int newer = version + 1; newer < 1000; ++newer)
     if (gemstone::targetLimits("sm_" + std::to_string(newer))) FAIL("the limits table has sm_" << newer);
 
@@ -689,9 +689,9 @@ TEST_CASE("CUDA reports the newest target of the limits table when no device was
   REQUIRE(cudaGetDeviceProperties(&properties, 0) == cudaSuccess);
   CHECK(properties.major == major);
   CHECK(properties.minor == minor);
-  CHECK(properties.sharedMemPerBlockOptin == static_cast<size_t>(limits->maxSharedMemoryPerBlock));
-  CHECK(properties.sharedMemPerMultiprocessor == static_cast<size_t>(limits->maxSharedMemoryPerMultiprocessor));
-  CHECK(properties.maxBlocksPerMultiProcessor == limits->maxBlocksPerMultiprocessor);
+  CHECK(std::cmp_equal(properties.sharedMemPerBlockOptin, limits.maxSharedMemoryPerBlock));
+  CHECK(std::cmp_equal(properties.sharedMemPerMultiprocessor, limits.maxSharedMemoryPerMultiprocessor));
+  CHECK(properties.maxBlocksPerMultiProcessor == limits.maxBlocksPerMultiprocessor);
 }
 
 TEST_CASE("CUDA rejects an unknown device preset at initialisation", "[cuda][limits]") {

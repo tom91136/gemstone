@@ -311,7 +311,7 @@ std::optional<std::string> ptxTargetError(std::string_view ptx) {
   const auto end = ptx.find_first_of(" \t\r\n,", begin);
   const auto name = ptx.substr(begin, end == std::string_view::npos ? end : end - begin);
   const auto version = parsePtxTarget(name);
-  const bool known = gemstone::targetLimits(name) || (version && *version <= gemstone::device_identity::newestTargetVersion());
+  const bool known = gemstone::targetLimits(name) || (version && *version <= gemstone::device_identity::newestTarget().first);
   if (version && *version <= gemstone::device_identity::effectiveTargetVersion()) return std::nullopt;
   if (known) return std::string("ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n");
   const size_t line = 1 + static_cast<size_t>(std::count(ptx.begin(), ptx.begin() + static_cast<ptrdiff_t>(at), '\n'));
@@ -469,11 +469,11 @@ bool linksFor(const NvJitLink &link, const std::string &architecture) {
 }
 
 std::string newestLinkedArchitecture(const NvJitLink &link) {
-  for (int version = gemstone::device_identity::newestTargetVersion(); version > 0; --version) {
+  for (int version = gemstone::device_identity::newestTarget().first; version > 0; --version) {
     const auto architecture = "sm_" + std::to_string(version);
     if (gemstone::targetLimits(architecture) && linksFor(link, architecture)) return architecture;
   }
-  return "sm_" + std::to_string(gemstone::device_identity::newestTargetVersion());
+  return "sm_" + std::to_string(gemstone::device_identity::newestTarget().first);
 }
 
 std::string jitArchitecture(const NvJitLink &link) {
@@ -2503,8 +2503,7 @@ gemstone::TargetLimits activeTargetLimits() {
     if (const auto limits = gemstone::targetLimits(device->target)) return *limits;
   }
   const auto version = gemstone::device_identity::effectiveTargetVersion();
-  if (const auto limits = gemstone::targetLimits("sm_" + std::to_string(version))) return *limits;
-  return *gemstone::targetLimits("sm_" + std::to_string(gemstone::device_identity::newestTargetVersion()));
+  return gemstone::targetLimits("sm_" + std::to_string(version)).value_or(gemstone::device_identity::newestTarget().second);
 }
 
 int activeMultiprocessorCount() { return deviceSpec().multiprocessors; }
