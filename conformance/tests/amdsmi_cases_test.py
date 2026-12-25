@@ -5,8 +5,10 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "amdsmi_cases.py")
+sys.path.insert(0, os.path.dirname(SCRIPT))
 
 FAKE_WRAPPER = """
 import os
@@ -181,6 +183,14 @@ class AmdsmiCases(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             module.check_identity(asic, UUID, "0000:00:01.0", 8589934592, FakeHip())
         self.assertIn("memory totals differ", str(caught.exception))
+
+    def test_the_hip_runtime_is_the_preloaded_one(self):
+        module = self.load()
+        hip = "/opt/gemstone/libamdhip64.so.7"
+        for preload, expected in ((f"/opt/gemstone/libhsa-runtime64.so.1:{hip}", hip), ("", "libamdhip64.so")):
+            with mock.patch.dict(os.environ, {"LD_PRELOAD": preload}), mock.patch.object(module.ctypes, "CDLL") as load:
+                module.Hip()
+            load.assert_called_once_with(expected)
 
     def test_a_zero_sys_clock_fails(self):
         status, output = self.run_script(["--case", "amdsmi/clocks"], FAKE_AMDSMI_CLOCKS="sys=0,gfx=0,mem=0")

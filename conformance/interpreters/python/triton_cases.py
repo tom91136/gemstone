@@ -19,6 +19,8 @@ import traceback
 import numpy as np
 import triton
 import triton.language as tl
+from hip_runtime import preloaded_runtime
+from hip_runtime import unimplemented_entry_points
 
 SKIP_STATUS = 4
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -101,7 +103,8 @@ class Driver:
 
     def __init__(self, backend="cuda"):
         self.backend = backend
-        self.name = "libamdhip64.so" if backend == "amd" else "libcuda.so.1"
+        self.preloaded = preloaded_runtime("libamdhip64.so") if backend == "amd" else None
+        self.name = self.preloaded or ("libamdhip64.so" if backend == "amd" else "libcuda.so.1")
         self.lib = ctypes.CDLL(self.name)
 
     def symbol(self, name):
@@ -232,9 +235,10 @@ def inventory(backend):
     if backend == "amd":
         driver.symbol("hipRuntimeGetVersion")(ctypes.byref(version))
         query = driver.symbol("hipGetProcAddress")
+        stubs = unimplemented_entry_points(driver.preloaded) if driver.preloaded else set()
         for name in names:
             status = query(name.encode(), ctypes.byref(ctypes.c_void_p()), version.value, 0, None)
-            if status != 0:
+            if status != 0 or name in stubs:
                 missing.append(name)
         print(f"libamdhip64: driver API {version.value}")
     else:

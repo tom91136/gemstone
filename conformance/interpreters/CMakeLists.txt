@@ -85,6 +85,7 @@ install(FILES "${fragment}" "${keys}" DESTINATION . COMPONENT architecture)
 if("python" IN_LIST languages)
   install(FILES
     "${CMAKE_CURRENT_LIST_DIR}/python/amdsmi_cases.py"
+    "${CMAKE_CURRENT_LIST_DIR}/python/hip_runtime.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/management_cases.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/numba_cases.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/numba_cases_pytest.py"

@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import os
 import subprocess
 import sys
@@ -9,6 +11,7 @@ import unittest
 from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "triton_cases.py")
+sys.path.insert(0, os.path.dirname(SCRIPT))
 
 FAKE_TRITON = """
 import types
@@ -57,6 +60,43 @@ class TritonCases(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.directory.cleanup()
+
+    def amd_inventory(self, names, preload):
+        library = types.SimpleNamespace(
+            hipInit=lambda flags: 0,
+            hipGetDevice=lambda device: 0,
+            hipRuntimeGetVersion=lambda version: 0,
+            hipGetProcAddress=lambda *arguments: 0,
+        )
+        opened = []
+        output = io.StringIO()
+        status = 0
+        with (
+            mock.patch.dict(os.environ, {"LD_PRELOAD": preload}),
+            mock.patch.object(self.cases.ctypes, "CDLL", lambda name: opened.append(name) or library),
+            mock.patch.object(self.cases, "driver_entry_points", lambda backend: names),
+            contextlib.redirect_stdout(output),
+        ):
+            try:
+                self.cases.inventory("amd")
+            except SystemExit as exit:
+                status = exit.code
+        return status, opened, output.getvalue()
+
+    def test_the_inventory_reads_the_preloaded_runtime_and_counts_stubs_as_missing(self):
+        hip = os.path.join(self.directory.name, "libamdhip64.so.7")
+        with open(hip + ".stubs", "w") as handle:
+            handle.write("hipApiName\nhipExtLaunchKernel\n")
+        preload = f"/opt/libhsa-runtime64.so.1:{hip}"
+        status, opened, output = self.amd_inventory(["hipExtLaunchKernel", "hipMalloc"], preload)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(opened, [hip])
+        self.assertIn("missing entry points called by triton: 1\n  hipExtLaunchKernel\n", output)
+
+    def test_the_inventory_without_a_preload_opens_the_runtime_by_name(self):
+        status, opened, output = self.amd_inventory(["hipExtLaunchKernel"], "")
+        self.assertEqual(status, 0, output)
+        self.assertEqual(opened, ["libamdhip64.so"])
 
     def test_the_launcher_is_the_library_the_utils_module_loaded(self):
         self.assertEqual(self.cases.launcher_path(), "/cache/hip_utils.so")

@@ -5,6 +5,8 @@ import os
 import sys
 import traceback
 
+from hip_runtime import preloaded_runtime
+
 
 CASES = [
     "amdsmi/inventory",
@@ -112,7 +114,7 @@ def inventory():
 
 class Hip:
     def __init__(self):
-        self.library = ctypes.CDLL("libamdhip64.so")
+        self.library = ctypes.CDLL(preloaded_runtime("libamdhip64.so") or "libamdhip64.so")
 
     def check(self, status, what):
         if status != 0:

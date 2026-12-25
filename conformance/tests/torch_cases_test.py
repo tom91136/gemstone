@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "torch_cases.py")
+sys.path.insert(0, os.path.dirname(SCRIPT))
 
 
 def fake_torch():

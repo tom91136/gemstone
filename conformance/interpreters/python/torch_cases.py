@@ -19,6 +19,9 @@ import sys
 import traceback
 import unittest
 
+from hip_runtime import preloaded_runtime
+from hip_runtime import unimplemented_entry_points
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_MODULE = "test_cuda"
 BACKENDS = {
@@ -155,16 +158,6 @@ def preload_support_blas():
         path = os.path.join(support, "lib", "librocblas.so.5")
         if os.path.exists(path):
             ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
-
-
-def preloaded_runtime(library):
-    entries = os.environ.get("LD_PRELOAD", "").split(":")
-    return next((path for path in entries if os.path.basename(path).startswith(library)), None)
-
-
-def unimplemented_entry_points(library):
-    with open(library + ".stubs") as handle:
-        return set(handle.read().split())
 
 
 def inventory():
