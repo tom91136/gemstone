@@ -324,10 +324,13 @@ public:
   }
   // HSA allocations register a guard granule ahead of the address they hand out.
   static constexpr uint64_t LeadingGuard = 4096;
-  std::map<uint64_t, uint64_t>::const_iterator allocationAt(const void *pointer) const {
+  using Session = std::pair<uint64_t, uint64_t>;
+  std::map<uint64_t, uint64_t>::const_iterator allocationAt(const void *pointer,
+                                                            const std::optional<Session> &session = std::nullopt) const {
     const auto address = reinterpret_cast<uint64_t>(pointer);
     return std::find_if(allocationAddresses.begin(), allocationAddresses.end(), [&](const auto &entry) {
-      return address == entry.second || (address == entry.second + LeadingGuard && LeadingGuard < allocations.at(entry.first).size());
+      return (!session || allocationSessions.at(entry.first) == *session)
+             && (address == entry.second || (address == entry.second + LeadingGuard && LeadingGuard < allocations.at(entry.first).size()));
     });
   }
   void checkAllocationAddress(const void *pointer, bool present = true) {
@@ -663,6 +666,8 @@ private:
       if (size && !receive(socket, payload.data(), size)) break;
       if (!stallIfRequested(socket, operationTag)) return;
       std::scoped_lock const lock(stateMutex);
+      const Session session{wire::readBigEndian<uint64_t>(header.data() + RequestClientOffset + sizeof(uint64_t)),
+                            wire::readBigEndian<uint64_t>(header.data() + RequestClientOffset + 2 * sizeof(uint64_t))};
       std::vector<uint8_t> result;
       bool failed = false;
       std::string failure = completionDetail;
@@ -732,13 +737,15 @@ private:
         GEMSTONE_RPC_REQUIRE(allocations.count(id) == 1 && base != 0);
         const auto end = base + allocations.at(id).size();
         if (allocationAddresses ^ aspartame::exists([&](uint64_t other, uint64_t address) {
-              return other != id && base < address + allocations.at(other).size() && address < end;
+              return other != id && allocationSessions.at(other) == session && base < address + allocations.at(other).size()
+                     && address < end;
             })) {
           failed = true;
           failure = "allocation address aliases overlap";
           failureKind = FailureKind::InvalidRequest;
         } else {
           GEMSTONE_RPC_REQUIRE(allocationAddresses.emplace(id, base).second);
+          allocationSessions.insert_or_assign(id, session);
           hostBacked[id] = request.hostBacked;
           allocationDevices[id] = static_cast<uint32_t>(request.devices);
           registrationDevices.push_back(static_cast<uint32_t>(request.devices));
@@ -933,7 +940,7 @@ private:
         ++kernelBuilds;
         encodePayload(result, Unit{});
       } else if (operationTag == operation::Launch) {
-        launch(payload);
+        launch(payload, session);
         encodePayload(result, CompletionId{static_cast<int64_t>(completionId)});
       } else if (operationTag == operation::SubmitGraphics) {
         GEMSTONE_RPC_REQUIRE(!active);
@@ -1083,7 +1090,7 @@ private:
     completed = false;
   }
 
-  void launch(const std::vector<uint8_t> &payload) {
+  void launch(const std::vector<uint8_t> &payload, const Session &session) {
     GEMSTONE_RPC_REQUIRE(!active);
     const auto request = decodePayload<Launch>(payload);
     recordedLaunch = request;
@@ -1134,7 +1141,7 @@ private:
     if (indirectInput) {
       const auto indirect = *indirectInput;
       uint64_t child = 0;
-      const auto table = allocationAt(reinterpret_cast<const void *>(indirect.table));
+      const auto table = allocationAt(reinterpret_cast<const void *>(indirect.table), session);
       GEMSTONE_RPC_REQUIRE(table != allocationAddresses.end());
       if (!mayAccess(table->first)) failAccess();
       {
@@ -1145,6 +1152,7 @@ private:
       }
       bool foundChild = false;
       for (const auto &[id, address] : allocationAddresses) {
+        if (allocationSessions.at(id) != session) continue;
         auto &bytes = allocations.at(id);
         if (child < address || child - address > bytes.size() || bytes.size() - (child - address) < 4) continue;
         uint32_t value = 0;
@@ -1191,14 +1199,15 @@ private:
       std::memcpy(&pointer, bytes, sizeof(pointer));
       std::optional<ArgumentMemory> output;
       for (const auto &[allocation, address] : allocationAddresses)
-        if (pointer >= address && pointer - address < allocations.at(allocation).size()) {
+        if (allocationSessions.at(allocation) == session && pointer >= address && pointer - address < allocations.at(allocation).size()) {
           output =
               ArgumentMemory{.region = AllocationId{static_cast<int64_t>(allocation)}, .offset = {static_cast<int64_t>(pointer - address)}};
           break;
         }
       if (!output)
         for (const auto &[allocation, address] : allocationAddresses)
-          if (pointer >= address && pointer - address == allocations.at(allocation).size()) {
+          if (allocationSessions.at(allocation) == session && pointer >= address
+              && pointer - address == allocations.at(allocation).size()) {
             output = ArgumentMemory{.region = AllocationId{static_cast<int64_t>(allocation)},
                                     .offset = {static_cast<int64_t>(pointer - address)}};
             break;
@@ -1362,6 +1371,7 @@ private:
   std::map<uint32_t, uint32_t> specializationSizes;
   std::vector<std::pair<uint32_t, std::vector<uint8_t>>> specialization;
   std::map<uint64_t, uint64_t> allocationAddresses;
+  std::map<uint64_t, Session> allocationSessions;
   std::map<uint64_t, bool> hostBacked;
   std::set<uint64_t> importedAllocations;
   std::map<uint64_t, uint32_t> allocationDevices;
