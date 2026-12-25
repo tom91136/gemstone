@@ -1037,7 +1037,7 @@ TEST_CASE("HIP event creation refuses flags it does not know", "[hip][entry]") {
   }
 }
 
-#ifdef __linux__
+#ifndef _WIN32
 TEST_CASE("HIP peer opens an interprocess event", "[.peer]") {
   const auto peer = gemstone_test::connectPeer();
   REQUIRE((hipInit(0) == hipSuccess));

@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef __linux__
+#ifndef _WIN32
   #include <cstddef>
   #include <cstring>
   #include <future>
@@ -9,6 +9,7 @@
   #include <utility>
   #include <vector>
 
+  #include <fcntl.h>
   #include <poll.h>
   #include <unistd.h>
 
@@ -35,12 +36,19 @@ inline bool readable(int descriptor, std::chrono::milliseconds limit) {
   return poll(&watched, 1, static_cast<int>(limit.count())) == 1;
 }
 
+inline int closeOnExec(int descriptor) {
+  if (descriptor >= 0) (void)fcntl(descriptor, F_SETFD, FD_CLOEXEC);
+  return descriptor;
+}
+
 /** One end of a Unix socket between two test processes; a message carries bytes and at most one descriptor. */
 class Peer {
   int socket = -1;
 
 public:
-  explicit Peer(int socket) : socket(socket) {}
+  explicit Peer(int socket) : socket(socket) {
+    if (socket >= 0) gemstone::platform::configureSocket(socket);
+  }
   Peer(Peer &&other) noexcept : socket(std::exchange(other.socket, -1)) {}
   Peer &operator=(Peer &&other) noexcept {
     std::swap(socket, other.socket);
@@ -66,7 +74,12 @@ public:
       header->cmsg_len = CMSG_LEN(sizeof(int));
       std::memcpy(CMSG_DATA(header), &descriptor, sizeof(int));
     }
-    REQUIRE(sendmsg(socket, &message, MSG_NOSIGNAL) == static_cast<ssize_t>(size));
+  #ifdef __APPLE__
+    constexpr int flags = 0;
+  #else
+    constexpr int flags = MSG_NOSIGNAL;
+  #endif
+    REQUIRE(sendmsg(socket, &message, flags) == static_cast<ssize_t>(size));
   }
 
   /** False when the other process is gone or silent. */
@@ -79,11 +92,12 @@ public:
     message.msg_iovlen = 1;
     message.msg_control = control;
     message.msg_controllen = sizeof(control);
-    if (recvmsg(socket, &message, MSG_CMSG_CLOEXEC) != static_cast<ssize_t>(size)) return false;
+    if (recvmsg(socket, &message, MSG_WAITALL) != static_cast<ssize_t>(size)) return false;
     const cmsghdr *const header = CMSG_FIRSTHDR(&message);
     if (descriptor) {
       *descriptor = -1;
       if (header && header->cmsg_type == SCM_RIGHTS) std::memcpy(descriptor, CMSG_DATA(header), sizeof(int));
+      (void)closeOnExec(*descriptor);
     }
     return true;
   }
@@ -101,7 +115,7 @@ inline Peer connectPeer() {
   const auto path = gemstone::environment::text(gemstone::environment::TestPeerSocket);
   REQUIRE(path.has_value());
   const auto address = peerAddress(path.value_or(std::string{}));
-  const int socket = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  const int socket = closeOnExec(::socket(AF_UNIX, SOCK_STREAM, 0));
   REQUIRE(socket >= 0);
   REQUIRE(connect(socket, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0);
   return Peer(socket);
@@ -120,7 +134,7 @@ public:
       : directory(gemstone::platform::createTemporaryDirectory("gsp-XXXXXX")), path(directory + "/peer"),
         published(gemstone::environment::TestPeerSocket, path.c_str()) {
     const auto address = peerAddress(path);
-    const int listener = ::socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    const int listener = closeOnExec(::socket(AF_UNIX, SOCK_STREAM, 0));
     REQUIRE(listener >= 0);
     REQUIRE(bind(listener, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0);
     REQUIRE(listen(listener, 1) == 0);
@@ -130,7 +144,7 @@ public:
         close(listener);
         FAIL("the peer exited before it connected:\n" << outcome.get().output);
       }
-    channel = Peer(accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));
+    channel = Peer(closeOnExec(accept(listener, nullptr, nullptr)));
     close(listener);
   }
   ChildPeer(const ChildPeer &) = delete;

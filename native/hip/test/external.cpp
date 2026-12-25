@@ -16,13 +16,9 @@
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "kernel_exchange.hpp"
 
-#ifdef __linux__
 namespace {
 
 constexpr size_t Size = size_t{2} << 20;
-constexpr uint64_t Short = 20'000'000;
-
-bool isOpen(int descriptor) { return fcntl(descriptor, F_GETFD) != -1; }
 
 hipError_t importMemory(hipExternalMemory_t *memory, int descriptor, size_t size,
                         hipExternalMemoryHandleType type = hipExternalMemoryHandleTypeOpaqueFd) {
@@ -61,6 +57,66 @@ hipError_t wait(hipExternalSemaphore_t semaphore, hipStream_t stream, uint64_t v
   params.params.fence.value = value;
   return hipWaitExternalSemaphoresAsync(&semaphore, &params, 1, stream);
 }
+
+} // namespace
+
+TEST_CASE("HIP rejects invalid external handle arguments", "[hip][external]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  constexpr int Unused = 9999;
+  hipExternalMemory_t memory = nullptr;
+  CHECK((importMemory(nullptr, Unused, Size) == hipErrorInvalidValue));
+  CHECK((hipImportExternalMemory(&memory, nullptr) == hipErrorInvalidValue));
+  CHECK((importMemory(&memory, Unused, Size, static_cast<hipExternalMemoryHandleType>(0)) == hipErrorInvalidValue));
+  CHECK((importMemory(&memory, Unused, Size, hipExternalMemoryHandleTypeD3D12Heap) == hipErrorNotSupported));
+  CHECK((importMemory(&memory, Unused, 0) == hipErrorInvalidValue));
+  CHECK((memory == nullptr));
+
+  void *address = nullptr;
+  CHECK((mapBuffer(&address, memory, 0, 0) == hipErrorInvalidValue));
+  CHECK((mapBuffer(&address, memory, 0, 16, 1) == hipErrorInvalidValue));
+  CHECK((mapBuffer(nullptr, memory, 0, 16) == hipErrorInvalidValue));
+  CHECK((hipExternalMemoryGetMappedBuffer(&address, memory, nullptr) == hipErrorInvalidValue));
+  CHECK((mapBuffer(&address, memory, 0, 16) == hipErrorInvalidHandle));
+  CHECK((address == nullptr));
+  hipMipmappedArray_t mipmap = nullptr;
+  const hipExternalMemoryMipmappedArrayDesc levels{};
+  CHECK((hipExternalMemoryGetMappedMipmappedArray(nullptr, memory, &levels) == hipErrorInvalidValue));
+  CHECK((hipExternalMemoryGetMappedMipmappedArray(&mipmap, memory, nullptr) == hipErrorInvalidValue));
+  CHECK((hipExternalMemoryGetMappedMipmappedArray(&mipmap, memory, &levels) == hipErrorInvalidHandle));
+  CHECK((mipmap == nullptr));
+  CHECK((hipDestroyExternalMemory(memory) == hipErrorInvalidHandle));
+
+  hipExternalSemaphore_t semaphore = nullptr;
+  constexpr int opaque = hipExternalSemaphoreHandleTypeOpaqueFd;
+  CHECK((importSemaphore(nullptr, Unused, opaque) == hipErrorInvalidValue));
+  CHECK((hipImportExternalSemaphore(&semaphore, nullptr) == hipErrorInvalidValue));
+  CHECK((importSemaphore(&semaphore, Unused, 0) == hipErrorInvalidValue));
+  CHECK((importSemaphore(&semaphore, Unused, hipExternalSemaphoreHandleTypeD3D12Fence) == hipErrorNotSupported));
+  CHECK((importSemaphore(&semaphore, Unused, opaque, 1) == hipErrorInvalidValue));
+  CHECK((semaphore == nullptr));
+
+  const hipExternalSemaphoreSignalParams signals{};
+  CHECK((hipSignalExternalSemaphoresAsync(&semaphore, &signals, 0, nullptr) == hipErrorInvalidValue));
+  CHECK((hipSignalExternalSemaphoresAsync(nullptr, &signals, 1, nullptr) == hipErrorInvalidValue));
+  CHECK((hipSignalExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == hipErrorInvalidValue));
+  CHECK((signal(semaphore, nullptr, 1, 0x80) == hipErrorInvalidValue));
+  CHECK((signal(semaphore, nullptr, 1) == hipErrorInvalidHandle));
+  const hipExternalSemaphoreWaitParams waits{};
+  CHECK((hipWaitExternalSemaphoresAsync(&semaphore, &waits, 0, nullptr) == hipErrorInvalidValue));
+  CHECK((hipWaitExternalSemaphoresAsync(nullptr, &waits, 1, nullptr) == hipErrorInvalidValue));
+  CHECK((hipWaitExternalSemaphoresAsync(&semaphore, nullptr, 1, nullptr) == hipErrorInvalidValue));
+  CHECK((wait(semaphore, nullptr, 1) == hipErrorInvalidHandle));
+  CHECK((hipDestroyExternalSemaphore(semaphore) == hipErrorInvalidHandle));
+}
+
+#ifdef __linux__
+namespace {
+
+constexpr uint64_t Short = 20'000'000;
+
+bool isOpen(int descriptor) { return fcntl(descriptor, F_GETFD) != -1; }
 
 uint32_t word(const void *address) {
   uint32_t value = 0;
@@ -166,11 +222,6 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
   REQUIRE((foreign >= 0));
 
   hipExternalMemory_t memory = nullptr;
-  REQUIRE((importMemory(nullptr, descriptor, Size) == hipErrorInvalidValue));
-  REQUIRE((hipImportExternalMemory(&memory, nullptr) == hipErrorInvalidValue));
-  REQUIRE((importMemory(&memory, descriptor, Size, static_cast<hipExternalMemoryHandleType>(0)) == hipErrorInvalidValue));
-  REQUIRE((importMemory(&memory, descriptor, Size, hipExternalMemoryHandleTypeD3D12Heap) == hipErrorNotSupported));
-  REQUIRE((importMemory(&memory, descriptor, 0) == hipErrorInvalidValue));
   REQUIRE((importMemory(&memory, 9999, Size) == hipErrorUnknown));
   REQUIRE((importMemory(&memory, foreign, Size) == hipErrorUnknown));
   REQUIRE((importMemory(&memory, counter, Size) == hipErrorUnknown));
@@ -179,9 +230,6 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
   REQUIRE((importMemory(&memory, descriptor, Size * 2) == hipSuccess));
   void *address = nullptr;
   REQUIRE((mapBuffer(&address, memory, Size, 4096) == hipErrorInvalidValue));
-  REQUIRE((mapBuffer(&address, memory, 0, 0) == hipErrorInvalidValue));
-  REQUIRE((mapBuffer(&address, memory, 0, 16, 1) == hipErrorInvalidValue));
-  REQUIRE((mapBuffer(nullptr, memory, 0, 16) == hipErrorInvalidValue));
   hipMipmappedArray_t mipmap = nullptr;
   const hipExternalMemoryMipmappedArrayDesc levels{};
   REQUIRE((hipExternalMemoryGetMappedMipmappedArray(&mipmap, memory, &levels) == hipErrorNotSupported));
@@ -191,19 +239,25 @@ TEST_CASE("HIP refuses external handles that cannot be imported", "[hip][externa
 
   hipExternalSemaphore_t semaphore = nullptr;
   constexpr int opaque = hipExternalSemaphoreHandleTypeOpaqueFd;
-  REQUIRE((importSemaphore(nullptr, counter, opaque) == hipErrorInvalidValue));
-  REQUIRE((importSemaphore(&semaphore, counter, 0) == hipErrorInvalidValue));
-  REQUIRE((importSemaphore(&semaphore, counter, hipExternalSemaphoreHandleTypeD3D12Fence) == hipErrorNotSupported));
-  REQUIRE((importSemaphore(&semaphore, counter, opaque, 1) == hipErrorInvalidValue));
   REQUIRE((importSemaphore(&semaphore, 9999, opaque) == hipErrorUnknown));
   REQUIRE((importSemaphore(&semaphore, foreign, opaque) == hipErrorUnknown));
   REQUIRE((importSemaphore(&semaphore, counter, opaque) == hipSuccess));
-  const hipExternalSemaphoreSignalParams params{};
-  REQUIRE((hipSignalExternalSemaphoresAsync(&semaphore, &params, 0, nullptr) == hipErrorInvalidValue));
-  REQUIRE((hipSignalExternalSemaphoresAsync(nullptr, &params, 1, nullptr) == hipErrorInvalidValue));
-  REQUIRE((signal(semaphore, nullptr, 1, 0x80) == hipErrorInvalidValue));
   REQUIRE((hipDestroyExternalSemaphore(semaphore) == hipSuccess));
   REQUIRE((hipDestroyExternalSemaphore(semaphore) == hipErrorInvalidHandle));
   REQUIRE((close(foreign) == 0));
+}
+#else
+TEST_CASE("HIP imports no external handle without shareable memory", "[hip][external]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  constexpr int Unused = 9999;
+  hipExternalMemory_t memory = nullptr;
+  CHECK((importMemory(&memory, Unused, Size) == hipErrorNotSupported));
+  CHECK((memory == nullptr));
+  hipExternalSemaphore_t semaphore = nullptr;
+  for (const int type : {hipExternalSemaphoreHandleTypeTimelineSemaphoreFd, hipExternalSemaphoreHandleTypeOpaqueFd})
+    CHECK((importSemaphore(&semaphore, Unused, type) == hipErrorNotSupported));
+  CHECK((semaphore == nullptr));
 }
 #endif
