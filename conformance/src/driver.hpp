@@ -140,6 +140,7 @@ struct ScheduledCase {
   std::optional<DiscoveryFailure> discoveryFailure = std::nullopt;
   // Cases of one program with the same group run in one process.
   std::optional<std::string> group = std::nullopt;
+  uint32_t requiredDevices = 0;
   // Memory the running case needs, in megabytes; 0 takes an even share of the run's budget.
   uint32_t memoryMegabytes = 0;
   std::optional<ExpectedFailure> expectedFailure = std::nullopt;
@@ -200,6 +201,7 @@ using BatchExecutor = std::function<void(const ExecutionConfig &, std::span<cons
 using LineWatcher = std::function<std::optional<std::chrono::milliseconds>(std::string_view line)>;
 struct ListedCase {
   std::string name, group;
+  uint32_t requiredDevices = 0;
 };
 // While any instance lives, SIGINT and SIGTERM cancel child processes instead of terminating the driver.
 class Interruption {

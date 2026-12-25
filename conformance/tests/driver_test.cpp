@@ -1156,6 +1156,21 @@ TEST_CASE("case inventories carry the batch group of each case", "[driver]") {
   CHECK(cases[3].group.empty());
 }
 
+TEST_CASE("case inventories carry the device count a case requires", "[driver]") {
+  const auto cases = listedCases("a.py::one\ta.py\t2\na.py::two\ta.py\nsolo\n", "python_cupy");
+  REQUIRE(cases.size() == 3);
+  CHECK(cases[0].group == "a.py");
+  CHECK(cases[0].requiredDevices == 2);
+  CHECK(cases[1].requiredDevices == 0);
+  CHECK(cases[2].requiredDevices == 0);
+  CHECK_THROWS(listedCases("a\tg\t0\n", "zero"));
+  CHECK_THROWS(listedCases("a\tg\ttwo\n", "text"));
+  CHECK_THROWS(listedCases("a\tg\t2x\n", "suffix"));
+  CHECK_THROWS(listedCases("a\tg\t\n", "empty count"));
+  CHECK_THROWS(listedCases("a\t\t2\n", "empty group"));
+  CHECK_THROWS(listedCases("a\tg\t2\t2\n", "extra field"));
+}
+
 TEST_CASE("case classification markers carry known failure kinds only", "[driver]") {
   CHECK(caseClassification("noise\nconformance-classification: missing entry point\n") == "missing entry point");
   CHECK(caseClassification("conformance-classification: emulator defect\nconformance-classification: race\n") == "race");
@@ -3046,6 +3061,104 @@ TEST_CASE("discovery keeps the batch group of listed cases through workload sele
   CHECK(tests[1].group == "a.py");
   CHECK(tests[2].identity == "solo");
   CHECK_FALSE(tests[2].group.has_value());
+}
+
+TEST_CASE("discovery keeps the device count of listed cases", "[driver][batch]") {
+  const TemporaryDirectory directory;
+  const auto artifact = directory.path / "artifact";
+  const auto reports = directory.path / "reports";
+  fs::create_directories(artifact);
+  fs::create_directories(reports);
+  std::ofstream(artifact / "test-programs.txt") << "grouped\t2\tcases\n";
+  const auto path = artifact / "grouped";
+  std::ofstream(path) << "#!/bin/sh\nprintf 'a.py::one\\ta.py\\t4\\na.py::two\\ta.py\\n'\n";
+  fs::permissions(path, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  Workload workload;
+  workload.specs = {"*"};
+  const auto tests = discoverCases(RunOptions{}, workload, artifact, {}, "cuda-ptx/sm_89", reports);
+  REQUIRE(tests.size() == 2);
+  CHECK(tests[0].requiredDevices == 4);
+  CHECK(tests[1].requiredDevices == 0);
+}
+
+TEST_CASE("cases of one group that require different device counts run in different batches", "[driver][batch]") {
+  std::mutex mutex;
+  std::vector<std::string> invocations;
+  TargetExecution target{.id = "t", .config = {}, .tests = {}};
+  target.config.deviceLock = false;
+  const std::vector<uint32_t> devices{0, 2, 0, 2, 4};
+  for (uint32_t index = 0; index < devices.size(); ++index)
+    target.tests.push_back({.identity = fmt::format("c{}", index),
+                            .program = "p",
+                            .timeoutSeconds = 1,
+                            .index = index,
+                            .count = static_cast<uint32_t>(devices.size()),
+                            .group = "g",
+                            .requiredDevices = devices[index]});
+  const auto reports = runCases(
+      {target}, 1,
+      [&](const ExecutionConfig &, const ScheduledCase &test) {
+        const std::scoped_lock lock(mutex);
+        invocations.push_back("case:" + test.identity);
+        return CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}};
+      },
+      [&](const ExecutionConfig &, std::span<const ScheduledCase> tests, const CaseSink &sink) {
+        {
+          const std::scoped_lock lock(mutex);
+          invocations.push_back("batch:" + (tests | map([](const ScheduledCase &test) { return test.identity; }) | mk_string(",")));
+        }
+        for (size_t position = 0; position < tests.size(); ++position)
+          sink(position, CaseResult{.status = 0, .output = {}, .message = {}, .classification = {}});
+      });
+  invocations = invocations ^ sort();
+  CHECK(invocations == std::vector<std::string>{"batch:c0,c2", "batch:c1,c3", "case:c4"});
+  CHECK(reports.size() == 5);
+}
+
+constexpr std::string_view DeviceBody = R"(
+report() { echo "count=${CONFORMANCE_DEVICE_COUNT-unset} visible=${CUDA_VISIBLE_DEVICES-unset}"; }
+case "$1" in
+  --batch)
+    while read -r name; do
+      echo "conformance-case-begin: $name"
+      report
+      echo "conformance-case-end: 0"
+    done < "$2" ;;
+  --case) report ;;
+esac
+)";
+
+TEST_CASE("a case that requires devices sees that many emulated devices", "[driver][batch]") {
+  BatchProgram program(DeviceBody);
+  program.configuration.environment[conformance::environment::IsolatedLauncher] = "1";
+  program.configuration.environment["CUDA_VISIBLE_DEVICES"] = "GPU-probed";
+  auto tests = BatchProgram::cases({"one", "two"});
+  for (auto &test : tests)
+    test.requiredDevices = 4;
+  const auto batched = program.run(tests);
+  CHECK(batched[0].status == 0);
+  CHECK(batched[1].status == 0);
+  CHECK(program.log(0).contains("count=4 visible=unset"));
+  CHECK(program.log(1).contains("count=4 visible=unset"));
+  CHECK(executeCase(program.configuration, tests[0]).status == 0);
+  CHECK(program.log(0).contains("count=4 visible=unset"));
+  CHECK(program.invocations() == std::vector<std::string>{"--batch", "--case one"});
+  tests[0].requiredDevices = 0;
+  CHECK(executeCase(program.configuration, tests[0]).status == 0);
+  CHECK(program.log(0).contains("count=unset visible=GPU-probed"));
+}
+
+TEST_CASE("a case that requires more devices than a host run selects is skipped", "[driver][batch]") {
+  const BatchProgram program(DeviceBody);
+  auto tests = BatchProgram::cases({"one", "two"});
+  for (auto &test : tests)
+    test.requiredDevices = 2;
+  for (const auto &result : program.run(tests)) {
+    CHECK(result.status == SkipReturnCode);
+    CHECK(result.message == "needs 2 devices");
+  }
+  CHECK(executeCase(program.configuration, tests[0]).message == "needs 2 devices");
+  CHECK_FALSE(fs::exists(program.artifact / "invocations"));
 }
 
 TEST_CASE("workload expected failures parse, inherit and reject incomplete patterns and duplicates", "[driver][expected-failure]") {

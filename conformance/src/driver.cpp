@@ -277,11 +277,18 @@ std::vector<ListedCase> listedCases(std::string_view listing, std::string_view p
     if (line.empty() || line.front() == '#') continue;
     const auto tab = line.find('\t');
     const auto name = line.substr(0, tab);
-    const auto group = tab == std::string_view::npos ? std::string_view{} : line.substr(tab + 1);
-    if (line.size() > 4096 || group.contains('\t') || (tab != std::string_view::npos && group.empty()) || line.contains('\0'))
+    const auto fields = tab == std::string_view::npos ? std::string_view{} : line.substr(tab + 1);
+    const auto countTab = fields.find('\t');
+    const auto group = fields.substr(0, countTab);
+    const auto count = countTab == std::string_view::npos ? std::string_view{} : fields.substr(countTab + 1);
+    uint32_t requiredDevices = 0;
+    const auto [countEnd, countError] = std::from_chars(count.data(), count.data() + count.size(), requiredDevices);
+    const bool badCount = countTab != std::string_view::npos
+                          && (countError != std::errc{} || countEnd != count.data() + count.size() || requiredDevices == 0);
+    if (line.size() > 4096 || badCount || (tab != std::string_view::npos && group.empty()) || line.contains('\0'))
       throw std::runtime_error("invalid case name from " + std::string(program));
     if (!names.insert(std::string(name)).second) throw std::runtime_error("duplicate case name from " + std::string(program));
-    result.push_back({.name = std::string(name), .group = std::string(group)});
+    result.push_back({.name = std::string(name), .group = std::string(group), .requiredDevices = requiredDevices});
   }
   return result;
 }
@@ -804,7 +811,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
     const auto scoped = caseFilter(workload, program.name, backend);
     std::vector<std::string> vulkanCases;
     std::vector<std::string> names;
-    std::map<std::string, std::string> groups;
+    std::map<std::string, ListedCase> entries;
     if (hecbench) {
       names = {program.name};
     } else {
@@ -867,8 +874,8 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
           if (line.starts_with("# capability gap: "))
             conformance::SyncStream(std::cout) << fmt::format("[{}/{} discovery] {}\n", id, program.name, line) << std::flush;
         for (auto &entry : listedCases(listing.output, program.name)) {
-          if (!entry.group.empty()) groups[entry.name] = std::move(entry.group);
-          names.push_back(std::move(entry.name));
+          names.push_back(entry.name);
+          entries.emplace(std::move(entry.name), std::move(entry));
         }
       } else {
         names = catchCaseNames(listing.output, program.name);
@@ -897,7 +904,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
         ^ get_or_else(budget(suiteTimeout(program.name, program.timeoutSeconds, configuration.isolatedLauncher)));
     for (uint32_t index = 0; index < count; ++index) {
       if (!caseSelected(workload, scoped, names[index])) continue;
-      auto group = groups ^ get_maybe(names[index]);
+      const auto entry = entries ^ get_maybe(names[index]) ^ get_or_else(ListedCase{});
       auto expectedFailure = expectedFailures ^ get_maybe(names[index]);
       tests.push_back({.identity = std::move(names[index]),
                        .program = program.name,
@@ -905,7 +912,8 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
                        .index = index,
                        .count = count,
                        .discoveryFailure = std::nullopt,
-                       .group = std::move(group),
+                       .group = entry.group.empty() ? std::nullopt : std::optional(entry.group),
+                       .requiredDevices = entry.requiredDevices,
                        .memoryMegabytes = program.memoryMegabytes,
                        .expectedFailure = std::move(expectedFailure)});
     }
@@ -1071,6 +1079,11 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
           .expectedFailure = std::move(expectedFailure),
           .expectedFailureProblem = std::move(expectedFailureProblem)};
 }
+static void applyRequiredDevices(std::map<std::string, std::string> &environment, const ScheduledCase &test) {
+  if (test.requiredDevices == 0) return;
+  environment[environment::DeviceCount] = fmt::to_string(test.requiredDevices);
+  environment.erase("CUDA_VISIBLE_DEVICES");
+}
 static std::optional<std::string> namedMissingInput(const ExecutionConfig &config, const std::string &program) {
   const auto missing = config.programMissingInputs ^ get_maybe(program);
   const auto arguments = config.programArguments ^ get_maybe(program);
@@ -1079,16 +1092,19 @@ static std::optional<std::string> namedMissingInput(const ExecutionConfig &confi
     return *arguments ^ exists([&](const std::string &argument) { return argument == path || argument.ends_with("=" + path); });
   });
 }
+static CaseResult skippedCase(const ScheduledCase &test, std::string reason) {
+  CaseResult result{.status = SkipReturnCode,
+                    .output = fmt::format("SKIP {}: {}\n", test.identity, reason),
+                    .message = std::move(reason),
+                    .classification = {}};
+  if (test.expectedFailure) result.expectedFailureProblem = "skipped, but is listed as an expected failure";
+  return result;
+}
 static std::optional<CaseResult> preflight(const ExecutionConfig &config, const ScheduledCase &test) {
   if (!validName(test.program)) throw std::invalid_argument("invalid test program");
-  if (profileSkipped(config, test)) {
-    CaseResult result{.status = SkipReturnCode,
-                      .output = "SKIP " + test.identity + ": machine profile\n",
-                      .message = "machine profile",
-                      .classification = {}};
-    if (test.expectedFailure) result.expectedFailureProblem = "skipped, but is listed as an expected failure";
-    return result;
-  }
+  if (profileSkipped(config, test)) return skippedCase(test, "machine profile");
+  if (test.requiredDevices > 1 && !config.environment.contains(environment::IsolatedLauncher))
+    return skippedCase(test, fmt::format("needs {} devices", test.requiredDevices));
   if (test.discoveryFailure)
     return CaseResult{.status = 1,
                       .output = fmt::format("conformance: {}\n", test.discoveryFailure->message),
@@ -1146,6 +1162,7 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
       environment[name] = value;
   if (const auto devices = suiteCaseDeviceCount(test.program, test.identity); !devices.empty())
     environment[environment::DeviceCount] = std::string(devices);
+  applyRequiredDevices(environment, test);
   if (hecbench) {
     arguments = {program.string()};
     if (const auto args = config.programArguments ^ get_maybe(test.program)) arguments.insert(arguments.end(), args->begin(), args->end());
@@ -1433,6 +1450,7 @@ static std::optional<size_t> runBatchRound(const ExecutionConfig &config, std::s
     if (!cases) throw std::runtime_error("cannot write batch case list: " + casesPath.string());
   }
   auto environment = config.environment;
+  applyRequiredDevices(environment, first);
   environment[environment::TestName] = first.identity;
   environment[environment::Program] = first.program;
   environment[environment::ReportDir] = report.string();
@@ -1659,7 +1677,8 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
       const auto &head = tests[members.front()];
       if (executeBatch && head.group && !exclusive)
         for (auto position = members.front() + 1; position < tests.size() && members.size() < batchLimit; ++position)
-          if (!claimed[index][position] && tests[position].program == head.program && tests[position].group == head.group)
+          if (!claimed[index][position] && tests[position].program == head.program && tests[position].group == head.group
+              && tests[position].requiredDevices == head.requiredDevices)
             members.push_back(position);
       Claim candidate{.target = index,
                       .members = std::move(members),
