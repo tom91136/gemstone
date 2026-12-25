@@ -1265,19 +1265,20 @@ struct HeldStream {
 
 TEST_CASE("2D and 3D async copies consume pageable memory before returning, as on an RTX 4060 Ti", "[cuda][stream]") {
   auto *const context = createContext();
-  for (const size_t depth : {size_t{1}, VolumeDepth})
-    for (const bool toArray : {false, true}) {
-      CAPTURE(depth, toArray);
-      const HostBytes source(HostKind::Pageable);
-      const auto expected = copiedRows(source.data, depth);
-      const CopyTarget target(depth, toArray);
-      HeldStream held;
-      REQUIRE(target.copyFrom(source.data, CU_MEMORYTYPE_HOST, held.stream) == CUDA_SUCCESS);
-      CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
-      std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
-      held.release();
-      CHECK(target.bytes() == expected);
-    }
+  for (const bool unified : {false, true})
+    for (const size_t depth : {size_t{1}, VolumeDepth})
+      for (const bool toArray : {false, true}) {
+        CAPTURE(unified, depth, toArray);
+        const HostBytes source(HostKind::Pageable);
+        const auto expected = copiedRows(source.data, depth);
+        const CopyTarget target(depth, toArray);
+        HeldStream held;
+        REQUIRE(target.copyFrom(source.data, unified ? CU_MEMORYTYPE_UNIFIED : CU_MEMORYTYPE_HOST, held.stream) == CUDA_SUCCESS);
+        CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
+        std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
+        held.release();
+        CHECK(target.bytes() == expected);
+      }
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
@@ -1373,10 +1374,49 @@ TEST_CASE("unified copies from managed memory read it when the stream reaches th
 
     late([&](CUstream stream) { return cuMemcpyAsync(target.device, reinterpret_cast<CUdeviceptr>(source.data), bytes, stream); });
     late([&](CUstream stream) { return target.copyFrom(source.data, CU_MEMORYTYPE_DEVICE, stream); });
+    late([&](CUstream stream) { return target.copyFrom(source.data, CU_MEMORYTYPE_UNIFIED, stream); });
     late([&](CUstream stream) {
       return static_cast<CUresult>(cudaMemcpy2DAsync(reinterpret_cast<void *>(target.device), SliceRowBytes, source.data, SliceRowPitch,
                                                      SliceRowBytes, SliceRows, cudaMemcpyDefault, reinterpret_cast<cudaStream_t>(stream)));
     });
+  }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("unified 2D and 3D copies take a device-field address from any host memory, as on an RTX 4060 Ti", "[cuda][unified]") {
+  auto *const context = createContext();
+  for (const HostKind kind : {HostKind::Pageable, HostKind::Allocated, HostKind::Registered, HostKind::Managed})
+    for (const size_t depth : {size_t{1}, VolumeDepth})
+      for (const bool toArray : {false, true}) {
+        CAPTURE(static_cast<int>(kind), depth, toArray);
+        const HostBytes source(kind);
+        const CopyTarget target(depth, toArray);
+        REQUIRE(target.copyFrom(source.data, CU_MEMORYTYPE_UNIFIED, nullptr) == CUDA_SUCCESS);
+        REQUIRE(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+        CHECK(target.bytes() == copiedRows(source.data, depth));
+      }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("unified 2D and 3D copies with a zero device field fail, as on an RTX 4060 Ti", "[cuda][unified]") {
+  auto *const context = createContext();
+  const HostBytes source(HostKind::Pageable);
+  for (const size_t depth : {size_t{1}, VolumeDepth}) {
+    CAPTURE(depth);
+    const CopyTarget target(depth, false);
+    CUDA_MEMCPY3D copy{};
+    copy.srcMemoryType = CU_MEMORYTYPE_UNIFIED;
+    copy.srcHost = source.data;
+    copy.srcPitch = SliceRowPitch;
+    copy.srcHeight = SliceHeight;
+    copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.dstDevice = target.device;
+    copy.dstPitch = SliceRowBytes;
+    copy.dstHeight = SliceRows;
+    copy.WidthInBytes = SliceRowBytes;
+    copy.Height = SliceRows;
+    copy.Depth = depth;
+    CHECK(cuMemcpy3D_v2(&copy) == CUDA_ERROR_INVALID_VALUE);
   }
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

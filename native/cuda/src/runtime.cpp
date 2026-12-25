@@ -1618,6 +1618,16 @@ template <class Descriptor> CUresult describeArray(Descriptor *descriptor, CUarr
   return CUDA_SUCCESS;
 }
 
+template <class Pointer> void resolveUnified(CUmemorytype &type, CUdeviceptr device, Pointer &host) {
+  if (type != CU_MEMORYTYPE_UNIFIED || !device) return;
+  if (devicePointer(device)) {
+    type = CU_MEMORYTYPE_DEVICE;
+  } else {
+    type = CU_MEMORYTYPE_HOST;
+    host = reinterpret_cast<Pointer>(device);
+  }
+}
+
 // Every copy shape runs as a one-slice-or-more volume; legacy descriptors widen into the current layout.
 template <class Copy> CUDA_MEMCPY3D volumeCopy(const Copy &copy) {
   CUDA_MEMCPY3D volume{};
@@ -1650,6 +1660,8 @@ template <class Copy> CUDA_MEMCPY3D volumeCopy(const Copy &copy) {
   } else {
     volume.Depth = 1;
   }
+  resolveUnified(volume.srcMemoryType, volume.srcDevice, volume.srcHost);
+  resolveUnified(volume.dstMemoryType, volume.dstDevice, volume.dstHost);
   return volume;
 }
 
