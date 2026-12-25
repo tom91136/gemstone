@@ -661,6 +661,26 @@ TEST_CASE("NVML and CUDA report the same device without a preset", "[preset][ide
   REQUIRE(nvmlShutdown() == NVML_SUCCESS);
 }
 
+TEST_CASE("NVML and CUDA report the same compute capability without a target", "[preset][identity][nvml]") {
+  const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, nullptr);
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  REQUIRE(nvmlInit_v2() == NVML_SUCCESS);
+
+  int cudaMajor = 0;
+  int cudaMinor = 0;
+  REQUIRE(cuDeviceGetAttribute(&cudaMajor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&cudaMinor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, 0) == CUDA_SUCCESS);
+  int nvmlMajor = 0;
+  int nvmlMinor = 0;
+  nvmlDevice_t handle = nullptr;
+  REQUIRE(nvmlDeviceGetHandleByIndex_v2(0, &handle) == NVML_SUCCESS);
+  REQUIRE(nvmlDeviceGetCudaComputeCapability(handle, &nvmlMajor, &nvmlMinor) == NVML_SUCCESS);
+  CHECK(nvmlMajor == cudaMajor);
+  CHECK(nvmlMinor == cudaMinor);
+
+  REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
+
 TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a preset", "[preset][identity][amd]") {
   const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, "gfx1030");
   REQUIRE(hsa_init() == HSA_STATUS_SUCCESS);

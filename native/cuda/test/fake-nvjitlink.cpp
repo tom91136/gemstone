@@ -14,6 +14,8 @@
 namespace {
 
 struct Link {
+  int arch = 0;
+  bool emptyModule = false;
   std::vector<std::string> inputs;
   std::string log;
 };
@@ -31,13 +33,27 @@ std::string cubinBytes() {
   return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
+int numberAfter(std::string_view text, std::string_view prefix) {
+  int number = 0;
+  if (const auto at = text.find(prefix); at != std::string_view::npos)
+    std::from_chars(text.data() + at + prefix.size(), text.data() + text.size(), number);
+  return number;
+}
+
+bool knownArch(int arch) {
+  const char *newest = std::getenv("FAKE_NVJITLINK_NEWEST");
+  return newest ? arch > 0 && arch <= std::stoi(newest) : arch == 89;
+}
+
 } // namespace
 
 extern "C" {
 
 int nvJitLinkCreate(Link **handle, uint32_t count, const char **options) {
-  if (count != 1 || std::string(options[0]) != "-arch=sm_89") return UnsupportedArch;
+  const int arch = count == 1 ? numberAfter(options[0], "-arch=sm_") : 0;
+  if (!knownArch(arch)) return UnsupportedArch;
   *handle = new Link;
+  (*handle)->arch = arch;
   return Success;
 }
 
@@ -66,6 +82,14 @@ int nvJitLinkAddData(Link *handle, int type, const void *data, size_t, const cha
       return PtxCompile;
     }
   }
+  if (numberAfter(text, ".target sm_") > handle->arch) {
+    handle->log = "ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n";
+    return PtxCompile;
+  }
+  if (!text.contains("{")) {
+    handle->emptyModule = true;
+    return Success;
+  }
   if (!text.contains(".entry")) {
     handle->log = "ptxas fatal   : Parsing error\n";
     return PtxCompile;
@@ -75,6 +99,7 @@ int nvJitLinkAddData(Link *handle, int type, const void *data, size_t, const cha
 }
 
 int nvJitLinkComplete(Link *handle) {
+  if (handle->emptyModule && handle->inputs.empty()) return Success;
   const char *expected = std::getenv("FAKE_NVJITLINK_INPUTS");
   return expected && handle->inputs.size() == std::stoul(expected) ? Success : Internal;
 }

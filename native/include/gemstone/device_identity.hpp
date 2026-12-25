@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
 #include <gemstone/environment.hpp>
+#include <gemstone_target_limits.hpp>
 
 namespace gemstone::device_identity {
 
@@ -34,13 +36,25 @@ inline std::optional<int> targetVersion(std::string_view target) noexcept {
   return parsed.ec == std::errc{} ? std::optional{version} : std::nullopt;
 }
 
-inline std::optional<std::pair<int, int>> capability() noexcept {
-  const auto target = environment::targetArch();
-  const auto version = target ? targetVersion(*target) : std::nullopt;
-  return version && *version >= 10 ? std::optional{std::pair{*version / 10, *version % 10}} : std::nullopt;
+inline int newestTargetVersion() noexcept {
+  static const int newest = [] {
+    int version = 999;
+    while (version > 0 && !targetLimits("sm_" + std::to_string(version)))
+      --version;
+    return version;
+  }();
+  return newest;
 }
 
-inline std::pair<int, int> computeCapability() noexcept { return capability().value_or(std::pair{8, 0}); }
+inline int effectiveTargetVersion() noexcept {
+  const auto target = environment::targetArch();
+  return (target ? targetVersion(*target) : std::nullopt).value_or(newestTargetVersion());
+}
+
+inline std::pair<int, int> computeCapability() noexcept {
+  const int version = effectiveTargetVersion();
+  return {version / 10, version % 10};
+}
 
 inline std::string_view name() noexcept {
   if (const auto preset = environment::selectedDevicePreset()) return preset->name;

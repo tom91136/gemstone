@@ -13,6 +13,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -127,9 +128,9 @@ std::vector<uint8_t> ptxFatbin(const char *text = Ptx) {
 // A fixture-backed context with one loaded module whose kernel takes a single allocation parameter.
 class FailureSession {
 public:
-  explicit FailureSession(int device = 0)
+  explicit FailureSession(int device = 0, const char *target = "compute_89")
       : endpoint(fixture.endpoint()), rpcEndpoint(gemstone::environment::RpcEndpoint, endpoint.c_str()),
-        rpcClient(gemstone::environment::RpcClientId, "42"), targetArch(gemstone::environment::TargetArch, "compute_89") {
+        rpcClient(gemstone::environment::RpcClientId, "42"), targetArch(gemstone::environment::TargetArch, target) {
     REQUIRE(cuInit(0) == CUDA_SUCCESS);
     REQUIRE(cuCtxCreate_v2(&context, 0, device) == CUDA_SUCCESS);
     REQUIRE(cuMemAlloc_v2(&allocation, 16) == CUDA_SUCCESS);
@@ -180,6 +181,27 @@ private:
   gemstone_test::Environment library;
   std::optional<gemstone_test::Environment> cubinFile;
 };
+
+constexpr std::array<unsigned char, 16> RuntimeInterfaceId{0x6b, 0xd5, 0xfb, 0x6c, 0x5b, 0xf4, 0xe7, 0x4a,
+                                                           0x89, 0x87, 0xd9, 0x39, 0x12, 0xfd, 0x9d, 0xf9};
+
+CUresult loadAsStaticRuntime(CUmodule *module, const std::vector<uint8_t> &fatbin) {
+  const void *table = nullptr;
+  REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(RuntimeInterfaceId.data())) == CUDA_SUCCESS);
+  struct {
+    uint32_t magic;
+    uint32_t version;
+    const void *data;
+    const void *prelinked;
+  } const wrapper{.magic = 0x466243b1, .version = 1, .data = fatbin.data(), .prelinked = nullptr};
+  return reinterpret_cast<CUresult (*)(CUmodule *, const void *)>(static_cast<void *const *>(table)[1])(module, &wrapper);
+}
+
+std::vector<uint8_t> cubinOfArch(uint8_t arch) {
+  auto image = executableCubin();
+  image[48] = arch;
+  return image;
+}
 
 // cuda.h spells these as C-style casts of integers
 void *const LaunchParamBufferPointer = reinterpret_cast<void *>(uintptr_t{0x1});
@@ -1480,4 +1502,88 @@ TEST_CASE("CUDA occupancy calculator suggests potential block sizes and queries 
   REQUIRE(cudaStreamGetPriority(runtimeStream, &runtimePriority) == cudaSuccess);
   CHECK(runtimePriority == -2);
   REQUIRE(cudaStreamDestroy(runtimeStream) == cudaSuccess);
+}
+
+TEST_CASE("CUDA SASS routes link for the newest target nvJitLink knows when no device was chosen", "[cuda][code-mode]") {
+  const gemstone_test::Environment newest("FAKE_NVJITLINK_NEWEST", GENERATE("89", "121"));
+  const FakeNvJitLink jit("1");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  FailureSession session(0, nullptr);
+  session.loadKernel(Ptx);
+  CHECK(session.fixture.lastProgramImage() == executableCubin());
+
+  std::array<char, 256> log{};
+  CUjit_option options[] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
+  void *values[] = {log.data(), reinterpret_cast<void *>(uintptr_t{log.size()})};
+  CUlinkState state = nullptr;
+  REQUIRE(cuLinkCreate(2, options, values, &state) == CUDA_SUCCESS);
+  std::string ptx(Ptx);
+  REQUIRE(cuLinkAddData(state, CU_JIT_INPUT_PTX, ptx.data(), ptx.size() + 1, nullptr, 0, nullptr, nullptr) == CUDA_SUCCESS);
+  void *image = nullptr;
+  size_t size = 0;
+  CHECK(cuLinkComplete(state, &image, &size) == CUDA_SUCCESS);
+  CHECK(std::string(log.data()).empty());
+  CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA SASS routes try one nvJitLink target for a chosen device or without any usable one", "[cuda][code-mode]") {
+  const auto [target, known] =
+      GENERATE(std::pair<const char *, const char *>{"compute_89", "80"}, std::pair<const char *, const char *>{nullptr, "0"});
+  const gemstone_test::Environment newest("FAKE_NVJITLINK_NEWEST", known);
+  const FakeNvJitLink jit("1");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  FailureSession session(0, target);
+  CHECK(session.load(".version 8.0\n.target sm_50\n.address_size 64\n.visible .entry probe() { ret; }\n") == CUDA_ERROR_NO_BINARY_FOR_GPU);
+}
+
+TEST_CASE("CUDA loads a cubin of any architecture when no device was chosen", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, GENERATE("ptx", "sass"));
+  FailureSession session(0, nullptr);
+  const auto cubin = cubinOfArch(GENERATE(uint8_t{75}, uint8_t{89}, uint8_t{120}, uint8_t{121}));
+  session.loadKernel(cubin.data());
+  CHECK(session.fixture.lastProgramImage() == cubin);
+}
+
+TEST_CASE("CUDA fatbins without PTX need SASS of the default target's major version", "[cuda][code-mode]") {
+  FailureSession session(0, nullptr);
+  CUmodule module = nullptr;
+  for (const auto arch : {75, 89}) {
+    INFO("sm_" << arch);
+    const auto fatbin = cubinFatbin(arch, cubinOfArch(static_cast<uint8_t>(arch)));
+    CHECK(session.load(fatbin.data()) == CUDA_ERROR_NOT_SUPPORTED);
+    CHECK(loadAsStaticRuntime(&module, fatbin) == CUDA_ERROR_NOT_SUPPORTED);
+  }
+  for (const auto arch : {120, 121}) {
+    INFO("sm_" << arch);
+    const auto cubin = cubinOfArch(static_cast<uint8_t>(arch));
+    const auto fatbin = cubinFatbin(arch, cubin);
+    CHECK(session.load(fatbin.data()) == CUDA_SUCCESS);
+    CHECK(session.fixture.lastProgramImage() == cubin);
+    CHECK(loadAsStaticRuntime(&module, fatbin) == CUDA_SUCCESS);
+  }
+}
+
+TEST_CASE("CUDA fatbins with PTX and SASS load in every code mode when no device was chosen", "[cuda][code-mode]") {
+  const auto *const mode = GENERATE("", "ptx", "sass");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, *mode ? mode : nullptr);
+  FailureSession session(0, nullptr);
+  const auto cubin = cubinOfArch(120);
+  auto fatbin = ptxFatbin();
+  appendFatbinEntry(fatbin, 2, 120, cubin.data(), cubin.size());
+  store64(fatbin, 8, fatbin.size() - 16);
+  CHECK(session.load(fatbin.data()) == CUDA_SUCCESS);
+  const bool sass = std::string_view(mode) == "sass";
+  CHECK(session.fixture.lastProgramImage() == (sass ? cubin : std::vector<uint8_t>(Ptx, Ptx + std::strlen(Ptx))));
+}
+
+TEST_CASE("CUDA empty modules name the reported target when no device was chosen", "[cuda][code-mode]") {
+  FailureSession session(0, nullptr);
+  int major = 0;
+  int minor = 0;
+  REQUIRE(cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, 0) == CUDA_SUCCESS);
+  const auto fatbin = metadataFatbin(minimalCubin());
+  REQUIRE(session.load(fatbin.data()) == CUDA_SUCCESS);
+  const auto image = session.fixture.lastProgramImage();
+  CHECK(std::string(image.begin(), image.end()).contains(".target sm_" + std::to_string((major * 10) + minor) + "\n"));
 }

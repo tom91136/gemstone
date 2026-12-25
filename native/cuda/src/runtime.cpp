@@ -38,6 +38,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -302,16 +303,6 @@ CUresult enqueueCommand(CUstream stream, Kind kind, std::function<int32_t()> wor
 
 std::optional<int> parsePtxTarget(std::string_view target) { return gemstone::device_identity::targetVersion(target); }
 
-int maximumTargetVersion() {
-  static const int maximum = [] {
-    int found = 0;
-    for (int version = 1; version < 1000; ++version)
-      if (gemstone::targetLimits("sm_" + std::to_string(version))) found = version;
-    return found;
-  }();
-  return maximum;
-}
-
 std::optional<std::string> ptxTargetError(std::string_view ptx) {
   const auto at = ptx.find(".target");
   if (at == std::string_view::npos) return std::nullopt;
@@ -320,10 +311,8 @@ std::optional<std::string> ptxTargetError(std::string_view ptx) {
   const auto end = ptx.find_first_of(" \t\r\n,", begin);
   const auto name = ptx.substr(begin, end == std::string_view::npos ? end : end - begin);
   const auto version = parsePtxTarget(name);
-  const bool known = gemstone::targetLimits(name) || (version && *version <= maximumTargetVersion());
-  const auto capability = gemstone::device_identity::capability();
-  if (capability && version && *version <= (capability->first * 10) + capability->second) return std::nullopt;
-  if (!capability && known) return std::nullopt;
+  const bool known = gemstone::targetLimits(name) || (version && *version <= gemstone::device_identity::newestTargetVersion());
+  if (version && *version <= gemstone::device_identity::effectiveTargetVersion()) return std::nullopt;
   if (known) return std::string("ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n");
   const size_t line = 1 + static_cast<size_t>(std::count(ptx.begin(), ptx.begin() + static_cast<ptrdiff_t>(at), '\n'));
   return "ptxas application ptx input, line " + std::to_string(line) + "; fatal   : Unsupported .target '" + std::string(name)
@@ -354,14 +343,14 @@ std::optional<int> configuredPtxVersion() {
   return target ? gemstone::device_identity::targetVersion(*target) : std::nullopt;
 }
 
-std::optional<std::string> describedTarget() {
+std::string describedTarget() {
   if (const auto device = gemstone::environment::selectedDevicePreset()) return std::string(device->target);
-  return configuredPtxVersion() ^ map([](int version) { return "sm_" + std::to_string(version); });
+  return "sm_" + std::to_string(gemstone::device_identity::effectiveTargetVersion());
 }
 
-std::optional<gemstone::TargetMemory> describedTargetMemory() { return describedTarget() ^ flat_map(gemstone::targetMemory); }
+std::optional<gemstone::TargetMemory> describedTargetMemory() { return gemstone::targetMemory(describedTarget()); }
 
-std::optional<gemstone::ChipIdentity> describedChipIdentity() { return describedTarget() ^ flat_map(gemstone::chipIdentity); }
+std::optional<gemstone::ChipIdentity> describedChipIdentity() { return gemstone::chipIdentity(describedTarget()); }
 
 gemstone::TargetMemory targetMemory() {
   auto memory = describedTargetMemory().value_or(
@@ -392,27 +381,19 @@ bool environmentAccepted() {
   return accepted(problem);
 }
 
-std::optional<std::pair<int, int>> computeCapability() { return gemstone::device_identity::capability(); }
+std::pair<int, int> computeCapability() { return gemstone::device_identity::computeCapability(); }
 
 gemstone::device_identity::Spec deviceSpec() { return gemstone::device_identity::spec(); }
 
-bool keplerDevice() {
-  const auto capability = computeCapability();
-  return capability && capability->first == 3;
-}
+bool keplerDevice() { return computeCapability().first == 3; }
 
 std::string emptyPtx() {
-  return ".version 9.3\n.target sm_" + std::to_string(configuredPtxVersion().value_or(75)) + "\n.address_size 64\n";
+  return ".version 9.3\n.target sm_" + std::to_string(gemstone::device_identity::effectiveTargetVersion()) + "\n.address_size 64\n";
 }
 
 bool ptxText(const void *image) {
   const auto first = *static_cast<const unsigned char *>(image);
   return first == '.' || first == '/' || first == ' ' || first == '\n' || first == '\t' || first == '\r';
-}
-
-std::string jitArchitecture() {
-  const auto target = gemstone::environment::targetArch().value_or("sm_75");
-  return target ^ starts_with("compute_") ? "sm_" + target.substr(sizeof("compute_") - 1) : target;
 }
 
 // nvJitLink's C interface, bound at run time from the library the environment names
@@ -475,6 +456,33 @@ std::string liftPtxVersion(std::string ptx) {
   return ptx;
 }
 
+bool linksFor(const NvJitLink &link, const std::string &architecture) {
+  const auto option = "-arch=" + architecture;
+  const char *options[]{option.c_str()};
+  NvJitLink::Handle handle = nullptr;
+  constexpr char emptyModule[] = ".version 3.1\n.target sm_50\n.address_size 64\n";
+  const bool linked = link.create(&handle, 1, options) == 0
+                      && link.addData(handle, NvJitLink::InputPtx, emptyModule, sizeof(emptyModule), "empty") == 0
+                      && link.complete(handle) == 0;
+  if (handle) (void)link.destroy(&handle);
+  return linked;
+}
+
+std::string newestLinkedArchitecture(const NvJitLink &link) {
+  for (int version = gemstone::device_identity::newestTargetVersion(); version > 0; --version) {
+    const auto architecture = "sm_" + std::to_string(version);
+    if (gemstone::targetLimits(architecture) && linksFor(link, architecture)) return architecture;
+  }
+  return "sm_" + std::to_string(gemstone::device_identity::newestTargetVersion());
+}
+
+std::string jitArchitecture(const NvJitLink &link) {
+  if (const auto target = gemstone::environment::targetArch())
+    return *target ^ starts_with("compute_") ? "sm_" + target->substr(sizeof("compute_") - 1) : *target;
+  static const std::string newest = newestLinkedArchitecture(link);
+  return newest;
+}
+
 CUresult compilePtx(const std::vector<std::string> &modules, std::vector<uint8_t> &cubin) {
   const auto path = gemstone::environment::value(gemstone::environment::CudaNvjitlinkLibraryFile);
   if (!path) {
@@ -487,7 +495,7 @@ CUresult compilePtx(const std::vector<std::string> &modules, std::vector<uint8_t
     std::fprintf(stderr, "Gemstone: cannot load nvJitLink from %s\n", path->c_str());
     return CUDA_ERROR_JIT_COMPILER_NOT_FOUND;
   }
-  const auto architecture = "-arch=" + jitArchitecture();
+  const auto architecture = "-arch=" + jitArchitecture(*link);
   const char *options[]{architecture.c_str()};
   NvJitLink::Handle handle = nullptr;
   int result = link->create(&handle, 1, options);
@@ -602,7 +610,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
   uint64_t offset = outerHeaderSize;
   bool onlyEmptyCubins = true;
   bool sawCubin = false;
-  const auto target = configuredPtxVersion();
+  const int target = gemstone::device_identity::effectiveTargetVersion();
   // nvcc can wrap the fatbin in an empty outer header followed by an inner header carrying the payload size.
   if (contentSize == 0 && readNative<uint32_t>(data + offset) == FatbinMagic) {
     const uint16_t innerHeaderSize = readNative<uint16_t>(data + offset + 6);
@@ -632,7 +640,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
     };
     std::optional<std::string_view> content = payload;
     if ((flags & 0x2000) != 0) {
-      const size_t limit = validating && cubin && target && cubinTarget > *target ? MaximumCubinValidationSize : MaximumImageSize;
+      const size_t limit = validating && cubin && cubinTarget > target ? MaximumCubinValidationSize : MaximumImageSize;
       const size_t expanded = uncompressedPayload == 0 ? payloadSize : static_cast<size_t>(uncompressedPayload);
       content = expanded > limit ? std::nullopt
                                  : decompressedView(gemstone::decompressLz4(decompressed, payload.data(), compressedSize, expanded));
@@ -643,7 +651,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
     if ((kind & 1U) != 0 && content)
       if (const auto ptx = findPtxText(*content)) {
         fatbin.metadataOnly = false;
-        if (!appendPtx(target && cubinTarget > *target ? fatbin.newerPtx : fatbin.ptx, *ptx)) return false;
+        if (!appendPtx(cubinTarget > target ? fatbin.newerPtx : fatbin.ptx, *ptx)) return false;
       }
     if (cubin) {
       sawCubin = true;
@@ -653,7 +661,7 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
       if (validating) {
         if (!content || !cubinImageSize(content->data(), std::min(MaximumCubinValidationSize, content->size())))
           fatbin.entriesValid = false;
-        else if (!empty) (target && cubinTarget > *target ? fatbin.incompatibleExecutable : fatbin.compatibleExecutable) = true;
+        else if (!empty) (cubinTarget > target ? fatbin.incompatibleExecutable : fatbin.compatibleExecutable) = true;
       }
       // Prefer the newest image at or below the configured target. Libraries
       // also register catalogues containing only newer architectures; retain
@@ -661,12 +669,10 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
       // A device-link wrapper registers its linked image before the per-object
       // images it was linked from, so an executable at a target already chosen
       // keeps it against the metadata-only stubs that follow.
-      const bool prefer =
-          target
-          && (fatbin.selectedCubinTarget < 0
-              || (cubinTarget <= *target && (fatbin.selectedCubinTarget > *target || cubinTarget > fatbin.selectedCubinTarget))
-              || (cubinTarget > *target && fatbin.selectedCubinTarget > *target && cubinTarget < fatbin.selectedCubinTarget)
-              || (cubinTarget == fatbin.selectedCubinTarget && fatbin.selectedCubinEmpty && !empty));
+      const bool prefer = fatbin.selectedCubinTarget < 0
+                          || (cubinTarget <= target && (fatbin.selectedCubinTarget > target || cubinTarget > fatbin.selectedCubinTarget))
+                          || (cubinTarget > target && fatbin.selectedCubinTarget > target && cubinTarget < fatbin.selectedCubinTarget)
+                          || (cubinTarget == fatbin.selectedCubinTarget && fatbin.selectedCubinEmpty && !empty);
       if (prefer && cubinTarget >= 35) {
         fatbin.selectedCubinTarget = cubinTarget;
         fatbin.selectedCubinEmpty = empty;
@@ -686,9 +692,8 @@ bool appendFatbin(Fatbin &fatbin, const uint8_t *data, bool validating) {
 }
 
 std::vector<uint8_t> deviceCubin(const Fatbin &fatbin) {
-  const auto target = configuredPtxVersion();
-  if (fatbin.selectedCubinEmpty || !target || fatbin.selectedCubinTarget > *target || fatbin.selectedCubinTarget / 10 != *target / 10)
-    return {};
+  const int target = gemstone::device_identity::effectiveTargetVersion();
+  if (fatbin.selectedCubinEmpty || fatbin.selectedCubinTarget > target || fatbin.selectedCubinTarget / 10 != target / 10) return {};
   return fatbin.cubin;
 }
 
@@ -707,6 +712,7 @@ std::optional<Fatbin> parseFatbin(const void *image, bool validating = false) {
     for (size_t index = 0; index < 64 && wrapper->prelinked[index]; ++index)
       if (!appendFatbin(fatbin, static_cast<const uint8_t *>(wrapper->prelinked[index]), validating)) return std::nullopt;
   if (fatbin.ptx.empty() && deviceCubin(fatbin).empty()) fatbin.ptx = std::move(fatbin.newerPtx);
+  if (!gemstone::environment::targetArch()) fatbin.cubin = deviceCubin(fatbin);
   return fatbin;
 }
 
@@ -2490,24 +2496,9 @@ gemstone::TargetLimits activeTargetLimits() {
   if (const auto device = gemstone::environment::selectedDevicePreset()) {
     if (const auto limits = gemstone::targetLimits(device->target)) return *limits;
   }
-  const auto version = configuredPtxVersion().value_or(75);
+  const auto version = gemstone::device_identity::effectiveTargetVersion();
   if (const auto limits = gemstone::targetLimits("sm_" + std::to_string(version))) return *limits;
-  if (const auto limits = gemstone::targetLimits("sm_75")) return *limits;
-  return gemstone::TargetLimits{
-      .maxWarpsPerMultiprocessor = 32,
-      .maxBlocksPerMultiprocessor = 32,
-      .maxThreadsPerBlock = 1024,
-      .partitions = 4,
-      .partitionRegisters = 16384,
-      .registerGranule = 256,
-      .maxRegistersPerThread = 255,
-      .maxRegistersPerBlock = 65536,
-      .maxSharedMemoryPerMultiprocessor = 65536,
-      .maxSharedMemoryPerBlock = 49152,
-      .reservedSharedMemoryPerBlock = 0,
-      .sharedMemoryGranule = 256,
-      .clusterLaunch = false,
-  };
+  return *gemstone::targetLimits("sm_" + std::to_string(gemstone::device_identity::newestTargetVersion()));
 }
 
 int activeMultiprocessorCount() { return deviceSpec().multiprocessors; }
@@ -3647,14 +3638,14 @@ CUresult toolsDeviceInfo(ToolsDeviceInfoRequest *request) {
   if (!info) return CUDA_SUCCESS;
   if (info->size <= offsetof(ToolsDeviceInfo, token)) return ToolsStatusBadParameter;
   const auto identity = describedChipIdentity();
-  const auto capability = computeCapability();
-  if (!identity || !capability) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools device info of a target without a chip identity");
+  const auto [major, minor] = computeCapability();
+  if (!identity) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools device info of a target without a chip identity");
   *info = {.size = info->size,
            .architecture = static_cast<uint32_t>(identity->architectureId),
            .implementation = static_cast<uint32_t>(identity->implementation),
            .revision = static_cast<uint32_t>(identity->revision),
-           .major = static_cast<uint32_t>(capability->first),
-           .minor = static_cast<uint32_t>(capability->second),
+           .major = static_cast<uint32_t>(major),
+           .minor = static_cast<uint32_t>(minor),
            .reserved = 0,
            .token = request->token};
   return CUDA_SUCCESS;
@@ -3774,12 +3765,10 @@ uint32_t textureClusterMultiprocessors(const std::pair<int, int> &capability) {
   return (capability.first * 10) + capability.second >= gemstone::PairedMultiprocessorsFrom ? 2 : 1;
 }
 
-std::optional<std::vector<gemstone::GraphicsCluster>> deviceGraphicsClusters() {
+std::vector<gemstone::GraphicsCluster> deviceGraphicsClusters() {
   if (const auto preset = gemstone::environment::selectedDevicePreset(); preset && !preset->graphicsClusters.empty())
     return std::vector<gemstone::GraphicsCluster>{preset->graphicsClusters.begin(), preset->graphicsClusters.end()};
-  const auto capability = computeCapability();
-  if (!capability) return std::nullopt;
-  const auto each = textureClusterMultiprocessors(*capability);
+  const auto each = textureClusterMultiprocessors(computeCapability());
   return derivedGraphicsClusters((static_cast<uint32_t>(activeMultiprocessorCount()) + each - 1) / each);
 }
 
@@ -3806,15 +3795,14 @@ template <class Answer> CUresult toolsEntries(ToolsTopologyRequest *request, con
 
 CUresult toolsTopology(ToolsTopologyRequest *request) {
   return toolsEntries(request, [clusters = deviceGraphicsClusters()](ToolsTopologyEntry &entry) {
-    if (!clusters) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology of a target without a compute capability");
     const auto answer = [&](uint32_t gemstone::GraphicsCluster::*field) {
-      const bool present = entry.unit < clusters->size();
-      if (present) entry.value = (*clusters)[entry.unit].*field;
+      const bool present = entry.unit < clusters.size();
+      if (present) entry.value = clusters[entry.unit].*field;
       entry.status = present ? ToolsEntryAnswered : ToolsEntryAbsent;
     };
     switch (entry.query) {
       case 1:
-        entry.unit = static_cast<uint32_t>(clusters->size());
+        entry.unit = static_cast<uint32_t>(clusters.size());
         entry.status = ToolsEntryAnswered;
         break;
       case 2: answer(&gemstone::GraphicsCluster::physical); break;
@@ -4002,12 +3990,12 @@ CUresult toolsDeviceRegisterOps(ToolsRegisterOpsRequest *request) {
   const auto identity = describedChipIdentity();
   const auto clusters = deviceGraphicsClusters();
   const auto layout = identity ? floorsweepLayout(identity->architectureId) : std::nullopt;
-  if (!layout || !clusters) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register ops of an unsupported target");
+  if (!layout) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register ops of an unsupported target");
   const uint32_t partitions = deviceMemoryPartitions();
   for (uint64_t i = 0; i < request->count; ++i) {
     auto &op = request->ops[i];
     if (op.operation != 0 || op.space != 0) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register op of an unsupported kind");
-    const auto value = floorsweepRegister(*layout, op.offset, *clusters, partitions);
+    const auto value = floorsweepRegister(*layout, op.offset, clusters, partitions);
     if (!value) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools register read of an unobserved offset");
     op.status = 0;
     op.valueHi = 0;
@@ -4020,12 +4008,10 @@ CUresult toolsMultiprocessorPlacement(ToolsPlacementRequest *request) {
   if (!request) return CUDA_ERROR_INVALID_VALUE;
   if (const auto status = toolsHandleStatus(request->handle); status != CUDA_SUCCESS) return status;
   const auto clusters = deviceGraphicsClusters();
-  const auto capability = computeCapability();
-  if (!clusters || !capability) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology of a target without a compute capability");
   request->count = static_cast<uint32_t>(activeMultiprocessorCount());
   if (!request->entries) return CUDA_SUCCESS;
-  const auto numbered = numberedTextureClusters(*clusters);
-  const auto each = textureClusterMultiprocessors(*capability);
+  const auto numbered = numberedTextureClusters(clusters);
+  const auto each = textureClusterMultiprocessors(computeCapability());
   for (uint32_t i = 0; i < request->count; ++i)
     std::memcpy(request->entries + (size_t{i} * request->stride), &numbered[i / each], sizeof(TextureCluster));
   return CUDA_SUCCESS;
@@ -4103,9 +4089,8 @@ CUresult toolsDeviceAttribute(int device, uint32_t key, int, ToolsAttribute *out
   switch (key) {
     case 0x10000001:
     case 0x10000002: {
-      const auto capability = computeCapability();
-      if (!capability) return CUDA_ERROR_INVALID_VALUE;
-      return word(key == 0x10000001 ? capability->first : capability->second);
+      const auto [major, minor] = computeCapability();
+      return word(key == 0x10000001 ? major : minor);
     }
     case 0x10000003: return word(deviceSpec().totalGlobalMemoryBytes);
     case 0x20000001: return identity ? word(identity->architectureId) : unavailable();
@@ -5320,10 +5305,7 @@ CUresult cuDeviceTotalMem(unsigned *bytes, CUdevice device) {
 
 CUresult cuDeviceComputeCapability(int *major, int *minor, CUdevice device) {
   if (!major || !minor || !validDevice(device)) return CUDA_ERROR_INVALID_VALUE;
-  const auto capability = computeCapability();
-  if (!capability) return CUDA_ERROR_NOT_INITIALIZED;
-  *major = capability->first;
-  *minor = capability->second;
+  std::tie(*major, *minor) = computeCapability();
   return CUDA_SUCCESS;
 }
 
@@ -10303,18 +10285,8 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
     case cudaDevAttrMaxTexture2DLinearPitch: *value = MaxTexture2DLinearPitch; break;
     case cudaDevAttrMaxTexture2DMipmappedWidth: *value = MaxTexture2DMipmappedWidth; break;
     case cudaDevAttrMaxTexture2DMipmappedHeight: *value = MaxTexture2DMipmappedHeight; break;
-    case cudaDevAttrComputeCapabilityMajor: {
-      const auto capability = computeCapability();
-      if (!capability) return cudaErrorInitializationError;
-      *value = capability->first;
-      break;
-    }
-    case cudaDevAttrComputeCapabilityMinor: {
-      const auto capability = computeCapability();
-      if (!capability) return cudaErrorInitializationError;
-      *value = capability->second;
-      break;
-    }
+    case cudaDevAttrComputeCapabilityMajor: *value = computeCapability().first; break;
+    case cudaDevAttrComputeCapabilityMinor: *value = computeCapability().second; break;
     case cudaDevAttrMaxTexture1DMipmappedWidth: *value = MaxTexture1DMipmappedWidth; break;
     case cudaDevAttrStreamPrioritiesSupported: *value = 1; break;
     case cudaDevAttrGlobalL1CacheSupported: *value = 1; break;
@@ -10355,8 +10327,6 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
 cudaError_t cudaGetDeviceProperties(cudaDeviceProp *properties, int device) {
   if (!properties || !validDevice(device)) return cudaErrorInvalidValue;
   const auto spec = deviceSpec();
-  const auto capability = computeCapability();
-  if (!capability) return cudaErrorInitializationError;
   const auto attribute = [device](cudaDeviceAttr which) {
     int value = 0;
     (void)cudaDeviceGetAttribute(&value, which, device);
@@ -10380,8 +10350,7 @@ cudaError_t cudaGetDeviceProperties(cudaDeviceProp *properties, int device) {
   properties->maxGridSize[1] = attribute(cudaDevAttrMaxGridDimY);
   properties->maxGridSize[2] = attribute(cudaDevAttrMaxGridDimZ);
   properties->totalConstMem = attribute(cudaDevAttrTotalConstantMemory);
-  properties->major = capability->first;
-  properties->minor = capability->second;
+  std::tie(properties->major, properties->minor) = computeCapability();
   properties->textureAlignment = attribute(cudaDevAttrTextureAlignment);
   properties->texturePitchAlignment = attribute(cudaDevAttrTexturePitchAlignment);
   properties->multiProcessorCount = spec.multiprocessors;

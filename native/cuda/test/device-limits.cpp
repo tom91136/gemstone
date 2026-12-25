@@ -22,6 +22,7 @@
 #include <cuda_runtime_api.h>
 
 #include <gemstone/test_support.hpp>
+#include <gemstone_target_limits.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
@@ -662,6 +663,35 @@ TEST_CASE("CUDA device preset selects its target when GEMSTONE_TARGET_ARCH is un
   CHECK(major == 12);
   CHECK(minor == 0);
   CHECK(multiprocessors == 84);
+}
+
+TEST_CASE("CUDA reports the newest target of the limits table when no device was chosen", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, nullptr);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, nullptr);
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  int major = 0;
+  int minor = 0;
+  REQUIRE(cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, 0) == CUDA_SUCCESS);
+  const auto version = (major * 10) + minor;
+  const auto limits = gemstone::targetLimits("sm_" + std::to_string(version));
+  REQUIRE(limits);
+  for (int newer = version + 1; newer < 1000; ++newer)
+    if (gemstone::targetLimits("sm_" + std::to_string(newer))) FAIL("the limits table has sm_" << newer);
+
+  int attributeMajor = 0;
+  int attributeMinor = 0;
+  REQUIRE(cudaDeviceGetAttribute(&attributeMajor, cudaDevAttrComputeCapabilityMajor, 0) == cudaSuccess);
+  REQUIRE(cudaDeviceGetAttribute(&attributeMinor, cudaDevAttrComputeCapabilityMinor, 0) == cudaSuccess);
+  CHECK(attributeMajor == major);
+  CHECK(attributeMinor == minor);
+  cudaDeviceProp properties{};
+  REQUIRE(cudaGetDeviceProperties(&properties, 0) == cudaSuccess);
+  CHECK(properties.major == major);
+  CHECK(properties.minor == minor);
+  CHECK(properties.sharedMemPerBlockOptin == static_cast<size_t>(limits->maxSharedMemoryPerBlock));
+  CHECK(properties.sharedMemPerMultiprocessor == static_cast<size_t>(limits->maxSharedMemoryPerMultiprocessor));
+  CHECK(properties.maxBlocksPerMultiProcessor == limits->maxBlocksPerMultiprocessor);
 }
 
 TEST_CASE("CUDA rejects an unknown device preset at initialisation", "[cuda][limits]") {
