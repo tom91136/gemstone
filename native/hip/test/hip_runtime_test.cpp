@@ -468,6 +468,136 @@ void hipDelayCallback(hipStream_t, hipError_t, void *flag) {
 
 } // namespace
 
+namespace {
+
+struct HeldHipStream {
+  hipStream_t stream = nullptr;
+  std::atomic<bool> open{false};
+
+  static void hold(hipStream_t, hipError_t, void *state) {
+    const auto deadline = std::chrono::steady_clock::now() + gemstone_test::scaled(std::chrono::seconds(5));
+    while (!static_cast<std::atomic<bool> *>(state)->load() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  HeldHipStream() {
+    REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+    REQUIRE((hipStreamAddCallback(stream, hold, &open, 0) == hipSuccess));
+  }
+  HeldHipStream(const HeldHipStream &) = delete;
+  HeldHipStream &operator=(const HeldHipStream &) = delete;
+  ~HeldHipStream() {
+    open = true;
+    CHECK((hipStreamDestroy(stream) == hipSuccess));
+  }
+
+  void release() {
+    open = true;
+    REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  }
+};
+
+std::array<uint8_t, 64> readBack(const void *device) {
+  std::array<uint8_t, 64> bytes{};
+  REQUIRE((hipMemcpy(bytes.data(), device, bytes.size(), hipMemcpyDeviceToHost) == hipSuccess));
+  return bytes;
+}
+
+template <class Copy> void overwriteWhileHeld(uint8_t *source, Copy copy) {
+  std::fill_n(source, 64, uint8_t{0x11});
+  HeldHipStream held;
+  REQUIRE((copy(held.stream) == hipSuccess));
+  CHECK((hipStreamQuery(held.stream) == hipErrorNotReady));
+  std::fill_n(source, 64, uint8_t{0xFF});
+  held.release();
+}
+
+std::array<uint8_t, 64> filled(uint8_t value) {
+  std::array<uint8_t, 64> bytes{};
+  bytes.fill(value);
+  return bytes;
+}
+
+} // namespace
+
+TEST_CASE("HIP 1D asynchronous copies consume pageable memory before returning, as on an RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 64) == hipSuccess));
+  std::array<uint8_t, 64> source{};
+  const auto consumed = [&](auto copy) {
+    overwriteWhileHeld(source.data(), copy);
+    CHECK((readBack(device) == filled(0x11)));
+  };
+
+  consumed([&](hipStream_t stream) { return hipMemcpyAsync(device, source.data(), source.size(), hipMemcpyHostToDevice, stream); });
+  consumed([&](hipStream_t stream) { return hipMemcpyAsync(device, source.data(), source.size(), hipMemcpyDefault, stream); });
+  consumed([&](hipStream_t stream) {
+    return hipMemcpyHtoDAsync(reinterpret_cast<hipDeviceptr_t>(device), source.data(), source.size(), stream);
+  });
+  CHECK((hipMemcpyHtoDAsync(reinterpret_cast<hipDeviceptr_t>(device), nullptr, 64, nullptr) == hipErrorInvalidValue));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
+TEST_CASE("HIP 1D asynchronous copies read page-locked and managed memory late, as on an RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 64) == hipSuccess));
+  uint8_t *allocated = nullptr;
+  REQUIRE((hipHostMalloc(reinterpret_cast<void **>(&allocated), 64, 0) == hipSuccess));
+  std::vector<uint8_t> registered(64);
+  REQUIRE((hipHostRegister(registered.data(), registered.size(), 0) == hipSuccess));
+  uint8_t *managed = nullptr;
+  REQUIRE((hipMallocManaged(reinterpret_cast<void **>(&managed), 64, hipMemAttachGlobal) == hipSuccess));
+
+  for (uint8_t *source : {allocated, registered.data(), managed}) {
+    overwriteWhileHeld(source, [&](hipStream_t stream) { return hipMemcpyAsync(device, source, 64, hipMemcpyHostToDevice, stream); });
+    CHECK((readBack(device) == filled(0xFF)));
+    overwriteWhileHeld(
+        source, [&](hipStream_t stream) { return hipMemcpyHtoDAsync(reinterpret_cast<hipDeviceptr_t>(device), source, 64, stream); });
+    CHECK((readBack(device) == filled(0xFF)));
+  }
+
+  REQUIRE((hipFree(managed) == hipSuccess));
+  REQUIRE((hipHostUnregister(registered.data()) == hipSuccess));
+  REQUIRE((hipHostFree(allocated) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
+TEST_CASE("HIP 2D and 3D asynchronous copies read pageable memory late, as on an RX 6550M", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 64) == hipSuccess));
+  const hipChannelFormatDesc format = hipCreateChannelDesc(8, 0, 0, 0, hipChannelFormatKindUnsigned);
+  hipArray_t array = nullptr;
+  REQUIRE((hipMallocArray(&array, &format, 16, 4, 0) == hipSuccess));
+  std::array<uint8_t, 64> source{};
+  hipMemcpy3DParms copy{};
+  copy.srcPtr = hipPitchedPtr{.ptr = source.data(), .pitch = 16, .xsize = 16, .ysize = 2};
+  copy.dstPtr = hipPitchedPtr{.ptr = device, .pitch = 16, .xsize = 16, .ysize = 2};
+  copy.extent = hipExtent{.width = 16, .height = 2, .depth = 2};
+  copy.kind = hipMemcpyHostToDevice;
+
+  overwriteWhileHeld(source.data(), [&](hipStream_t stream) {
+    return hipMemcpy2DAsync(device, 16, source.data(), 16, 16, 4, hipMemcpyHostToDevice, stream);
+  });
+  CHECK((readBack(device) == filled(0xFF)));
+  overwriteWhileHeld(source.data(), [&](hipStream_t stream) { return hipMemcpy3DAsync(&copy, stream); });
+  CHECK((readBack(device) == filled(0xFF)));
+  overwriteWhileHeld(source.data(), [&](hipStream_t stream) {
+    return hipMemcpy2DToArrayAsync(array, 0, 0, source.data(), 16, 16, 4, hipMemcpyHostToDevice, stream);
+  });
+  std::array<uint8_t, 64> image{};
+  REQUIRE((hipMemcpy2DFromArray(image.data(), 16, array, 0, 0, 16, 4, hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK((image == filled(0xFF)));
+
+  REQUIRE((hipFreeArray(array) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
 TEST_CASE("HIP 3D device-to-host asynchronous copies into pageable memory complete before returning", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
@@ -2017,6 +2147,16 @@ TEST_CASE("HIP symbol address and size resolve a registered device variable", "[
   fixture.checkGlobalBindings();
   CHECK((hipGetSymbolSize(&size, unregisteredSymbol) == hipErrorInvalidSymbol));
   CHECK((hipGetSymbolAddress(&address, unregisteredSymbol) == hipErrorInvalidSymbol));
+
+  std::array<uint8_t, 8> source{};
+  source.fill(0x11);
+  {
+    HeldHipStream held;
+    REQUIRE((hipMemcpyToSymbolAsync(dataSymbol, source.data(), source.size(), 0, hipMemcpyHostToDevice, held.stream) == hipSuccess));
+    source.fill(0xFF);
+    held.release();
+  }
+  CHECK((std::all_of(dataHost.begin(), dataHost.end(), [](uint8_t byte) { return byte == 0x11; })));
   __hipUnregisterFatBinary(token);
 }
 

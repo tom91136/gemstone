@@ -3037,12 +3037,6 @@ extern "C" hipError_t hipMemcpyToSymbol(const void *symbol, const void *source, 
   return copySymbol(symbol, source, size, offset);
 }
 
-extern "C" hipError_t hipMemcpyToSymbolAsync(const void *symbol, const void *source, size_t size, size_t offset, hipMemcpyKind kind,
-                                             hipStream_t stream) {
-  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemcpyToSymbol(symbol, source, size, offset, kind); }));
-}
-
 extern "C" hipError_t hipMemcpyFromSymbol(void *destination, const void *symbol, size_t size, size_t offset, hipMemcpyKind kind) {
   const void *source = nullptr;
   if (const auto error = symbolSource(symbol, size, offset, source); error != hipSuccess) return remember(error);
@@ -3080,7 +3074,26 @@ hipError_t awaitHostCopy(hipStream_t stream, hipError_t queued, bool synchronous
   return hipStreamSynchronize(stream);
 }
 
+std::optional<std::shared_ptr<const void>> linearSource(const void *source, size_t size, bool consume) {
+  if (!consume || !source || size == 0 || !plainHost(source)) return std::shared_ptr<const void>{std::shared_ptr<void>{}, source};
+  try {
+    const auto *const first = static_cast<const uint8_t *>(source);
+    const auto staged = std::make_shared<const std::vector<uint8_t>>(first, first + size);
+    return std::shared_ptr<const void>{staged, staged->data()};
+  } catch (...) {
+    return std::nullopt;
+  }
+}
+
 } // namespace
+
+extern "C" hipError_t hipMemcpyToSymbolAsync(const void *symbol, const void *source, size_t size, size_t offset, hipMemcpyKind kind,
+                                             hipStream_t stream) {
+  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  const auto from = linearSource(source, size, !streamDeferred(stream));
+  if (!from) return remember(hipErrorOutOfMemory);
+  return remember(enqueueCommand(stream, [=, bytes = *from] { return hipMemcpyToSymbol(symbol, bytes.get(), size, offset, kind); }));
+}
 
 extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *symbol, size_t size, size_t offset, hipMemcpyKind kind,
                                                hipStream_t stream) {
@@ -3092,10 +3105,13 @@ extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *sy
 extern "C" hipError_t hipMemcpyAsync(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   if (directionWithoutAllocation(destination, source, size, kind)) return remember(hipErrorInvalidValue);
+  const bool synchronous = synchronousCopy(kind, destination, source, size);
+  const auto from = linearSource(source, size, !synchronous && !streamDeferred(stream));
+  if (!from) return remember(hipErrorOutOfMemory);
   const auto queued = enqueueCommand(
-      stream, [=] { return hipMemcpy(destination, source, size, kind); }, gemstone::graph::Kind::Memcpy,
+      stream, [=, bytes = *from] { return hipMemcpy(destination, bytes.get(), size, kind); }, gemstone::graph::Kind::Memcpy,
       MemcpyNodeParameters{.destination = destination, .source = source, .bytes = size});
-  return awaitHostCopy(stream, queued, synchronousCopy(kind, destination, source, size));
+  return awaitHostCopy(stream, queued, synchronous);
 }
 namespace {
 
@@ -3146,7 +3162,9 @@ extern "C" hipError_t hipMemcpyDtoD(hipDeviceptr_t destination, hipDeviceptr_t s
   return hipMemcpy(reinterpret_cast<void *>(destination), reinterpret_cast<const void *>(source), size, hipMemcpyDeviceToDevice);
 }
 extern "C" hipError_t hipMemcpyHtoDAsync(hipDeviceptr_t destination, const void *source, size_t size, hipStream_t stream) {
-  return validStream(stream) ? hipMemcpyHtoD(destination, source, size) : remember(hipErrorInvalidResourceHandle);
+  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  if (size != 0 && (!destination || !source)) return remember(hipErrorInvalidValue);
+  return hipMemcpyAsync(reinterpret_cast<void *>(destination), source, size, hipMemcpyHostToDevice, stream);
 }
 extern "C" hipError_t hipMemcpyDtoHAsync(void *destination, hipDeviceptr_t source, size_t size, hipStream_t stream) {
   return validStream(stream) ? hipMemcpyDtoH(destination, source, size) : remember(hipErrorInvalidResourceHandle);
