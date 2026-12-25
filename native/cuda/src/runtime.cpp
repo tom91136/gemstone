@@ -1529,7 +1529,7 @@ std::optional<CUdeviceptr> arrayAddress(CUarray handle, size_t offset, size_t co
   if (!array) return std::nullopt;
   if (count == 0) return array->device;
   size_t end = 0;
-  if (array->dimensions > 1 || !sizeAdd(offset, count, &end) || end > array->pitch * array->height * array->depth) return std::nullopt;
+  if (!sizeAdd(offset, count, &end) || end > array->pitch) return std::nullopt;
   return array->device + offset;
 }
 

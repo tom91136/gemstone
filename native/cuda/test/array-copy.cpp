@@ -31,12 +31,14 @@ std::vector<uint8_t> pattern(size_t size, uint8_t seed) {
   return bytes;
 }
 
-CUarray makeArray(size_t width, size_t height = 0) {
+CUarray makeArray(size_t width, size_t height = 0, size_t depth = 0, CUarray_format format = CU_AD_FORMAT_UNSIGNED_INT8,
+                  unsigned channels = 1) {
   CUDA_ARRAY3D_DESCRIPTOR descriptor{};
   descriptor.Width = width;
   descriptor.Height = height;
-  descriptor.Format = CU_AD_FORMAT_UNSIGNED_INT8;
-  descriptor.NumChannels = 1;
+  descriptor.Depth = depth;
+  descriptor.Format = format;
+  descriptor.NumChannels = channels;
   CUarray array = nullptr;
   REQUIRE(cuArray3DCreate_v2(&array, &descriptor) == CUDA_SUCCESS);
   return array;
@@ -149,25 +151,116 @@ TEST_CASE("zero-byte array copies succeed at any offset", "[cuda][memcpy]") {
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
-TEST_CASE("array copies on a 2D array accept only zero-byte ranges", "[cuda][memcpy]") {
+TEST_CASE("array copies on a 2D array accept ranges within the first row", "[cuda][memcpy]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUarray array = makeArray(16, 4);
+  const auto row = pattern(16, 13);
+  const auto source = pattern(64, 9);
+  std::vector<uint8_t> out(64, 0);
+
+  REQUIRE(cuMemcpyHtoA_v2(array, 0, row.data(), 16) == CUDA_SUCCESS);
+  CHECK(readArray(array, 0, 16) == row);
+
+  const auto window = pattern(8, 201);
+  REQUIRE(cuMemcpyHtoAAsync_v2(array, 8, window.data(), 8, stream) == CUDA_SUCCESS);
+  std::vector<uint8_t> readback(window.size(), 0);
+  REQUIRE(cuMemcpyAtoHAsync_v2(readback.data(), array, 8, readback.size(), stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readback == window);
+  auto expected = row;
+  std::copy(window.begin(), window.end(), expected.begin() + 8);
+  CHECK(readArray(array, 0, 16) == expected);
+
+  CHECK(cuMemcpyHtoA_v2(array, 8, source.data(), 16) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyHtoA_v2(array, 0, source.data(), 17) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoH_v2(out.data(), array, 16, 16) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyHtoAAsync_v2(array, 16, source.data(), 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoHAsync_v2(out.data(), array, 0, 64, stream) == CUDA_ERROR_INVALID_VALUE);
+
+  for (const size_t offset : {size_t{0}, size_t{16}, size_t{64}, size_t{100}}) {
+    CHECK(cuMemcpyHtoA_v2(array, offset, source.data(), 0) == CUDA_SUCCESS);
+    CHECK(cuMemcpyAtoH_v2(out.data(), array, offset, 0) == CUDA_SUCCESS);
+    CHECK(cuMemcpyHtoAAsync_v2(array, offset, source.data(), 0, stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyAtoHAsync_v2(out.data(), array, offset, 0, stream) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamDestroy(stream) == CUDA_SUCCESS);
+  REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("array copies on a 2D array stop at the end of the first row", "[cuda][memcpy]") {
   REQUIRE(cuInit(0) == CUDA_SUCCESS);
   CUcontext context = nullptr;
   REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
   CUarray array = makeArray(33, 3);
+  const auto row = pattern(33, 29);
   const auto source = pattern(99, 13);
   std::vector<uint8_t> out(99, 0);
 
+  REQUIRE(cuMemcpyHtoA_v2(array, 0, row.data(), 33) == CUDA_SUCCESS);
+  CHECK(readArray(array, 0, 33) == row);
   CHECK(cuMemcpyHtoA_v2(array, 0, source.data(), 99) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuMemcpyAtoH_v2(out.data(), array, 0, 99) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuMemcpyHtoA_v2(array, 33, source.data(), 33) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(cuMemcpyAtoH_v2(out.data(), array, 33, 33) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(cuMemcpyHtoA_v2(array, 98, source.data(), 2) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoH_v2(out.data(), array, 98, 2) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuMemcpyHtoA_v2(array, 99, source.data(), 1) == CUDA_ERROR_INVALID_VALUE);
-  CHECK(cuMemcpyHtoA_v2(array, 99, source.data(), 0) == CUDA_SUCCESS);
-  CHECK(cuMemcpyHtoA_v2(array, 100, source.data(), 0) == CUDA_SUCCESS);
-  CHECK(cuMemcpyAtoH_v2(out.data(), array, 99, 0) == CUDA_SUCCESS);
-  CHECK(cuMemcpyAtoH_v2(out.data(), array, 100, 0) == CUDA_SUCCESS);
 
+  REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("array copies on a 2D array measure the row in element bytes and channels", "[cuda][memcpy]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUarray floats = makeArray(4, 4, 0, CU_AD_FORMAT_FLOAT, 1);
+  CUarray pairs = makeArray(8, 4, 0, CU_AD_FORMAT_UNSIGNED_INT8, 2);
+  const auto source = pattern(32, 17);
+  std::vector<uint8_t> out(32, 0);
+
+  CHECK(cuMemcpyHtoA_v2(floats, 0, source.data(), 16) == CUDA_SUCCESS);
+  CHECK(cuMemcpyHtoA_v2(floats, 8, source.data(), 8) == CUDA_SUCCESS);
+  CHECK(cuMemcpyHtoA_v2(floats, 0, source.data(), 20) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyHtoA_v2(floats, 16, source.data(), 16) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoHAsync_v2(out.data(), pairs, 0, 16, stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyHtoAAsync_v2(pairs, 0, source.data(), 18, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoH_v2(out.data(), pairs, 0, 18) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamDestroy(stream) == CUDA_SUCCESS);
+  REQUIRE(cuArrayDestroy(floats) == CUDA_SUCCESS);
+  REQUIRE(cuArrayDestroy(pairs) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("array copies on a 3D array stop at the end of the first row", "[cuda][memcpy]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUarray array = makeArray(16, 4, 2);
+  const auto row = pattern(16, 41);
+  const auto source = pattern(64, 9);
+  std::vector<uint8_t> out(64, 0);
+
+  REQUIRE(cuMemcpyHtoA_v2(array, 0, row.data(), 16) == CUDA_SUCCESS);
+  CHECK(readArray(array, 0, 16) == row);
+  CHECK(cuMemcpyHtoA_v2(array, 16, source.data(), 16) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyHtoAAsync_v2(array, 16, source.data(), 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoH_v2(out.data(), array, 0, 64) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemcpyAtoHAsync_v2(out.data(), array, 0, 64, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamDestroy(stream) == CUDA_SUCCESS);
   REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
