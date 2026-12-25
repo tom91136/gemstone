@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <elf.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
@@ -1648,27 +1650,78 @@ TEST_CASE("HIP bundle selection prefers a specific image and falls back to the f
   }
 }
 
+static hipError_t loadStatus(const std::vector<uint8_t> &image) {
+  hipModule_t module = nullptr;
+  const auto status = hipModuleLoadData(&module, image.data());
+  CHECK((hipGetLastError() == status));
+  if (module) REQUIRE((hipModuleUnload(module) == hipSuccess));
+  return status;
+}
+
 TEST_CASE("HIP module loads refuse code with the codes a card gives", "[hip]") {
   gemstone_test::RpcFixture fixture;
   gemstone_test::RpcEnvironment const environment(fixture);
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1034");
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1034");
-  const auto load = [](const std::vector<uint8_t> &input) {
-    hipModule_t module = nullptr;
-    const auto status = hipModuleLoadData(&module, input.data());
-    CHECK((hipGetLastError() == status));
-    if (module) REQUIRE((hipModuleUnload(module) == hipSuccess));
-    return status;
-  };
-  CHECK((load(offloadBundle(image, "gfx1034")) == hipSuccess));
-  CHECK((load(image) == hipSuccess));
+  CHECK((loadStatus(offloadBundle(image, "gfx1034")) == hipSuccess));
+  CHECK((loadStatus(image) == hipSuccess));
   for (const auto *const other : {"gfx900", "gfx1010", "gfx10-1-generic"}) {
     CAPTURE(other);
-    CHECK((load(offloadBundle(image, other)) == hipErrorInvalidImage));
-    CHECK((load(gemstone::hsa::test::codeObjectFixture(1, true, true, other)) == hipErrorNoBinaryForGpu));
+    CHECK((loadStatus(offloadBundle(image, other)) == hipErrorInvalidImage));
+    CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, other)) == hipErrorNoBinaryForGpu));
   }
   fixture.rejectNext(gemstone::execution::operation::LoadProgram, gemstone::execution::FailureKind::InvalidProgram);
-  CHECK((load(offloadBundle(image, "gfx1034")) == hipErrorInvalidKernelFile));
+  CHECK((loadStatus(offloadBundle(image, "gfx1034")) == hipErrorInvalidKernelFile));
+}
+
+TEST_CASE("HIP loads the gfx1030 code of a bundle or a plain code object on the whole gfx103x family", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1030");
+  for (const auto *const member : {"gfx1031", "gfx1032", "gfx1033", "gfx1034", "gfx1035", "gfx1036"}) {
+    CAPTURE(member);
+    const gemstone_test::Environment target(gemstone::environment::TargetArch, member);
+    CHECK((loadStatus(offloadBundle(image, "gfx1030")) == hipSuccess));
+    CHECK((loadStatus(image) == hipSuccess));
+    for (const auto *const outside : {"gfx900", "gfx1010", "gfx1100"}) {
+      CAPTURE(outside);
+      CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, outside)) == hipErrorNoBinaryForGpu));
+    }
+  }
+}
+
+TEST_CASE("HIP loads family generic code on every member as a card does", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  for (const auto &[member, generic] :
+       {std::pair{"gfx90c", "gfx9-generic"}, std::pair{"gfx1010", "gfx10-1-generic"}, std::pair{"gfx1011", "gfx10-1-generic"},
+        std::pair{"gfx1012", "gfx10-1-generic"}, std::pair{"gfx1013", "gfx10-1-generic"}, std::pair{"gfx1034", "gfx10-3-generic"}}) {
+    CAPTURE(member);
+    const gemstone_test::Environment target(gemstone::environment::TargetArch, member);
+    const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true, generic);
+    CHECK((loadStatus(offloadBundle(image, generic)) == hipSuccess));
+    CHECK((loadStatus(image) == hipSuccess));
+  }
+}
+
+TEST_CASE("HIP refuses a truncated plain code object file with hipErrorInvalidImage", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  const auto path =
+      (std::filesystem::temp_directory_path() / ("gemstone_hip_truncated_" + std::to_string(gemstone::platform::processId()) + ".co"))
+          .string();
+  for (const auto size : {image.size() - 1, image.size() / 2, sizeof(Elf64_Ehdr)}) {
+    CAPTURE(size);
+    {
+      std::ofstream file(path, std::ios::binary | std::ios::trunc);
+      file.write(reinterpret_cast<const char *>(image.data()), static_cast<std::streamsize>(size));
+    }
+    hipModule_t module = nullptr;
+    CHECK((hipModuleLoad(&module, path.c_str()) == hipErrorInvalidImage));
+    CHECK((module == nullptr));
+  }
+  std::filesystem::remove(path);
 }
 
 TEST_CASE("HIP symbol address and size resolve a registered device variable", "[hip]") {

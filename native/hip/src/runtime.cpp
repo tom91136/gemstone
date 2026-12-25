@@ -1255,9 +1255,9 @@ std::string_view codeObjectTarget(const void *image, size_t size) {
   return bytes.substr(start, bytes.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", start + prefix.size()) - start);
 }
 
-bool selectImage(Module &module, const void *input) {
+bool selectImage(Module &module, const void *input, size_t maximumSize = SIZE_MAX) {
   if (imageIsElf(input)) {
-    const auto size = gemstone::elfImageSize(input);
+    const auto size = gemstone::elfImageSize(input, maximumSize);
     if (!size) {
       module.error = "invalid ELF64 AMDGPU code object";
       return false;
@@ -4425,7 +4425,7 @@ extern "C" hipError_t hipModuleLoad(hipModule_t *module, const char *fname) {
   auto loaded = std::make_shared<Module>();
   loaded->fileImage.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
   if (loaded->fileImage.size() < EI_NIDENT) return remember(hipErrorInvalidImage);
-  if (selectImage(*loaded, loaded->fileImage.data())) loadModule(*loaded, currentDevice);
+  if (selectImage(*loaded, loaded->fileImage.data(), loaded->fileImage.size())) loadModule(*loaded, currentDevice);
   return remember(publishModule(std::move(loaded), module));
 }
 
