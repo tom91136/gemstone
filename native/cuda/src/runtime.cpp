@@ -1785,6 +1785,11 @@ CUresult copyVolume(const CUDA_MEMCPY3D &copy) {
 
 template <class Copy> CUresult copyNow(const Copy *copy) { return copy ? copyVolume(volumeCopy(*copy)) : CUDA_ERROR_INVALID_VALUE; }
 
+std::optional<CopySide> hostSource(const CUDA_MEMCPY3D &copy) {
+  if (copy.srcMemoryType != CU_MEMORYTYPE_HOST || !copy.srcHost) return std::nullopt;
+  return copySide(CU_MEMORYTYPE_HOST, nullptr, copy.srcXInBytes, copy.srcY, copy.srcZ, copy.srcPitch, copy.srcHeight, copy);
+}
+
 bool awaitsHost(const CUDA_MEMCPY3D &copy) {
   if (copy.dstMemoryType != CU_MEMORYTYPE_HOST || copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
   if (copy.srcMemoryType == CU_MEMORYTYPE_HOST) return true;
@@ -1795,10 +1800,40 @@ bool awaitsHost(const CUDA_MEMCPY3D &copy) {
   return span && pageableHost(static_cast<const unsigned char *>(copy.dstHost) + destination->base, *span);
 }
 
+std::shared_ptr<const std::vector<uint8_t>> stagePageableSource(CUDA_MEMCPY3D &copy) {
+  if (copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return nullptr;
+  const auto side = hostSource(copy);
+  if (!side) return nullptr;
+  const auto span = volumeSpan(copy, *side);
+  const auto *const first = static_cast<const uint8_t *>(copy.srcHost) + side->base;
+  if (!span || !pageableHost(first, *span)) return nullptr;
+  auto staged = std::make_shared<std::vector<uint8_t>>();
+  staged->reserve(copy.WidthInBytes * copy.Height * copy.Depth);
+  for (size_t z = 0; z < copy.Depth; ++z)
+    for (size_t y = 0; y < copy.Height; ++y) {
+      const auto *const row = first + (z * side->slicePitch) + (y * side->rowPitch);
+      staged->insert(staged->end(), row, row + copy.WidthInBytes);
+    }
+  copy.srcHost = staged->data();
+  copy.srcXInBytes = copy.srcY = copy.srcZ = 0;
+  copy.srcPitch = copy.WidthInBytes;
+  copy.srcHeight = copy.Height;
+  return staged;
+}
+
 template <class Copy> CUresult copyAsync(const Copy *copy, CUstream stream) {
   if (!copy) return CUDA_ERROR_INVALID_VALUE;
-  const auto volume = volumeCopy(*copy);
-  return awaitHostCopy(stream, enqueueCommand(stream, Kind::Memcpy, [volume] { return copyVolume(volume); }), awaitsHost(volume));
+  auto volume = volumeCopy(*copy);
+  const bool awaited = awaitsHost(volume);
+  std::shared_ptr<const std::vector<uint8_t>> staged;
+  if (!awaited && !streamDeferred(stream)) {
+    try {
+      staged = stagePageableSource(volume);
+    } catch (...) {
+      return CUDA_ERROR_OUT_OF_MEMORY;
+    }
+  }
+  return awaitHostCopy(stream, enqueueCommand(stream, Kind::Memcpy, [volume, staged] { return copyVolume(volume); }), awaited);
 }
 
 template <class T> CUresult memsetNow(CUdeviceptr destination, T value, size_t count) {

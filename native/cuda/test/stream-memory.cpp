@@ -1100,6 +1100,198 @@ TEST_CASE("async copy from pageable memory is staged before returning", "[cuda][
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+namespace {
+
+constexpr size_t SliceRowBytes = 16;
+constexpr size_t SliceRowPitch = 24;
+constexpr size_t SliceRows = 4;
+constexpr size_t SliceHeight = 5;
+constexpr size_t SliceColumn = 2;
+constexpr size_t VolumeDepth = 3;
+constexpr size_t HostVolumeBytes = SliceRowPitch * SliceHeight * (VolumeDepth + 1);
+
+enum class HostKind { Pageable, Allocated, Registered, Managed };
+
+struct HostBytes {
+  HostKind kind;
+  std::vector<uint8_t> storage;
+  uint8_t *data;
+
+  explicit HostBytes(HostKind kind) : kind(kind), storage(HostVolumeBytes), data(storage.data()) {
+    void *allocated = nullptr;
+    CUdeviceptr managed = 0;
+    switch (kind) {
+      case HostKind::Pageable: break;
+      case HostKind::Allocated:
+        REQUIRE(cuMemAllocHost_v2(&allocated, HostVolumeBytes) == CUDA_SUCCESS);
+        data = static_cast<uint8_t *>(allocated);
+        break;
+      case HostKind::Registered: REQUIRE(cuMemHostRegister_v2(data, HostVolumeBytes, 0) == CUDA_SUCCESS); break;
+      case HostKind::Managed:
+        REQUIRE(cuMemAllocManaged(&managed, HostVolumeBytes, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+        data = reinterpret_cast<uint8_t *>(managed);
+        break;
+    }
+    for (size_t index = 0; index < HostVolumeBytes; ++index)
+      data[index] = static_cast<uint8_t>(index % 251);
+  }
+  HostBytes(const HostBytes &) = delete;
+  HostBytes &operator=(const HostBytes &) = delete;
+  ~HostBytes() {
+    if (kind == HostKind::Allocated) CHECK(cuMemFreeHost(data) == CUDA_SUCCESS);
+    if (kind == HostKind::Registered) CHECK(cuMemHostUnregister(data) == CUDA_SUCCESS);
+    if (kind == HostKind::Managed) CHECK(cuMemFree_v2(reinterpret_cast<CUdeviceptr>(data)) == CUDA_SUCCESS);
+  }
+};
+
+std::vector<uint8_t> copiedRows(const uint8_t *host, size_t depth) {
+  std::vector<uint8_t> rows;
+  const size_t firstSlice = depth > 1 ? 1 : 0;
+  for (size_t z = firstSlice; z < firstSlice + depth; ++z)
+    for (size_t y = 1; y < 1 + SliceRows; ++y) {
+      const uint8_t *row = host + (((z * SliceHeight) + y) * SliceRowPitch) + SliceColumn;
+      rows.insert(rows.end(), row, row + SliceRowBytes);
+    }
+  return rows;
+}
+
+struct CopyTarget {
+  CUdeviceptr device = 0;
+  CUarray array = nullptr;
+  size_t depth;
+
+  CopyTarget(size_t depth, bool toArray) : depth(depth) {
+    if (!toArray) {
+      REQUIRE(cuMemAlloc_v2(&device, SliceRowBytes * SliceRows * depth) == CUDA_SUCCESS);
+      return;
+    }
+    CUDA_ARRAY3D_DESCRIPTOR descriptor{};
+    descriptor.Width = SliceRowBytes;
+    descriptor.Height = SliceRows;
+    descriptor.Depth = depth > 1 ? depth : 0;
+    descriptor.Format = CU_AD_FORMAT_UNSIGNED_INT8;
+    descriptor.NumChannels = 1;
+    REQUIRE(cuArray3DCreate_v2(&array, &descriptor) == CUDA_SUCCESS);
+  }
+  CopyTarget(const CopyTarget &) = delete;
+  CopyTarget &operator=(const CopyTarget &) = delete;
+  ~CopyTarget() {
+    if (array) CHECK(cuArrayDestroy(array) == CUDA_SUCCESS);
+    else CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  }
+
+  CUresult copyFrom(const uint8_t *host, CUmemorytype hostType, CUstream stream) const {
+    CUDA_MEMCPY3D copy{};
+    copy.srcMemoryType = hostType;
+    copy.srcHost = host;
+    copy.srcDevice = reinterpret_cast<CUdeviceptr>(host);
+    copy.srcXInBytes = SliceColumn;
+    copy.srcY = 1;
+    copy.srcZ = depth > 1 ? 1 : 0;
+    copy.srcPitch = SliceRowPitch;
+    copy.srcHeight = SliceHeight;
+    copy.dstMemoryType = array ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_DEVICE;
+    copy.dstDevice = device;
+    copy.dstArray = array;
+    copy.dstPitch = SliceRowBytes;
+    copy.dstHeight = SliceRows;
+    copy.WidthInBytes = SliceRowBytes;
+    copy.Height = SliceRows;
+    copy.Depth = depth;
+    if (depth > 1) return cuMemcpy3DAsync_v2(&copy, stream);
+    CUDA_MEMCPY2D flat{};
+    flat.srcMemoryType = copy.srcMemoryType;
+    flat.srcHost = copy.srcHost;
+    flat.srcDevice = copy.srcDevice;
+    flat.srcXInBytes = copy.srcXInBytes;
+    flat.srcY = copy.srcY;
+    flat.srcPitch = copy.srcPitch;
+    flat.dstMemoryType = copy.dstMemoryType;
+    flat.dstDevice = copy.dstDevice;
+    flat.dstArray = copy.dstArray;
+    flat.dstPitch = copy.dstPitch;
+    flat.WidthInBytes = copy.WidthInBytes;
+    flat.Height = copy.Height;
+    return cuMemcpy2DAsync_v2(&flat, stream);
+  }
+
+  [[nodiscard]] std::vector<uint8_t> bytes() const {
+    std::vector<uint8_t> result(SliceRowBytes * SliceRows * depth);
+    if (!array) return readDevice(device, result.size());
+    CUDA_MEMCPY3D copy{};
+    copy.srcMemoryType = CU_MEMORYTYPE_ARRAY;
+    copy.srcArray = array;
+    copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+    copy.dstHost = result.data();
+    copy.dstPitch = SliceRowBytes;
+    copy.dstHeight = SliceRows;
+    copy.WidthInBytes = SliceRowBytes;
+    copy.Height = SliceRows;
+    copy.Depth = depth;
+    REQUIRE(cuMemcpy3D_v2(&copy) == CUDA_SUCCESS);
+    return result;
+  }
+};
+
+struct HeldStream {
+  CUstream stream = nullptr;
+  std::atomic_bool open{false};
+
+  HeldStream() {
+    REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+    REQUIRE(cuLaunchHostFunc(stream, holdStream, &open) == CUDA_SUCCESS);
+  }
+  HeldStream(const HeldStream &) = delete;
+  HeldStream &operator=(const HeldStream &) = delete;
+  ~HeldStream() {
+    open = true;
+    CHECK(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  }
+
+  void release() {
+    open = true;
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  }
+};
+
+} // namespace
+
+TEST_CASE("2D and 3D async copies consume pageable memory before returning, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  for (const size_t depth : {size_t{1}, VolumeDepth})
+    for (const bool toArray : {false, true}) {
+      CAPTURE(depth, toArray);
+      const HostBytes source(HostKind::Pageable);
+      const auto expected = copiedRows(source.data, depth);
+      const CopyTarget target(depth, toArray);
+      HeldStream held;
+      REQUIRE(target.copyFrom(source.data, CU_MEMORYTYPE_HOST, held.stream) == CUDA_SUCCESS);
+      CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
+      std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
+      held.release();
+      CHECK(target.bytes() == expected);
+    }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("async copies read page-locked memory when the stream reaches them, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  for (const auto kind : {HostKind::Allocated, HostKind::Registered})
+    for (const size_t depth : {size_t{1}, VolumeDepth})
+      for (const bool toArray : {false, true}) {
+        CAPTURE(static_cast<int>(kind), depth, toArray);
+        const HostBytes source(kind);
+        const CopyTarget target(depth, toArray);
+        HeldStream held;
+        REQUIRE(target.copyFrom(source.data, CU_MEMORYTYPE_HOST, held.stream) == CUDA_SUCCESS);
+        CHECK(cuStreamQuery(held.stream) == CUDA_ERROR_NOT_READY);
+        std::fill_n(source.data, HostVolumeBytes, uint8_t{0xFF});
+        held.release();
+        CHECK(target.bytes() == std::vector<uint8_t>(SliceRowBytes * SliceRows * depth, 0xFF));
+      }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("2D async copy into pageable memory completes before returning", "[cuda][stream]") {
   auto *const context = createContext();
   CUdeviceptr device = 0;

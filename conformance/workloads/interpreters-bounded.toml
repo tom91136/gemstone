@@ -14,6 +14,7 @@ include_cases = [
   "cudadrv/test_init.py::*",
   "cudadrv/test_select_device.py::*",
   "cudadrv/test_streams.py::*",
+  "cupy_tests/cuda_tests/test_texture.py::TestCUDAarray::test_array_gen_cpy*c_contiguous=False, dimensions=(68, 19, *), dtype=float32, *xp='numpy'*",
   "cudapy/test_array.py::*",
   "cudapy/test_atomics.py::*",
   "cudapy/test_constmem.py::*",
