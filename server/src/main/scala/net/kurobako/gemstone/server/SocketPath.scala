@@ -39,7 +39,7 @@ object SocketPath {
   private def directory: Path = {
     val base = if (File.separatorChar == '\\') Path.of(sys.props("java.io.tmpdir")) else Path.of("/tmp")
     val path = base.resolve(s"gemstone-$owner")
-    try Files.createDirectory(path)
+    try Files.createDirectories(path)
     catch { case _: FileAlreadyExistsException => () }
     if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw IOException(s"$path is not a directory")
     Option(Files.getFileAttributeView(path, classOf[PosixFileAttributeView])).foreach { view =>
