@@ -2452,7 +2452,7 @@ std::optional<int> registeredPtxVersion(const void *function) {
   }
   if (!version) version = configuredPtxVersion();
   if (!version && !fatBinaries.empty()) version = fatBinaries.front()->ptxVersion;
-  return version;
+  return version ? version : std::optional{gemstone::device_identity::effectiveTargetVersion()};
 }
 
 // Resolves a host stub registered by __cudaRegisterFunction, loading its fatbin on first use; empty when unregistered.

@@ -1587,3 +1587,16 @@ TEST_CASE("CUDA empty modules name the reported target when no device was chosen
   const auto image = session.fixture.lastProgramImage();
   CHECK(std::string(image.begin(), image.end()).contains(".target sm_" + std::to_string((major * 10) + minor) + "\n"));
 }
+
+TEST_CASE("CUDA functions from PTX report the reported target when no device was chosen", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "ptx");
+  FailureSession session(0, nullptr);
+  int major = 0;
+  int minor = 0;
+  REQUIRE(cuDeviceGetAttribute(&major, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&minor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, 0) == CUDA_SUCCESS);
+  session.loadKernel(Ptx);
+  int version = 0;
+  REQUIRE(cuFuncGetAttribute(&version, CU_FUNC_ATTRIBUTE_BINARY_VERSION, session.function) == CUDA_SUCCESS);
+  CHECK(version == (major * 10) + minor);
+}
