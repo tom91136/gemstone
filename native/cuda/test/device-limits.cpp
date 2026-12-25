@@ -394,9 +394,9 @@ TEST_CASE("CUDA launches carry the context's stack limit, which bounds local mem
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 5080");
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_120");
   fixture.opaqueLaunches();
-  const auto stack = GENERATE(size_t{1024}, size_t{4096});
+  const auto stack = GENERATE(1024, 4096);
   auto *const context = createContext();
-  REQUIRE(cuCtxSetLimit(CU_LIMIT_STACK_SIZE, stack) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetLimit(CU_LIMIT_STACK_SIZE, static_cast<size_t>(stack)) == CUDA_SUCCESS);
   CUmodule module = nullptr;
   const std::string ptx = ".version 9.3\n.target sm_120\n.address_size 64\n.visible .entry kern() { ret; }\n";
   REQUIRE(cuModuleLoadData(&module, ptx.c_str()) == CUDA_SUCCESS);
@@ -408,7 +408,7 @@ TEST_CASE("CUDA launches carry the context's stack limit, which bounds local mem
   void *arguments[]{&out, &seed};
   REQUIRE(cuLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
   REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
-  CHECK(fixture.lastLaunch().privateSegmentBytes.value == static_cast<int32_t>(stack));
+  CHECK(fixture.lastLaunch().privateSegmentBytes.value == stack);
   REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
