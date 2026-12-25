@@ -172,6 +172,7 @@ void run() {
   const auto contextCreate = library.load<CUresult (*)(CUcontext *, unsigned, CUdevice)>("cuCtxCreate_v2");
   const auto contextDestroy = library.load<CUresult (*)(CUcontext)>("cuCtxDestroy_v2");
   const auto contextSetCurrent = library.load<CUresult (*)(CUcontext)>("cuCtxSetCurrent");
+  const auto contextGetCurrent = library.load<CUresult (*)(CUcontext *)>("cuCtxGetCurrent");
   const auto moduleLoadData = library.load<CUresult (*)(CUmodule *, const void *)>("cuModuleLoadData");
   const auto moduleGetFunction = library.load<CUresult (*)(CUfunction *, CUmodule, const char *)>("cuModuleGetFunction");
   const auto moduleUnload = library.load<CUresult (*)(CUmodule)>("cuModuleUnload");
@@ -332,7 +333,10 @@ void run() {
   REQUIRE((allocationContext == context));
   check(contextDestroy(otherContext));
   REQUIRE((copyHostToDevice(otherMemory, &otherValue, sizeof(otherValue)) != CUDA_SUCCESS));
-  check(contextSetCurrent(nullptr));
+  for (CUcontext current = context; current;) {
+    check(contextSetCurrent(nullptr));
+    check(contextGetCurrent(&current));
+  }
   REQUIRE((pointerGetAttribute(&pointerValue, CU_POINTER_ATTRIBUTE_DEVICE_POINTER, memory) == CUDA_ERROR_INVALID_CONTEXT));
   check(pointerGetAttribute(&allocationContext, CU_POINTER_ATTRIBUTE_CONTEXT, memory));
   REQUIRE((allocationContext == context));
