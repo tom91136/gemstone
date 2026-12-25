@@ -103,6 +103,45 @@ TEST_CASE("cuda core: a context gets a new ID each time it is made", "[cuda][cor
   CHECK(cuCtxGetId(created, &id) == CUDA_ERROR_CONTEXT_IS_DESTROYED);
 }
 
+TEST_CASE("cuda core: clearing the current context uncovers the one below", "[cuda][core-cudadrv]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  const auto current = [] {
+    CUcontext context = nullptr;
+    REQUIRE(cuCtxGetCurrent(&context) == CUDA_SUCCESS);
+    return context;
+  };
+  CUcontext popped = nullptr;
+  while (current())
+    REQUIRE(cuCtxPopCurrent_v2(&popped) == CUDA_SUCCESS);
+  int marker = 0;
+  auto *const untouched = reinterpret_cast<CUcontext>(&marker);
+  popped = untouched;
+  CHECK(cuCtxPopCurrent_v2(&popped) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(popped == untouched);
+  CHECK(cuCtxPopCurrent_v2(nullptr) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+
+  CUcontext lower = nullptr;
+  CUcontext upper = nullptr;
+  REQUIRE(cuCtxCreate_v2(&lower, 0, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxCreate_v2(&upper, 0, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(current() == lower);
+  REQUIRE(cuCtxSetCurrent(nullptr) == CUDA_SUCCESS);
+  CHECK(current() == nullptr);
+
+  REQUIRE(cuCtxPushCurrent_v2(lower) == CUDA_SUCCESS);
+  REQUIRE(cuCtxPushCurrent_v2(upper) == CUDA_SUCCESS);
+  CHECK(cuCtxPopCurrent_v2(nullptr) == CUDA_SUCCESS);
+  CHECK(current() == lower);
+  REQUIRE(cuCtxSetCurrent(upper) == CUDA_SUCCESS);
+  CHECK(cuCtxPopCurrent_v2(&popped) == CUDA_SUCCESS);
+  CHECK(popped == upper);
+  CHECK(current() == nullptr);
+  CHECK(cuCtxDestroy_v2(lower) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(upper) == CUDA_SUCCESS);
+}
+
 TEST_CASE("cuda core: a device reports the pool it was set to", "[cuda][core-cudadrv]") {
   initialise();
   CUmemoryPool current = nullptr;
