@@ -1016,6 +1016,38 @@ TEST_CASE("CUDA symbol queries and copies reach a registered device variable", "
 
   CHECK(cudaMemcpyFromSymbol(destination, hostShadow, sizeof(destination), 8, cudaMemcpyDeviceToHost) == cudaErrorInvalidValue);
 
+  int *managed = nullptr;
+  REQUIRE(cudaMallocManaged(reinterpret_cast<void **>(&managed), sizeof(source), cudaMemAttachGlobal) == cudaSuccess);
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
+  std::atomic_bool open{false};
+  const auto hold = [](void *state) {
+    const auto deadline = std::chrono::steady_clock::now() + gemstone_test::scaled(std::chrono::seconds(5));
+    while (!static_cast<std::atomic_bool *>(state)->load() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  };
+
+  std::fill_n(managed, 4, 5);
+  REQUIRE(cudaLaunchHostFunc(stream, hold, &open) == cudaSuccess);
+  REQUIRE(cudaMemcpyToSymbolAsync(hostShadow, managed, sizeof(source), 0, cudaMemcpyDefault, stream) == cudaSuccess);
+  CHECK(cudaStreamQuery(stream) == cudaErrorNotReady);
+  std::fill_n(managed, 4, 6);
+  open = true;
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  REQUIRE(cudaMemcpyFromSymbol(destination, hostShadow, sizeof(destination), 0, cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(std::all_of(destination, destination + 4, [](int value) { return value == 6; }));
+
+  std::fill_n(managed, 4, 0);
+  open = false;
+  REQUIRE(cudaLaunchHostFunc(stream, hold, &open) == cudaSuccess);
+  REQUIRE(cudaMemcpyFromSymbolAsync(managed, hostShadow, sizeof(source), 0, cudaMemcpyDefault, stream) == cudaSuccess);
+  CHECK(cudaStreamQuery(stream) == cudaErrorNotReady);
+  open = true;
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  CHECK(std::all_of(managed, managed + 4, [](int value) { return value == 6; }));
+
+  REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
+  REQUIRE(cudaFree(managed) == cudaSuccess);
   __cudaUnregisterFatBinary(handle);
 }
 

@@ -11753,8 +11753,8 @@ cudaError_t cudaMemcpyToSymbolAsync(const void *symbol, const void *source, size
   CUdeviceptr address = 0;
   if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
   switch (kind) {
-    case cudaMemcpyHostToDevice:
-    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyHtoDAsync_v2(address, source, count, stream));
+    case cudaMemcpyHostToDevice: return runtimeStatus(cuMemcpyHtoDAsync_v2(address, source, count, stream));
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyAsync(address, reinterpret_cast<uintptr_t>(source), count, stream));
     case cudaMemcpyDeviceToDevice: return runtimeStatus(cuMemcpyDtoDAsync_v2(address, reinterpret_cast<uintptr_t>(source), count, stream));
     default: return cudaErrorInvalidMemcpyDirection;
   }
@@ -11777,8 +11777,8 @@ cudaError_t cudaMemcpyFromSymbolAsync(void *destination, const void *symbol, siz
   CUdeviceptr address = 0;
   if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
   switch (kind) {
-    case cudaMemcpyDeviceToHost:
-    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, address, count, stream));
+    case cudaMemcpyDeviceToHost: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, address, count, stream));
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyAsync(reinterpret_cast<uintptr_t>(destination), address, count, stream));
     case cudaMemcpyDeviceToDevice:
       return runtimeStatus(cuMemcpyDtoDAsync_v2(reinterpret_cast<uintptr_t>(destination), address, count, stream));
     default: return cudaErrorInvalidMemcpyDirection;
