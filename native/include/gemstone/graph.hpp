@@ -99,6 +99,113 @@ template <class Handle> Outcome list(const Graph &graph, Handle *nodes, size_t *
   return Outcome::Ok;
 }
 
+template <class Handle> void listDependencies(const Node &node, Handle *dependencies, size_t *count) {
+  const auto total = node.dependencies.size();
+  if (!dependencies) {
+    *count = total;
+    return;
+  }
+  for (size_t index = 0; index < *count; ++index)
+    dependencies[index] = index < total ? reinterpret_cast<Handle>(node.dependencies[index]) : nullptr;
+  *count = std::min(*count, total);
+}
+
+template <class Handle, class Destructor> class UserObjects {
+  struct Object {
+    void *data;
+    Destructor destroy;
+    uint64_t references;
+  };
+
+  std::mutex mutex;
+  std::map<Handle, Object> live;
+  std::map<const void *, std::map<Handle, uint64_t>> holders;
+  uintptr_t next = 1;
+
+  void releaseLocked(Handle object, uint64_t count, std::vector<Object> &dead) {
+    const auto found = live.find(object);
+    if (found == live.end() || count > found->second.references) return;
+    found->second.references -= count;
+    if (found->second.references != 0) return;
+    dead.push_back(found->second);
+    live.erase(found);
+    for (auto &[_, held] : holders)
+      held.erase(object);
+  }
+
+  static void destroy(const std::vector<Object> &dead) {
+    for (const auto &object : dead)
+      object.destroy(object.data);
+  }
+
+public:
+  Handle create(void *data, Destructor destructor, unsigned references) {
+    std::scoped_lock const guard(mutex);
+    auto *const object = reinterpret_cast<Handle>(next++);
+    live.emplace(object, Object{.data = data, .destroy = destructor, .references = references});
+    return object;
+  }
+
+  void retain(Handle object, unsigned count) {
+    std::scoped_lock const guard(mutex);
+    if (const auto found = live.find(object); found != live.end()) found->second.references += count;
+  }
+
+  void release(Handle object, unsigned count) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void hold(const void *holder, Handle object, unsigned count, bool owned) {
+    std::scoped_lock const guard(mutex);
+    const auto found = live.find(object);
+    if (found == live.end()) return;
+    if (!owned) found->second.references += count;
+    holders[holder][object] += count;
+  }
+
+  void drop(const void *holder, Handle object, unsigned count) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      const auto held = holders[holder].find(object);
+      const auto found = live.find(object);
+      if (held == holders[holder].end() || found == live.end() || count > found->second.references) return;
+      held->second -= std::min<uint64_t>(held->second, count);
+      if (held->second == 0) holders[holder].erase(held);
+      releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void releaseHolder(const void *holder) {
+    std::vector<Object> dead;
+    {
+      std::scoped_lock const guard(mutex);
+      const auto held = holders.extract(holder);
+      if (held.empty()) return;
+      for (const auto &[object, count] : held.mapped())
+        releaseLocked(object, count, dead);
+    }
+    destroy(dead);
+  }
+
+  void shareHolder(const void *original, const void *copy) {
+    std::scoped_lock const guard(mutex);
+    const auto held = holders.find(original);
+    if (held == holders.end()) return;
+    for (const auto &[object, count] : held->second)
+      if (const auto found = live.find(object); found != live.end()) {
+        ++found->second.references;
+        holders[copy][object] = 1;
+      }
+  }
+};
+
 struct Exec {
   struct Step {
     const Node *source;
