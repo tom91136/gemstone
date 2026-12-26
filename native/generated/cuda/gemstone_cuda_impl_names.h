@@ -493,4 +493,5 @@ cudaError_t cudaThreadExchangeStreamCaptureMode(enum cudaStreamCaptureMode *) __
 cudaError_t cudaUserObjectCreate(cudaUserObject_t *, void *, cudaHostFn_t, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaUserObjectCreate");
 cudaError_t cudaUserObjectRelease(cudaUserObject_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaUserObjectRelease");
 cudaError_t cudaWaitExternalSemaphoresAsync(const cudaExternalSemaphore_t *, const struct cudaExternalSemaphoreWaitParams *, unsigned int, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaWaitExternalSemaphoresAsync");
+cudaError_t gemstone_cuda_record_error(cudaError_t status) noexcept GEMSTONE_INTERNAL_API;
 }

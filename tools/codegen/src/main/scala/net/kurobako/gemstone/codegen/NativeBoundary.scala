@@ -110,10 +110,37 @@ object NativeBoundary {
     s"""$read  try { return ${signature.name}($arguments); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }"""
   }
 
+  private def statusBody(signature: Signature, failure: Failure, recorder: Option[Recorder]): String = {
+    val call  = s"${signature.name}(${signature.arguments})"
+    val fault = code(failure)
+    val plain = s"  try { return $call; } catch (...) { return $fault; }"
+    recorder.filter(_.failure == failure.cType) match {
+      case None        => plain
+      case Some(store) =>
+        store.unrecorded.find(_.name == signature.name) match {
+          case Some(entry) if entry.statuses.isEmpty => plain
+          case Some(entry)                           =>
+            val keep = entry.statuses.map(status => s"status != $status").mkString(" && ")
+            s"""  try {
+               |    const auto status = $call;
+               |    if ($keep) ${store.function}(status);
+               |    return status;
+               |  } catch (...) {
+               |    const auto status = $fault;
+               |    if ($keep) ${store.function}(status);
+               |    return status;
+               |  }""".stripMargin
+          case None =>
+            s"  try { return ${store.function}($call); } catch (...) { return ${store.function}($fault); }"
+        }
+    }
+  }
+
   private def body(
       signature: Signature,
       kind: Kind,
-      instrumentation: Option[GenerateCuptiCallbacks.Instrumentation]
+      instrumentation: Option[GenerateCuptiCallbacks.Instrumentation],
+      recorder: Option[Recorder]
   ): String = {
     val call = s"${signature.name}(${signature.arguments})"
     kind match {
@@ -136,7 +163,7 @@ object NativeBoundary {
                |    call.returned(error);
                |    return error;
                |  }""".stripMargin
-          case None => s"  try { return $call; } catch (...) { return ${code(failure)}; }"
+          case None => statusBody(signature, failure, recorder)
         }
       case Kind.Handle(failure) =>
         val last = s"p${signature.parameters.size - 1}"
@@ -244,6 +271,9 @@ object NativeBoundary {
         )
       )
     )
+    val recording = policy.recorder.map(store =>
+      s"${store.failure} ${store.function}(${store.failure} status) noexcept GEMSTONE_INTERNAL_API;"
+    )
     val names =
       s"""#pragma once
          |
@@ -252,7 +282,7 @@ object NativeBoundary {
          |$includes
          |
          |extern "C" {
-         |$labels
+         |${(labels +: recording.toVector).mkString("\n")}
          |}
          |""".stripMargin
 
@@ -299,14 +329,14 @@ object NativeBoundary {
     val definitionsSource = hostGuarded(
       kinds.map((signature, kind) =>
         signature.libc ->
-          s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind, reports(signature.exported))}\n}"
+          s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind, reports(signature.exported), policy.recorder)}\n}"
       ),
       "\n\n"
     )
     val aliasDefinitions = policy.aliases.flatMap { (alias, target) =>
       Option.when(driverCalls.contains(alias)) {
         val signature = signatures(target)
-        s"${signature.definition(boundaryName(alias), " noexcept")} {\n${body(signature, classify(policy, signature), driverCalls.get(alias))}\n}"
+        s"${signature.definition(boundaryName(alias), " noexcept")} {\n${body(signature, classify(policy, signature), driverCalls.get(alias), policy.recorder)}\n}"
       }
     }.mkString("\n\n")
     val aliasSource = policy.aliases.collect {
@@ -340,6 +370,9 @@ object NativeBoundary {
       if (libcs)
         "\n#ifndef GEMSTONE_FAULT_LIBC_LABEL\n#error \"GEMSTONE_FAULT_LIBC_LABEL selects the symbol prefix the faulting C library functions take\"\n#endif"
       else ""
+    val recordingStub = policy.recorder.fold("") { store =>
+      s"${store.failure} ${store.function}(${store.failure} status) noexcept { return status; }\n"
+    }
     val faultSource =
       s"""#include <boundary_faults.hpp>
          |
@@ -350,7 +383,7 @@ object NativeBoundary {
          |#endif$faultLibc
          |
          |extern "C" {
-         |$faultDefinitions
+         |$recordingStub$faultDefinitions
          |}
          |""".stripMargin
 

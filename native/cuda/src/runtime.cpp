@@ -2588,6 +2588,11 @@ std::vector<std::unique_ptr<RegisteredVariable>> registeredVariables;
 thread_local LaunchConfiguration launchConfiguration{};
 thread_local cudaError_t lastError = cudaSuccess;
 
+extern "C" cudaError_t gemstone_cuda_record_error(cudaError_t status) noexcept {
+  if (status != cudaSuccess) lastError = status;
+  return status;
+}
+
 CUresult resolveManagedGlobal(RegisteredVariable &variable) {
   if (variable.hostPointerAddress && *variable.hostPointerAddress) {
     variable.hostVariable = *variable.hostPointerAddress;
@@ -2643,11 +2648,6 @@ CUresult ensureRuntimeContext() {
   const auto primary = primaryDeviceOf(currentContext);
   if (currentContext && !primary) return CUDA_SUCCESS;
   return retainRuntimeContext(primary ? *primary : chosenDevice());
-}
-
-cudaError_t recordError(cudaError_t status) {
-  if (status != cudaSuccess) lastError = status;
-  return status;
 }
 
 CUresult runtimeStreamContext(CUstream stream) {
@@ -10730,30 +10730,29 @@ cudaError_t cudaGetDeviceCount(int *count) {
 }
 
 cudaError_t cudaGetDevice(int *device) {
-  if (!device) return recordError(cudaErrorInvalidValue);
+  if (!device) return cudaErrorInvalidValue;
   *device = deviceOfContextOrChosen(currentContext);
   return cudaSuccess;
 }
 
 cudaError_t cudaSetDevice(int device) {
-  if (!validDevice(device)) return recordError(cudaErrorInvalidDevice);
+  if (!validDevice(device)) return cudaErrorInvalidDevice;
   runtimeDevice = device;
-  return recordError(runtimeStatus(retainRuntimeContext(device)));
+  return runtimeStatus(retainRuntimeContext(device));
 }
 
 cudaError_t cudaInitDevice(int device, unsigned deviceFlags, unsigned flags) {
   CUcontext context = nullptr;
-  if (const auto status = retainRuntimePrimary(device, context); status != CUDA_SUCCESS) return recordError(runtimeStatus(status));
+  if (const auto status = retainRuntimePrimary(device, context); status != CUDA_SUCCESS) return runtimeStatus(status);
   if (!(flags & cudaInitDeviceFlagsAreValid)) return cudaSuccess;
-  if (validContextFlags(deviceFlags))
-    return recordError(runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, deviceFlags & ~cudaDeviceMapHost)));
+  if (validContextFlags(deviceFlags)) return runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, deviceFlags & ~cudaDeviceMapHost));
   (void)cuCtxPushCurrent_v2(context);
-  return recordError(cudaErrorInvalidValue);
+  return cudaErrorInvalidValue;
 }
 
 cudaError_t cudaSetValidDevices(int *devices, int length) {
-  if (length < 0 || length > deviceCountValue() || (length > 0 && !devices)) return recordError(cudaErrorInvalidValue);
-  if (!std::all_of(devices, devices + length, validDevice)) return recordError(cudaErrorInvalidDevice);
+  if (length < 0 || length > deviceCountValue() || (length > 0 && !devices)) return cudaErrorInvalidValue;
+  if (!std::all_of(devices, devices + length, validDevice)) return cudaErrorInvalidDevice;
   defaultRuntimeDevice.store(length > 0 ? devices[0] : 0);
   runtimeDevice.reset();
   uncoverContext();
@@ -10761,19 +10760,19 @@ cudaError_t cudaSetValidDevices(int *devices, int length) {
 }
 
 cudaError_t cudaSetDeviceFlags(unsigned flags) {
-  if (!validContextFlags(flags)) return recordError(cudaErrorInvalidValue);
+  if (!validContextFlags(flags)) return cudaErrorInvalidValue;
   const auto primary = primaryDeviceOf(currentContext);
-  if (currentContext && !primary) return recordError(cudaErrorIncompatibleDriverContext);
+  if (currentContext && !primary) return cudaErrorIncompatibleDriverContext;
   const auto device = primary ? *primary : chosenDevice();
-  if (const auto status = retainRuntimeContext(device); status != CUDA_SUCCESS) return recordError(runtimeStatus(status));
-  return recordError(runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, flags & ~cudaDeviceMapHost)));
+  if (const auto status = retainRuntimeContext(device); status != CUDA_SUCCESS) return runtimeStatus(status);
+  return runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(device, flags & ~cudaDeviceMapHost));
 }
 
 cudaError_t cudaGetDeviceFlags(unsigned *flags) {
-  if (!flags) return recordError(cudaErrorInvalidValue);
-  if (currentContext) return recordError(runtimeStatus(cuCtxGetFlags(flags)));
+  if (!flags) return cudaErrorInvalidValue;
+  if (currentContext) return runtimeStatus(cuCtxGetFlags(flags));
   const auto device = chosenDevice();
-  if (!validDevice(device)) return recordError(cudaErrorNoDevice);
+  if (!validDevice(device)) return cudaErrorNoDevice;
   std::scoped_lock const lock{primaryContextMutex};
   *flags = primaryContexts[device].flags | cudaDeviceMapHost;
   return cudaSuccess;
@@ -12340,42 +12339,42 @@ cudaError_t __cudaPopCallConfiguration(dim3 *grid, dim3 *block, size_t *sharedMe
 }
 
 cudaError_t __cudaLaunchKernel(cudaKernel_t kernel, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {
-  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   auto status = launchKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y, block.z,
                              static_cast<unsigned>(sharedMemory), stream, arguments, nullptr, std::nullopt);
   if (status != CUDA_SUCCESS) {
     CUfunction resolved = nullptr;
     status = registeredKernel(kernel, &resolved).value_or(status);
   }
-  return lastError = runtimeStatus(status);
+  return runtimeStatus(status);
 }
 
 cudaError_t cudaLaunchKernel(const void *function, dim3 grid, dim3 block, void **arguments, size_t sharedMemory, cudaStream_t stream) {
-  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
-  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
+  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return status;
   return __cudaLaunchKernel(kernel, grid, block, arguments, sharedMemory, stream);
 }
 
 cudaError_t cudaLaunchCooperativeKernel(const void *function, dim3 grid, dim3 block, void **arguments, size_t sharedMemory,
                                         cudaStream_t stream) {
-  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
+  if (const auto status = runtimeStreamContext(stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
-  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
-  return lastError = runtimeStatus(cuLaunchCooperativeKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y,
-                                                             block.z, static_cast<unsigned>(sharedMemory), stream, arguments));
+  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return status;
+  return runtimeStatus(cuLaunchCooperativeKernel(reinterpret_cast<CUfunction>(kernel), grid.x, grid.y, grid.z, block.x, block.y, block.z,
+                                                 static_cast<unsigned>(sharedMemory), stream, arguments));
 }
 
 static_assert(sizeof(cudaLaunchAttribute) == sizeof(CUlaunchAttribute)
               && offsetof(cudaLaunchAttribute, val) == offsetof(CUlaunchAttribute, value));
 
 cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *config, const void *function, void **arguments) {
-  if (!config) return lastError = cudaErrorInvalidValue;
-  if (const auto status = runtimeStreamContext(config->stream); status != CUDA_SUCCESS) return lastError = runtimeStatus(status);
+  if (!config) return cudaErrorInvalidValue;
+  if (const auto status = runtimeStreamContext(config->stream); status != CUDA_SUCCESS) return runtimeStatus(status);
   cudaKernel_t kernel = nullptr;
-  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
+  if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return status;
   const CUlaunchConfig driver = driverLaunchConfig(*config);
-  return lastError = runtimeStatus(cuLaunchKernelEx(&driver, reinterpret_cast<CUfunction>(kernel), arguments, nullptr));
+  return runtimeStatus(cuLaunchKernelEx(&driver, reinterpret_cast<CUfunction>(kernel), arguments, nullptr));
 }
 
 GEMSTONE_INTERNAL_API void gemstone_cupti_driver_phase(uint32_t callback, uint32_t phase, const void *params, void *returnValue) {

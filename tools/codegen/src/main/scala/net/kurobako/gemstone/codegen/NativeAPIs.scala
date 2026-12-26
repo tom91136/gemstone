@@ -87,7 +87,8 @@ object NativeAPIs {
     * and `trailing` follows them wherever the hand-written sources see the vendor declarations. A `renamed` function is
     * already used by the vendor headers, which an asm label cannot follow, so it takes a macro instead. `handedOut`
     * names hand-written functions outside the manifest that the sources hand to callers by address, which no export
-    * list or dispatch table of the headers reveals; each is reached through `guarded<&function>()`.
+    * list or dispatch table of the headers reveals; each is reached through `guarded<&function>()`. `recorder` stores
+    * the failing statuses of its `failure` type into the calling thread's error slot, once per call at the boundary.
     */
   case class Boundary(
       failures: Vector[Failure],
@@ -97,8 +98,15 @@ object NativeAPIs {
       trailing: Vector[String] = Vector.empty,
       renamed: Vector[String] = Vector.empty,
       tableStatus: Option[String] = None,
-      handedOut: Vector[Extra] = Vector.empty
+      handedOut: Vector[Extra] = Vector.empty,
+      recorder: Option[Recorder] = None
   )
+
+  /** A call whose `statuses` the card does not store. Empty `statuses` leaves every status of the call unstored. */
+  case class Unrecorded(name: String, statuses: Vector[String] = Vector.empty)
+
+  /** The store `function` keeps each failing `failure` status, except the statuses that `unrecorded` lists per call. */
+  case class Recorder(failure: String, function: String, unrecorded: Vector[Unrecorded] = Vector.empty)
 
   case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
     def preamble: Vector[String] = {
@@ -374,7 +382,17 @@ cudaStreamAttachMemAsync cudaStreamBeginCapture cudaStreamEndCapture"""),
           Extra.of("CUresult cudartGetModuleFromCubinExt1(CUmodule *, const void *, void *, void *, unsigned)"),
           Extra.of("CUresult cudartGetModuleFromCubinExt2(const void *, CUmodule *, void *, void *, unsigned)")
         ),
-        leading = Vector("#define __CUDA_API_VERSION_INTERNAL 1")
+        leading = Vector("#define __CUDA_API_VERSION_INTERNAL 1"),
+        recorder = Some(Recorder(
+          "cudaError_t",
+          "gemstone_cuda_record_error",
+          Vector(
+            Unrecorded("cudaGetLastError"),
+            Unrecorded("cudaPeekAtLastError"),
+            Unrecorded("cudaStreamQuery", Vector("cudaErrorNotReady")),
+            Unrecorded("cudaEventQuery", Vector("cudaErrorNotReady"))
+          )
+        ))
       ))
     ),
     Platform(

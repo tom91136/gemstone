@@ -10,6 +10,7 @@
 #endif
 
 extern "C" {
+cudaError_t gemstone_cuda_record_error(cudaError_t status) noexcept { return status; }
 cudaError_t gemstone_fault___cudaGetKernel(cudaKernel_t *, const void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "__cudaGetKernel");
 cudaError_t gemstone_fault___cudaGetKernel(cudaKernel_t *, const void *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault___cudaLaunchKernel(cudaKernel_t, dim3, dim3, void **, size_t, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "__cudaLaunchKernel");
