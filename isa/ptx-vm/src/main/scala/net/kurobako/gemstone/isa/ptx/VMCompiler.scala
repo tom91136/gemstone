@@ -281,6 +281,15 @@ private object VMCompiler {
       }.toRight(Error.Invalid("invalid .maxntid thread bound"))
     }
 
+  private case class CallNode(
+      staticBytes: Long,
+      directCalls: Set[NonEmpty[String]],
+      indirectCall: Boolean,
+      addressTaken: Set[NonEmpty[String]]
+  )
+
+  private val IndirectTargetBytes = 8L
+
   /** One kernel compilation: lowers the entry and every routine it can reach. */
   class KernelCompilation(
       val module: Module,
@@ -291,8 +300,42 @@ private object VMCompiler {
     private val seen      = mutable.Set.empty[NonEmpty[String]]
     private val functions = mutable.LinkedHashMap.empty[NonEmpty[String], DeviceFunction]
     private val entries   = mutable.LinkedHashMap.empty[NonEmpty[String], Entry]
+    private val nodes     = mutable.LinkedHashMap.empty[NonEmpty[String], CallNode]
 
     def reference(name: NonEmpty[String]): Unit = if (seen.add(name)) pending.enqueue(name)
+
+    def record(routine: Routine, scope: Scope): Unit =
+      nodes(routine.name) = CallNode(
+        routine.staticBytes,
+        scope.directCalls.toSet,
+        scope.hasIndirectCall,
+        scope.addressTaken.toSet
+      )
+
+    def calleeBytes(root: NonEmpty[String]): Option[Long >= 0] = {
+      val targets = nodes.values.flatMap(_.addressTaken).filter(target => nodes.contains(target)).toList
+      val memo    = mutable.HashMap.empty[NonEmpty[String], Option[Long]]
+
+      def reach(name: NonEmpty[String], active: Set[NonEmpty[String]]): Option[Long] =
+        if (active.contains(name)) None
+        else
+          memo.getOrElseUpdate(
+            name, {
+              val node    = nodes(name)
+              val callees = node.directCalls.toList.map(_ -> 0L) ++
+                (if (node.indirectCall) targets.map(_ -> IndirectTargetBytes) else Nil)
+              val deepest = callees.foldLeft(Option(0L)) { case (best, (callee, overhead)) =>
+                for {
+                  b <- best
+                  c <- reach(callee, active + name)
+                } yield b.max(c + overhead)
+              }
+              deepest.map(_ + node.staticBytes)
+            }
+          )
+
+      reach(root, Set.empty).map(total => (total - nodes(root).staticBytes).unsafe[Long >= 0])
+    }
 
     // Fail on the first invalid callee while draining the reachable call graph.
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -325,7 +368,7 @@ private object VMCompiler {
       cluster              <- clusterDirectives(declaration.directives)
       (functions, entries) <- compilation.lowerReachable()
     } yield Kernel(
-      root,
+      root.copy(routine = root.routine.copy(calleeBytes = compilation.calleeBytes(root.routine.name))),
       "PTX",
       functions,
       entries,
@@ -522,7 +565,7 @@ private object VMCompiler {
     } yield {
       scope.directCalls.foreach(compilation.reference(_))
       scope.addressTaken.foreach(compilation.reference(_))
-      Routine(
+      val routine = Routine(
         name = name,
         program = program,
         registerCount = scope.registerCount,
@@ -531,7 +574,9 @@ private object VMCompiler {
         predicateNames = scope.predicateNames,
         registerNames = scope.registerNames,
         registerUnits = scope.registerUnits
-      ) -> scope
+      )
+      compilation.record(routine, scope)
+      routine -> scope
     }
   }
 

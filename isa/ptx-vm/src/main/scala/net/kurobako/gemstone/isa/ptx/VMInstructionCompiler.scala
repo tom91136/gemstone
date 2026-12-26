@@ -1616,7 +1616,9 @@ private object VMInstructionCompiler {
                 VMIR.Instruction.Call(Value.Immediate(address), returns, arguments)
               )
                 .toRight(Error.Invalid(s"unknown function $name"))
-            case other => scope.value(other).map(VMIR.Instruction.Call(_, returns, arguments))
+            case other =>
+              scope.markIndirectCall()
+              scope.value(other).map(VMIR.Instruction.Call(_, returns, arguments))
           }
         } yield lowered
       case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "no handwritten semantic family"))

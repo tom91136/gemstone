@@ -1846,7 +1846,8 @@ private[isa] object VMIR {
       predicateNames: Vec[NonEmpty[String]] = Vec.empty,
       registerNames: Vec[NonEmpty[String]] = Vec.empty,
       registerUnits: Vec[Int] = Vec.empty,
-      atomicReads: Set[Int] = Set.empty
+      atomicReads: Set[Int] = Set.empty,
+      calleeBytes: Option[Long >= 0] = Some(0L: Long >= 0)
   ) {
     val staticBytes: Long = (localBytes.toLong + 15L) & -16L
 

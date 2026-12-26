@@ -214,7 +214,8 @@ class LoadedProgramSuite extends Suite {
           )
         ),
         sharedSizeBytes = Some(0),
-        constSizeBytes = Some(0)
+        constSizeBytes = Some(0),
+        localSizeBytes = Some(0)
       ).value
     assertEquals(actual, expected)
   }
@@ -235,6 +236,25 @@ class LoadedProgramSuite extends Suite {
     assertEquals(idle.sharedSizeBytes, Some(0: Int >= 0))
     assertEquals(used.constSizeBytes, Some(80: Int >= 0))
     assertEquals(idle.constSizeBytes, Some(80: Int >= 0))
+  }
+
+  test("exposes the local size of a PTX call chain as the card does") {
+    val frame = (name: String, callee: String) =>
+      s".func $name() {\n  .local .align 16 .b8 buf[512];\n  call $callee;\n  ret;\n}\n"
+    val source =
+      ".version 8.4\n.target sm_89\n.address_size 64\n" +
+        ".func f4() {\n  .local .align 16 .b8 buf[512];\n  ret;\n}\n" +
+        frame("f3", "f4") + frame("f2", "f3") + frame("f1", "f2") +
+        ".visible .entry chain() {\n  .local .align 16 .b8 buf[512];\n  call f1;\n  ret;\n}\n" +
+        ".visible .entry single() {\n  .local .align 16 .b8 buf[512];\n  ret;\n}\n" +
+        ".func loop() {\n  call loop;\n  ret;\n}\n" +
+        ".visible .entry recursive() {\n  call loop;\n  ret;\n}\n"
+    val program = Parser.parse(source).fold(error => fail(error.message), value => value)
+    val loaded  = LoadedProgram.load(program, text = execution.text).fold(error => fail(error.message), value => value)
+
+    assertEquals(loaded.kernel("chain").value.localSizeBytes, Some(2560: Int >= 0))
+    assertEquals(loaded.kernel("single").value.localSizeBytes, Some(512: Int >= 0))
+    assertEquals(loaded.kernel("recursive").value.localSizeBytes, None)
   }
 
   test("exposes the PTX .maxntid product as the thread bound") {

@@ -133,6 +133,12 @@ private object Lowering {
     val directCalls: mutable.LinkedHashSet[NonEmpty[String]]  = mutable.LinkedHashSet.empty
     val addressTaken: mutable.LinkedHashSet[NonEmpty[String]] = mutable.LinkedHashSet.empty
 
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    private var indirectCall = false
+
+    def hasIndirectCall: Boolean = indirectCall
+    def markIndirectCall(): Unit = indirectCall = true
+
     private def slot(names: mutable.HashMap[NonEmpty[String], ?]): Int >= 0 = names.size.unsafe[Int >= 0]
 
     // A routine may declare a register under a special register's name, which then shadows it.

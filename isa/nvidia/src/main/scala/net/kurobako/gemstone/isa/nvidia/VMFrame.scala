@@ -14,7 +14,8 @@ private object VMFrame {
     val routine = kernel.entry.routine
     val limit   = if (stackBytes == 0) VMAddressSpace.DefaultStackBytes else stackBytes.toLong
     val base    = kernel.stackTop - routine.staticBytes
-    val floor   = kernel.stackTop - ((limit + 15L) & -16L).max(routine.staticBytes)
+    val floor   = kernel.stackTop -
+      ((limit.max(routine.staticBytes + routine.calleeBytes.getOrElse(0L: Long >= 0)) + 15L) & -16L)
     VMFrame(routine, lanes, base, floor.min(base - routine.dynamicBytes), None, live)
   }
 }

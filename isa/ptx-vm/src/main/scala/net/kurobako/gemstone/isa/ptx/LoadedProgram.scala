@@ -30,6 +30,7 @@ object LoadedProgram {
       val globals: Map[NonEmpty[String], GlobalDefinition]
   ) {
     val kernels: Memo[NonEmpty[String], Either[Fault, Kernel]] = Memo()
+    val localSizes: Memo[NonEmpty[String], Option[Long]]       = Memo()
   }
 
   def load(
@@ -197,6 +198,7 @@ class LoadedProgram private (prepared: LoadedProgram.Prepared, workgroups: Workg
             boundedSize(kernelShared.extent, "shared size")
           )
           constant   <- boundedSize(module.constExtent, "const size")
+          local      <- prepared.localSizes.get(name)(localSize(name)).traverse(boundedSize(_, "local size"))
           maxThreads <- VMCompiler.maxThreadsDirective(entry.directives).leftMap(error =>
             Fault.InvalidProgram(error.message)
           )
@@ -206,6 +208,7 @@ class LoadedProgram private (prepared: LoadedProgram.Prepared, workgroups: Workg
             parameters,
             sharedSizeBytes = shared,
             constSizeBytes = Some(constant),
+            localSizeBytes = local,
             maxThreadsPerWorkGroup = maxThreads
           ).leftMap(Fault.InvalidRequest(_))
         } yield metadata
@@ -217,6 +220,14 @@ class LoadedProgram private (prepared: LoadedProgram.Prepared, workgroups: Workg
       bytes.toInt.unsafe[Int >= 0],
       Fault.InvalidRequest(s"PTX $what exceeds the supported range: $bytes")
     )
+
+  private def localSize(name: NonEmpty[String]): Option[Long] = {
+    val placeholders = globals.keys.map(_ -> GuestAddress(0L)).toMap
+    VMCompiler.compile(module, name, placeholders).toOption.flatMap { kernel =>
+      val routine = kernel.entry.routine
+      routine.calleeBytes.map(routine.staticBytes + _)
+    }
+  }
 
   override def global(
       name: NonEmpty[String]

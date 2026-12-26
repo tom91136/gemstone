@@ -97,6 +97,73 @@ class LocalMemorySuite extends Suite {
     assert(illegal(run("ld.local.u8 %h, [%p+-4033];", 4096)))
   }
 
+  private def function(name: String, bytes: Int, body: String): String =
+    s".func $name() {\n  .local .align 16 .b8 depot[$bytes];\n  .reg .u64 %g;\n  .reg .u16 %h;\n  $body\n  ret;\n}"
+
+  private def entry(body: String): String =
+    s".visible .entry access() {\n  .local .align 16 .b8 depot[512];\n  .reg .u64 %g;\n  .reg .u16 %h;\n  $body\n  ret;\n}"
+
+  private def graph(functions: List[String], stack: Int >= 0 = 0): Either[Fault, Unit] = {
+    val source = (".version 8.0\n.target sm_89\n.address_size 64" :: functions).mkString("\n")
+    execute(compileKernel(source), 1, 1, Map.empty, DeviceMemory(8), stackBytes = stack).map(_ => ())
+  }
+
+  private def chain(address: Long): List[String] = List(
+    function("f4", 512, s"mov.u64 %g, $address; ld.local.u8 %h, [%g];"),
+    function("f3", 512, "call f4;"),
+    function("f2", 512, "call f3;"),
+    function("f1", 512, "call f2;"),
+    entry("call f1;")
+  )
+
+  private def branch(address: Long): List[String] = List(
+    function("small", 1024, ""),
+    function("big", 2048, s"mov.u64 %g, $address; ld.local.u8 %h, [%g];"),
+    entry("call small; call big;")
+  )
+
+  private def entryCalls(address: Long): List[String] = List(
+    function("big", 2048, ""),
+    entry(s"mov.u64 %g, $address; ld.local.u8 %h, [%g]; call big;")
+  )
+
+  private def indirect(address: Long, functions: List[String]): List[String] =
+    functions :+ entry(s"mov.u64 %g, callee; call %g; mov.u64 %g, $address; ld.local.u8 %h, [%g];")
+
+  test("a call chain's local window is the total of its frames, as on an RTX 4060 Ti") {
+    assertEquals(graph(chain(0xfff3c0L)), Right(()))
+    assert(illegal(graph(chain(0xfff3bfL))))
+    assertEquals(graph(chain(0xfff3c0L), 512), Right(()))
+    assert(illegal(graph(chain(0xfff3bfL), 512)))
+  }
+
+  test("a raised stack limit above a call chain sets its local window, as on an RTX 4060 Ti") {
+    assertEquals(graph(chain(0xffedc0L), 4096), Right(()))
+    assert(illegal(graph(chain(0xffedbfL), 4096)))
+  }
+
+  test("sibling callees share local memory, so the window follows the deepest path, as on an RTX 4060 Ti") {
+    assertEquals(graph(branch(0xfff3c0L)), Right(()))
+    assert(illegal(graph(branch(0xfff3bfL))))
+  }
+
+  test("an entry's local window includes the frames of the calls it makes, as on an RTX 4060 Ti") {
+    assertEquals(graph(entryCalls(0xfff3c0L)), Right(()))
+    assert(illegal(graph(entryCalls(0xfff3bfL))))
+  }
+
+  test("an indirect call adds its eight-byte target to the largest address-taken callee, as on an RTX 4060 Ti") {
+    val functions = List(function("callee", 2048, ""))
+    assertEquals(graph(indirect(0xfff3b0L, functions)), Right(()))
+    assert(illegal(graph(indirect(0xfff3afL, functions))))
+  }
+
+  test("an indirect call's callees are the address-taken functions only, as on an RTX 4060 Ti") {
+    val functions = List(function("unused", 2048, ""), function("callee", 64, ""))
+    assertEquals(graph(indirect(0xfff9c0L, functions)), Right(()))
+    assert(illegal(graph(indirect(0xfff9bfL, functions))))
+  }
+
   test("a local load of a global variable's address faults as illegal") {
     val result = run("mov.u64 %g, table; ld.local.u8 %h, [%g];")
     assert(illegal(result), result)
