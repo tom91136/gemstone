@@ -9620,6 +9620,7 @@ CUresult cuStreamGetPriority(CUstream stream, int *priority) {
 // stream but leave the registry untouched.
 CUresult cuStreamDestroy_v2(CUstream stream) {
   if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
+  if (!stream) return CUDA_ERROR_INVALID_HANDLE;
   if (const auto dropped = droppedStream(stream)) return *dropped;
   const auto work = commands().snapshot(stream);
   const bool unfinished = !commands().ready(work);
@@ -9995,6 +9996,7 @@ CUresult cuGraphCreate(CUgraph *graph, unsigned flags) {
 }
 
 CUresult cuGraphDestroy(CUgraph graph) {
+  if (!graph) return CUDA_ERROR_INVALID_VALUE;
   {
     std::scoped_lock const lock{graphMemoryMutex};
     std::erase_if(graphExecOwners, [&](const auto &entry) { return entry.first == graph; });
@@ -10591,6 +10593,9 @@ CUresult cuStreamGetCaptureInfo_v3(CUstream stream, CUstreamCaptureStatus *statu
 CUresult cuEventCreate(CUevent *event, unsigned flags) {
   if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!event) return CUDA_ERROR_INVALID_VALUE;
+  constexpr unsigned knownEventFlags = CU_EVENT_BLOCKING_SYNC | CU_EVENT_DISABLE_TIMING | CU_EVENT_INTERPROCESS;
+  if ((flags & ~knownEventFlags) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if ((flags & CU_EVENT_INTERPROCESS) != 0 && (flags & CU_EVENT_DISABLE_TIMING) == 0) return CUDA_ERROR_INVALID_VALUE;
   auto *const created = static_cast<CUevent>(commands().createEvent((flags & CU_EVENT_DISABLE_TIMING) == 0));
   {
     std::scoped_lock const lock{streamContextMutex};
@@ -10846,7 +10851,8 @@ cudaError_t cudaDeviceGetStreamPriorityRange(int *leastPriority, int *greatestPr
 cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int device) {
   if (!value) return cudaErrorInvalidValue;
   if (!validDevice(device)) return cudaErrorInvalidDevice;
-  if (static_cast<int>(attribute) <= 0) return cudaErrorInvalidValue;
+  constexpr int lastDriverAttribute = 161;
+  if (static_cast<int>(attribute) <= 0 || static_cast<int>(attribute) > lastDriverAttribute) return cudaErrorInvalidValue;
   if (static_cast<int>(attribute) == 102) {
     *value = 1;
     return cudaSuccess;
@@ -11526,6 +11532,8 @@ cudaError_t cudaPointerGetAttributes(cudaPointerAttributes *attributes, const vo
 
 namespace {
 
+bool validMemcpyKind(cudaMemcpyKind kind) { return kind >= cudaMemcpyHostToHost && kind <= cudaMemcpyDefault; }
+
 CUresult copyMemory(void *destination, const void *source, size_t size, cudaMemcpyKind kind) {
   switch (kind) {
     case cudaMemcpyHostToDevice: return cuMemcpyHtoD_v2(reinterpret_cast<uintptr_t>(destination), source, size);
@@ -11593,6 +11601,7 @@ bool copyTo2D(cudaMemcpyKind kind, const void *source, void *destination, size_t
 }
 
 cudaError_t copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
+  if (!validMemcpyKind(params.kind)) return cudaErrorInvalidMemcpyDirection;
   const bool sourceArray = params.srcArray != nullptr;
   const bool destinationArray = params.dstArray != nullptr;
   if (sourceArray == (params.srcPtr.ptr != nullptr) || destinationArray == (params.dstPtr.ptr != nullptr)) return cudaErrorInvalidValue;
@@ -11664,11 +11673,13 @@ cudaError_t driverKernelNodeParams(const cudaKernelNodeParams &params, CUDA_KERN
 } // namespace
 
 cudaError_t cudaMemcpy(void *destination, const void *source, size_t size, cudaMemcpyKind kind) {
+  if (!validMemcpyKind(kind)) return cudaErrorInvalidMemcpyDirection;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return runtimeStatus(pending);
   return runtimeStatus(copyMemory(destination, source, size, kind));
 }
 
 cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, cudaMemcpyKind kind, cudaStream_t stream) {
+  if (!validMemcpyKind(kind)) return cudaErrorInvalidMemcpyDirection;
   switch (kind) {
     case cudaMemcpyHostToDevice: return runtimeStatus(cuMemcpyHtoDAsync_v2(reinterpret_cast<uintptr_t>(destination), source, size, stream));
     case cudaMemcpyDeviceToHost: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, reinterpret_cast<uintptr_t>(source), size, stream));
@@ -11835,12 +11846,12 @@ CUresult symbolRange(const void *symbol, size_t offset, size_t count, CUdevicept
 } // namespace
 
 cudaError_t cudaGetSymbolAddress(void **address, const void *symbol) {
-  if (!address) return cudaErrorInvalidValue;
   CUdeviceptr pointer = 0;
   size_t size = 0;
   bool found = false;
   const auto status = registeredVariable(symbol, &pointer, &size, &found);
   if (!found) return cudaErrorInvalidSymbol;
+  if (!address) return cudaErrorInvalidValue;
   if (status != CUDA_SUCCESS) return runtimeStatus(status);
   *address = reinterpret_cast<void *>(pointer);
   return cudaSuccess;
@@ -12314,7 +12325,8 @@ void __cudaUnregisterFatBinary(void **handle) {
 }
 
 cudaError_t __cudaGetKernel(cudaKernel_t *kernel, const void *hostFunction) {
-  if (!kernel || !hostFunction) return cudaErrorInvalidValue;
+  if (!kernel) return cudaErrorInvalidValue;
+  if (!hostFunction) return cudaErrorInvalidDeviceFunction;
   CUfunction function = nullptr;
   const auto registered = registeredKernel(hostFunction, &function);
   const auto status = registered.value_or(CUDA_ERROR_INVALID_VALUE);

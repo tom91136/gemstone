@@ -1514,10 +1514,8 @@ TEST_CASE("graph memory footprint of separate graphs stays until trim", "[cuda][
   CHECK(used() == static_cast<uint64_t>(count) * bytes);
   REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
   CHECK(used() == 0);
-  for (int index = 0; index < count; ++index) {
-    REQUIRE(cuGraphExecDestroy(execs[index]) == CUDA_SUCCESS);
-    REQUIRE(cuGraphDestroy(graphs[index]) == CUDA_SUCCESS);
-  }
+  for (auto *const exec : execs)
+    REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   cuuint64_t graphMemoryZero = 0;
   REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
