@@ -168,4 +168,31 @@ class LocalMemorySuite extends Suite {
     val result = run("mov.u64 %g, table; ld.local.u8 %h, [%g];")
     assert(illegal(result), result)
   }
+
+  private def percentLocal(access: String): Either[Fault, Unit] = {
+    val source = s""".version 8.0
+      |.target sm_89
+      |.address_size 64
+      |.visible .entry access(.param .u64 buffer) {
+      |  .local .align 8 .b8 %stack[16];
+      |  .reg .u64 %g, %out;
+      |  ld.param.u64 %out, [buffer];
+      |  $access
+      |  ret;
+      |}""".stripMargin
+    val memory = DeviceMemory(64)
+    execute(
+      compileKernel(source),
+      1,
+      1,
+      Map(("buffer": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+      memory
+    ).map(_ => ())
+  }
+
+  test("a local array named with a percent sign is addressed as its symbol") {
+    Vec("cvta.local.u64 %g, %stack + 8; st.u64 [%g + -8], %out;", "st.local.u64 [%stack + 8], %out;").foreach { access =>
+      assertEquals(percentLocal(access), Right(()), access)
+    }
+  }
 }

@@ -212,8 +212,13 @@ private object Lowering {
           else s"unknown symbol $name"
         ))
 
+    private def isSymbol(name: NonEmpty[String]): Boolean =
+      !declaredRegisters.contains(name) &&
+        (kernelParameters.contains(name) || locals.contains(name) || shared.contains(name) || globals.contains(name))
+
     def value(operand: Operand): Either[Error, Value] = operand match {
-      case Operand.Register(name, None) =>
+      case Operand.Register(name, None) if isSymbol(name) => symbol(name)
+      case Operand.Register(name, None)                   =>
         specialRegisters.get(name.raw).filterNot(_ => declaredRegisters.contains(name))
           .fold(register(operand).map(Value.Register(_)))(Right(_))
       case Operand.Symbol(name) => predefinedConstants.get(name.raw).fold(symbol(name))(Right(_))
