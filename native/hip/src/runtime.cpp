@@ -3344,6 +3344,7 @@ extern "C" hipError_t hipMemsetD8(hipDeviceptr_t destination, unsigned char valu
   return hipMemset(reinterpret_cast<void *>(destination), value, count);
 }
 extern "C" hipError_t hipMemsetD32(hipDeviceptr_t destination, int value, size_t count) {
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   if (count == 0) return remember(hipSuccess);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   return remember(mapPointer(hsa_amd_memory_fill(reinterpret_cast<void *>(destination), static_cast<uint32_t>(value), count)));

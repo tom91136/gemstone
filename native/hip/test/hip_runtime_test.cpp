@@ -3110,6 +3110,31 @@ TEST_CASE("HIP sets 16-bit elements synchronously", "[hip]") {
   REQUIRE((hipFree(memory) == hipSuccess));
 }
 
+TEST_CASE("HIP sets 32-bit elements synchronously", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *memory = nullptr;
+  REQUIRE((hipMalloc(&memory, 16) == hipSuccess));
+  auto *const destination = reinterpret_cast<hipDeviceptr_t>(memory);
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  Gate gate;
+  REQUIRE((hipLaunchHostFunc(stream, waitAtGate, &gate) == hipSuccess));
+  REQUIRE((hipMemsetD8Async(destination, 0x11, 16, stream) == hipSuccess));
+  std::thread opener([&gate] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    gate.open = true;
+  });
+  const auto status = hipMemsetD32(destination, 0x22222222, 4);
+  opener.join();
+  REQUIRE((status == hipSuccess));
+  std::array<unsigned char, 16> values{};
+  REQUIRE((hipMemcpy(values.data(), memory, values.size(), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK(std::all_of(values.begin(), values.end(), [](unsigned char value) { return value == 0x22; }));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(memory) == hipSuccess));
+}
+
 TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
