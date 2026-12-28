@@ -84,6 +84,77 @@ class LocalMemorySuite extends Suite {
     assert(result.left.exists { case Fault.OutOfResources(_) => true; case _ => false }, result)
   }
 
+  private def recursive(depth: Int, stack: Int >= 0 = 0): Either[Fault, Unit] = {
+    val source = s""".version 8.0
+      |.target sm_89
+      |.address_size 64
+      |.global .align 4 .b8 counter[4] = {0, 0, 0, 0};
+      |.func rec() {
+      |  .local .align 16 .b8 depot[512];
+      |  .reg .u64 %p, %g;
+      |  .reg .u32 %d;
+      |  .reg .u16 %h;
+      |  .reg .pred %q;
+      |  mov.u64 %p, depot;
+      |  mov.u64 %g, counter;
+      |  ld.global.u32 %d, [%g];
+      |  setp.eq.u32 %q, %d, 0;
+      |  @%q bra LEAF;
+      |  sub.u32 %d, %d, 1;
+      |  st.global.u32 [%g], %d;
+      |  call rec;
+      |  ret;
+      |LEAF:
+      |  ld.local.u8 %h, [%p];
+      |  ret;
+      |}
+      |.visible .entry access() {
+      |  .local .align 16 .b8 depot[512];
+      |  .reg .u64 %g;
+      |  .reg .u32 %d;
+      |  mov.u64 %g, counter;
+      |  mov.u32 %d, $depth;
+      |  st.global.u32 [%g], %d;
+      |  call rec;
+      |  ret;
+      |}""".stripMargin
+    val memory = DeviceMemory(8)
+    val kernel = compileKernel(source, Map(("counter": NonEmpty[String]) -> memory.start))
+    execute(kernel, 1, 1, Map.empty, memory, stackBytes = stack).map(_ => ())
+  }
+
+  private def sized(bytes: Int, body: String): Either[Fault, Unit] = {
+    val source = s""".version 8.0
+      |.target sm_89
+      |.address_size 64
+      |.visible .entry access() {
+      |  .local .align 16 .b8 depot[$bytes];
+      |  .reg .u64 %p, %a;
+      |  .reg .u16 %h;
+      |  mov.u64 %p, depot;
+      |  $body
+      |  ret;
+      |}""".stripMargin
+    execute(compileKernel(source), 1, 1, Map.empty, DeviceMemory(8)).map(_ => ())
+  }
+
+  test("a leaf of a recursive call chain faults below the default stack limit, as on an RTX 4060 Ti") {
+    assert(illegal(recursive(1)))
+    assert(illegal(recursive(8)))
+  }
+
+  test("a raised stack limit reaches the leaf of a recursive call chain, as on an RTX 4060 Ti") {
+    assertEquals(recursive(8, 6144), Right(()))
+  }
+
+  test("a static frame above the default stack limit is reachable, as on an RTX 4060 Ti") {
+    assertEquals(sized(1040, "ld.local.u8 %h, [%p];"), Right(()))
+  }
+
+  test("an alloca in the same kernel keeps a static frame above the default stack limit reachable") {
+    assertEquals(sized(1040, "alloca.u64 %a, 8; ld.local.u8 %h, [%p];"), Right(()))
+  }
+
   for (access <- local ++ generic)
     test(s"$access outside the thread's local memory faults as illegal") {
       Vec(-961, 640, 0x10000).foreach { offset =>
