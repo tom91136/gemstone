@@ -1193,7 +1193,7 @@ private[isa] object VMInterpreter {
         function.routine,
         lanes,
         localBase,
-        caller.localFloor.min(bottom),
+        if (kernel.recursiveFloor) caller.localFloor else caller.localFloor.min(bottom),
         Some(VMFrame.Continuation(caller, cohort.pc, returnParameters, function.returnParameters)),
         call.lanes
       )

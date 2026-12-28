@@ -1923,6 +1923,11 @@ private[isa] object VMIR {
     /** The local address of the top of every thread's stack, which grows down. */
     def stackTop: Long = localWindow.origin + VMAddressSpace.StackTop
 
+    lazy val dynamicStack: Boolean =
+      entry.routine.dynamicBytes > 0L || functions.values.exists(_.routine.dynamicBytes > 0L)
+
+    lazy val recursiveFloor: Boolean = entry.routine.calleeBytes.isEmpty && !dynamicStack
+
     /** The kernel a device-side launch names: an entry lowered with this one, or else one the program supplies. */
     def launchTarget(target: NonEmpty[String]): Either[Fault, Kernel] =
       entries.get(target).fold(launchTargets(target))(entry => Right(copy(entry = entry)))
