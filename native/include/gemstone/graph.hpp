@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -16,7 +17,19 @@ namespace gemstone::graph {
 
 enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree, EventRecord };
 
-enum class Outcome { Ok, InvalidValue, InvalidHandle, Unsupported, Isolation, Unmatched, TopologyChanged, Invalidated };
+enum class Outcome {
+  Ok,
+  InvalidValue,
+  InvalidHandle,
+  Unsupported,
+  Isolation,
+  Unmatched,
+  TopologyChanged,
+  Invalidated,
+  NotCapturing,
+  Unjoined,
+  CapturedEvent
+};
 
 using Work = std::function<int32_t()>;
 
@@ -288,6 +301,7 @@ public:
     uint64_t id{};
     Graph *graph{};
     std::vector<Node *> frontier;
+    bool invalidated{};
   };
 
   bool record(Stream stream, Kind kind, Work &work, std::any parameters = {}) {
@@ -328,26 +342,30 @@ public:
   Outcome end(Stream stream, Graph *&result) {
     std::scoped_lock const lock(mutex);
     const auto capture = captures.find(stream);
-    if (capture == captures.end()) return Outcome::InvalidValue;
+    if (capture == captures.end()) return Outcome::NotCapturing;
     const auto session = capture->second;
-    if (session->origin != stream) return Outcome::Unmatched;
+    if (session->origin != stream) {
+      session->invalidated = true;
+      return Outcome::Unmatched;
+    }
     std::erase_if(captures, [&](const auto &entry) { return entry.second == session; });
     std::erase_if(events, [&](const auto &entry) { return entry.second.session == session; });
     if (session->invalidated) return Outcome::Invalidated;
+    if (joinedWorkPending(*session)) return Outcome::Unjoined;
     result = session->graph;
     session->ownedGraph.release();
     return Outcome::Ok;
   }
 
   /** Nothing if the stream is not capturing, in which case the event no longer carries a capture. */
-  std::optional<Outcome> recordEvent(Event event, Stream stream) {
+  std::optional<Outcome> recordEvent(Event event, Stream stream, bool external = false) {
     std::scoped_lock const lock(mutex);
     const auto capture = captures.find(stream);
     if (capture == captures.end()) {
       events.erase(event);
       return std::nullopt;
     }
-    events.insert_or_assign(event, Recorded{capture->second, stream, capture->second->frontier[stream]});
+    events.insert_or_assign(event, Recorded{capture->second, stream, capture->second->frontier[stream], external});
     return Outcome::Ok;
   }
 
@@ -382,12 +400,12 @@ public:
   }
 
   /** Invalidates the capture that recorded the event, including relaxed captures. */
-  bool invalidateEvent(Event event) {
+  std::optional<Outcome> invalidateEvent(Event event) {
     std::scoped_lock const lock(mutex);
     const auto recorded = events.find(event);
-    if (recorded == events.end()) return false;
+    if (recorded == events.end()) return std::nullopt;
     recorded->second.session->invalidated = true;
-    return true;
+    return recorded->second.external ? Outcome::Unsupported : Outcome::CapturedEvent;
   }
 
   /** Invalidates the captures that a capture-unsafe call from this thread, in the given thread mode, would corrupt. */
@@ -452,7 +470,7 @@ public:
     const auto capture = captures.find(stream);
     if (capture == captures.end()) return std::nullopt;
     return Info{static_cast<uint64_t>(reinterpret_cast<uintptr_t>(capture->second.get())), capture->second->graph,
-                capture->second->frontier[stream]};
+                capture->second->frontier[stream], capture->second->invalidated};
   }
 
 private:
@@ -471,7 +489,23 @@ private:
     std::shared_ptr<Session> session;
     Stream source;
     std::vector<Node *> frontier;
+    bool external = false;
   };
+
+  static bool joinedWorkPending(Session &session) {
+    std::set<const Node *> reached;
+    std::vector<Node *> pending = session.frontier[session.origin];
+    while (!pending.empty()) {
+      auto *node = pending.back();
+      pending.pop_back();
+      if (!reached.insert(node).second) continue;
+      pending.insert(pending.end(), node->dependencies.begin(), node->dependencies.end());
+    }
+    return std::any_of(session.frontier.begin(), session.frontier.end(), [&](const auto &entry) {
+      if (entry.first == session.origin) return false;
+      return std::any_of(entry.second.begin(), entry.second.end(), [&](const Node *node) { return !reached.contains(node); });
+    });
+  }
 
   std::mutex mutex;
   std::map<Stream, std::shared_ptr<Session>> captures;

@@ -599,7 +599,7 @@ TEST_CASE("capture misuse and invalid arguments return driver errors", "[cuda][g
 
   CHECK(cuStreamBeginCapture_v2(stream, static_cast<CUstreamCaptureMode>(99)) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuStreamBeginCapture_v2(CU_STREAM_LEGACY, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED);
-  CHECK(cuStreamEndCapture(stream, &graph) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamEndCapture(stream, &graph) == CUDA_ERROR_ILLEGAL_STATE);
 
   REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_THREAD_LOCAL) == CUDA_SUCCESS);
   CHECK(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED);
@@ -619,6 +619,116 @@ TEST_CASE("capture misuse and invalid arguments return driver errors", "[cuda][g
   CUgraphExec exec = nullptr;
   CHECK(cuGraphInstantiateWithFlags(&exec, empty, CUDA_GRAPH_INSTANTIATE_FLAG_UPLOAD) == CUDA_ERROR_NOT_SUPPORTED);
   REQUIRE(cuGraphDestroy(empty) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("ending a joined stream invalidates the origin capture", "[cuda][graph][capture][errors]") {
+  auto *const context = createContext();
+  constexpr size_t size = 32;
+  const auto buffer = allocate(size);
+  CUstream origin = nullptr;
+  CUstream joined = nullptr;
+  REQUIRE(cuStreamCreate(&origin, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&joined, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUevent fork = nullptr;
+  REQUIRE(cuEventCreate(&fork, 0) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamBeginCapture_v2(origin, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  CHECK(cuStreamEndCapture(joined, &graph) == CUDA_ERROR_ILLEGAL_STATE);
+  CUstreamCaptureStatus status = CU_STREAM_CAPTURE_STATUS_NONE;
+  REQUIRE(cuStreamIsCapturing(origin, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_ACTIVE);
+
+  REQUIRE(cuEventRecord(fork, origin) == CUDA_SUCCESS);
+  REQUIRE(cuStreamWaitEvent(joined, fork, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8Async(buffer, 0x10, size, joined) == CUDA_SUCCESS);
+  CHECK(cuStreamEndCapture(joined, &graph) == CUDA_ERROR_STREAM_CAPTURE_UNMATCHED);
+  CHECK(graph == nullptr);
+  REQUIRE(cuStreamIsCapturing(origin, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_INVALIDATED);
+  REQUIRE(cuStreamIsCapturing(joined, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_INVALIDATED);
+
+  CHECK(cuStreamEndCapture(origin, &graph) == CUDA_ERROR_STREAM_CAPTURE_INVALIDATED);
+  CHECK(graph == nullptr);
+  REQUIRE(cuStreamIsCapturing(origin, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  REQUIRE(cuStreamIsCapturing(joined, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+
+  REQUIRE(cuEventDestroy_v2(fork) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(origin) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(joined) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(buffer) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("joined stream work must be joined back before the origin ends", "[cuda][graph][capture][errors]") {
+  auto *const context = createContext();
+  constexpr size_t size = 32;
+  const auto buffer = allocate(size);
+  CUstream origin = nullptr;
+  CUstream joined = nullptr;
+  REQUIRE(cuStreamCreate(&origin, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&joined, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUevent fork = nullptr;
+  REQUIRE(cuEventCreate(&fork, 0) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamBeginCapture_v2(origin, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuEventRecord(fork, origin) == CUDA_SUCCESS);
+  REQUIRE(cuStreamWaitEvent(joined, fork, 0) == CUDA_SUCCESS);
+  SECTION("joined stream with work") {
+    REQUIRE(cuMemsetD8Async(buffer, 0x10, size, joined) == CUDA_SUCCESS);
+    CUgraph graph = nullptr;
+    CHECK(cuStreamEndCapture(origin, &graph) == CUDA_ERROR_STREAM_CAPTURE_UNJOINED);
+    CHECK(graph == nullptr);
+  }
+  SECTION("joined stream without work") {
+    CUgraph graph = nullptr;
+    REQUIRE(cuStreamEndCapture(origin, &graph) == CUDA_SUCCESS);
+    REQUIRE(graph != nullptr);
+    REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  }
+  CUstreamCaptureStatus status = CU_STREAM_CAPTURE_STATUS_ACTIVE;
+  REQUIRE(cuStreamIsCapturing(origin, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  REQUIRE(cuStreamIsCapturing(joined, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+
+  REQUIRE(cuEventDestroy_v2(fork) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(origin) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(joined) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(buffer) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("querying an event recorded in a capture invalidates it by record flag", "[cuda][graph][capture][event]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUevent event = nullptr;
+  REQUIRE(cuEventCreate(&event, 0) == CUDA_SUCCESS);
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+
+  SECTION("external record") {
+    REQUIRE(cuEventRecordWithFlags(event, stream, CU_EVENT_RECORD_EXTERNAL) == CUDA_SUCCESS);
+    CHECK(cuEventQuery(event) == CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED);
+  }
+  SECTION("default record") {
+    REQUIRE(cuEventRecordWithFlags(event, stream, 0) == CUDA_SUCCESS);
+    CHECK(cuEventQuery(event) == CUDA_ERROR_CAPTURED_EVENT);
+  }
+
+  CUstreamCaptureStatus status = CU_STREAM_CAPTURE_STATUS_ACTIVE;
+  REQUIRE(cuStreamIsCapturing(stream, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_INVALIDATED);
+  CUgraph graph = nullptr;
+  CHECK(cuStreamEndCapture(stream, &graph) == CUDA_ERROR_STREAM_CAPTURE_INVALIDATED);
+  CHECK(graph == nullptr);
+
+  REQUIRE(cuEventDestroy_v2(event) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

@@ -294,6 +294,9 @@ CUresult graphResult(Outcome outcome) {
     case Outcome::Unmatched: return CUDA_ERROR_STREAM_CAPTURE_UNMATCHED;
     case Outcome::TopologyChanged: return CUDA_ERROR_GRAPH_EXEC_UPDATE_FAILURE;
     case Outcome::Invalidated: return CUDA_ERROR_STREAM_CAPTURE_INVALIDATED;
+    case Outcome::NotCapturing: return CUDA_ERROR_ILLEGAL_STATE;
+    case Outcome::Unjoined: return CUDA_ERROR_STREAM_CAPTURE_UNJOINED;
+    case Outcome::CapturedEvent: return CUDA_ERROR_CAPTURED_EVENT;
   }
   return CUDA_ERROR_UNKNOWN;
 }
@@ -9712,7 +9715,7 @@ CUresult captureInfo(CUstream stream, CUstreamCaptureStatus *status, cuuint64_t 
     *status = CU_STREAM_CAPTURE_STATUS_NONE;
     return CUDA_SUCCESS;
   }
-  *status = CU_STREAM_CAPTURE_STATUS_ACTIVE;
+  *status = capture->invalidated ? CU_STREAM_CAPTURE_STATUS_INVALIDATED : CU_STREAM_CAPTURE_STATUS_ACTIVE;
   if (id) *id = capture->id;
   if (graph) *graph = reinterpret_cast<CUgraph>(capture->graph);
   if (edgeData) *edgeData = nullptr;
@@ -10572,21 +10575,25 @@ CUresult cuEventElapsedTime_v2(float *milliseconds, CUevent start, CUevent end) 
 }
 
 CUresult cuEventQuery(CUevent event) {
-  if (captures.invalidateEvent(event)) return CUDA_ERROR_CAPTURED_EVENT;
+  if (const auto captured = captures.invalidateEvent(event)) return graphResult(*captured);
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   const auto ticket = commands().eventTicket(event);
   return ticket ? queueStatus(commands().query(*ticket, CUDA_ERROR_NOT_READY)) : CUDA_ERROR_INVALID_HANDLE;
 }
 
-CUresult cuEventRecord(CUevent event, CUstream stream) {
-  if (const auto captured = captures.recordEvent(event, stream)) return graphResult(*captured);
+static CUresult recordEventExternal(CUevent event, CUstream stream, bool external) {
+  if (const auto captured = captures.recordEvent(event, stream, external)) return graphResult(*captured);
   if (!commands().recordEvent(event, stream)) return CUDA_ERROR_INVALID_HANDLE;
   std::scoped_lock const lock{poolMutex};
   poolEventMarks[event] = {poolStreamKey(stream), lastPoolFree};
   return CUDA_SUCCESS;
 }
 
-CUresult cuEventRecordWithFlags(CUevent event, CUstream stream, unsigned) { return cuEventRecord(event, stream); }
+CUresult cuEventRecord(CUevent event, CUstream stream) { return recordEventExternal(event, stream, false); }
+
+CUresult cuEventRecordWithFlags(CUevent event, CUstream stream, unsigned flags) {
+  return recordEventExternal(event, stream, (flags & CU_EVENT_RECORD_EXTERNAL) != 0);
+}
 
 CUresult cuEventSynchronize(CUevent event) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
@@ -11976,8 +11983,8 @@ cudaError_t cudaEventQuery(cudaEvent_t event) { return runtimeStatus(cuEventQuer
 
 cudaError_t cudaEventRecord(cudaEvent_t event, cudaStream_t stream) { return runtimeStatus(cuEventRecord(event, stream)); }
 
-cudaError_t cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t stream, unsigned) {
-  return runtimeStatus(cuEventRecord(event, stream));
+cudaError_t cudaEventRecordWithFlags(cudaEvent_t event, cudaStream_t stream, unsigned flags) {
+  return runtimeStatus(cuEventRecordWithFlags(event, stream, flags));
 }
 
 cudaError_t cudaEventSynchronize(cudaEvent_t event) { return runtimeStatus(cuEventSynchronize(event)); }

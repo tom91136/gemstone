@@ -131,6 +131,9 @@ hipError_t graphResult(gemstone::graph::Outcome outcome) {
     case gemstone::graph::Outcome::Unmatched: return hipErrorStreamCaptureUnmatched;
     case gemstone::graph::Outcome::TopologyChanged: return hipErrorGraphExecUpdateFailure;
     case gemstone::graph::Outcome::Invalidated: return hipErrorStreamCaptureInvalidated;
+    case gemstone::graph::Outcome::NotCapturing: return hipErrorInvalidValue;
+    case gemstone::graph::Outcome::Unjoined: return hipErrorStreamCaptureUnjoined;
+    case gemstone::graph::Outcome::CapturedEvent: return hipErrorCapturedEvent;
   }
   return hipErrorUnknown;
 }
