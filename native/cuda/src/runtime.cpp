@@ -9660,6 +9660,21 @@ const char *graphNodeKind(Kind kind) {
   return "empty";
 }
 
+std::string debugDotLabel(const gemstone::graph::Node &node, bool verbose) {
+  const std::string kind = graphNodeKind(node.kind);
+  const auto *kernel = std::any_cast<std::shared_ptr<KernelNodeParameters>>(&node.parameters);
+  if (!kernel) return kind;
+  const auto &params = (*kernel)->params;
+  const auto *function = findFunction(params.func);
+  const std::string name = function ? function->name : kind;
+  if (!verbose) return name;
+  const auto dims = [](unsigned x, unsigned y, unsigned z) {
+    return std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(z);
+  };
+  return kind + "\\n" + name + "\\n<<<" + dims(params.gridDimX, params.gridDimY, params.gridDimZ) + " | "
+         + dims(params.blockDimX, params.blockDimY, params.blockDimZ) + " | " + std::to_string(params.sharedMemBytes) + ">>>";
+}
+
 CUresult addNode(CUgraph graph, CUgraphNode *node, Kind kind, const CUgraphNode *dependencies, size_t count, gemstone::graph::Work work,
                  std::any parameters = {}) {
   return graphResult(gemstone::graph::add(graphOf(graph), node, kind, dependencies, count, std::move(work), std::move(parameters)));
@@ -10392,9 +10407,10 @@ CUresult cuGraphExecUpdate(CUgraphExec exec, CUgraph graph, CUgraphNode *errorNo
   return status;
 }
 
-CUresult cuGraphDebugDotPrint(CUgraph graph, const char *path, unsigned int) {
+CUresult cuGraphDebugDotPrint(CUgraph graph, const char *path, unsigned int flags) {
   if (!graph || !path) return CUDA_ERROR_INVALID_VALUE;
   const auto &nodes = graphOf(graph)->nodes;
+  const bool verbose = (flags & CU_GRAPH_DEBUG_DOT_FLAGS_VERBOSE) != 0;
   std::map<const gemstone::graph::Node *, size_t> positions;
   std::ofstream output(path);
   if (!output) return CUDA_ERROR_OPERATING_SYSTEM;
@@ -10402,7 +10418,7 @@ CUresult cuGraphDebugDotPrint(CUgraph graph, const char *path, unsigned int) {
   for (size_t index = 0; index < nodes.size(); ++index) {
     const auto *node = nodes[index].get();
     positions[node] = index;
-    output << "  " << index << " [label=\"" << index << "\\n" << graphNodeKind(node->kind) << "\"];\n";
+    output << "  " << index << " [label=\"" << index << "\\n" << debugDotLabel(*node, verbose) << "\"];\n";
   }
   for (size_t index = 0; index < nodes.size(); ++index)
     for (const auto *parent : nodes[index]->dependencies)

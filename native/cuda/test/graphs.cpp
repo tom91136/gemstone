@@ -1084,6 +1084,40 @@ TEST_CASE("graph debug print writes a DOT description", "[cuda][graph][debug]") 
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("graph debug print names kernel nodes and differs in verbose mode", "[cuda][graph][debug]") {
+  auto *const context = createContext();
+  fixture.kernelMetadata(0, 0, {});
+  auto *const function = loadKernel(EmptyKernel, "noop");
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  CUDA_KERNEL_NODE_PARAMS kernelParams{};
+  kernelParams.func = function;
+  kernelParams.gridDimX = 1;
+  kernelParams.gridDimY = 1;
+  kernelParams.gridDimZ = 1;
+  kernelParams.blockDimX = 1;
+  kernelParams.blockDimY = 1;
+  kernelParams.blockDimZ = 1;
+  CUgraphNode kernel = nullptr;
+  REQUIRE(cuGraphAddKernelNode(&kernel, graph, nullptr, 0, &kernelParams) == CUDA_SUCCESS);
+
+  const char path[] = "gemstone-graph-debug-kernel.dot";
+  REQUIRE(cuGraphDebugDotPrint(graph, path, 0) == CUDA_SUCCESS);
+  std::ifstream plainOutput(path);
+  const std::string plain((std::istreambuf_iterator<char>(plainOutput)), std::istreambuf_iterator<char>());
+  REQUIRE(cuGraphDebugDotPrint(graph, path, CU_GRAPH_DEBUG_DOT_FLAGS_VERBOSE) == CUDA_SUCCESS);
+  std::ifstream verboseOutput(path);
+  const std::string verbose((std::istreambuf_iterator<char>(verboseOutput)), std::istreambuf_iterator<char>());
+  std::remove(path);
+
+  CHECK(plain.contains("noop"));
+  CHECK(verbose.contains("noop"));
+  CHECK(plain != verbose);
+
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("stream callbacks are rejected during capture while host functions are recorded", "[cuda][graph][capture][host]") {
   auto *const context = createContext();
   CUstream stream = nullptr;
