@@ -10279,6 +10279,8 @@ CUresult cuGraphInstantiateWithParams(CUgraphExec *exec, CUgraph graph, CUDA_GRA
   return CUDA_SUCCESS;
 }
 
+static CUresult recordEventExternal(CUevent event, CUstream stream, bool external);
+
 CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
   if (!exec) return CUDA_ERROR_INVALID_VALUE;
   bool autoFree = false;
@@ -10294,6 +10296,11 @@ CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
       if (const auto *parameters = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&step.parameters); parameters && *parameters)
         freedInExec.insert((*parameters)->allocation.get());
   for (const auto &step : steps) {
+    if (step.kind == Kind::EventRecord) {
+      if (const auto status = recordEventExternal(std::any_cast<CUevent>(step.parameters), stream, true); status != CUDA_SUCCESS)
+        return status;
+      continue;
+    }
     if (step.kind == Kind::MemAlloc)
       if (const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&step.parameters); parameters && *parameters) {
         const auto &allocation = (*parameters)->allocation;

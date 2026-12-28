@@ -733,6 +733,44 @@ TEST_CASE("querying an event recorded in a capture invalidates it by record flag
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("graph events recorded with the external flag time a launched graph", "[cuda][graph][capture][event]") {
+  auto *const context = createContext();
+  constexpr size_t size = 64;
+  const auto buffer = allocate(size);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CUevent start = nullptr;
+  CUevent end = nullptr;
+  REQUIRE(cuEventCreate(&start, 0) == CUDA_SUCCESS);
+  REQUIRE(cuEventCreate(&end, 0) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuEventRecordWithFlags(start, stream, CU_EVENT_RECORD_EXTERNAL) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8Async(buffer, 0x11, size, stream) == CUDA_SUCCESS);
+  REQUIRE(cuEventRecordWithFlags(end, stream, CU_EVENT_RECORD_EXTERNAL) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+
+  float milliseconds = 0;
+  SECTION("launched") {
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuEventElapsedTime_v2(&milliseconds, start, end) == CUDA_SUCCESS);
+    CHECK(milliseconds >= 0);
+  }
+  SECTION("never launched") { CHECK(cuEventElapsedTime_v2(&milliseconds, start, end) == CUDA_ERROR_INVALID_HANDLE); }
+
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuEventDestroy_v2(start) == CUDA_SUCCESS);
+  REQUIRE(cuEventDestroy_v2(end) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(buffer) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("graph clone copies nodes and dependencies independently of the original", "[cuda][graph][clone]") {
   auto *const context = createContext();
   constexpr size_t size = 32;

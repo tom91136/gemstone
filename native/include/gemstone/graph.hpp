@@ -308,10 +308,7 @@ public:
     std::scoped_lock const lock(mutex);
     const auto capture = captures.find(stream);
     if (capture == captures.end()) return false;
-    auto &frontier = capture->second->frontier[stream];
-    auto node = std::make_unique<Node>(Node{kind, std::move(work), frontier, std::move(parameters)});
-    frontier = {node.get()};
-    capture->second->graph->nodes.push_back(std::move(node));
+    append(*capture->second, stream, kind, std::move(work), std::move(parameters));
     return true;
   }
 
@@ -365,6 +362,7 @@ public:
       events.erase(event);
       return std::nullopt;
     }
+    if (external) append(*capture->second, stream, Kind::EventRecord, {}, std::any(event));
     events.insert_or_assign(event, Recorded{capture->second, stream, capture->second->frontier[stream], external});
     return Outcome::Ok;
   }
@@ -491,6 +489,13 @@ private:
     std::vector<Node *> frontier;
     bool external = false;
   };
+
+  static void append(Session &session, Stream stream, Kind kind, Work work, std::any parameters) {
+    auto &frontier = session.frontier[stream];
+    auto node = std::make_unique<Node>(Node{kind, std::move(work), frontier, std::move(parameters)});
+    frontier = {node.get()};
+    session.graph->nodes.push_back(std::move(node));
+  }
 
   static bool joinedWorkPending(Session &session) {
     std::set<const Node *> reached;
