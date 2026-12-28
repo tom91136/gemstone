@@ -497,7 +497,8 @@ object PipelineSimulator {
                 if (!warp.restarts.contains(binding))
                   warp.restarts(binding) = begin + latency
               }
-              timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, stallMap(warp.stallCounts))
+              timeline +=
+                Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, stallMap(warp.stallCounts))
               op.wide.foreach { wide =>
                 val later = op.barrier.fold(0L)(_ => skew * math.max(0L, waves.total.toLong - 1L))
                 warp.wideUntil = math.max(warp.wideUntil, t + barrier.getOrElse(wide.value.toLong + later))
@@ -528,7 +529,7 @@ object PipelineSimulator {
                     }
                     restart.foreach { cycles =>
                       val drain = math.ceil(cycles.value / math.max(1, active).toDouble).toLong
-                      val slot = ordinal(binding)
+                      val slot  = ordinal(binding)
                       busyUntil(slot) = busyUntil(slot).max(gate) + drain
                       sources += cycles.source
                     }
