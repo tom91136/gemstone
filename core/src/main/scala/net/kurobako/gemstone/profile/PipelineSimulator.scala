@@ -139,7 +139,7 @@ object PipelineSimulator {
       while (read < size) {
         val key  = keys(read)
         val time = times(read)
-        if (time > now && map.get(key).contains(time)) {
+        if (time > now && map.getOrElse(key, Long.MinValue) == time) {
           sum += (key.hashCode().toLong * 0x9e3779b97f4a7c15L) ^ ((time - now) * 0xc2b2ae3d27d4eb4fL)
           keys(keep) = key
           times(keep) = time
@@ -153,12 +153,32 @@ object PipelineSimulator {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def stallMap(counts: Array[Long]): Map[Stall, Long] = {
+    var out   = Map.empty[Stall, Long]
+    var index = 0
+    while (index < counts.length) {
+      if (counts(index) > 0L) out = out.updated(Stall.fromOrdinal(index), counts(index))
+      index += 1
+    }
+    out
+  }
+
+  private def mixKey(key: Long, value: Long): Long =
+    java.lang.Long.rotateLeft((key ^ value) * 0xbf58476d1ce4e5b9L, 31)
+
+  private def deadlineHash(name: Long, deadline: Long, t: Long): Long =
+    (name * 0x9e3779b97f4a7c15L) ^ ((deadline - t) * 0xc2b2ae3d27d4eb4fL)
+
+  private def sameSlots(a: Array[Long], now: Long, b: Array[Long], other: Long): Boolean =
+    a.indices.forall(slot => math.max(0L, a(slot) - now) == math.max(0L, b(slot) - other))
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class Warp() {
     var position: Long                                         = 0L
     var dispatch: Long                                         = 0L
     var next: Long                                             = 0L
     var done: Boolean                                          = false
-    var stalls: Map[Stall, Long]                               = Map.empty
+    val stallCounts: Array[Long]                               = Array.fill(Stall.values.length)(0L)
     val ready: mutable.HashMap[String, Long]                   = mutable.HashMap.empty[String, Long]
     val readyPending: Pending                                  = Pending()
     val restarts: mutable.HashMap[ProfileReport.Binding, Long] = mutable.HashMap.empty
@@ -167,7 +187,7 @@ object PipelineSimulator {
     var wideUntil: Long                                        = 0L
     val condition: mutable.HashMap[String, Long]               = mutable.HashMap.empty
     val conditionPending: Pending                              = Pending()
-    val scoreboards: mutable.HashMap[Int, Long]                = mutable.HashMap.empty[Int, Long]
+    val scoreboards: Array[Long]                               = Array.fill(Scoreboards)(0L)
   }
 
   private case class Window(
@@ -190,6 +210,9 @@ object PipelineSimulator {
 
   // stalls leave small bubbles in a resource that still bounds the block
   private val Saturated = 0.9
+
+  private val Scoreboards = 6
+  private val Resources   = Pipe.values.length + 5
 
   private def ordinal(resource: ProfileReport.Binding): Int = resource match {
     case ProfileReport.Binding.Issue            => 0
@@ -267,8 +290,8 @@ object PipelineSimulator {
     val scheduled   = waves.scheduled
     val slots       = math.max(1, (rates.issues.value / partitions).toInt)
     val warps       = Vec.fill(count)(Warp())
-    val busyUntil   = mutable.HashMap.empty[ProfileReport.Binding, Long]
-    val queued      = mutable.HashMap.empty[ProfileReport.Binding, Vec[Long]]
+    val busyUntil   = Array.fill(Resources)(0L)
+    val queued      = Array.fill(Resources)(Vec.empty[Long])
     val busyCycles  = mutable.Map.empty[ProfileReport.Binding, Long]
     val timeline    = mutable.ArrayBuffer.empty[Entry]
     val sources     = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
@@ -363,12 +386,15 @@ object PipelineSimulator {
       case _                                      => 0
     }
 
-    def accepts(demand: Claim, t: Long): Boolean =
-      busyUntil.getOrElse(demand.resource, 0L) <= t ||
-        queued.getOrElse(demand.resource, Vec.empty[Long]).count(_ > t) < depth(demand.resource)
+    def accepts(demand: Claim, t: Long): Boolean = {
+      val slot = ordinal(demand.resource)
+      busyUntil(slot) <= t || queued(slot).count(_ > t) < depth(demand.resource)
+    }
 
     val fair   = scheduled == Architecture.IssueOrder.OldestFirst && active > 1
     val served = Array.fill(count)(false)
+
+    val noClaims = Vec.empty[Claim]
 
     def attempt(index: Int, t: Long, phase: Phase): Boolean = {
       val warp = warps(index)
@@ -388,12 +414,12 @@ object PipelineSimulator {
             val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
             val reads  = op.readUnits
             val writes = op.writeUnits
-            val scores = (0 until 6).forall(bit =>
-              (op.waitMask & (1 << bit)) == 0 || warp.scoreboards.getOrElse(bit, 0L) <= t
+            val scores = op.waitMask == 0 || (0 until Scoreboards).forall(bit =>
+              (op.waitMask & (1 << bit)) == 0 || warp.scoreboards(bit) <= t
             )
             val ready = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
               (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
-            val demands = claims(op)
+            val demands = if (held || !ready) noClaims else claims(op)
             val waits   = demands.exists(demand => depth(demand.resource) > 0)
             val serves  = phase match {
               case Phase.Free   => !waits
@@ -403,7 +429,7 @@ object PipelineSimulator {
             val free = demands.forall(accepts(_, t))
             if (serves && !held && ready && free && scalarSide + scalar <= slots && sharedSide + shared <= slots) {
               val starts =
-                demands.map(demand => demand.resource -> math.max(t, busyUntil.getOrElse(demand.resource, 0L)))
+                demands.map(demand => demand.resource -> math.max(t, busyUntil(ordinal(demand.resource))))
               val begin = op.pipe.flatMap(pipe =>
                 starts.collectFirst {
                   case (ProfileReport.Binding.Arithmetic(`pipe`), start) => start
@@ -424,9 +450,10 @@ object PipelineSimulator {
                 case None    => (0L, warp.position.toInt)
               }
               demands.zip(starts).foreach { case (demand, (_, begins)) =>
-                busyUntil(demand.resource) = begins + demand.cycles
+                val slot = ordinal(demand.resource)
+                busyUntil(slot) = begins + demand.cycles
                 if (depth(demand.resource) > 0)
-                  queued(demand.resource) = queued.getOrElse(demand.resource, Vec.empty[Long]).filter(_ > t) :+ begins
+                  queued(slot) = queued(slot).filter(_ > t) :+ begins
                 busyCycles(demand.resource) = busyCycles.getOrElse(demand.resource, 0L) + demand.cycles
                 sources ++= demand.sources
               }
@@ -437,12 +464,8 @@ object PipelineSimulator {
                   warp.readyPending.add(r, until)
                 }
               }
-              op.writeBarrier.foreach(bit =>
-                warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), begin + latency)
-              )
-              op.readBarrier.foreach(bit =>
-                warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), t + 1)
-              )
+              op.writeBarrier.foreach(bit => warp.scoreboards(bit) = math.max(warp.scoreboards(bit), begin + latency))
+              op.readBarrier.foreach(bit => warp.scoreboards(bit) = math.max(warp.scoreboards(bit), t + 1))
               architecture.conditionLatency.foreach(condition =>
                 writes.foreach { r =>
                   val until = t + condition.value
@@ -474,7 +497,7 @@ object PipelineSimulator {
                 if (!warp.restarts.contains(binding))
                   warp.restarts(binding) = begin + latency
               }
-              timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
+              timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, stallMap(warp.stallCounts))
               op.wide.foreach { wide =>
                 val later = op.barrier.fold(0L)(_ => skew * math.max(0L, waves.total.toLong - 1L))
                 warp.wideUntil = math.max(warp.wideUntil, t + barrier.getOrElse(wide.value.toLong + later))
@@ -505,14 +528,15 @@ object PipelineSimulator {
                     }
                     restart.foreach { cycles =>
                       val drain = math.ceil(cycles.value / math.max(1, active).toDouble).toLong
-                      busyUntil(binding) = busyUntil.getOrElse(binding, 0L).max(gate) + drain
+                      val slot = ordinal(binding)
+                      busyUntil(slot) = busyUntil(slot).max(gate) + drain
                       sources += cycles.source
                     }
                   }
                 warp.restarts.clear()
               }
               warp.dispatch = t + 1
-              warp.stalls = Map.empty
+              java.util.Arrays.fill(warp.stallCounts, 0L)
               scalarSide += scalar
               sharedSide += shared
               if (op.port != Port.Both) sources ++= architecture.sharedReadBesideScalar.map(_.source)
@@ -523,7 +547,7 @@ object PipelineSimulator {
                 else if (!ready) Stall.Dependency
                 else if (!free) Stall.PipeBusy
                 else Stall.IssueSlot
-              warp.stalls = warp.stalls.updated(reason, warp.stalls.getOrElse(reason, 0L) + 1L)
+              warp.stallCounts(reason.ordinal) += 1L
               false
             }
         }
@@ -570,53 +594,56 @@ object PipelineSimulator {
     def activeAhead[K](times: scala.collection.Map[K, Long], now: Long): Map[K, Long] =
       times.view.collect { case (key, time) if time > now => key -> (time - now) }.toMap
 
-    def activeQueued(
-        times: scala.collection.Map[ProfileReport.Binding, Vec[Long]],
-        now: Long
-    ): Map[ProfileReport.Binding, Vec[Long]] =
-      times.view.mapValues(_.filter(_ > now).map(_ - now)).filter(_._2.nonEmpty).toMap
+    def activeQueued(times: Vec[Long], now: Long): Vec[Long] = times.filter(_ > now).map(_ - now)
 
     def stateKey(t: Long, start: Int, period: Long): Long = {
-      var key                    = 0x9e3779b97f4a7c15L
-      def mix(value: Long): Unit = {
-        key ^= value
-        key *= 0xbf58476d1ce4e5b9L
-        key = java.lang.Long.rotateLeft(key, 31)
-      }
-      def entry(name: Long, deadline: Long): Long =
-        (name * 0x9e3779b97f4a7c15L) ^ ((deadline - t) * 0xc2b2ae3d27d4eb4fL)
-      mix(start.toLong)
-      warps.foreach { warp =>
-        mix(warp.position % period)
-        mix(math.max(0L, warp.next - t))
-        mix(math.max(0L, warp.scalarFrom - t))
-        mix(math.max(0L, warp.vectorFrom - t))
-        mix(math.max(0L, warp.wideUntil - t))
-        mix(warp.readyPending.hash(warp.ready, t))
-        mix(warp.conditionPending.hash(warp.condition, t))
+      def deadlineSum[K](map: mutable.HashMap[K, Long]): Long = {
         var sum = 0L
-        warp.scoreboards.foreachEntry((bit, deadline) => if (deadline > t) sum += entry(bit.toLong, deadline))
-        mix(sum)
-        sum = 0L
-        warp.restarts.foreachEntry((binding, deadline) =>
-          if (deadline > t) sum += entry(binding.hashCode.toLong, deadline)
-        )
-        mix(sum)
+        map.foreachEntry((name, deadline) => if (deadline > t) sum += deadlineHash(name.hashCode.toLong, deadline, t))
+        sum
       }
-      var busy = 0L
-      busyUntil.foreachEntry((binding, deadline) => if (deadline > t) busy += entry(binding.hashCode.toLong, deadline))
-      mix(busy)
-      var queue = 0L
-      queued.foreachEntry { (binding, times) =>
-        var at = 0
-        while (at < times.size) {
-          val deadline = times(at)
-          if (deadline > t) queue += entry(binding.hashCode.toLong + at, deadline)
-          at += 1
+      def slotSum(times: Array[Long]): Long = {
+        var sum  = 0L
+        var slot = 0
+        while (slot < times.length) {
+          val deadline = times(slot)
+          if (deadline > t) sum += deadlineHash(slot.toLong, deadline, t)
+          slot += 1
         }
+        sum
       }
-      mix(queue)
-      key
+      def queueSum: Long = {
+        var sum  = 0L
+        var slot = 0
+        while (slot < queued.length) {
+          val times = queued(slot)
+          var at    = 0
+          while (at < times.size) {
+            val deadline = times(at)
+            if (deadline > t) sum += deadlineHash(slot.toLong + at, deadline, t)
+            at += 1
+          }
+          slot += 1
+        }
+        sum
+      }
+      var key   = mixKey(0x9e3779b97f4a7c15L, start.toLong)
+      var index = 0
+      while (index < warps.size) {
+        val warp = warps(index)
+        key = mixKey(key, warp.position % period)
+        key = mixKey(key, math.max(0L, warp.next - t))
+        key = mixKey(key, math.max(0L, warp.scalarFrom - t))
+        key = mixKey(key, math.max(0L, warp.vectorFrom - t))
+        key = mixKey(key, math.max(0L, warp.wideUntil - t))
+        key = mixKey(key, warp.readyPending.hash(warp.ready, t))
+        key = mixKey(key, warp.conditionPending.hash(warp.condition, t))
+        key = mixKey(key, slotSum(warp.scoreboards))
+        key = mixKey(key, deadlineSum(warp.restarts))
+        index += 1
+      }
+      key = mixKey(key, slotSum(busyUntil))
+      mixKey(key, queueSum)
     }
 
     final case class WarpState(
@@ -624,13 +651,13 @@ object PipelineSimulator {
         dispatch: Long,
         next: Long,
         done: Boolean,
-        stalls: Map[Stall, Long],
+        stalls: Array[Long],
         scalarFrom: Long,
         vectorFrom: Long,
         wideUntil: Long,
         ready: Map[String, Long],
         condition: Map[String, Long],
-        scoreboards: Map[Int, Long],
+        scoreboards: Array[Long],
         restarts: Map[ProfileReport.Binding, Long]
     )
 
@@ -638,8 +665,8 @@ object PipelineSimulator {
         time: Long,
         start: Int,
         warps: Vec[WarpState],
-        busyUntil: Map[ProfileReport.Binding, Long],
-        queued: Map[ProfileReport.Binding, Vec[Long]],
+        busyUntil: Array[Long],
+        queued: Array[Vec[Long]],
         busyCycles: Map[ProfileReport.Binding, Long],
         issued: Long
     )
@@ -654,18 +681,18 @@ object PipelineSimulator {
             warp.dispatch,
             warp.next,
             warp.done,
-            warp.stalls,
+            warp.stallCounts.clone(),
             warp.scalarFrom,
             warp.vectorFrom,
             warp.wideUntil,
             warp.ready.toMap,
             warp.condition.toMap,
-            warp.scoreboards.toMap,
+            warp.scoreboards.clone(),
             warp.restarts.toMap
           )
         ),
-        busyUntil.toMap,
-        queued.view.mapValues(values => Vec.from(values)).toMap,
+        busyUntil.clone(),
+        queued.clone(),
         busyCycles.toMap,
         issuedSlots
       )
@@ -676,7 +703,7 @@ object PipelineSimulator {
         warp.dispatch = before.dispatch
         warp.next = before.next
         warp.done = before.done
-        warp.stalls = before.stalls
+        System.arraycopy(before.stalls, 0, warp.stallCounts, 0, before.stalls.length)
         warp.scalarFrom = before.scalarFrom
         warp.vectorFrom = before.vectorFrom
         warp.wideUntil = before.wideUntil
@@ -684,8 +711,7 @@ object PipelineSimulator {
         warp.ready ++= before.ready
         warp.condition.clear()
         warp.condition ++= before.condition
-        warp.scoreboards.clear()
-        warp.scoreboards ++= before.scoreboards
+        System.arraycopy(before.scoreboards, 0, warp.scoreboards, 0, before.scoreboards.length)
         warp.restarts.clear()
         warp.restarts ++= before.restarts
       }
@@ -693,10 +719,8 @@ object PipelineSimulator {
         warp.readyPending.rebuild(warp.ready, saved.time)
         warp.conditionPending.rebuild(warp.condition, saved.time)
       }
-      busyUntil.clear()
-      busyUntil ++= saved.busyUntil
-      queued.clear()
-      queued ++= saved.queued
+      System.arraycopy(saved.busyUntil, 0, busyUntil, 0, busyUntil.length)
+      System.arraycopy(saved.queued, 0, queued, 0, queued.length)
       busyCycles.clear()
       busyCycles ++= saved.busyCycles
       issuedSlots = saved.issued
@@ -723,11 +747,11 @@ object PipelineSimulator {
         math.max(0L, warp.wideUntil - t) == math.max(0L, before.wideUntil - mark.time) &&
         activeAhead(warp.ready, t) == activeAhead(before.ready, mark.time) &&
         activeAhead(warp.condition, t) == activeAhead(before.condition, mark.time) &&
-        activeAhead(warp.scoreboards, t) == activeAhead(before.scoreboards, mark.time) &&
+        sameSlots(warp.scoreboards, t, before.scoreboards, mark.time) &&
         activeAhead(warp.restarts, t) == activeAhead(before.restarts, mark.time)
       } &&
-        activeAhead(busyUntil, t) == activeAhead(mark.busyUntil, mark.time) &&
-        activeQueued(queued, t) == activeQueued(mark.queued, mark.time)
+        sameSlots(busyUntil, t, mark.busyUntil, mark.time) &&
+        queued.indices.forall(slot => activeQueued(queued(slot), t) == activeQueued(mark.queued(slot), mark.time))
 
     def windowOf(mark: Machine, t: Long, period: Long): Window =
       Window(
@@ -765,8 +789,8 @@ object PipelineSimulator {
       warps.exists { warp =>
         warp.next > t || warp.vectorFrom > t || warp.scalarFrom > t || warp.wideUntil > t ||
         warp.ready.values.exists(_ > t) || warp.condition.values.exists(_ > t) ||
-        warp.scoreboards.values.exists(_ > t) || warp.restarts.values.exists(_ > t)
-      } || busyUntil.values.exists(_ > t) || queued.values.exists(_.exists(_ > t))
+        warp.scoreboards.exists(_ > t) || warp.restarts.values.exists(_ > t)
+      } || busyUntil.exists(_ > t) || queued.exists(_.exists(_ > t))
 
     def settle(t0: Long, start0: Int): Window = stream.period match {
       case None =>
@@ -784,7 +808,7 @@ object PipelineSimulator {
         if (stuck) Window(0L, 0.0, Map.empty, 0L, -1L)
         else
           Window(
-            length = (timeline.map(_.retire) ++ busyUntil.values).maxOption.getOrElse(0L),
+            length = (timeline.map(_.retire) ++ busyUntil).maxOption.getOrElse(0L),
             passes = count.toDouble,
             busy = busyCycles.toMap,
             issued = issuedSlots,
