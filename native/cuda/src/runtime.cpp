@@ -10279,13 +10279,19 @@ CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
       if (const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&step.parameters); parameters && *parameters) {
         const auto &allocation = (*parameters)->allocation;
         const bool freed = freedInExec.contains(allocation.get());
+        bool released = false;
         {
           std::scoped_lock const lock{graphMemoryMutex};
-          if (allocation->pendingLive && !freed && !autoFree) return CUDA_ERROR_INVALID_VALUE;
+          if (allocation->pendingLive && !freed) {
+            if (!autoFree) return CUDA_ERROR_INVALID_VALUE;
+            graphMemoryRelease(allocation);
+            released = true;
+          }
           allocation->pendingLive = !freed;
           allocation->everLaunched = true;
           allocation->freedByMemFree = false;
         }
+        if (released) graphMemoryAccountFree(allocation);
         graphMemoryAccountAllocate(allocation);
         CUresult bound = CUDA_SUCCESS;
         {
@@ -10304,22 +10310,6 @@ CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
       if (const auto *parameters = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&step.parameters); parameters && *parameters)
         graphMemoryAccountFree((*parameters)->allocation);
     if (const auto status = enqueueCommand(stream, step.kind, step.work); status != CUDA_SUCCESS) return status;
-  }
-  if (!autoFree) return CUDA_SUCCESS;
-  for (const auto &step : steps) {
-    if (step.kind != Kind::MemAlloc) continue;
-    const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&step.parameters);
-    if (!parameters || !*parameters) continue;
-    const auto &allocation = (*parameters)->allocation;
-    {
-      std::scoped_lock const lock{graphMemoryMutex};
-      if (freedInExec.contains(allocation.get()) || !allocation->pendingLive) continue;
-      allocation->pendingLive = false;
-    }
-    if (const auto status = enqueueCommand(stream, Kind::MemFree, [allocation] { return graphMemoryFreeStep(allocation); });
-        status != CUDA_SUCCESS)
-      return status;
-    graphMemoryAccountFree(allocation);
   }
   return CUDA_SUCCESS;
 }
