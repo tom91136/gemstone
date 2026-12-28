@@ -500,11 +500,42 @@ TEST_CASE("captured async allocation keeps its address across auto-freed relaunc
     CHECK(readDevice(target, size) == std::vector<uint8_t>(size, 0x5a));
   }
 
+  REQUIRE(cuMemFree_v2(ptr) == CUDA_SUCCESS);
   REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
   REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
   cuuint64_t release = 0;
   REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &release) == CUDA_SUCCESS);
   REQUIRE(cuMemFree_v2(target) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("auto free keeps a captured allocation readable until the next launch", "[cuda][graph][capture][memory]") {
+  auto *const context = createContext();
+  constexpr size_t size = 4096;
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUdeviceptr ptr = 0;
+
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuMemAllocAsync(&ptr, size, stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8Async(ptr, 0x2a, size, stream) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) == CUDA_SUCCESS);
+
+  for (int launch = 0; launch < 2; ++launch) {
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readDevice(ptr, size) == std::vector<uint8_t>(size, 0x2a));
+  }
+
+  REQUIRE(cuMemFree_v2(ptr) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
@@ -1625,8 +1656,10 @@ TEST_CASE("a captured allocation without a free launches once", "[cuda][graph][c
   REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) == CUDA_SUCCESS);
   REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
   REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
   REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
   REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
