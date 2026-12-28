@@ -301,14 +301,15 @@ public:
     return true;
   }
 
-  Outcome begin(Stream stream, CaptureMode mode) { return begin(stream, mode, nullptr, nullptr, 0); }
+  Outcome begin(Stream stream, CaptureMode mode, bool blocking) { return begin(stream, mode, blocking, nullptr, nullptr, 0); }
 
-  Outcome begin(Stream stream, CaptureMode mode, Graph *target, Node *const *dependencies, size_t count) {
+  Outcome begin(Stream stream, CaptureMode mode, bool blocking, Graph *target, Node *const *dependencies, size_t count) {
     std::scoped_lock const lock(mutex);
     if (captures.contains(stream)) return Outcome::Unsupported;
     auto session = std::make_shared<Session>();
     session->origin = stream;
     session->mode = mode;
+    session->blocking = blocking;
     session->owner = std::this_thread::get_id();
     if (target) {
       for (size_t index = 0; index < count; ++index)
@@ -415,6 +416,11 @@ public:
     return captures.contains(stream);
   }
 
+  bool implicitlyCapturing() {
+    std::scoped_lock const lock(mutex);
+    return std::any_of(captures.begin(), captures.end(), [](const auto &entry) { return entry.second->blocking; });
+  }
+
   bool active() {
     std::scoped_lock const lock(mutex);
     return std::any_of(captures.begin(), captures.end(), [self = std::this_thread::get_id()](const auto &entry) {
@@ -455,6 +461,7 @@ private:
     std::unique_ptr<Graph> ownedGraph;
     Stream origin{};
     CaptureMode mode = CaptureMode::Global;
+    bool blocking = false;
     std::thread::id owner;
     std::map<Stream, std::vector<Node *>> frontier;
     bool invalidated = false;

@@ -1983,3 +1983,40 @@ TEST_CASE("graph executables report only the auto free flag", "[cuda][graph][ins
   REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("legacy and null handles report an implicit capture of a blocking stream", "[cuda][graph][capture]") {
+  auto *const context = createContext();
+  CUstream blocking = nullptr;
+  CUstream nonBlocking = nullptr;
+  REQUIRE(cuStreamCreate(&blocking, 0) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&nonBlocking, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUstreamCaptureStatus status = CU_STREAM_CAPTURE_STATUS_NONE;
+  CUgraph graph = nullptr;
+
+  REQUIRE(cuStreamBeginCapture_v2(blocking, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CHECK(cuStreamIsCapturing(nullptr, &status) == CUDA_ERROR_STREAM_CAPTURE_IMPLICIT);
+  CHECK(cuStreamIsCapturing(CU_STREAM_LEGACY, &status) == CUDA_ERROR_STREAM_CAPTURE_IMPLICIT);
+  CHECK(cuStreamIsCapturing(CU_STREAM_PER_THREAD, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  CHECK(cuStreamIsCapturing(blocking, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_ACTIVE);
+  REQUIRE(cuStreamEndCapture(blocking, &graph) == CUDA_SUCCESS);
+  CHECK(cuStreamIsCapturing(nullptr, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  REQUIRE(graph != nullptr);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamBeginCapture_v2(nonBlocking, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CHECK(cuStreamIsCapturing(nullptr, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  CHECK(cuStreamIsCapturing(CU_STREAM_LEGACY, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  CHECK(cuStreamIsCapturing(CU_STREAM_PER_THREAD, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  REQUIRE(cuStreamEndCapture(nonBlocking, &graph) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamDestroy_v2(blocking) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(nonBlocking) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

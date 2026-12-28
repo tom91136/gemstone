@@ -4043,7 +4043,7 @@ extern "C" hipError_t hipStreamBeginCapture(hipStream_t stream, hipStreamCapture
   if (mode != hipStreamCaptureModeGlobal && mode != hipStreamCaptureModeThreadLocal && mode != hipStreamCaptureModeRelaxed)
     return remember(hipErrorInvalidValue);
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode))));
+  return remember(graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode), !commands().isNonBlocking(stream))));
 }
 extern "C" hipError_t hipStreamEndCapture(hipStream_t stream, hipGraph_t *graph) {
   if (!graph) return remember(hipErrorInvalidValue);

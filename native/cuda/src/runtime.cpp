@@ -9706,6 +9706,7 @@ CUresult captureInfo(CUstream stream, CUstreamCaptureStatus *status, cuuint64_t 
   if (!status) return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
+  if ((stream == nullptr || stream == CU_STREAM_LEGACY) && captures.implicitlyCapturing()) return CUDA_ERROR_STREAM_CAPTURE_IMPLICIT;
   const auto capture = captures.info(stream);
   if (!capture) {
     *status = CU_STREAM_CAPTURE_STATUS_NONE;
@@ -9935,7 +9936,7 @@ CUresult cuStreamBeginCapture_v2(CUstream stream, CUstreamCaptureMode mode) {
     return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
-  return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode)));
+  return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode), !commands().isNonBlocking(stream)));
 }
 
 CUresult cuStreamBeginCaptureToGraph(CUstream stream, CUgraph graph, const CUgraphNode *dependencies, const CUgraphEdgeData *edgeData,
@@ -9947,8 +9948,8 @@ CUresult cuStreamBeginCaptureToGraph(CUstream stream, CUgraph graph, const CUgra
   if (count && !dependencies) return CUDA_ERROR_INVALID_VALUE;
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
-  return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode), graphOf(graph),
-                                    reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count));
+  return graphResult(captures.begin(stream, static_cast<gemstone::graph::CaptureMode>(mode), !commands().isNonBlocking(stream),
+                                    graphOf(graph), reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count));
 }
 
 CUresult cuThreadExchangeStreamCaptureMode(CUstreamCaptureMode *mode) {
