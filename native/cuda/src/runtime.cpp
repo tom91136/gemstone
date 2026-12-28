@@ -9661,12 +9661,12 @@ const char *graphNodeKind(Kind kind) {
 }
 
 std::string debugDotLabel(const gemstone::graph::Node &node, bool verbose) {
-  const std::string kind = graphNodeKind(node.kind);
+  std::string kind = graphNodeKind(node.kind);
   const auto *kernel = std::any_cast<std::shared_ptr<KernelNodeParameters>>(&node.parameters);
   if (!kernel) return kind;
   const auto &params = (*kernel)->params;
   const auto *function = findFunction(params.func);
-  const std::string name = function ? function->name : kind;
+  std::string name = function ? function->name : kind;
   if (!verbose) return name;
   const auto dims = [](unsigned x, unsigned y, unsigned z) {
     return std::to_string(x) + "," + std::to_string(y) + "," + std::to_string(z);
