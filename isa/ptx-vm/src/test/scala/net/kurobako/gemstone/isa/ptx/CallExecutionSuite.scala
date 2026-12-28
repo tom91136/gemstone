@@ -352,7 +352,7 @@ class CallExecutionSuite extends Suite {
   }
 
   test("recursion beyond the local memory window faults instead of reaching shared memory") {
-    def run(depth: Int) = {
+    def run(depth: Int, stack: Int >= 0 = 0) = {
       val memory = DeviceMemory(4)
       val source = s""".version 8.0
         .target sm_80
@@ -386,10 +386,13 @@ class CallExecutionSuite extends Suite {
           st.global.u32 [%out], 1;
           ret;
         }"""
-      execute(compileKernel(source), 1, 2, Map.empty, memory).map(_ => memory.readInt32(memory.start))
+      execute(compileKernel(source), 1, 2, Map.empty, memory, stackBytes = stack)
+        .map(_ => memory.readInt32(memory.start))
     }
-    assertEquals(run(400), Right(Right(1)))
-    val deep = run(600)
+    assertEquals(run(63), Right(Right(1)))
+    val overflow = run(64)
+    assert(overflow.left.exists(_.toString.contains("outside the thread's local memory")), overflow.toString)
+    val deep = run(600, 16384)
     assert(deep.left.exists(_.toString.contains("call depth")), deep.toString)
   }
 
