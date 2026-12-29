@@ -11747,6 +11747,9 @@ cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, 
   switch (kind) {
     case cudaMemcpyHostToDevice: return runtimeStatus(cuMemcpyHtoDAsync_v2(reinterpret_cast<uintptr_t>(destination), source, size, stream));
     case cudaMemcpyDeviceToHost: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, reinterpret_cast<uintptr_t>(source), size, stream));
+    case cudaMemcpyDeviceToDevice:
+      return runtimeStatus(
+          cuMemcpyDtoDAsync_v2(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size, stream));
     case cudaMemcpyDefault:
       return runtimeStatus(cuMemcpyAsync(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size, stream));
     case cudaMemcpyHostToHost: {
