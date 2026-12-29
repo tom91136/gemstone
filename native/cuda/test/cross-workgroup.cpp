@@ -685,14 +685,15 @@ void runCrossDeviceCopyOrdering() {
   check(memoryAllocate(&result, sizeof(uint32_t)));
   std::array<void *, 2> arguments{&flagPointer, &value};
 
-  enum class CopyOn { BlockingStream, NonBlockingStream, NullStream, KernelStream };
+  enum class CopyOn { BlockingStream, NonBlockingStream, NullStream, KernelStream, NullKernel };
   struct Order {
     CopyOn copy;
     bool overtakesKernel;
   };
   constexpr std::array orders{
       Order{.copy = CopyOn::BlockingStream, .overtakesKernel = true}, Order{.copy = CopyOn::NonBlockingStream, .overtakesKernel = true},
-      Order{.copy = CopyOn::NullStream, .overtakesKernel = false}, Order{.copy = CopyOn::KernelStream, .overtakesKernel = false}};
+      Order{.copy = CopyOn::NullStream, .overtakesKernel = false}, Order{.copy = CopyOn::KernelStream, .overtakesKernel = false},
+      Order{.copy = CopyOn::NullKernel, .overtakesKernel = true}};
 
   for (const bool peer : {false, true}) {
     if (peer) {
@@ -709,11 +710,11 @@ void runCrossDeviceCopyOrdering() {
       check(contextSet(source));
       check(memorySet(value, 0, 1));
       check(contextSynchronise());
-      check(streamCreate(&kernelStream, CU_STREAM_DEFAULT));
+      if (copy != CopyOn::NullKernel) check(streamCreate(&kernelStream, CU_STREAM_DEFAULT));
       check(contextSet(destination));
       check(memorySet(result, 0, 1));
       check(contextSynchronise());
-      if (copy == CopyOn::BlockingStream) check(streamCreate(&copyStream, CU_STREAM_DEFAULT));
+      if (copy == CopyOn::BlockingStream || copy == CopyOn::NullKernel) check(streamCreate(&copyStream, CU_STREAM_DEFAULT));
       if (copy == CopyOn::NonBlockingStream) check(streamCreate(&copyStream, CU_STREAM_NON_BLOCKING));
       if (copy == CopyOn::KernelStream) copyStream = kernelStream;
 
@@ -737,7 +738,7 @@ void runCrossDeviceCopyOrdering() {
       CHECK((copied == (overtakesKernel ? 0U : 42U)));
 
       if (copyStream && copyStream != kernelStream) check(streamDestroy(copyStream));
-      check(streamDestroy(kernelStream));
+      if (kernelStream) check(streamDestroy(kernelStream));
     }
   }
 
