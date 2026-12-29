@@ -305,6 +305,22 @@ void registerPerThreadStream(CUstream stream);
 
 std::optional<CUresult> droppedStream(CUstream stream);
 CUresult unloadModule(CUmodule module);
+CUcontext activeContext();
+
+std::mutex legacyMutex;
+std::map<CUcontext, CUstream> legacyStreams;
+
+CUstream legacyStreamOf(CUcontext context) {
+  if (!context) return nullptr;
+  std::scoped_lock const lock{legacyMutex};
+  auto &stream = legacyStreams[context];
+  if (!stream) stream = static_cast<CUstream>(commands().createLegacy());
+  return stream;
+}
+
+CUstream commandKey(CUstream stream, CUcontext context) { return stream && stream != CU_STREAM_LEGACY ? stream : legacyStreamOf(context); }
+
+void *createStreamIn(CUcontext context, bool nonblocking) { return commands().createStream(nonblocking, legacyStreamOf(context)); }
 
 CUresult enqueueCommand(CUstream stream, Kind kind, std::function<int32_t()> work, std::any parameters = {}) {
   if (const auto dropped = droppedStream(stream)) return *dropped;
@@ -312,7 +328,7 @@ CUresult enqueueCommand(CUstream stream, Kind kind, std::function<int32_t()> wor
   if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
   registerPerThreadStream(stream);
   try {
-    commands().submit(stream, std::move(work));
+    commands().submit(commandKey(stream, activeContext()), std::move(work));
     return CUDA_SUCCESS;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;
@@ -3530,7 +3546,7 @@ constexpr uint32_t ToolsStreamNonBlocking = 1;
 CUresult toolsStreamCreate(CUcontext context, uint32_t mode, uint32_t, uint64_t *handle) {
   if (!context || !handle || mode > ToolsStreamNonBlocking) return CUDA_ERROR_INVALID_VALUE;
   if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
-  auto *const stream = static_cast<CUstream>(commands().createStream((mode & ToolsStreamNonBlocking) != 0));
+  auto *const stream = static_cast<CUstream>(createStreamIn(context, (mode & ToolsStreamNonBlocking) != 0));
   {
     const std::scoped_lock lock(toolsStreamMutex);
     toolsStreams.emplace(stream, context);
@@ -5631,6 +5647,11 @@ void dropContextHandles(CUcontext context) {
   });
   contextWaits.erase(context);
   contextPerThreadStreams.erase(context);
+  std::scoped_lock const legacy{legacyMutex};
+  if (const auto entry = legacyStreams.find(context); entry != legacyStreams.end()) {
+    (void)commands().destroyStream(entry->second);
+    legacyStreams.erase(entry);
+  }
 }
 
 std::optional<CUresult> droppedStream(CUstream stream) {
@@ -9576,7 +9597,7 @@ CUresult cuStreamAddCallback(CUstream stream, CUstreamCallback callback, void *u
 CUresult cuStreamCreate(CUstream *stream, unsigned flags) {
   if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!stream) return CUDA_ERROR_INVALID_VALUE;
-  auto *const created = static_cast<CUstream>(commands().createStream((flags & CU_STREAM_NON_BLOCKING) != 0));
+  auto *const created = static_cast<CUstream>(createStreamIn(activeContext(), (flags & CU_STREAM_NON_BLOCKING) != 0));
   registerStream(created, 0);
   *stream = created;
   return CUDA_SUCCESS;
@@ -9585,7 +9606,7 @@ CUresult cuStreamCreate(CUstream *stream, unsigned flags) {
 CUresult cuStreamCreateWithPriority(CUstream *stream, unsigned flags, int priority) {
   if (const auto status = liveContext(CUDA_SUCCESS); status != CUDA_SUCCESS) return status;
   if (!stream) return CUDA_ERROR_INVALID_VALUE;
-  auto *const created = static_cast<CUstream>(commands().createStream((flags & CU_STREAM_NON_BLOCKING) != 0));
+  auto *const created = static_cast<CUstream>(createStreamIn(activeContext(), (flags & CU_STREAM_NON_BLOCKING) != 0));
   registerStream(created, priority);
   *stream = created;
   return CUDA_SUCCESS;
@@ -10448,7 +10469,7 @@ CUresult cuStreamWaitEvent(CUstream stream, CUevent event, unsigned flags) {
   if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
   registerPerThreadStream(stream);
   if (const auto captured = captures.waitEvent(stream, event)) return graphResult(*captured);
-  return commands().waitEvent(stream, event) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
+  return commands().waitEvent(commandKey(stream, activeContext()), event) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
 }
 
 // The default and per-thread streams belong to whichever context is current on the calling thread.
@@ -10616,7 +10637,7 @@ CUresult cuEventQuery(CUevent event) {
 
 static CUresult recordEventExternal(CUevent event, CUstream stream, bool external) {
   if (const auto captured = captures.recordEvent(event, stream, external)) return graphResult(*captured);
-  if (!commands().recordEvent(event, stream)) return CUDA_ERROR_INVALID_HANDLE;
+  if (!commands().recordEvent(event, commandKey(stream, activeContext()))) return CUDA_ERROR_INVALID_HANDLE;
   std::scoped_lock const lock{poolMutex};
   poolEventMarks[event] = {poolStreamKey(stream), lastPoolFree};
   return CUDA_SUCCESS;
