@@ -53,6 +53,12 @@ std::vector<uint8_t> readDevice(CUdeviceptr device, size_t size) {
   return bytes;
 }
 
+uint32_t readUInt(CUdeviceptr device) {
+  uint32_t value = 0;
+  REQUIRE(cuMemcpyDtoH_v2(&value, device, sizeof(value)) == CUDA_SUCCESS);
+  return value;
+}
+
 CUDA_MEMSET_NODE_PARAMS fill(CUdeviceptr device, unsigned value, size_t size) {
   return CUDA_MEMSET_NODE_PARAMS{.dst = device, .pitch = 0, .value = value, .elementSize = 1, .width = size, .height = 1};
 }
@@ -89,6 +95,34 @@ constexpr char ParameterKernel[] = R"PTX(.version 8.4
 
 .visible .entry with_param(.param .u32 value)
 {
+  ret;
+}
+)PTX";
+
+constexpr char SetConditionalKernel[] = R"PTX(.version 8.4
+.target sm_89
+.address_size 64
+
+.extern .func cudaGraphSetConditional
+(
+  .param .b64 cudaGraphSetConditional_param_0,
+  .param .b32 cudaGraphSetConditional_param_1
+);
+
+.visible .entry set_conditional(.param .u64 handle, .param .u64 value)
+{
+  .reg .b32 %r<2>;
+  .reg .b64 %rd<3>;
+  ld.param.u64 %rd1, [handle];
+  ld.param.u64 %rd2, [value];
+  ld.global.u32 %r1, [%rd2];
+  {
+    .param .b64 param0;
+    st.param.b64 [param0+0], %rd1;
+    .param .b32 param1;
+    st.param.b32 [param1+0], %r1;
+    call.uni cudaGraphSetConditional, (param0, param1);
+  }
   ret;
 }
 )PTX";
@@ -603,10 +637,12 @@ TEST_CASE("capture misuse and invalid arguments return driver errors", "[cuda][g
 
   REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_THREAD_LOCAL) == CUDA_SUCCESS);
   CHECK(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED);
-  CHECK(cuStreamEndCapture(stream, nullptr) == CUDA_ERROR_INVALID_VALUE);
-  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
-  REQUIRE(graph != nullptr);
-  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  CHECK(cuStreamEndCapture(stream, nullptr) == CUDA_SUCCESS);
+  CUstreamCaptureStatus status = CU_STREAM_CAPTURE_STATUS_ACTIVE;
+  CHECK(cuStreamIsCapturing(stream, &status) == CUDA_SUCCESS);
+  CHECK(status == CU_STREAM_CAPTURE_STATUS_NONE);
+  CHECK(cuStreamEndCapture(stream, &graph) == CUDA_ERROR_ILLEGAL_STATE);
+  CHECK(graph == nullptr);
 
   graph = nullptr;
   REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_RELAXED) == CUDA_SUCCESS);
@@ -2200,5 +2236,469 @@ TEST_CASE("legacy and null handles report an implicit capture of a blocking stre
 
   REQUIRE(cuStreamDestroy_v2(blocking) == CUDA_SUCCESS);
   REQUIRE(cuStreamDestroy_v2(nonBlocking) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("conditional graph nodes run the selected if branch with real handles", "[cuda][graph][conditional]") {
+  auto *const context = createContext();
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  fixture.kernelMetadata(
+      16, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 0}, {.width = 8, .offset = 8, .kind = 2, .containsPointers = 0}});
+  auto *const setConditional = loadKernel(SetConditionalKernel, "set_conditional");
+  const auto trueCount = allocate(4);
+  const auto falseCount = allocate(4);
+  const auto otherCount = allocate(4);
+  REQUIRE(cuMemsetD8_v2(trueCount, 0, 4) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(falseCount, 0, 4) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(otherCount, 0, 4) == CUDA_SUCCESS);
+
+  auto addMark = [&](CUgraph body, CUdeviceptr counter) {
+    CUgraphNode node = nullptr;
+    const auto set = fill(counter, 1, 1);
+    REQUIRE(cuGraphAddMemsetNode(&node, body, nullptr, 0, &set, nullptr) == CUDA_SUCCESS);
+    return node;
+  };
+  auto resetCounters = [&] {
+    REQUIRE(cuMemsetD8_v2(trueCount, 0, 4) == CUDA_SUCCESS);
+    REQUIRE(cuMemsetD8_v2(falseCount, 0, 4) == CUDA_SUCCESS);
+    REQUIRE(cuMemsetD8_v2(otherCount, 0, 4) == CUDA_SUCCESS);
+  };
+
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle enabled = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&enabled, graph, context, 1, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  CUgraphNodeParams params{};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = enabled;
+  params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  params.conditional.size = 2;
+  params.conditional.ctx = context;
+  CUgraphNode condition = nullptr;
+  REQUIRE(cuGraphAddNode(&condition, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+  REQUIRE(params.conditional.phGraph_out != nullptr);
+  addMark(params.conditional.phGraph_out[0], trueCount);
+  addMark(params.conditional.phGraph_out[1], falseCount);
+
+  CUgraphNodeType type = CU_GRAPH_NODE_TYPE_EMPTY;
+  REQUIRE(cuGraphNodeGetType(condition, &type) == CUDA_SUCCESS);
+  REQUIRE(type == CU_GRAPH_NODE_TYPE_CONDITIONAL);
+  CUgraphNodeParams readback{};
+  REQUIRE(cuGraphNodeGetParams(condition, &readback) == CUDA_SUCCESS);
+  CHECK(readback.type == CU_GRAPH_NODE_TYPE_CONDITIONAL);
+  CHECK(readback.conditional.handle == enabled);
+  CHECK(readback.conditional.type == CU_GRAPH_COND_TYPE_IF);
+  CHECK(readback.conditional.size == 2);
+  CHECK(readback.conditional.phGraph_out == params.conditional.phGraph_out);
+  CHECK(readback.conditional.ctx == context);
+
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  for (int launch = 0; launch < 2; ++launch) {
+    resetCounters();
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readUInt(trueCount) == 1);
+    CHECK(readUInt(falseCount) == 0);
+  }
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+
+  graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphConditionalHandleCreate(&enabled, graph, context, 0, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  params = {};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = enabled;
+  params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  params.conditional.size = 2;
+  params.conditional.ctx = context;
+  condition = nullptr;
+  REQUIRE(cuGraphAddNode(&condition, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+  addMark(params.conditional.phGraph_out[0], trueCount);
+  addMark(params.conditional.phGraph_out[1], falseCount);
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  resetCounters();
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readUInt(trueCount) == 0);
+  CHECK(readUInt(falseCount) == 1);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+
+  graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphConditionalHandleCreate(&enabled, graph, context, 0, 0) == CUDA_SUCCESS);
+  auto valueBuffer = allocate(4);
+  fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
+  fixture.writeAllocationArgument(0, 0, {1, 0, 0, 0});
+  CUDA_KERNEL_NODE_PARAMS setterParams{};
+  void *setterArguments[] = {&enabled, &valueBuffer};
+  setterParams.func = setConditional;
+  setterParams.gridDimX = 1;
+  setterParams.gridDimY = 1;
+  setterParams.gridDimZ = 1;
+  setterParams.blockDimX = 1;
+  setterParams.blockDimY = 1;
+  setterParams.blockDimZ = 1;
+  setterParams.kernelParams = setterArguments;
+  CUgraphNode setter = nullptr;
+  REQUIRE(cuGraphAddKernelNode(&setter, graph, nullptr, 0, &setterParams) == CUDA_SUCCESS);
+  params = {};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = enabled;
+  params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  params.conditional.size = 2;
+  params.conditional.ctx = context;
+  condition = nullptr;
+  REQUIRE(cuGraphAddNode(&condition, graph, &setter, nullptr, 1, &params) == CUDA_SUCCESS);
+  addMark(params.conditional.phGraph_out[0], trueCount);
+  addMark(params.conditional.phGraph_out[1], falseCount);
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  resetCounters();
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readUInt(trueCount) == 1);
+  CHECK(readUInt(falseCount) == 0);
+  fixture.writeAllocationArgument(0, 0, {0, 0, 0, 0});
+  resetCounters();
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readUInt(trueCount) == 0);
+  CHECK(readUInt(falseCount) == 1);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(valueBuffer) == CUDA_SUCCESS);
+
+  graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphConditionalHandleCreate(&enabled, graph, context, 2, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  params = {};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = enabled;
+  params.conditional.type = CU_GRAPH_COND_TYPE_SWITCH;
+  params.conditional.size = 3;
+  params.conditional.ctx = context;
+  condition = nullptr;
+  REQUIRE(cuGraphAddNode(&condition, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+  addMark(params.conditional.phGraph_out[0], trueCount);
+  addMark(params.conditional.phGraph_out[1], falseCount);
+  addMark(params.conditional.phGraph_out[2], otherCount);
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  resetCounters();
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readUInt(trueCount) == 0);
+  CHECK(readUInt(falseCount) == 0);
+  CHECK(readUInt(otherCount) == 1);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(trueCount) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(falseCount) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(otherCount) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("conditional handle creation and node parameters follow the card", "[cuda][graph][conditional]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle handle = 0;
+  CHECK(cuGraphConditionalHandleCreate(nullptr, graph, context, 0, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphConditionalHandleCreate(&handle, nullptr, context, 0, 0) == CUDA_ERROR_INVALID_VALUE);
+  handle = 0;
+  CHECK(cuGraphConditionalHandleCreate(&handle, graph, nullptr, 0, 0) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(handle == 0);
+  handle = 0;
+  CHECK(cuGraphConditionalHandleCreate(&handle, graph, context, 7, 2) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(handle == 0);
+  REQUIRE(cuGraphConditionalHandleCreate(&handle, graph, context, 0, 0) == CUDA_SUCCESS);
+  CHECK(handle != 0);
+  CUgraphConditionalHandle second = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&second, graph, context, 0, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  CHECK(second != 0);
+  CHECK(second != handle);
+
+  auto addConditional = [&](CUgraph target, CUgraphConditionalHandle use, CUgraphNodeParams *out, CUgraphNode *node) {
+    CUgraphNodeParams params{};
+    params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+    params.conditional.handle = use;
+    params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+    params.conditional.size = 1;
+    params.conditional.ctx = context;
+    *node = nullptr;
+    const auto status = cuGraphAddNode(node, target, nullptr, nullptr, 0, &params);
+    if (out) *out = params;
+    return status;
+  };
+  CUgraphNodeParams params{};
+  CUgraphNode node = nullptr;
+  CHECK(addConditional(graph, 0, &params, &node) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(addConditional(graph, 0x12345678, &params, &node) == CUDA_ERROR_INVALID_VALUE);
+  params.conditional.ctx = nullptr;
+  REQUIRE(cuGraphAddNode(&node, graph, nullptr, nullptr, 0, &params) == CUDA_ERROR_INVALID_CONTEXT);
+  params.conditional.ctx = context;
+  params.conditional.handle = handle;
+  CUgraphNode unnoded = nullptr;
+  REQUIRE(cuGraphAddNode(&unnoded, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+  REQUIRE(cuGraphAddNode(&unnoded, graph, nullptr, nullptr, 0, &params) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphAddNode(&unnoded, graph, nullptr, nullptr, 0, &params) == CUDA_ERROR_INVALID_VALUE);
+  params = {};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = second;
+  params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  params.conditional.size = 1;
+  params.conditional.ctx = context;
+  CUgraph provided = nullptr;
+  REQUIRE(cuGraphCreate(&provided, 0) == CUDA_SUCCESS);
+  CUgraph *providedArray = new CUgraph[1]{provided};
+  params.conditional.phGraph_out = providedArray;
+  REQUIRE(cuGraphAddNode(&node, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+  CHECK(params.conditional.phGraph_out != providedArray);
+  REQUIRE(params.conditional.phGraph_out != nullptr);
+  CHECK(params.conditional.phGraph_out[0] != provided);
+  delete[] providedArray;
+  REQUIRE(cuGraphDestroy(provided) == CUDA_SUCCESS);
+
+  struct Case {
+    CUgraphConditionalNodeType type;
+    unsigned size;
+    bool valid;
+  };
+  const Case cases[] = {{CU_GRAPH_COND_TYPE_IF, 1, true},     {CU_GRAPH_COND_TYPE_IF, 2, true},     {CU_GRAPH_COND_TYPE_IF, 0, false},
+                        {CU_GRAPH_COND_TYPE_IF, 3, false},    {CU_GRAPH_COND_TYPE_WHILE, 1, true},  {CU_GRAPH_COND_TYPE_WHILE, 2, false},
+                        {CU_GRAPH_COND_TYPE_SWITCH, 1, true}, {CU_GRAPH_COND_TYPE_SWITCH, 3, true}, {CU_GRAPH_COND_TYPE_SWITCH, 0, false}};
+  for (const auto &entry : cases) {
+    CUgraphConditionalHandle each = 0;
+    REQUIRE(cuGraphConditionalHandleCreate(&each, graph, context, 0, 0) == CUDA_SUCCESS);
+    CUgraphNodeParams candidate{};
+    candidate.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+    candidate.conditional.handle = each;
+    candidate.conditional.type = entry.type;
+    candidate.conditional.size = entry.size;
+    candidate.conditional.ctx = context;
+    CUgraphNode added = nullptr;
+    const auto status = cuGraphAddNode(&added, graph, nullptr, nullptr, 0, &candidate);
+    CHECK(status == (entry.valid ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE));
+    if (entry.valid) {
+      REQUIRE(candidate.conditional.phGraph_out != nullptr);
+      for (unsigned index = 0; index < entry.size; ++index)
+        CHECK(candidate.conditional.phGraph_out[index] != nullptr);
+    }
+  }
+  {
+    CUgraphConditionalHandle each = 0;
+    REQUIRE(cuGraphConditionalHandleCreate(&each, graph, context, 0, 0) == CUDA_SUCCESS);
+    CUgraphNodeParams candidate{};
+    candidate.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+    candidate.conditional.handle = each;
+    candidate.conditional.type = static_cast<CUgraphConditionalNodeType>(99);
+    candidate.conditional.size = 1;
+    candidate.conditional.ctx = context;
+    CUgraphNode added = nullptr;
+    CHECK(cuGraphAddNode(&added, graph, nullptr, nullptr, 0, &candidate) == CUDA_ERROR_INVALID_VALUE);
+  }
+  {
+    CUgraph other = nullptr;
+    REQUIRE(cuGraphCreate(&other, 0) == CUDA_SUCCESS);
+    CUgraphConditionalHandle each = 0;
+    REQUIRE(cuGraphConditionalHandleCreate(&each, other, context, 0, 0) == CUDA_SUCCESS);
+    CUgraphNodeParams candidate{};
+    candidate.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+    candidate.conditional.handle = each;
+    candidate.conditional.type = CU_GRAPH_COND_TYPE_IF;
+    candidate.conditional.size = 1;
+    candidate.conditional.ctx = context;
+    CUgraphNode added = nullptr;
+    CHECK(cuGraphAddNode(&added, graph, nullptr, nullptr, 0, &candidate) == CUDA_ERROR_INVALID_VALUE);
+    REQUIRE(cuGraphDestroy(other) == CUDA_SUCCESS);
+  }
+
+  CUgraph clone = nullptr;
+  REQUIRE(cuGraphClone(&clone, graph) == CUDA_ERROR_NOT_SUPPORTED);
+  CUgraphExec firstExec = nullptr;
+  CUgraphExec secondExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&firstExec, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphInstantiateWithFlags(&secondExec, graph, 0) == CUDA_ERROR_NOT_SUPPORTED);
+  REQUIRE(cuGraphExecDestroy(firstExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphInstantiateWithFlags(&secondExec, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(secondExec) == CUDA_SUCCESS);
+
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CHECK(cuStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, 0) == CUDA_ERROR_ILLEGAL_STATE);
+  REQUIRE(cuStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CHECK(cuStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, 2) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamUpdateCaptureDependencies(stream, nullptr, nullptr, 1, 1) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, CU_STREAM_SET_CAPTURE_DEPENDENCIES) == CUDA_SUCCESS);
+  REQUIRE(cuStreamUpdateCaptureDependencies(stream, nullptr, nullptr, 0, CU_STREAM_SET_CAPTURE_DEPENDENCIES) == CUDA_SUCCESS);
+  CUgraph captured = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &captured) == CUDA_SUCCESS);
+  CHECK(captured == graph);
+  REQUIRE(cuStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuStreamEndCapture(stream, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("conditional graph while, defaults and many nodes follow the card", "[cuda][graph][conditional]") {
+  auto *const context = createContext();
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  fixture.kernelMetadata(
+      16, 2, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 0}, {.width = 8, .offset = 8, .kind = 2, .containsPointers = 0}});
+  auto *const setConditional = loadKernel(SetConditionalKernel, "set_conditional");
+  const auto counter = allocate(4);
+  auto valueBuffer = allocate(4);
+  REQUIRE(cuMemsetD8_v2(counter, 0, 4) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  fixture.expectAllocationArguments({{.alias = 0, .offset = 0}, {.alias = 1, .offset = 0}});
+  fixture.writeAllocationArgument(0, 0, {0, 0, 0, 0});
+
+  CUgraph whileGraph = nullptr;
+  REQUIRE(cuGraphCreate(&whileGraph, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle whileHandle = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&whileHandle, whileGraph, context, 1, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  CUgraphNodeParams whileParams{};
+  whileParams.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  whileParams.conditional.handle = whileHandle;
+  whileParams.conditional.type = CU_GRAPH_COND_TYPE_WHILE;
+  whileParams.conditional.size = 1;
+  whileParams.conditional.ctx = context;
+  CUgraphNode whileNode = nullptr;
+  REQUIRE(cuGraphAddNode(&whileNode, whileGraph, nullptr, nullptr, 0, &whileParams) == CUDA_SUCCESS);
+  CUgraph body = whileParams.conditional.phGraph_out[0];
+  CUDA_KERNEL_NODE_PARAMS setterParams{};
+  void *setterArguments[] = {&whileHandle, &valueBuffer};
+  setterParams.func = setConditional;
+  setterParams.gridDimX = 1;
+  setterParams.gridDimY = 1;
+  setterParams.gridDimZ = 1;
+  setterParams.blockDimX = 1;
+  setterParams.blockDimY = 1;
+  setterParams.blockDimZ = 1;
+  setterParams.kernelParams = setterArguments;
+  CUgraphNode setter = nullptr;
+  REQUIRE(cuGraphAddKernelNode(&setter, body, nullptr, 0, &setterParams) == CUDA_SUCCESS);
+  const auto mark = fill(counter, 1, 1);
+  CUgraphNode markNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&markNode, body, &setter, 1, &mark, nullptr) == CUDA_SUCCESS);
+  CUgraphExec whileExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&whileExec, whileGraph, 0) == CUDA_SUCCESS);
+  for (int launch = 0; launch < 2; ++launch) {
+    REQUIRE(cuMemsetD8_v2(counter, 0, 4) == CUDA_SUCCESS);
+    REQUIRE(cuGraphLaunch(whileExec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readUInt(counter) == 1);
+  }
+  REQUIRE(cuGraphExecDestroy(whileExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(whileGraph) == CUDA_SUCCESS);
+
+  CUgraph ignoredGraph = nullptr;
+  REQUIRE(cuGraphCreate(&ignoredGraph, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle ignoredHandle = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&ignoredHandle, ignoredGraph, context, 1, 0) == CUDA_SUCCESS);
+  CUgraphNodeParams ignoredParams{};
+  ignoredParams.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  ignoredParams.conditional.handle = ignoredHandle;
+  ignoredParams.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  ignoredParams.conditional.size = 2;
+  ignoredParams.conditional.ctx = context;
+  CUgraphNode ignoredNode = nullptr;
+  REQUIRE(cuGraphAddNode(&ignoredNode, ignoredGraph, nullptr, nullptr, 0, &ignoredParams) == CUDA_SUCCESS);
+  const auto trueMark = fill(counter, 1, 1);
+  CUgraphNode trueNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&trueNode, ignoredParams.conditional.phGraph_out[0], nullptr, 0, &trueMark, nullptr) == CUDA_SUCCESS);
+  const auto falseMark = fill(counter, 2, 1);
+  CUgraphNode falseNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&falseNode, ignoredParams.conditional.phGraph_out[1], nullptr, 0, &falseMark, nullptr) == CUDA_SUCCESS);
+  CUgraphExec ignoredExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&ignoredExec, ignoredGraph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(counter, 0, 4) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(ignoredExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readUInt(counter) == 2);
+  REQUIRE(cuGraphExecDestroy(ignoredExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(ignoredGraph) == CUDA_SUCCESS);
+
+  CUgraph many = nullptr;
+  REQUIRE(cuGraphCreate(&many, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle firstHandle = 0;
+  CUgraphConditionalHandle secondHandle = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&firstHandle, many, context, 1, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  REQUIRE(cuGraphConditionalHandleCreate(&secondHandle, many, context, 0, CU_GRAPH_COND_ASSIGN_DEFAULT) == CUDA_SUCCESS);
+  CUgraphNodeParams firstParams{};
+  firstParams.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  firstParams.conditional.handle = firstHandle;
+  firstParams.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  firstParams.conditional.size = 2;
+  firstParams.conditional.ctx = context;
+  CUgraphNode firstNode = nullptr;
+  REQUIRE(cuGraphAddNode(&firstNode, many, nullptr, nullptr, 0, &firstParams) == CUDA_SUCCESS);
+  const auto oneMark = fill(counter, 1, 1);
+  const auto twoMark = fill(counter, 2, 1);
+  CUgraphNode firstTrue = nullptr;
+  CUgraphNode firstFalse = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&firstTrue, firstParams.conditional.phGraph_out[0], nullptr, 0, &oneMark, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphAddMemsetNode(&firstFalse, firstParams.conditional.phGraph_out[1], nullptr, 0, &twoMark, nullptr) == CUDA_SUCCESS);
+  CUgraphNodeParams secondParams{};
+  secondParams.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  secondParams.conditional.handle = secondHandle;
+  secondParams.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  secondParams.conditional.size = 2;
+  secondParams.conditional.ctx = context;
+  CUgraphNode secondNode = nullptr;
+  REQUIRE(cuGraphAddNode(&secondNode, many, nullptr, nullptr, 0, &secondParams) == CUDA_SUCCESS);
+  const auto threeMark = fill(counter, 3, 1);
+  const auto fourMark = fill(counter, 4, 1);
+  CUgraphNode secondTrue = nullptr;
+  CUgraphNode secondFalse = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&secondTrue, secondParams.conditional.phGraph_out[0], nullptr, 0, &threeMark, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphAddMemsetNode(&secondFalse, secondParams.conditional.phGraph_out[1], nullptr, 0, &fourMark, nullptr) == CUDA_SUCCESS);
+  CUgraphExec manyExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&manyExec, many, 0) == CUDA_SUCCESS);
+  for (int launch = 1; launch <= 2; ++launch) {
+    REQUIRE(cuMemsetD8_v2(counter, 0, 4) == CUDA_SUCCESS);
+    REQUIRE(cuGraphLaunch(manyExec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readUInt(counter) == 4);
+  }
+  REQUIRE(cuGraphExecDestroy(manyExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(many) == CUDA_SUCCESS);
+
+  for (int index = 0; index < 40; ++index) {
+    CUgraph graph = nullptr;
+    REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+    CUgraphConditionalHandle handle = 0;
+    REQUIRE(cuGraphConditionalHandleCreate(&handle, graph, context, static_cast<unsigned>(index % 2), CU_GRAPH_COND_ASSIGN_DEFAULT)
+            == CUDA_SUCCESS);
+    CUgraphNodeParams params{};
+    params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+    params.conditional.handle = handle;
+    params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+    params.conditional.size = 2;
+    params.conditional.ctx = context;
+    CUgraphNode node = nullptr;
+    REQUIRE(cuGraphAddNode(&node, graph, nullptr, nullptr, 0, &params) == CUDA_SUCCESS);
+    const auto markOne = fill(counter, 1, 1);
+    CUgraphNode markNode = nullptr;
+    REQUIRE(cuGraphAddMemsetNode(&markNode, params.conditional.phGraph_out[0], nullptr, 0, &markOne, nullptr) == CUDA_SUCCESS);
+    CUgraphExec exec = nullptr;
+    REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+    REQUIRE(cuMemsetD8_v2(counter, 0, 4) == CUDA_SUCCESS);
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readUInt(counter) == static_cast<uint32_t>(index % 2));
+    REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+    REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  }
+
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(counter) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(valueBuffer) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

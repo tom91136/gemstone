@@ -763,3 +763,169 @@ TEST_CASE("cudart 11 and 12 node dependencies take no edge data") {
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 #endif
+
+TEST_CASE("runtime conditional handles add nodes and report their parameters") {
+  auto *const context = createContext();
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  cudaGraphConditionalHandle handle = 0;
+  CHECK(cudaGraphConditionalHandleCreate(nullptr, graph, 0, 0) == cudaErrorInvalidValue);
+  CHECK(cudaGraphConditionalHandleCreate(&handle, nullptr, 0, 0) == cudaErrorInvalidValue);
+  handle = 0;
+  CHECK(cudaGraphConditionalHandleCreate(&handle, graph, 0, 2) == cudaErrorInvalidValue);
+  CHECK(handle == 0);
+  REQUIRE(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault) == cudaSuccess);
+  CHECK(handle != 0);
+  cudaGraphConditionalHandle v2Handle = 0;
+  REQUIRE(cudaGraphConditionalHandleCreate_v2(&v2Handle, graph, nullptr, 0, 0) == cudaSuccess);
+  CHECK(v2Handle != 0);
+  CHECK(v2Handle != handle);
+
+  cudaGraphNodeParams params{};
+  params.type = cudaGraphNodeTypeConditional;
+  params.conditional.handle = handle;
+  params.conditional.type = cudaGraphCondTypeIf;
+  params.conditional.size = 2;
+  cudaGraphNode_t node = nullptr;
+  REQUIRE(cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params) == cudaSuccess);
+  REQUIRE(params.conditional.phGraph_out != nullptr);
+  REQUIRE(params.conditional.phGraph_out[0] != nullptr);
+  REQUIRE(params.conditional.phGraph_out[1] != nullptr);
+  cudaGraphNodeType type = cudaGraphNodeTypeEmpty;
+  REQUIRE(cudaGraphNodeGetType(node, &type) == cudaSuccess);
+  CHECK(type == cudaGraphNodeTypeConditional);
+  cudaGraphNodeParams readback{};
+  REQUIRE(cudaGraphNodeGetParams(node, &readback) == cudaSuccess);
+  CHECK(readback.type == cudaGraphNodeTypeConditional);
+  CHECK(readback.conditional.handle == handle);
+  CHECK(readback.conditional.type == cudaGraphCondTypeIf);
+  CHECK(readback.conditional.size == 2);
+  CHECK(readback.conditional.phGraph_out == params.conditional.phGraph_out);
+  CHECK(readback.conditional.ctx != nullptr);
+  size_t childNodes = 99;
+  REQUIRE(cuGraphGetNodes(reinterpret_cast<CUgraph>(params.conditional.phGraph_out[0]), nullptr, &childNodes) == CUDA_SUCCESS);
+  CHECK(childNodes == 0);
+
+  cudaGraph_t clone = nullptr;
+  CHECK(cudaGraphClone(&clone, graph) == cudaErrorNotSupported);
+  cudaGraphExec_t first = nullptr;
+  cudaGraphExec_t second = nullptr;
+  REQUIRE(cudaGraphInstantiateWithFlags(&first, graph, 0) == cudaSuccess);
+  CHECK(cudaGraphInstantiateWithFlags(&second, graph, 0) == cudaErrorNotSupported);
+  REQUIRE(cudaGraphExecDestroy(first) == cudaSuccess);
+  REQUIRE(cudaGraphInstantiateWithFlags(&second, graph, 0) == cudaSuccess);
+  REQUIRE(cudaGraphExecDestroy(second) == cudaSuccess);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("conditional capture flow keeps parent and child captures separate") {
+  auto *const context = createContext();
+  void *parentBuffer = nullptr;
+  void *childBuffer = nullptr;
+  REQUIRE(cudaMalloc(&parentBuffer, 16) == cudaSuccess);
+  REQUIRE(cudaMalloc(&childBuffer, 16) == cudaSuccess);
+  REQUIRE(cudaMemset(parentBuffer, 0, 16) == cudaSuccess);
+  REQUIRE(cudaMemset(childBuffer, 0, 16) == cudaSuccess);
+  cudaStream_t parent = nullptr;
+  cudaStream_t child = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&parent, cudaStreamNonBlocking) == cudaSuccess);
+  REQUIRE(cudaStreamCreateWithFlags(&child, cudaStreamNonBlocking) == cudaSuccess);
+
+  REQUIRE(cudaStreamBeginCapture(parent, cudaStreamCaptureModeGlobal) == cudaSuccess);
+  cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaStreamGetCaptureInfo(parent, &status, nullptr, &graph) == cudaSuccess);
+  CHECK(status == cudaStreamCaptureStatusActive);
+  REQUIRE(graph != nullptr);
+  cudaGraphConditionalHandle handle = 0;
+  REQUIRE(cudaGraphConditionalHandleCreate(&handle, graph, 1, cudaGraphCondAssignDefault) == cudaSuccess);
+  REQUIRE(cudaMemsetAsync(parentBuffer, 0x2a, 16, parent) == cudaSuccess);
+
+  const cudaGraphNode_t *dependencies = nullptr;
+  const cudaGraphEdgeData *edges = nullptr;
+  size_t count = 0;
+  REQUIRE(cudaStreamGetCaptureInfo(parent, &status, nullptr, &graph, &dependencies, &edges, &count) == cudaSuccess);
+  CHECK(status == cudaStreamCaptureStatusActive);
+  CHECK(count == 1);
+  REQUIRE(dependencies != nullptr);
+  cudaGraphNodeParams params{};
+  params.type = cudaGraphNodeTypeConditional;
+  params.conditional.handle = handle;
+  params.conditional.type = cudaGraphCondTypeIf;
+  params.conditional.size = 1;
+  cudaGraphNode_t condition = nullptr;
+  REQUIRE(cudaGraphAddNode(&condition, graph, dependencies, edges, count, &params) == cudaSuccess);
+  REQUIRE(params.conditional.phGraph_out != nullptr);
+  cudaGraph_t body = params.conditional.phGraph_out[0];
+  REQUIRE(cudaStreamUpdateCaptureDependencies(parent, &condition, nullptr, 1, cudaStreamSetCaptureDependencies) == cudaSuccess);
+
+  REQUIRE(cudaStreamBeginCaptureToGraph(child, body, nullptr, nullptr, 0, cudaStreamCaptureModeGlobal) == cudaSuccess);
+  REQUIRE(cudaMemsetAsync(childBuffer, 0x5c, 16, child) == cudaSuccess);
+  REQUIRE(cudaStreamEndCapture(child, nullptr) == cudaSuccess);
+  cudaStreamCaptureStatus childStatus = cudaStreamCaptureStatusActive;
+  REQUIRE(cudaStreamIsCapturing(child, &childStatus) == cudaSuccess);
+  CHECK(childStatus == cudaStreamCaptureStatusNone);
+  cudaGraph_t captured = nullptr;
+  REQUIRE(cudaStreamEndCapture(parent, &captured) == cudaSuccess);
+  CHECK(captured == graph);
+
+  size_t parentNodes = 0;
+  REQUIRE(cuGraphGetNodes(reinterpret_cast<CUgraph>(graph), nullptr, &parentNodes) == CUDA_SUCCESS);
+  CHECK(parentNodes == 2);
+  size_t childNodes = 0;
+  REQUIRE(cuGraphGetNodes(reinterpret_cast<CUgraph>(body), nullptr, &childNodes) == CUDA_SUCCESS);
+  CHECK(childNodes == 1);
+
+  cudaGraphExec_t exec = nullptr;
+  REQUIRE(cudaGraphInstantiateWithFlags(&exec, graph, 0) == cudaSuccess);
+  cudaStream_t launch = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&launch, cudaStreamNonBlocking) == cudaSuccess);
+  for (int iteration = 0; iteration < 2; ++iteration) {
+    REQUIRE(cudaGraphLaunch(exec, launch) == cudaSuccess);
+    REQUIRE(cudaStreamSynchronize(launch) == cudaSuccess);
+    unsigned char parentBytes[16] = {};
+    unsigned char childBytes[16] = {};
+    REQUIRE(cudaMemcpy(parentBytes, parentBuffer, 16, cudaMemcpyDeviceToHost) == cudaSuccess);
+    REQUIRE(cudaMemcpy(childBytes, childBuffer, 16, cudaMemcpyDeviceToHost) == cudaSuccess);
+    for (unsigned char byte : parentBytes)
+      CHECK(byte == 0x2a);
+    for (unsigned char byte : childBytes)
+      CHECK(byte == 0x5c);
+  }
+  REQUIRE(cudaGraphExecDestroy(exec) == cudaSuccess);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(parent) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(child) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(launch) == cudaSuccess);
+  REQUIRE(cudaFree(parentBuffer) == cudaSuccess);
+  REQUIRE(cudaFree(childBuffer) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("runtime capture dependency updates report errors like the card") {
+  auto *const context = createContext();
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess);
+  cudaGraph_t graph = nullptr;
+  REQUIRE(cudaGraphCreate(&graph, 0) == cudaSuccess);
+  cudaGraphNode_t node = nullptr;
+  REQUIRE(cudaGraphAddEmptyNode(&node, graph, nullptr, 0) == cudaSuccess);
+  CHECK(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, 0) == cudaErrorIllegalState);
+  REQUIRE(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, cudaStreamCaptureModeGlobal) == cudaSuccess);
+  CHECK(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, 2) == cudaErrorInvalidValue);
+  CHECK(cudaStreamUpdateCaptureDependencies(stream, nullptr, nullptr, 1, 1) == cudaErrorInvalidValue);
+  REQUIRE(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1, 1) == cudaSuccess);
+  cudaGraph_t other = nullptr;
+  REQUIRE(cudaGraphCreate(&other, 0) == cudaSuccess);
+  cudaGraphNode_t foreign = nullptr;
+  REQUIRE(cudaGraphAddEmptyNode(&foreign, other, nullptr, 0) == cudaSuccess);
+  CHECK(cudaStreamUpdateCaptureDependencies(stream, &foreign, nullptr, 1, 1) == cudaErrorInvalidValue);
+  cudaGraph_t captured = nullptr;
+  REQUIRE(cudaStreamEndCapture(stream, &captured) == cudaSuccess);
+  CHECK(captured == graph);
+  REQUIRE(cudaGraphDestroy(other) == cudaSuccess);
+  REQUIRE(cudaGraphDestroy(graph) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
