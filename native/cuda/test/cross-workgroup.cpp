@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -620,11 +621,140 @@ void runManagedRuntime() {
   REQUIRE((free(device) == success));
 }
 
+void runCrossDeviceCopyOrdering() {
+  constexpr char kernel[] = ".version 8.0\n"
+                            ".target sm_90\n"
+                            ".address_size 64\n"
+                            ".visible .entry wait_then_store(.param .u64 flag, .param .u64 output) {\n"
+                            "  .reg .pred %p; .reg .b32 %v; .reg .b64 %rd<4>;\n"
+                            "  ld.param.u64 %rd0, [flag]; ld.param.u64 %rd1, [output];\n"
+                            "  mov.u64 %rd2, %globaltimer; add.u64 %rd2, %rd2, 30000000000;\n"
+                            "wait:\n"
+                            "  ld.volatile.global.u32 %v, [%rd0];\n"
+                            "  setp.ne.u32 %p, %v, 0; @%p bra store;\n"
+                            "  mov.u64 %rd3, %globaltimer; setp.lt.u64 %p, %rd3, %rd2; @%p bra wait;\n"
+                            "store:\n"
+                            "  mov.u32 %v, 42; st.global.u32 [%rd1], %v;\n"
+                            "  ret; }\n";
+  const SharedLibrary library{cudaLibraryPath().c_str()};
+  const auto init = library.load<CUresult (*)(unsigned)>("cuInit");
+  const auto deviceCount = library.load<CUresult (*)(int *)>("cuDeviceGetCount");
+  const auto contextCreate = library.load<CUresult (*)(CUcontext *, unsigned, CUdevice)>("cuCtxCreate_v2");
+  const auto contextDestroy = library.load<CUresult (*)(CUcontext)>("cuCtxDestroy_v2");
+  const auto contextSet = library.load<CUresult (*)(CUcontext)>("cuCtxSetCurrent");
+  const auto contextSynchronise = library.load<CUresult (*)()>("cuCtxSynchronize");
+  const auto peerAccess = library.load<CUresult (*)(CUcontext, unsigned)>("cuCtxEnablePeerAccess");
+  const auto moduleLoad = library.load<CUresult (*)(CUmodule *, const void *)>("cuModuleLoadData");
+  const auto moduleGetFunction = library.load<CUresult (*)(CUfunction *, CUmodule, const char *)>("cuModuleGetFunction");
+  const auto hostAllocate = library.load<CUresult (*)(void **, size_t, unsigned)>("cuMemHostAlloc");
+  const auto hostDevicePointer = library.load<CUresult (*)(CUdeviceptr *, void *, unsigned)>("cuMemHostGetDevicePointer_v2");
+  const auto hostFree = library.load<CUresult (*)(void *)>("cuMemFreeHost");
+  const auto memoryAllocate = library.load<CUresult (*)(CUdeviceptr *, size_t)>("cuMemAlloc_v2");
+  const auto memoryFree = library.load<CUresult (*)(CUdeviceptr)>("cuMemFree_v2");
+  const auto memorySet = library.load<CUresult (*)(CUdeviceptr, unsigned, size_t)>("cuMemsetD32_v2");
+  const auto copyAsync = library.load<CUresult (*)(CUdeviceptr, CUdeviceptr, size_t, CUstream)>("cuMemcpyAsync");
+  const auto copyToHost = library.load<CUresult (*)(void *, CUdeviceptr, size_t)>("cuMemcpyDtoH_v2");
+  const auto streamCreate = library.load<CUresult (*)(CUstream *, unsigned)>("cuStreamCreate");
+  const auto streamDestroy = library.load<CUresult (*)(CUstream)>("cuStreamDestroy_v2");
+  const auto streamQuery = library.load<CUresult (*)(CUstream)>("cuStreamQuery");
+  const auto launch =
+      library
+          .load<CUresult (*)(CUfunction, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, CUstream, void **, void **)>(
+              "cuLaunchKernel");
+
+  check(init(0));
+  int devices = 0;
+  check(deviceCount(&devices));
+  REQUIRE((devices >= 2));
+  CUcontext destination = nullptr;
+  CUcontext source = nullptr;
+  check(contextCreate(&destination, 0, 0));
+  check(contextCreate(&source, 0, 1));
+  CUmodule module = nullptr;
+  check(moduleLoad(&module, kernel));
+  CUfunction function = nullptr;
+  check(moduleGetFunction(&function, module, "wait_then_store"));
+  void *flag = nullptr;
+  check(hostAllocate(&flag, sizeof(uint32_t), CU_MEMHOSTALLOC_DEVICEMAP | CU_MEMHOSTALLOC_PORTABLE));
+  CUdeviceptr flagPointer = 0;
+  check(hostDevicePointer(&flagPointer, flag, 0));
+  CUdeviceptr value = 0;
+  check(memoryAllocate(&value, sizeof(uint32_t)));
+  check(contextSet(destination));
+  CUdeviceptr result = 0;
+  check(memoryAllocate(&result, sizeof(uint32_t)));
+  std::array<void *, 2> arguments{&flagPointer, &value};
+
+  enum class CopyOn { BlockingStream, NonBlockingStream, NullStream, KernelStream };
+  struct Order {
+    CopyOn copy;
+    bool overtakesKernel;
+  };
+  constexpr std::array orders{
+      Order{.copy = CopyOn::BlockingStream, .overtakesKernel = true}, Order{.copy = CopyOn::NonBlockingStream, .overtakesKernel = true},
+      Order{.copy = CopyOn::NullStream, .overtakesKernel = false}, Order{.copy = CopyOn::KernelStream, .overtakesKernel = false}};
+
+  for (const bool peer : {false, true}) {
+    if (peer) {
+      check(contextSet(source));
+      check(peerAccess(destination, 0));
+      check(contextSet(destination));
+      check(peerAccess(source, 0));
+    }
+    for (const auto &[copy, overtakesKernel] : orders) {
+      CAPTURE(peer, static_cast<int>(copy));
+      *static_cast<volatile uint32_t *>(flag) = 0;
+      CUstream kernelStream = nullptr;
+      CUstream copyStream = nullptr;
+      check(contextSet(source));
+      check(memorySet(value, 0, 1));
+      check(contextSynchronise());
+      check(streamCreate(&kernelStream, CU_STREAM_DEFAULT));
+      check(contextSet(destination));
+      check(memorySet(result, 0, 1));
+      check(contextSynchronise());
+      if (copy == CopyOn::BlockingStream) check(streamCreate(&copyStream, CU_STREAM_DEFAULT));
+      if (copy == CopyOn::NonBlockingStream) check(streamCreate(&copyStream, CU_STREAM_NON_BLOCKING));
+      if (copy == CopyOn::KernelStream) copyStream = kernelStream;
+
+      check(contextSet(source));
+      check(launch(function, 1, 1, 1, 1, 1, 1, 0, kernelStream, arguments.data(), nullptr));
+      check(contextSet(destination));
+      check(copyAsync(result, value, sizeof(uint32_t), copyStream));
+      const auto deadline = std::chrono::steady_clock::now()
+                            + (overtakesKernel ? gemstone_test::scaled(std::chrono::seconds(20)) : std::chrono::milliseconds(500));
+      auto status = CUDA_ERROR_NOT_READY;
+      while (status == CUDA_ERROR_NOT_READY && std::chrono::steady_clock::now() < deadline)
+        status = streamQuery(copyStream);
+      *static_cast<volatile uint32_t *>(flag) = 1;
+      CHECK((status == (overtakesKernel ? CUDA_SUCCESS : CUDA_ERROR_NOT_READY)));
+      check(contextSynchronise());
+      check(contextSet(source));
+      check(contextSynchronise());
+      check(contextSet(destination));
+      uint32_t copied = 0;
+      check(copyToHost(&copied, result, sizeof(copied)));
+      CHECK((copied == (overtakesKernel ? 0U : 42U)));
+
+      if (copyStream && copyStream != kernelStream) check(streamDestroy(copyStream));
+      check(streamDestroy(kernelStream));
+    }
+  }
+
+  check(memoryFree(result));
+  check(memoryFree(value));
+  check(hostFree(flag));
+  check(contextDestroy(source));
+  check(contextDestroy(destination));
+}
+
 } // namespace
 
 TEST_CASE("CUDA cross-workgroup execution", "[cuda][integration]") { run(); }
 
 TEST_CASE("CUDA callbacks complete once before stream synchronisation", "[cuda][integration]") { runStreamCallbacks(); }
+
+TEST_CASE("CUDA cross-device copies are ordered as on the card", "[cuda][integration][multi-device]") { runCrossDeviceCopyOrdering(); }
 
 TEST_CASE("CUDA system paging reaches a plain host pointer", "[cuda][integration]") { runSystemPaging(); }
 

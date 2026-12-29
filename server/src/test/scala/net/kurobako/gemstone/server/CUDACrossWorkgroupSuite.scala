@@ -35,7 +35,7 @@ class CUDACrossWorkgroupSuite extends Suite {
         val result = native.run(
           Vec.nonEmpty(
             client.toString,
-            "~[unified-memory]~[large-memory]"
+            "~[unified-memory]~[large-memory]~[multi-device]"
           ),
           directory,
           native.serverEnvironment(
@@ -49,6 +49,27 @@ class CUDACrossWorkgroupSuite extends Suite {
       }
 
     }
+
+  if (provided) test("native cross-device copy ordering on two devices") {
+    val directory = runtimeDirectory
+    Using.resource(Server.start(Server.Settings(limits = TaskControl.Limits(1000000000L), parallelism = 2))) { server =>
+      val result = native.run(
+        Vec.nonEmpty(native.executable("cuda_cross_workgroup_test").toString, "[multi-device]"),
+        directory,
+        native.serverEnvironment(
+          server.endpoint,
+          server.client,
+          Map(
+            env.TestCudaLibraryFile -> native.library(API.CUDA).toString,
+            env.DeviceCount         -> "2",
+            env.TargetArch          -> "sm_90"
+          )
+        ),
+        90.seconds
+      )
+      assertEquals(result.exit, 0, result.diagnostic)
+    }
+  }
 
   for (
     name <- Vec(
