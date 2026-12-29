@@ -328,8 +328,8 @@ public:
 
 private:
   struct Stream {
-    Ticket tail;
-    std::vector<Ticket> outstanding;
+    Ticket tail{};
+    std::vector<Ticket> outstanding{};
     uint64_t id = 0;
     bool nonblocking = false;
     bool created = false;
