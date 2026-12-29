@@ -18,7 +18,7 @@ private[server] object TcpTransport {
 
   def listen(host: String, port: Int): Listener = Zone {
     val error = stackalloc[CString]()
-    val fd    = Bindings.listen(toCString(host.stripPrefix("[").stripSuffix("]")), port, error)
+    val fd    = Bindings.listen(toCString(stripBrackets(host)), port, error)
     if (fd < 0) throw IOException(s"cannot listen on $host:$port: ${fromCString(!error)}")
     val bound = UnixTransport.checked(Bindings.port(fd)).unsafe[Port]
     UnixTransport.listener(fd, Endpoint.Tcp(host, bound), accept, writeTimeout = 0)

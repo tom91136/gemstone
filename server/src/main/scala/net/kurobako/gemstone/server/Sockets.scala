@@ -30,7 +30,7 @@ object Sockets {
     case Endpoint.Tcp(host, port) =>
       val socket = Socket()
       try {
-        socket.connect(InetSocketAddress(host.stripPrefix("[").stripSuffix("]"), port.raw), timeoutMillis)
+        socket.connect(InetSocketAddress(stripBrackets(host), port.raw), timeoutMillis)
         val channel = TcpChannel(socket)
         channel.readTimeout(timeoutMillis.widen[Int >= 0])
         channel

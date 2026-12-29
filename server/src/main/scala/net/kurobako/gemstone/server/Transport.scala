@@ -43,6 +43,8 @@ object Transport {
       path.drop(1)
     else path
 
+  private[server] def stripBrackets(host: String): String = host.stripPrefix("[").stripSuffix("]")
+
   object Bind {
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def parse(value: String): Either[String, Bind] = try {
