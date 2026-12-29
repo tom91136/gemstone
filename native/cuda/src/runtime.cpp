@@ -748,7 +748,9 @@ std::optional<Fatbin> parseFatbin(const void *image, bool validating = false) {
 // PTX the selected code mode may execute; null when only the selected cubin applies.
 const char *executablePtx(const std::optional<Fatbin> &fatbin) {
   if (!fatbin || fatbin->ptx.empty()) return nullptr;
-  const bool jit = fatbin->metadataOnly || (deviceChosen() && fatbin->incompatibleExecutable && !fatbin->compatibleExecutable);
+  const bool jit = fatbin->metadataOnly
+                   || (deviceChosen() && !fatbin->compatibleExecutable
+                       && (fatbin->incompatibleExecutable || (fatbin->devicePtx && fatbin->selectedCubinTarget < 0)));
   return sassCodeRequired() && !jit ? nullptr : fatbin->ptx.c_str();
 }
 
