@@ -205,8 +205,17 @@ public:
     return blocking([&] { return await(ticket); });
   }
 
-  void *createStream(bool nonblocking, const void *domain = nullptr) { return create({.nonblocking = nonblocking, .domain = domain}); }
-  void *createLegacy() { return create({.legacy = true}); }
+  void *createStream(bool nonblocking, const void *domain = nullptr) {
+    Stream attributes;
+    attributes.nonblocking = nonblocking;
+    attributes.domain = domain;
+    return create(std::move(attributes));
+  }
+  void *createLegacy() {
+    Stream attributes;
+    attributes.legacy = true;
+    return create(std::move(attributes));
+  }
   /** False for streams this queue did not create, including the special legacy and per-thread streams. A destroyed
    * stream rejects its handle at once, while synchronisation still covers its pending work.
    */
@@ -328,8 +337,8 @@ public:
 
 private:
   struct Stream {
-    Ticket tail{};
-    std::vector<Ticket> outstanding{};
+    Ticket tail;
+    std::vector<Ticket> outstanding;
     uint64_t id = 0;
     bool nonblocking = false;
     bool created = false;
