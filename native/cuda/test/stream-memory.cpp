@@ -1421,6 +1421,49 @@ TEST_CASE("unified 2D and 3D copies with a zero device field fail, as on an RTX 
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("2D and 3D copies from a null source address fail at call time, sync and async, as on an RTX 4060 Ti", "[cuda][stream]") {
+  for (const CUmemorytype kind : {CU_MEMORYTYPE_DEVICE, CU_MEMORYTYPE_HOST, CU_MEMORYTYPE_UNIFIED})
+    for (const bool asynchronous : {false, true})
+      for (const bool volume : {false, true}) {
+        CAPTURE(static_cast<int>(kind), asynchronous, volume);
+        auto *const context = createContext();
+        const HostBytes host(HostKind::Pageable);
+        CUdeviceptr device = 0;
+        REQUIRE(cuMemAlloc_v2(&device, SliceRowBytes * SliceRows) == CUDA_SUCCESS);
+        const void *const unifiedHost = kind == CU_MEMORYTYPE_UNIFIED ? host.data : nullptr;
+        CUresult status = CUDA_SUCCESS;
+        if (volume) {
+          CUDA_MEMCPY3D copy{};
+          copy.srcMemoryType = kind;
+          copy.srcHost = unifiedHost;
+          copy.srcPitch = SliceRowPitch;
+          copy.srcHeight = SliceHeight;
+          copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+          copy.dstDevice = device;
+          copy.dstPitch = SliceRowBytes;
+          copy.dstHeight = SliceRows;
+          copy.WidthInBytes = SliceRowBytes;
+          copy.Height = SliceRows;
+          copy.Depth = VolumeDepth;
+          status = asynchronous ? cuMemcpy3DAsync_v2(&copy, nullptr) : cuMemcpy3D_v2(&copy);
+        } else {
+          CUDA_MEMCPY2D copy{};
+          copy.srcMemoryType = kind;
+          copy.srcHost = unifiedHost;
+          copy.srcPitch = SliceRowPitch;
+          copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+          copy.dstDevice = device;
+          copy.dstPitch = SliceRowBytes;
+          copy.WidthInBytes = SliceRowBytes;
+          copy.Height = SliceRows;
+          status = asynchronous ? cuMemcpy2DAsync_v2(&copy, nullptr) : cuMemcpy2D_v2(&copy);
+        }
+        CHECK(status == CUDA_ERROR_INVALID_VALUE);
+        if (asynchronous) CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+        REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+      }
+}
+
 TEST_CASE("an explicit host copy into managed memory completes before returning, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
   auto *const context = createContext();
   constexpr size_t bytes = 64;
