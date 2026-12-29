@@ -55,6 +55,7 @@ object PipelineSimulator {
   object Stream {
     private case class Repeat(body: Vec[Op]) extends Stream {
       def op(position: Long): Option[Op] = Some(body((position % body.size).toInt))
+      def ops: Vec[Op]                   = body
       def period: Option[Int]            = Some(body.size)
       def overlapped: Stream             = this
     }
@@ -72,6 +73,7 @@ object PipelineSimulator {
 
   trait Stream {
     def op(position: Long): Option[Op]
+    def ops: Vec[Op]
     def period: Option[Int]
 
     /** The stream of successive waves through one slot: each wave runs the stream once and a new one follows. */
@@ -112,36 +114,36 @@ object PipelineSimulator {
   case class Placement(warpsPerPartition: Vec[Int])
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class Pending {
-    private var keys  = Array.ofDim[String](16)
+  private class Pending(hashes: Array[Long]) {
+    private var ids   = Array.ofDim[Int](16)
     private var times = Array.ofDim[Long](16)
     private var size  = 0
 
-    def add(key: String, time: Long): Unit = {
-      if (size == keys.length) {
-        keys = java.util.Arrays.copyOf(keys, size * 2)
+    def add(id: Int, time: Long): Unit = {
+      if (size == ids.length) {
+        ids = java.util.Arrays.copyOf(ids, size * 2)
         times = java.util.Arrays.copyOf(times, size * 2)
       }
-      keys(size) = key
+      ids(size) = id
       times(size) = time
       size += 1
     }
 
-    def rebuild(map: mutable.HashMap[String, Long], now: Long): Unit = {
+    def rebuild(values: Array[Long], now: Long): Unit = {
       size = 0
-      map.foreachEntry((key, time) => if (time > now) add(key, time))
+      values.indices.foreach(id => if (values(id) > now) add(id, values(id)))
     }
 
-    def hash(map: mutable.HashMap[String, Long], now: Long): Long = {
+    def hash(values: Array[Long], now: Long): Long = {
       var sum  = 0L
       var read = 0
       var keep = 0
       while (read < size) {
-        val key  = keys(read)
+        val id   = ids(read)
         val time = times(read)
-        if (time > now && map.getOrElse(key, Long.MinValue) == time) {
-          sum += (key.hashCode().toLong * 0x9e3779b97f4a7c15L) ^ ((time - now) * 0xc2b2ae3d27d4eb4fL)
-          keys(keep) = key
+        if (time > now && values(id) == time) {
+          sum += (hashes(id) * 0x9e3779b97f4a7c15L) ^ ((time - now) * 0xc2b2ae3d27d4eb4fL)
+          ids(keep) = id
           times(keep) = time
           keep += 1
         }
@@ -172,21 +174,27 @@ object PipelineSimulator {
   private def sameSlots(a: Array[Long], now: Long, b: Array[Long], other: Long): Boolean =
     a.indices.forall(slot => math.max(0L, a(slot) - now) == math.max(0L, b(slot) - other))
 
+  private def sameActive(a: Array[Long], now: Long, b: Array[Long], other: Long): Boolean =
+    a.indices.forall { unit =>
+      val live = a(unit) > now
+      live == (b(unit) > other) && (!live || a(unit) - now == b(unit) - other)
+    }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class Warp() {
+  private class Warp(units: Int, hashes: Array[Long]) {
     var position: Long                                         = 0L
     var dispatch: Long                                         = 0L
     var next: Long                                             = 0L
     var done: Boolean                                          = false
     val stallCounts: Array[Long]                               = Array.fill(Stall.values.length)(0L)
-    val ready: mutable.HashMap[String, Long]                   = mutable.HashMap.empty[String, Long]
-    val readyPending: Pending                                  = Pending()
+    val ready: Array[Long]                                     = Array.fill(units)(0L)
+    val readyPending: Pending                                  = Pending(hashes)
     val restarts: mutable.HashMap[ProfileReport.Binding, Long] = mutable.HashMap.empty
     var scalarFrom: Long                                       = 0L
     var vectorFrom: Long                                       = 0L
     var wideUntil: Long                                        = 0L
-    val condition: mutable.HashMap[String, Long]               = mutable.HashMap.empty
-    val conditionPending: Pending                              = Pending()
+    val condition: Array[Long]                                 = Array.fill(units)(0L)
+    val conditionPending: Pending                              = Pending(hashes)
     val scoreboards: Array[Long]                               = Array.fill(Scoreboards)(0L)
   }
 
@@ -200,6 +208,8 @@ object PipelineSimulator {
   )
 
   private case class Claim(resource: ProfileReport.Binding, cycles: Long, sources: Vec[Architecture.Source])
+
+  private case class Units(reads: Array[Int], writes: Array[Int])
 
   /** Which ops an attempt may serve: those that need no queued pipe, those waiting on one, or either. */
   private enum Phase derives CanEqual {
@@ -283,13 +293,19 @@ object PipelineSimulator {
       stream: Stream,
       limit: Long
   ): Block = {
-    val rates       = architecture.throughput
-    val partitions  = architecture.limits.partitions.value
-    val count       = waves.count
-    val active      = waves.active
-    val scheduled   = waves.scheduled
-    val slots       = math.max(1, (rates.issues.value / partitions).toInt)
-    val warps       = Vec.fill(count)(Warp())
+    val rates      = architecture.throughput
+    val partitions = architecture.limits.partitions.value
+    val count      = waves.count
+    val active     = waves.active
+    val scheduled  = waves.scheduled
+    val slots      = math.max(1, (rates.issues.value / partitions).toInt)
+    val names      = (stream.ops.flatMap(op => op.readUnits ++ op.writeUnits) :+ Barrier).distinct
+    val ids        = names.zipWithIndex.toMap
+    val hashes     = names.map(_.hashCode.toLong).toArray
+    val barrierId  = ids(Barrier)
+    val unitsOf    = new java.util.IdentityHashMap[Op, Units]()
+    stream.ops.foreach(op => unitsOf.put(op, Units(op.readUnits.map(ids).toArray, op.writeUnits.map(ids).toArray)))
+    val warps       = Vec.fill(count)(Warp(names.size, hashes))
     val busyUntil   = Array.fill(Resources)(0L)
     val queued      = Array.fill(Resources)(Vec.empty[Long])
     val busyCycles  = mutable.Map.empty[ProfileReport.Binding, Long]
@@ -410,15 +426,16 @@ object PipelineSimulator {
             val barrier = op.barrier.filter(_ => architecture.barrierBlock.isDefined)
               .map(sync => sync.value.toLong + skew * (waves.block - 1L))
             val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
-              (op.backEdge && warp.wideUntil > t) || (barrier.isDefined && warp.ready.getOrElse(Barrier, 0L) > t)
+              (op.backEdge && warp.wideUntil > t) || (barrier.isDefined && warp.ready(barrierId) > t)
             val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
-            val reads  = op.readUnits
-            val writes = op.writeUnits
+            val unit   = unitsOf.get(op)
+            val reads  = unit.reads
+            val writes = unit.writes
             val scores = op.waitMask == 0 || (0 until Scoreboards).forall(bit =>
               (op.waitMask & (1 << bit)) == 0 || warp.scoreboards(bit) <= t
             )
-            val ready = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
-              (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
+            val ready = reads.forall(r => warp.ready(r) <= t) &&
+              (gated.isEmpty || reads.forall(r => warp.condition(r) <= t)) && scores
             val demands = if (held || !ready) noClaims else claims(op)
             val waits   = demands.exists(demand => depth(demand.resource) > 0)
             val serves  = phase match {
@@ -458,8 +475,8 @@ object PipelineSimulator {
                 sources ++= demand.sources
               }
               writes.foreach { r =>
-                val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency + extended)
-                if (!warp.ready.get(r).contains(until)) {
+                val until = math.max(warp.ready(r), begin + latency + extended)
+                if (warp.ready(r) != until) {
                   warp.ready(r) = until
                   warp.readyPending.add(r, until)
                 }
@@ -469,7 +486,7 @@ object PipelineSimulator {
               architecture.conditionLatency.foreach(condition =>
                 writes.foreach { r =>
                   val until = t + condition.value
-                  if (!warp.condition.get(r).contains(until)) {
+                  if (warp.condition(r) != until) {
                     warp.condition(r) = until
                     warp.conditionPending.add(r, until)
                   }
@@ -504,8 +521,8 @@ object PipelineSimulator {
                 warp.wideUntil = math.max(warp.wideUntil, t + barrier.getOrElse(wide.value.toLong + later))
               }
               barrier.foreach { cycles =>
-                warp.ready(Barrier) = t + cycles
-                warp.readyPending.add(Barrier, t + cycles)
+                warp.ready(barrierId) = t + cycles
+                warp.readyPending.add(barrierId, t + cycles)
                 sources ++= architecture.barrierSkew.map(_.source) ++ op.barrier.map(_.source)
               }
               warp.position += 1
@@ -656,8 +673,8 @@ object PipelineSimulator {
         scalarFrom: Long,
         vectorFrom: Long,
         wideUntil: Long,
-        ready: Map[String, Long],
-        condition: Map[String, Long],
+        ready: Array[Long],
+        condition: Array[Long],
         scoreboards: Array[Long],
         restarts: Map[ProfileReport.Binding, Long]
     )
@@ -686,8 +703,8 @@ object PipelineSimulator {
             warp.scalarFrom,
             warp.vectorFrom,
             warp.wideUntil,
-            warp.ready.toMap,
-            warp.condition.toMap,
+            warp.ready.clone(),
+            warp.condition.clone(),
             warp.scoreboards.clone(),
             warp.restarts.toMap
           )
@@ -708,10 +725,8 @@ object PipelineSimulator {
         warp.scalarFrom = before.scalarFrom
         warp.vectorFrom = before.vectorFrom
         warp.wideUntil = before.wideUntil
-        warp.ready.clear()
-        warp.ready ++= before.ready
-        warp.condition.clear()
-        warp.condition ++= before.condition
+        System.arraycopy(before.ready, 0, warp.ready, 0, before.ready.length)
+        System.arraycopy(before.condition, 0, warp.condition, 0, before.condition.length)
         System.arraycopy(before.scoreboards, 0, warp.scoreboards, 0, before.scoreboards.length)
         warp.restarts.clear()
         warp.restarts ++= before.restarts
@@ -746,8 +761,8 @@ object PipelineSimulator {
         math.max(0L, warp.scalarFrom - t) == math.max(0L, before.scalarFrom - mark.time) &&
         math.max(0L, warp.vectorFrom - t) == math.max(0L, before.vectorFrom - mark.time) &&
         math.max(0L, warp.wideUntil - t) == math.max(0L, before.wideUntil - mark.time) &&
-        activeAhead(warp.ready, t) == activeAhead(before.ready, mark.time) &&
-        activeAhead(warp.condition, t) == activeAhead(before.condition, mark.time) &&
+        sameActive(warp.ready, t, before.ready, mark.time) &&
+        sameActive(warp.condition, t, before.condition, mark.time) &&
         sameSlots(warp.scoreboards, t, before.scoreboards, mark.time) &&
         activeAhead(warp.restarts, t) == activeAhead(before.restarts, mark.time)
       } &&
@@ -789,7 +804,7 @@ object PipelineSimulator {
     def pending(t: Long): Boolean =
       warps.exists { warp =>
         warp.next > t || warp.vectorFrom > t || warp.scalarFrom > t || warp.wideUntil > t ||
-        warp.ready.values.exists(_ > t) || warp.condition.values.exists(_ > t) ||
+        warp.ready.exists(_ > t) || warp.condition.exists(_ > t) ||
         warp.scoreboards.exists(_ > t) || warp.restarts.values.exists(_ > t)
       } || busyUntil.exists(_ > t) || queued.exists(_.exists(_ > t))
 
