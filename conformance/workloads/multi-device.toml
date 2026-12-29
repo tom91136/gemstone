@@ -1,5 +1,5 @@
-# Multi-device verification: the cases the conformance driver runs with two emulated devices.
-include_programs = ["levelzero_cts_test_device", "levelzero_cts_test_copy", "vendor_hip_examples"]
+# Multi-device verification: the cases the conformance driver runs with two or four emulated devices.
+include_programs = ["levelzero_cts_test_device", "levelzero_cts_test_copy", "vendor_hip_examples", "python_cupy"]
 include_cases = [
   "TestAffinity.*",
   "TestDeviceHierarchy.*",
@@ -11,4 +11,20 @@ levelzero_cases = [
   "TestAffinity.*",
   "TestDeviceHierarchy.*",
   "zeP2PContextCopyTests.*",
+]
+[[program_cases]]
+program = "python_cupy"
+include_cases = [
+  "cupy_tests/core_tests/test_elementwise.py::TestElementwise::test_copy_multigpu_nopeer",
+  "cupy_tests/core_tests/test_elementwise.py::TestElementwise::test_copy_multigpu_peer",
+  "cupy_tests/core_tests/test_ndarray_get.py::TestArrayGet::test_get_multigpu",
+  "cupy_tests/core_tests/test_scan.py::TestScan::test_multi_gpu",
+  "cupy_tests/cuda_tests/test_device.py::TestDeviceSwitch::test_use",
+  "cupy_tests/cuda_tests/test_stream.py::TestStream::test_per_device",
+  "cupy_tests/cuda_tests/test_cufft.py::TestMultiGpuPlan1dNumPy_param_3_{shape=(8, 32)}::test_fft",
+  "cupy_tests/manipulation_tests/test_basic.py::TestBasic::test_copyto_multigpu",
+  "cupy_tests/manipulation_tests/test_basic.py::TestBasic::test_copyto_where_multigpu_raises_4",
+  "cupy_tests/core_tests/fusion_tests/test_misc.py::TestFusionMultiDevice::test_multi_device",
+  "cupyx_tests/jit_tests/test_raw.py::TestRaw::test_device_cache",
+  "cupyx_tests/test_time.py::TestRepeat::test_multigpu_routine",
 ]
