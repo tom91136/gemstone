@@ -1830,7 +1830,6 @@ std::optional<CUresult> copyVolumeRectangles(const CUDA_MEMCPY3D &copy, const Co
 CUresult copyVolume(const CUDA_MEMCPY3D &copy) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return CUDA_SUCCESS;
-  if (copy.reserved0 || copy.reserved1) return CUDA_ERROR_INVALID_VALUE;
   const auto *srcArray = arrayOf(copy.srcArray);
   const auto *dstArray = arrayOf(copy.dstArray);
   const auto source = copySide(copy.srcMemoryType, srcArray, copy.srcXInBytes, copy.srcY, copy.srcZ, copy.srcPitch, copy.srcHeight, copy);
@@ -1917,10 +1916,24 @@ bool nullSource(const CUDA_MEMCPY3D &copy) {
   return false;
 }
 
+bool nullDestination(const CUDA_MEMCPY3D &copy) {
+  if (copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
+  if (copy.dstMemoryType == CU_MEMORYTYPE_HOST) return !copy.dstHost;
+  if (copy.dstMemoryType == CU_MEMORYTYPE_DEVICE || copy.dstMemoryType == CU_MEMORYTYPE_UNIFIED) return copy.dstDevice == 0;
+  return false;
+}
+
+bool knownMemoryType(CUmemorytype type) {
+  return type == CU_MEMORYTYPE_HOST || type == CU_MEMORYTYPE_DEVICE || type == CU_MEMORYTYPE_ARRAY || type == CU_MEMORYTYPE_UNIFIED;
+}
+
 template <class Copy> CUresult copyAsync(const Copy *copy, CUstream stream) {
   if (!copy) return CUDA_ERROR_INVALID_VALUE;
   auto volume = volumeCopy(*copy);
-  if (nullSource(volume)) return CUDA_ERROR_INVALID_VALUE;
+  if (volume.WidthInBytes != 0 && volume.Height != 0 && volume.Depth != 0
+      && (!knownMemoryType(volume.srcMemoryType) || !knownMemoryType(volume.dstMemoryType)))
+    return CUDA_ERROR_INVALID_VALUE;
+  if (nullSource(volume) || nullDestination(volume)) return CUDA_ERROR_INVALID_VALUE;
   const bool awaited = awaitsHost(volume);
   std::shared_ptr<const std::vector<uint8_t>> staged;
   if (!awaited && !streamDeferred(stream)) {
@@ -7726,12 +7739,20 @@ CUresult cuMemsetD32_v2(CUdeviceptr destination, unsigned int value, size_t coun
 CUresult cuMemcpy(CUdeviceptr destination, CUdeviceptr source, size_t size) {
   const bool toDevice = devicePointer(destination);
   const bool fromDevice = devicePointer(source);
+  if (!toDevice && !fromDevice) {
+    if (size == 0) return CUDA_SUCCESS;
+    if (!destination || !source) return CUDA_ERROR_INVALID_VALUE;
+    if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+    std::memcpy(reinterpret_cast<void *>(destination), reinterpret_cast<const void *>(source), size);
+    return CUDA_SUCCESS;
+  }
   if (toDevice && !fromDevice) return cuMemcpyHtoD_v2(destination, reinterpret_cast<const void *>(source), size);
   if (!toDevice && fromDevice) return cuMemcpyDtoH_v2(reinterpret_cast<void *>(destination), source, size);
   return cuMemcpyDtoD_v2(destination, source, size);
 }
 
 CUresult cuMemcpyAsync(CUdeviceptr destination, CUdeviceptr source, size_t size, CUstream stream) {
+  if (size != 0 && (destination == 0 || source == 0)) return CUDA_ERROR_INVALID_VALUE;
   const bool toDevice = devicePointer(destination);
   const bool fromDevice = devicePointer(source);
   if (toDevice && !fromDevice) return cuMemcpyHtoDAsync_v2(destination, reinterpret_cast<const void *>(source), size, stream);
@@ -11729,6 +11750,7 @@ cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, 
     case cudaMemcpyDefault:
       return runtimeStatus(cuMemcpyAsync(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size, stream));
     case cudaMemcpyHostToHost: {
+      if (size != 0 && (!destination || !source)) return cudaErrorInvalidValue;
       const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return copyMemory(destination, source, size, kind); });
       return runtimeStatus(awaitHostCopy(stream, queued, true));
     }
@@ -11874,12 +11896,13 @@ CUresult registeredVariable(const void *symbol, CUdeviceptr *address, size_t *si
   return status;
 }
 
-CUresult symbolRange(const void *symbol, size_t offset, size_t count, CUdeviceptr *address) {
+CUresult symbolRange(const void *symbol, size_t offset, size_t count, CUdeviceptr *address, bool *found = nullptr) {
   CUdeviceptr pointer = 0;
   size_t size = 0;
-  bool found = false;
-  const auto status = registeredVariable(symbol, &pointer, &size, &found);
-  if (!found) return CUDA_ERROR_INVALID_VALUE;
+  bool registered = false;
+  const auto status = registeredVariable(symbol, &pointer, &size, &registered);
+  if (found) *found = registered;
+  if (!registered) return CUDA_ERROR_INVALID_VALUE;
   if (status != CUDA_SUCCESS) return status;
   if (offset > size || count > size - offset) return CUDA_ERROR_INVALID_VALUE;
   *address = pointer + offset;
@@ -11924,7 +11947,12 @@ cudaError_t cudaMemcpyToSymbol(const void *symbol, const void *source, size_t co
 cudaError_t cudaMemcpyToSymbolAsync(const void *symbol, const void *source, size_t count, size_t offset, cudaMemcpyKind kind,
                                     cudaStream_t stream) {
   CUdeviceptr address = 0;
-  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  if (count != 0) {
+    bool found = false;
+    const auto status = symbolRange(symbol, offset, count, &address, &found);
+    if (!found) return cudaErrorInvalidSymbol;
+    if (status != CUDA_SUCCESS) return runtimeStatus(status);
+  }
   switch (kind) {
     case cudaMemcpyHostToDevice: return runtimeStatus(cuMemcpyHtoDAsync_v2(address, source, count, stream));
     case cudaMemcpyDefault: return runtimeStatus(cuMemcpyAsync(address, reinterpret_cast<uintptr_t>(source), count, stream));
@@ -11948,7 +11976,12 @@ cudaError_t cudaMemcpyFromSymbol(void *destination, const void *symbol, size_t c
 cudaError_t cudaMemcpyFromSymbolAsync(void *destination, const void *symbol, size_t count, size_t offset, cudaMemcpyKind kind,
                                       cudaStream_t stream) {
   CUdeviceptr address = 0;
-  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  if (count != 0) {
+    bool found = false;
+    const auto status = symbolRange(symbol, offset, count, &address, &found);
+    if (!found) return cudaErrorInvalidSymbol;
+    if (status != CUDA_SUCCESS) return runtimeStatus(status);
+  }
   switch (kind) {
     case cudaMemcpyDeviceToHost: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, address, count, stream));
     case cudaMemcpyDefault: return runtimeStatus(cuMemcpyAsync(reinterpret_cast<uintptr_t>(destination), address, count, stream));
