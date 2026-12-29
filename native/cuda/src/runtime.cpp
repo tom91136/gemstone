@@ -7710,6 +7710,7 @@ CUresult cuMemcpyAsync(CUdeviceptr destination, CUdeviceptr source, size_t size,
 
 // Pageable sources are staged before returning, as the driver does, so callers may reuse them immediately.
 CUresult cuMemcpyHtoDAsync_v2(CUdeviceptr destination, const void *source, size_t size, CUstream stream) {
+  if (size != 0 && (destination == 0 || !source)) return CUDA_ERROR_INVALID_VALUE;
   if (source && size != 0 && pageableHost(source, size) && !streamDeferred(stream)) {
     try {
       const auto staged =
@@ -7725,6 +7726,7 @@ CUresult cuMemcpyHtoDAsync_v2(CUdeviceptr destination, const void *source, size_
 
 // Copies into memory that is not page-locked complete before returning, as the driver does.
 CUresult cuMemcpyDtoHAsync_v2(void *destination, CUdeviceptr source, size_t size, CUstream stream) {
+  if (size != 0 && (!destination || source == 0)) return CUDA_ERROR_INVALID_VALUE;
   const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyDtoH_v2(destination, source, size); });
   return awaitHostCopy(stream, queued, destination != nullptr && size != 0 && unlockedHost(destination, size));
 }
@@ -7750,6 +7752,7 @@ CUresult cuMemcpyAtoHAsync_v2(void *destination, CUarray source, size_t offset, 
 }
 
 CUresult cuMemcpyDtoDAsync_v2(CUdeviceptr destination, CUdeviceptr source, size_t size, CUstream stream) {
+  if (size != 0 && (destination == 0 || source == 0)) return CUDA_ERROR_INVALID_VALUE;
   return enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyDtoD_v2(destination, source, size); });
 }
 
