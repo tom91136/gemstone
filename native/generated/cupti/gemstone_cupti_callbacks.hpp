@@ -2290,9 +2290,26 @@ struct cuGraphAddMemsetNode_params {
   CUcontext ctx;
 };
 
+struct cuGraphAddNode_v2_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  const CUgraphEdgeData *dependencyData;
+  size_t numDependencies;
+  CUgraphNodeParams *nodeParams;
+};
+
 struct cuGraphClone_params {
   CUgraph *phGraphClone;
   CUgraph originalGraph;
+};
+
+struct cuGraphConditionalHandleCreate_params {
+  CUgraphConditionalHandle *pHandle_out;
+  CUgraph hGraph;
+  CUcontext ctx;
+  unsigned int defaultLaunchValue;
+  unsigned int flags;
 };
 
 struct cuGraphCreate_params {
@@ -2411,6 +2428,11 @@ struct cuGraphNodeGetDependencies_v2_params {
   CUgraphNode *dependencies;
   CUgraphEdgeData *edgeData;
   size_t *numDependencies;
+};
+
+struct cuGraphNodeGetParams_params {
+  CUgraphNode hNode;
+  CUgraphNodeParams *nodeParams;
 };
 
 struct cuGraphNodeGetType_params {
@@ -3622,6 +3644,14 @@ struct cuStreamSetAttribute_params {
 
 struct cuStreamSynchronize_params {
   CUstream hStream;
+};
+
+struct cuStreamUpdateCaptureDependencies_v2_params {
+  CUstream hStream;
+  CUgraphNode *dependencies;
+  const CUgraphEdgeData *dependencyData;
+  size_t numDependencies;
+  unsigned int flags;
 };
 
 struct cuStreamWaitEvent_params {

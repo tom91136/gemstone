@@ -3828,6 +3828,7 @@ DotNode dotNode(const gemstone::graph::Node &node) {
     case Kind::MemAlloc: return {.label = "MEM_ALLOC"};
     case Kind::MemFree: return {.label = "MEM_FREE"};
     case Kind::EventRecord: return {.label = "EVENT_RECORD"};
+    case Kind::Conditional: return {.label = "CONDITIONAL"};
   }
   return {};
 }

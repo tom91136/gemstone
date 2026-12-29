@@ -406,6 +406,7 @@ private[isa] object VMIR {
     case LaunchDeviceV2
     case StreamCreate
     case GridHandle
+    case SetConditional
   }
 
   /** Warp-level matrix operand types, their fragments across a warp's lanes, and the operations over them. */

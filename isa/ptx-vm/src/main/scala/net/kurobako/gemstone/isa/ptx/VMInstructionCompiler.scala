@@ -93,7 +93,8 @@ private object VMInstructionCompiler {
     "malloc"                                                      -> Builtin.Malloc,
     "free"                                                        -> Builtin.Free,
     "__assertfail"                                                -> Builtin.AssertFail,
-    "cudaLaunchDevice"                                            -> Builtin.LaunchDevice
+    "cudaLaunchDevice"                                            -> Builtin.LaunchDevice,
+    "cudaGraphSetConditional"                                     -> Builtin.SetConditional
   )
 
   private val integerUnary: Map[Opcode, IntegerUnaryOperation] = Map(

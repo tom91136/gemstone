@@ -226,12 +226,12 @@ cuGraphAddMemAllocNode	boundary
 cuGraphAddMemFreeNode	boundary
 cuGraphAddMemcpyNode	boundary
 cuGraphAddMemsetNode	boundary
-cuGraphAddNode_v2	stub
+cuGraphAddNode_v2	boundary
 cuGraphBatchMemOpNodeGetParams	stub
 cuGraphBatchMemOpNodeSetParams	stub
 cuGraphChildGraphNodeGetGraph	stub
 cuGraphClone	boundary
-cuGraphConditionalHandleCreate	stub
+cuGraphConditionalHandleCreate	boundary
 cuGraphCreate	boundary
 cuGraphDebugDotPrint	boundary
 cuGraphDestroy	boundary
@@ -290,7 +290,7 @@ cuGraphNodeGetDependencies_v2	boundary
 cuGraphNodeGetDependentNodes_v2	stub
 cuGraphNodeGetEnabled	stub
 cuGraphNodeGetLocalId	stub
-cuGraphNodeGetParams	stub
+cuGraphNodeGetParams	boundary
 cuGraphNodeGetToolsId	stub
 cuGraphNodeGetType	boundary
 cuGraphNodeSetEnabled	stub
@@ -585,7 +585,7 @@ cuStreamIsCapturing	boundary
 cuStreamQuery	boundary
 cuStreamSetAttribute	boundary
 cuStreamSynchronize	boundary
-cuStreamUpdateCaptureDependencies_v2	stub
+cuStreamUpdateCaptureDependencies_v2	boundary
 cuStreamWaitEvent	boundary
 cuStreamWaitValue32	stub
 cuStreamWaitValue32_v2	stub
@@ -753,11 +753,11 @@ cudaGraphAddMemcpyNode1D	boundary
 cudaGraphAddMemcpyNodeFromSymbol	stub
 cudaGraphAddMemcpyNodeToSymbol	stub
 cudaGraphAddMemsetNode	boundary
-cudaGraphAddNode	stub
+cudaGraphAddNode	boundary
 cudaGraphChildGraphNodeGetGraph	stub
 cudaGraphClone	boundary
-cudaGraphConditionalHandleCreate	stub
-cudaGraphConditionalHandleCreate_v2	stub
+cudaGraphConditionalHandleCreate	boundary
+cudaGraphConditionalHandleCreate_v2	boundary
 cudaGraphCreate	boundary
 cudaGraphDebugDotPrint	stub
 cudaGraphDestroy	boundary
@@ -817,9 +817,9 @@ cudaGraphNodeGetDependencies	boundary
 cudaGraphNodeGetDependentNodes	stub
 cudaGraphNodeGetEnabled	stub
 cudaGraphNodeGetLocalId	stub
-cudaGraphNodeGetParams	stub
+cudaGraphNodeGetParams	boundary
 cudaGraphNodeGetToolsId	stub
-cudaGraphNodeGetType	stub
+cudaGraphNodeGetType	boundary
 cudaGraphNodeSetEnabled	stub
 cudaGraphNodeSetParams	stub
 cudaGraphReleaseUserObject	stub
@@ -950,7 +950,7 @@ cudaSignalExternalSemaphoresAsync	boundary
 cudaStreamAddCallback	boundary
 cudaStreamAttachMemAsync	boundary
 cudaStreamBeginCapture	boundary
-cudaStreamBeginCaptureToGraph	stub
+cudaStreamBeginCaptureToGraph	boundary
 cudaStreamBeginRecaptureToGraph	stub
 cudaStreamCopyAttributes	boundary
 cudaStreamCreate	boundary
@@ -969,7 +969,7 @@ cudaStreamIsCapturing	boundary
 cudaStreamQuery	boundary
 cudaStreamSetAttribute	boundary
 cudaStreamSynchronize	boundary
-cudaStreamUpdateCaptureDependencies	stub
+cudaStreamUpdateCaptureDependencies	boundary
 cudaStreamWaitEvent	boundary
 cudaThreadExchangeStreamCaptureMode	boundary
 cudaUserObjectCreate	boundary

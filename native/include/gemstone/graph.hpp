@@ -15,7 +15,9 @@
 
 namespace gemstone::graph {
 
-enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree, EventRecord };
+enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree, EventRecord, Conditional };
+
+enum class ConditionalType { If, While, Switch };
 
 enum class Outcome {
   Ok,
@@ -47,6 +49,7 @@ inline bool dependsOn(const Node *node, const Node *target) {
 
 struct Graph {
   std::vector<std::unique_ptr<Node>> nodes;
+  std::vector<std::function<void()>> cleanup;
 
   bool owns(const Node *node) const {
     return std::any_of(nodes.begin(), nodes.end(), [&](const auto &owned) { return owned.get() == node; });
@@ -65,6 +68,17 @@ struct Graph {
         copies[node.get()]->dependencies.push_back(copies[parent]);
     return copy;
   }
+};
+
+struct Conditional {
+  ConditionalType type = ConditionalType::If;
+  std::vector<std::unique_ptr<Graph>> bodies;
+  std::function<int32_t(uint32_t &)> read;
+  std::function<int32_t(uint32_t)> write;
+  uint32_t defaultValue = 0;
+  bool assignDefault = false;
+  uint64_t handle = 0;
+  std::any extension;
 };
 
 template <class Handle>
@@ -228,12 +242,13 @@ struct Exec {
     std::any parameters;
   };
   std::vector<Step> steps;
+  std::vector<Work> resets;
 
   static Exec instantiate(const Graph &graph) {
     Exec exec;
     std::map<const Node *, size_t> emitted;
     for (const auto &node : graph.nodes)
-      exec.emit(emitted, node.get());
+      exec.emit(emitted, node.get(), exec.resets);
     return exec;
   }
 
@@ -259,20 +274,75 @@ struct Exec {
       steps[index].work = std::move(updated.steps[index].work);
       steps[index].parameters = std::move(updated.steps[index].parameters);
     }
+    resets = std::move(updated.resets);
     return Outcome::Ok;
   }
 
 private:
-  size_t emit(std::map<const Node *, size_t> &emitted, const Node *node) {
+  static Work conditionalWork(std::shared_ptr<Conditional> conditional, std::shared_ptr<std::vector<Exec>> bodies) {
+    return [conditional = std::move(conditional), bodies = std::move(bodies)]() -> int32_t {
+      const auto read = [&conditional](uint32_t &value) -> int32_t {
+        if (!conditional->read) {
+          value = 0;
+          return 0;
+        }
+        return conditional->read(value);
+      };
+      const auto run = [&bodies](size_t index) -> int32_t {
+        if (index >= bodies->size()) return 0;
+        for (const auto &step : (*bodies)[index].steps)
+          if (step.work)
+            if (const int32_t status = step.work(); status != 0) return status;
+        return 0;
+      };
+      uint32_t value = 0;
+      switch (conditional->type) {
+        case ConditionalType::If:
+          if (const int32_t status = read(value); status != 0) return status;
+          return run(value != 0 ? 0 : 1);
+        case ConditionalType::While:
+          for (;;) {
+            if (const int32_t status = read(value); status != 0) return status;
+            if (value == 0) return 0;
+            if (const int32_t status = run(0); status != 0) return status;
+          }
+        case ConditionalType::Switch:
+          if (const int32_t status = read(value); status != 0) return status;
+          return value < bodies->size() ? run(value) : 0;
+      }
+      return 0;
+    };
+  }
+
+  size_t emit(std::map<const Node *, size_t> &emitted, const Node *node, std::vector<Work> &resets) {
     if (const auto found = emitted.find(node); found != emitted.end()) return found->second;
     std::vector<size_t> dependencies;
     dependencies.reserve(node->dependencies.size());
     for (const auto *parent : node->dependencies)
-      dependencies.push_back(emit(emitted, parent));
+      dependencies.push_back(emit(emitted, parent, resets));
+    Work work = node->work;
+    if (node->kind == Kind::Conditional)
+      if (const auto *conditional = std::any_cast<std::shared_ptr<Conditional>>(&node->parameters); conditional && *conditional) {
+        if ((*conditional)->assignDefault && (*conditional)->write) {
+          auto write = (*conditional)->write;
+          const auto value = (*conditional)->defaultValue;
+          resets.push_back([write = std::move(write), value]() -> int32_t { return write(value); });
+        }
+        auto bodies = std::make_shared<std::vector<Exec>>();
+        bodies->reserve((*conditional)->bodies.size());
+        for (const auto &body : (*conditional)->bodies) {
+          Exec bodyExec;
+          std::map<const Node *, size_t> bodyEmitted;
+          for (const auto &bodyNode : body->nodes)
+            bodyExec.emit(bodyEmitted, bodyNode.get(), resets);
+          bodies->push_back(std::move(bodyExec));
+        }
+        work = conditionalWork(*conditional, std::move(bodies));
+      }
     steps.push_back({.source = node,
                      .kind = node->kind,
                      .dependencies = std::move(dependencies),
-                     .work = node->work,
+                     .work = std::move(work),
                      .parameters = node->parameters});
     return emitted[node] = steps.size() - 1;
   }

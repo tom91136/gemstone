@@ -114,7 +114,9 @@ CUresult cuGraphAddMemAllocNode(CUgraphNode *, CUgraph, const CUgraphNode *, siz
 CUresult cuGraphAddMemFreeNode(CUgraphNode *, CUgraph, const CUgraphNode *, size_t, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphAddMemFreeNode");
 CUresult cuGraphAddMemcpyNode(CUgraphNode *, CUgraph, const CUgraphNode *, size_t, const CUDA_MEMCPY3D *, CUcontext) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphAddMemcpyNode");
 CUresult cuGraphAddMemsetNode(CUgraphNode *, CUgraph, const CUgraphNode *, size_t, const CUDA_MEMSET_NODE_PARAMS *, CUcontext) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphAddMemsetNode");
+CUresult cuGraphAddNode_v2(CUgraphNode *, CUgraph, const CUgraphNode *, const CUgraphEdgeData *, size_t, CUgraphNodeParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphAddNode_v2");
 CUresult cuGraphClone(CUgraph *, CUgraph) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphClone");
+CUresult cuGraphConditionalHandleCreate(CUgraphConditionalHandle *, CUgraph, CUcontext, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphConditionalHandleCreate");
 CUresult cuGraphCreate(CUgraph *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphCreate");
 CUresult cuGraphDebugDotPrint(CUgraph, const char *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphDebugDotPrint");
 CUresult cuGraphDestroy(CUgraph) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphDestroy");
@@ -135,6 +137,7 @@ CUresult cuGraphLaunch(CUgraphExec, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemst
 CUresult cuGraphMemAllocNodeGetParams(CUgraphNode, CUDA_MEM_ALLOC_NODE_PARAMS *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphMemAllocNodeGetParams");
 CUresult cuGraphMemFreeNodeGetParams(CUgraphNode, CUdeviceptr *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphMemFreeNodeGetParams");
 CUresult cuGraphNodeGetDependencies_v2(CUgraphNode, CUgraphNode *, CUgraphEdgeData *, size_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphNodeGetDependencies_v2");
+CUresult cuGraphNodeGetParams(CUgraphNode, CUgraphNodeParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphNodeGetParams");
 CUresult cuGraphNodeGetType(CUgraphNode, CUgraphNodeType *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphNodeGetType");
 CUresult cuGraphRetainUserObject(CUgraph, CUuserObject, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphRetainUserObject");
 CUresult cuGraphUpload(CUgraphExec, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuGraphUpload");
@@ -301,6 +304,7 @@ CUresult cuStreamIsCapturing(CUstream, CUstreamCaptureStatus *) __asm__(GEMSTONE
 CUresult cuStreamQuery(CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuStreamQuery");
 CUresult cuStreamSetAttribute(CUstream, CUstreamAttrID, const CUstreamAttrValue *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuStreamSetAttribute");
 CUresult cuStreamSynchronize(CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuStreamSynchronize");
+CUresult cuStreamUpdateCaptureDependencies_v2(CUstream, CUgraphNode *, const CUgraphEdgeData *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuStreamUpdateCaptureDependencies_v2");
 CUresult cuStreamWaitEvent(CUstream, CUevent, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuStreamWaitEvent");
 CUresult cuSurfObjectCreate(CUsurfObject *, const CUDA_RESOURCE_DESC *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuSurfObjectCreate");
 CUresult cuSurfObjectDestroy(CUsurfObject) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuSurfObjectDestroy");
@@ -384,7 +388,10 @@ cudaError_t cudaGraphAddMemFreeNode(cudaGraphNode_t *, cudaGraph_t, const cudaGr
 cudaError_t cudaGraphAddMemcpyNode(cudaGraphNode_t *, cudaGraph_t, const cudaGraphNode_t *, size_t, const struct cudaMemcpy3DParms *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphAddMemcpyNode");
 cudaError_t cudaGraphAddMemcpyNode1D(cudaGraphNode_t *, cudaGraph_t, const cudaGraphNode_t *, size_t, void *, const void *, size_t, enum cudaMemcpyKind) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphAddMemcpyNode1D");
 cudaError_t cudaGraphAddMemsetNode(cudaGraphNode_t *, cudaGraph_t, const cudaGraphNode_t *, size_t, const struct cudaMemsetParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphAddMemsetNode");
+cudaError_t cudaGraphAddNode(cudaGraphNode_t *, cudaGraph_t, const cudaGraphNode_t *, const cudaGraphEdgeData *, size_t, struct cudaGraphNodeParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphAddNode");
 cudaError_t cudaGraphClone(cudaGraph_t *, cudaGraph_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphClone");
+cudaError_t cudaGraphConditionalHandleCreate(cudaGraphConditionalHandle *, cudaGraph_t, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphConditionalHandleCreate");
+cudaError_t cudaGraphConditionalHandleCreate_v2(cudaGraphConditionalHandle *, cudaGraph_t, cudaExecutionContext_t, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphConditionalHandleCreate_v2");
 cudaError_t cudaGraphCreate(cudaGraph_t *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphCreate");
 cudaError_t cudaGraphDestroy(cudaGraph_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphDestroy");
 cudaError_t cudaGraphExecDestroy(cudaGraphExec_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphExecDestroy");
@@ -398,6 +405,8 @@ cudaError_t cudaGraphLaunch(cudaGraphExec_t, cudaStream_t) __asm__(GEMSTONE_ASM_
 cudaError_t cudaGraphMemAllocNodeGetParams(cudaGraphNode_t, struct cudaMemAllocNodeParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphMemAllocNodeGetParams");
 cudaError_t cudaGraphMemFreeNodeGetParams(cudaGraphNode_t, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphMemFreeNodeGetParams");
 cudaError_t cudaGraphNodeGetDependencies(cudaGraphNode_t, cudaGraphNode_t *, cudaGraphEdgeData *, size_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphNodeGetDependencies");
+cudaError_t cudaGraphNodeGetParams(cudaGraphNode_t, struct cudaGraphNodeParams *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphNodeGetParams");
+cudaError_t cudaGraphNodeGetType(cudaGraphNode_t, enum cudaGraphNodeType *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphNodeGetType");
 cudaError_t cudaGraphRetainUserObject(cudaGraph_t, cudaUserObject_t, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaGraphRetainUserObject");
 cudaError_t cudaHostAlloc(void **, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaHostAlloc");
 cudaError_t cudaHostGetDevicePointer(void **, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaHostGetDevicePointer");
@@ -474,6 +483,7 @@ cudaError_t cudaSignalExternalSemaphoresAsync(const cudaExternalSemaphore_t *, c
 cudaError_t cudaStreamAddCallback(cudaStream_t, cudaStreamCallback_t, void *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamAddCallback");
 cudaError_t cudaStreamAttachMemAsync(cudaStream_t, void *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamAttachMemAsync");
 cudaError_t cudaStreamBeginCapture(cudaStream_t, enum cudaStreamCaptureMode) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamBeginCapture");
+cudaError_t cudaStreamBeginCaptureToGraph(cudaStream_t, cudaGraph_t, const cudaGraphNode_t *, const cudaGraphEdgeData *, size_t, enum cudaStreamCaptureMode) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamBeginCaptureToGraph");
 cudaError_t cudaStreamCopyAttributes(cudaStream_t, cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamCopyAttributes");
 cudaError_t cudaStreamCreate(cudaStream_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamCreate");
 cudaError_t cudaStreamCreateWithFlags(cudaStream_t *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamCreateWithFlags");
@@ -488,6 +498,7 @@ cudaError_t cudaStreamIsCapturing(cudaStream_t, enum cudaStreamCaptureStatus *) 
 cudaError_t cudaStreamQuery(cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamQuery");
 cudaError_t cudaStreamSetAttribute(cudaStream_t, cudaLaunchAttributeID, const cudaLaunchAttributeValue *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamSetAttribute");
 cudaError_t cudaStreamSynchronize(cudaStream_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamSynchronize");
+cudaError_t cudaStreamUpdateCaptureDependencies(cudaStream_t, cudaGraphNode_t *, const cudaGraphEdgeData *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamUpdateCaptureDependencies");
 cudaError_t cudaStreamWaitEvent(cudaStream_t, cudaEvent_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaStreamWaitEvent");
 cudaError_t cudaThreadExchangeStreamCaptureMode(enum cudaStreamCaptureMode *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaThreadExchangeStreamCaptureMode");
 cudaError_t cudaUserObjectCreate(cudaUserObject_t *, void *, cudaHostFn_t, unsigned int, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cudaUserObjectCreate");

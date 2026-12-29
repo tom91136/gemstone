@@ -9735,6 +9735,26 @@ gemstone::graph::Graph *graphOf(CUgraph graph) { return reinterpret_cast<gemston
 
 gemstone::graph::Exec *execOf(CUgraphExec exec) { return reinterpret_cast<gemstone::graph::Exec *>(exec); }
 
+struct ConditionalExtension {
+  std::shared_ptr<CUgraph[]> graphs;
+  CUcontext context = nullptr;
+};
+
+struct ConditionalHandleState {
+  CUdeviceptr address = 0;
+  CUgraph graph = nullptr;
+  CUcontext context = nullptr;
+  unsigned defaultLaunchValue = 0;
+  unsigned flags = 0;
+  bool attached = false;
+  ~ConditionalHandleState() {
+    if (address) (void)releaseDeviceMemory(address);
+  }
+};
+
+std::mutex conditionalStateMutex;
+std::map<CUgraphConditionalHandle, std::shared_ptr<ConditionalHandleState>> conditionalStates;
+
 const char *graphNodeKind(Kind kind) {
   switch (kind) {
     case Kind::Kernel: return "kernel";
@@ -9746,6 +9766,7 @@ const char *graphNodeKind(Kind kind) {
     case Kind::MemAlloc: return "memalloc";
     case Kind::MemFree: return "memfree";
     case Kind::EventRecord: return "eventrecord";
+    case Kind::Conditional: return "conditional";
   }
   return "empty";
 }
@@ -10060,6 +10081,19 @@ CUresult cuStreamBeginCaptureToGraph(CUstream stream, CUgraph graph, const CUgra
                                     graphOf(graph), reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count));
 }
 
+CUresult cuStreamUpdateCaptureDependencies_v2(CUstream stream, CUgraphNode *dependencies, const CUgraphEdgeData *edgeData, size_t count,
+                                              unsigned flags) {
+  if (!stream) return CUDA_ERROR_INVALID_VALUE;
+  if (flags != 0 && flags != 1) return CUDA_ERROR_INVALID_VALUE;
+  if (count && !dependencies) return CUDA_ERROR_INVALID_VALUE;
+  if (edgeData) return CUDA_ERROR_NOT_SUPPORTED;
+  if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
+  if (const auto status = liveContext(CUDA_ERROR_INVALID_CONTEXT); status != CUDA_SUCCESS) return status;
+  const auto outcome =
+      captures.updateDependencies(stream, reinterpret_cast<gemstone::graph::Node *const *>(dependencies), count, flags == 1);
+  return graphResult(outcome.value_or(Outcome::NotCapturing));
+}
+
 CUresult cuThreadExchangeStreamCaptureMode(CUstreamCaptureMode *mode) {
   if (!mode) return CUDA_ERROR_INVALID_VALUE;
   std::swap(threadCaptureMode, *mode);
@@ -10067,10 +10101,9 @@ CUresult cuThreadExchangeStreamCaptureMode(CUstreamCaptureMode *mode) {
 }
 
 CUresult cuStreamEndCapture(CUstream stream, CUgraph *graph) {
-  if (!graph) return CUDA_ERROR_INVALID_VALUE;
   gemstone::graph::Graph *captured = nullptr;
   if (const auto outcome = captures.end(stream, captured); outcome != Outcome::Ok) return graphResult(outcome);
-  *graph = reinterpret_cast<CUgraph>(captured);
+  if (graph) *graph = reinterpret_cast<CUgraph>(captured);
   return CUDA_SUCCESS;
 }
 
@@ -10165,7 +10198,132 @@ CUresult cuGraphNodeGetType(CUgraphNode node, CUgraphNodeType *type) {
     case Kind::MemAlloc: *type = CU_GRAPH_NODE_TYPE_MEM_ALLOC; break;
     case Kind::MemFree: *type = CU_GRAPH_NODE_TYPE_MEM_FREE; break;
     case Kind::EventRecord: *type = CU_GRAPH_NODE_TYPE_EVENT_RECORD; break;
+    case Kind::Conditional: *type = CU_GRAPH_NODE_TYPE_CONDITIONAL; break;
   }
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphConditionalHandleCreate(CUgraphConditionalHandle *handle, CUgraph graph, CUcontext context, unsigned defaultLaunchValue,
+                                        unsigned flags) {
+  if (!handle || !graph) return CUDA_ERROR_INVALID_VALUE;
+  if (!context || !contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
+  if (flags != 0 && flags != CU_GRAPH_COND_ASSIGN_DEFAULT) return CUDA_ERROR_INVALID_VALUE;
+  CUdeviceptr address = 0;
+  if (const auto status = allocate(&address, sizeof(uint32_t), nullptr); status != CUDA_SUCCESS) return status;
+  const auto binding = pointerBinding(address);
+  if (!binding) {
+    (void)releaseDeviceMemory(address);
+    return CUDA_ERROR_INVALID_VALUE;
+  }
+  uint32_t initial = 0;
+  if (const auto status = upload(*binding, &initial, sizeof(initial)); status != CUDA_SUCCESS) {
+    (void)releaseDeviceMemory(address);
+    return status;
+  }
+  auto state = std::make_shared<ConditionalHandleState>();
+  state->address = address;
+  state->graph = graph;
+  state->context = context;
+  state->defaultLaunchValue = defaultLaunchValue;
+  state->flags = flags;
+  const auto token = static_cast<CUgraphConditionalHandle>(address);
+  {
+    std::scoped_lock const lock{conditionalStateMutex};
+    conditionalStates[token] = state;
+  }
+  graphOf(graph)->cleanup.emplace_back([token] {
+    std::scoped_lock const lock{conditionalStateMutex};
+    conditionalStates.erase(token);
+  });
+  *handle = token;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphNodeGetParams(CUgraphNode node, CUgraphNodeParams *params) {
+  if (!node || !params) return CUDA_ERROR_INVALID_VALUE;
+  const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
+  if (target->kind != Kind::Conditional) return CUDA_ERROR_NOT_SUPPORTED;
+  const auto *conditional = std::any_cast<std::shared_ptr<gemstone::graph::Conditional>>(&target->parameters);
+  if (!conditional || !*conditional) return CUDA_ERROR_INVALID_VALUE;
+  const auto *extension = std::any_cast<std::shared_ptr<ConditionalExtension>>(&(*conditional)->extension);
+  if (!extension || !*extension) return CUDA_ERROR_INVALID_VALUE;
+  std::memset(params, 0, sizeof(*params));
+  params->type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params->conditional.handle = (*conditional)->handle;
+  switch ((*conditional)->type) {
+    case gemstone::graph::ConditionalType::If: params->conditional.type = CU_GRAPH_COND_TYPE_IF; break;
+    case gemstone::graph::ConditionalType::While: params->conditional.type = CU_GRAPH_COND_TYPE_WHILE; break;
+    case gemstone::graph::ConditionalType::Switch: params->conditional.type = CU_GRAPH_COND_TYPE_SWITCH; break;
+  }
+  params->conditional.size = static_cast<unsigned>((*conditional)->bodies.size());
+  params->conditional.phGraph_out = (*extension)->graphs.get();
+  params->conditional.ctx = (*extension)->context;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphAddNode_v2(CUgraphNode *node, CUgraph graph, const CUgraphNode *dependencies, const CUgraphEdgeData *edgeData, size_t count,
+                           CUgraphNodeParams *params) {
+  if (!node || !graph || !params) return CUDA_ERROR_INVALID_VALUE;
+  if (count && !dependencies) return CUDA_ERROR_INVALID_VALUE;
+  (void)edgeData;
+  if (params->type != CU_GRAPH_NODE_TYPE_CONDITIONAL) return CUDA_ERROR_NOT_SUPPORTED;
+  auto *const graphPointer = graphOf(graph);
+  if (!params->conditional.ctx || !contextIsLive(params->conditional.ctx)) return CUDA_ERROR_INVALID_CONTEXT;
+  std::shared_ptr<ConditionalHandleState> state;
+  {
+    std::scoped_lock const lock{conditionalStateMutex};
+    const auto found = conditionalStates.find(params->conditional.handle);
+    if (found != conditionalStates.end()) state = found->second;
+  }
+  if (!state || state->graph != graph || state->attached) return CUDA_ERROR_INVALID_VALUE;
+  if (state->context != params->conditional.ctx) return CUDA_ERROR_INVALID_CONTEXT;
+  unsigned size = params->conditional.size;
+  gemstone::graph::ConditionalType type;
+  switch (params->conditional.type) {
+    case CU_GRAPH_COND_TYPE_IF:
+      if (size != 1 && size != 2) return CUDA_ERROR_INVALID_VALUE;
+      type = gemstone::graph::ConditionalType::If;
+      break;
+    case CU_GRAPH_COND_TYPE_WHILE:
+      if (size != 1) return CUDA_ERROR_INVALID_VALUE;
+      type = gemstone::graph::ConditionalType::While;
+      break;
+    case CU_GRAPH_COND_TYPE_SWITCH:
+      if (size == 0) return CUDA_ERROR_INVALID_VALUE;
+      type = gemstone::graph::ConditionalType::Switch;
+      break;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
+  auto conditional = std::make_shared<gemstone::graph::Conditional>();
+  conditional->type = type;
+  conditional->handle = params->conditional.handle;
+  conditional->defaultValue = state->defaultLaunchValue;
+  conditional->assignDefault = (state->flags & CU_GRAPH_COND_ASSIGN_DEFAULT) != 0;
+  conditional->bodies.reserve(size);
+  for (unsigned index = 0; index < size; ++index)
+    conditional->bodies.push_back(std::make_unique<gemstone::graph::Graph>());
+  auto extension = std::make_shared<ConditionalExtension>();
+  extension->graphs = std::shared_ptr<CUgraph[]>(new CUgraph[size]);
+  extension->context = state->context;
+  for (unsigned index = 0; index < size; ++index)
+    extension->graphs[index] = reinterpret_cast<CUgraph>(conditional->bodies[index].get());
+  const auto conditionalState = state;
+  conditional->read = [conditionalState](uint32_t &value) -> int32_t {
+    const auto binding = pointerBinding(conditionalState->address);
+    if (!binding) return CUDA_ERROR_INVALID_VALUE;
+    return static_cast<int32_t>(download(*binding, &value, sizeof(value)));
+  };
+  conditional->write = [conditionalState](uint32_t value) -> int32_t {
+    const auto binding = pointerBinding(conditionalState->address);
+    if (!binding) return CUDA_ERROR_INVALID_VALUE;
+    return static_cast<int32_t>(upload(*binding, &value, sizeof(value)));
+  };
+  conditional->extension = extension;
+  if (const auto outcome = gemstone::graph::add(graphPointer, node, Kind::Conditional, dependencies, count, {}, conditional);
+      outcome != Outcome::Ok)
+    return graphResult(outcome);
+  state->attached = true;
+  params->conditional.phGraph_out = extension->graphs.get();
   return CUDA_SUCCESS;
 }
 
@@ -10312,7 +10470,7 @@ CUresult cuGraphKernelNodeGetParams_v2(CUgraphNode node, CUDA_KERNEL_NODE_PARAMS
 CUresult cuGraphClone(CUgraph *clone, CUgraph original) {
   if (!clone || !original) return CUDA_ERROR_INVALID_VALUE;
   for (const auto &node : graphOf(original)->nodes)
-    if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree) return CUDA_ERROR_NOT_SUPPORTED;
+    if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree || node->kind == Kind::Conditional) return CUDA_ERROR_NOT_SUPPORTED;
   *clone = reinterpret_cast<CUgraph>(std::make_unique<gemstone::graph::Graph>(graphOf(original)->clone()).release());
   userObjects().shareHolder(original, *clone);
   return CUDA_SUCCESS;
@@ -10330,16 +10488,18 @@ CUresult cuGraphInstantiateWithFlags(CUgraphExec *exec, CUgraph graph, unsigned 
   if (flags & ~supported) return CUDA_ERROR_NOT_SUPPORTED;
   const bool memoryNodes = std::any_of(graphOf(graph)->nodes.begin(), graphOf(graph)->nodes.end(),
                                        [](const auto &node) { return node->kind == Kind::MemAlloc || node->kind == Kind::MemFree; });
+  const bool conditionalNodes = std::any_of(graphOf(graph)->nodes.begin(), graphOf(graph)->nodes.end(),
+                                            [](const auto &node) { return node->kind == Kind::Conditional; });
   {
     std::scoped_lock const lock{graphMemoryMutex};
-    if (memoryNodes && graphExecOwners.contains(graph)) return CUDA_ERROR_NOT_SUPPORTED;
+    if ((memoryNodes || conditionalNodes) && graphExecOwners.contains(graph)) return CUDA_ERROR_NOT_SUPPORTED;
   }
   *exec =
       reinterpret_cast<CUgraphExec>(std::make_unique<gemstone::graph::Exec>(gemstone::graph::Exec::instantiate(*graphOf(graph))).release());
   {
     std::scoped_lock const lock{graphMemoryMutex};
     graphExecAutoFree[*exec] = (flags & CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) != 0;
-    if (memoryNodes) graphExecOwners[graph] = *exec;
+    if (memoryNodes || conditionalNodes) graphExecOwners[graph] = *exec;
   }
   userObjects().shareHolder(graph, *exec);
   return CUDA_SUCCESS;
@@ -10379,7 +10539,10 @@ CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
     const auto found = graphExecAutoFree.find(exec);
     autoFree = found != graphExecAutoFree.end() && found->second;
   }
-  const auto &steps = execOf(exec)->steps;
+  const auto &graphExec = *execOf(exec);
+  const auto &steps = graphExec.steps;
+  for (const auto &reset : graphExec.resets)
+    if (const auto status = enqueueCommand(stream, Kind::Work, reset); status != CUDA_SUCCESS) return status;
   std::set<const void *> freedInExec;
   for (const auto &step : steps)
     if (step.kind == Kind::MemFree)
@@ -12125,6 +12288,49 @@ cudaError_t cudaGraphClone(cudaGraph_t *graphClone, cudaGraph_t originalGraph) {
   return runtimeStatus(cuGraphClone(graphClone, originalGraph));
 }
 
+cudaError_t cudaGraphConditionalHandleCreate(cudaGraphConditionalHandle *handle, cudaGraph_t graph, unsigned defaultLaunchValue,
+                                             unsigned flags) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  return runtimeStatus(cuGraphConditionalHandleCreate(reinterpret_cast<CUgraphConditionalHandle *>(handle), graph, activeContext(),
+                                                      defaultLaunchValue, flags));
+}
+
+cudaError_t cudaGraphConditionalHandleCreate_v2(cudaGraphConditionalHandle *handle, cudaGraph_t graph, cudaExecutionContext_t ctx,
+                                                unsigned defaultLaunchValue, unsigned flags) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  (void)ctx;
+  return runtimeStatus(cuGraphConditionalHandleCreate(reinterpret_cast<CUgraphConditionalHandle *>(handle), graph, activeContext(),
+                                                      defaultLaunchValue, flags));
+}
+
+cudaError_t cudaGraphAddNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies,
+                             const cudaGraphEdgeData *dependencyData, size_t numDependencies, cudaGraphNodeParams *nodeParams) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  const auto *const edges = reinterpret_cast<const CUgraphEdgeData *>(dependencyData);
+  if (!nodeParams) return runtimeStatus(cuGraphAddNode_v2(node, graph, dependencies, edges, numDependencies, nullptr));
+  CUgraphNodeParams driver{};
+  std::memcpy(&driver, nodeParams, sizeof(driver));
+  if (driver.type == CU_GRAPH_NODE_TYPE_CONDITIONAL && !driver.conditional.ctx) driver.conditional.ctx = activeContext();
+  const auto status = cuGraphAddNode_v2(node, graph, dependencies, edges, numDependencies, &driver);
+  if (status == CUDA_SUCCESS && nodeParams->type == cudaGraphNodeTypeConditional)
+    nodeParams->conditional.phGraph_out = reinterpret_cast<cudaGraph_t *>(driver.conditional.phGraph_out);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaGraphNodeGetParams(cudaGraphNode_t node, cudaGraphNodeParams *params) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  if (!params) return runtimeStatus(cuGraphNodeGetParams(node, nullptr));
+  CUgraphNodeParams driver{};
+  const auto status = cuGraphNodeGetParams(node, &driver);
+  if (status == CUDA_SUCCESS) std::memcpy(params, &driver, sizeof(driver));
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaGraphNodeGetType(cudaGraphNode_t node, cudaGraphNodeType *type) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  return runtimeStatus(cuGraphNodeGetType(node, reinterpret_cast<CUgraphNodeType *>(type)));
+}
+
 cudaError_t cudaGraphAddKernelNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies, size_t numDependencies,
                                    const cudaKernelNodeParams *params) {
   CUDA_KERNEL_NODE_PARAMS driver{};
@@ -12265,6 +12471,20 @@ cudaError_t cudaGraphExecUpdate(cudaGraphExec_t exec, cudaGraph_t graph, cudaGra
 cudaError_t cudaStreamBeginCapture(cudaStream_t stream, cudaStreamCaptureMode mode) {
   if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
   return runtimeStatus(cuStreamBeginCapture_v2(stream, static_cast<CUstreamCaptureMode>(mode)));
+}
+
+cudaError_t cudaStreamBeginCaptureToGraph(cudaStream_t stream, cudaGraph_t graph, const cudaGraphNode_t *dependencies,
+                                          const cudaGraphEdgeData *dependencyData, size_t numDependencies, cudaStreamCaptureMode mode) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  return runtimeStatus(cuStreamBeginCaptureToGraph(stream, graph, dependencies, reinterpret_cast<const CUgraphEdgeData *>(dependencyData),
+                                                   numDependencies, static_cast<CUstreamCaptureMode>(mode)));
+}
+
+cudaError_t cudaStreamUpdateCaptureDependencies(cudaStream_t stream, cudaGraphNode_t *dependencies, const cudaGraphEdgeData *dependencyData,
+                                                size_t numDependencies, unsigned flags) {
+  if (const auto initialised = ensureRuntimeContext(); initialised != CUDA_SUCCESS) return runtimeStatus(initialised);
+  return runtimeStatus(cuStreamUpdateCaptureDependencies_v2(stream, dependencies, reinterpret_cast<const CUgraphEdgeData *>(dependencyData),
+                                                            numDependencies, flags));
 }
 
 cudaError_t cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t *graph) { return runtimeStatus(cuStreamEndCapture(stream, graph)); }

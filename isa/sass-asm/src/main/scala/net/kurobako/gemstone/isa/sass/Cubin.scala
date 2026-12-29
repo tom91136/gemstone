@@ -109,7 +109,8 @@ object Cubin {
       "cnpSetLastError",
       "cnpStreamCreate",
       "cnpStreamDestroy",
-      "cnpCtxSynchronize"
+      "cnpCtxSynchronize",
+      "cudaGraphSetConditional"
     ).zipWithIndex
       .map((name, index) => name -> (0xffffff0000000000L | ((index + 1).toLong << 4))).toMap
 

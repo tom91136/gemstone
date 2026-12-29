@@ -90,6 +90,10 @@ private object VMBuiltins {
       case Builtin.LaunchDeviceV2 => launchV2(context, parameter(0)).map(_ => returnValue(0L))
       case Builtin.GridHandle     =>
         Right(returnValue(if (parameter(0, 4) == GridScope && context.device.gridWorkspace != 0L) GridHandle else 0L))
+      case Builtin.SetConditional =>
+        val address = parameter(0, 8)
+        VMObservation.surface(context, lane, AccessKind.Write, address, 4L)
+        VMMemoryAccess.storeGeneric(context, lane, address, 32, parameter(1, 4)).map(_ => returnValue(0L))
     }
   }
 
