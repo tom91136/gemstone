@@ -1618,6 +1618,7 @@ TEST_CASE("runtime async copies with null addresses fail at call time for every 
   {
     HostBytes pinned(HostKind::Allocated);
     const auto check = [&](cudaMemcpyKind kind, void *destination, const void *source) {
+      CAPTURE(static_cast<int>(kind));
       CHECK(cudaMemcpyAsync(destination, source, 16, kind, stream) == cudaSuccess);
       CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
       CHECK(cudaMemcpyAsync(destination, nullptr, 16, kind, stream) == cudaErrorInvalidValue);
