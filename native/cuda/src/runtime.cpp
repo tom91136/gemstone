@@ -5989,7 +5989,9 @@ CUresult cuCtxRecordEvent(CUcontext context, CUevent event) {
   if (owner == eventContexts.end() || owner->second != context) return CUDA_ERROR_INVALID_HANDLE;
   const auto streams = contextStreamsLocked(context);
   if (captures.invalidate(streams)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
-  std::vector<const void *> targets(streams.begin(), streams.end());
+  std::vector<const void *> targets;
+  for (const auto stream : streams)
+    targets.push_back(commandKey(stream, context));
   for (const auto *perThread : contextPerThreadStreams[context])
     targets.push_back(perThread);
   if (!commands().recordContextEvent(event, targets)) return CUDA_ERROR_INVALID_HANDLE;
@@ -6012,7 +6014,7 @@ CUresult cuCtxWaitEvent(CUcontext context, CUevent event) {
     perThread.assign(threads.begin(), threads.end());
   }
   for (auto *const stream : streams)
-    commands().waitEvent(stream, event);
+    commands().waitEvent(commandKey(stream, context), event);
   for (const auto *key : perThread)
     commands().waitEvent(key, event);
   return CUDA_SUCCESS;
