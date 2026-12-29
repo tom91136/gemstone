@@ -146,6 +146,36 @@ import net.kurobako.gemstone.constraint.*
     } finally program.close()
   }
 
+  test("cubin reads V2 kernel parameter records with wide parameter blocks") {
+    val info = bytes.words(
+      0x00080a04,
+      4,
+      0x40100160,
+      0x000c4504,
+      0,
+      0,
+      0x04030008,
+      0x000c4504,
+      0,
+      1 | (8 << 16),
+      0x4000
+    )
+    val image = metadataElf(
+      8,
+      89,
+      Seq(
+        elfImage.Section(".text.probe", 1),
+        elfImage.Section(".nv.info.probe", 1, Vec.unsafeWrapArray(info))
+      )
+    )
+    val kernel = Cubin.decode(Vec.unsafeWrapArray(image)).value.kernels.head
+    assertEquals(kernel.parameterSize.raw, 0x4010)
+    assertEquals(
+      kernel.parameters.map(p => (p.ordinal.raw, p.offset.raw, p.size.raw, p.pointer)),
+      Vec((0, 0, 8, true), (1, 8, 0x4000, false))
+    )
+  }
+
   test("cubin states per-kernel shared and local sizes and a module-wide constant size") {
     val image  = Fixture.functionAttributesCubin.toArray
     val module = Cubin.decode(Vec.unsafeWrapArray(image)).value
