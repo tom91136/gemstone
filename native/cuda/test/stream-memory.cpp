@@ -1464,6 +1464,81 @@ TEST_CASE("2D and 3D copies from a null source address fail at call time, sync a
       }
 }
 
+TEST_CASE("1D async copies with a null address fail at call time, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  CUdeviceptr other = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 16) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&other, 16) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
+  {
+    const HostBytes pinned(HostKind::Allocated);
+    CHECK(cuMemcpyHtoDAsync_v2(device, nullptr, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyHtoDAsync_v2(0, pinned.data, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoHAsync_v2(nullptr, device, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoHAsync_v2(pinned.data, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoDAsync_v2(0, other, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoDAsync_v2(device, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  }
+
+  CHECK(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(other) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("1D async zero byte copies succeed whatever the addresses, and valid copies complete, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  CUdeviceptr other = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 16) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&other, 16) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_DEFAULT) == CUDA_SUCCESS);
+  {
+    const HostBytes pinned(HostKind::Allocated);
+    CHECK(cuMemcpyHtoDAsync_v2(device, nullptr, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyHtoDAsync_v2(0, pinned.data, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyHtoDAsync_v2(device, pinned.data, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyHtoDAsync_v2(0, nullptr, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+    CHECK(cuMemcpyDtoHAsync_v2(pinned.data, 0, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoHAsync_v2(nullptr, device, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoHAsync_v2(pinned.data, device, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoHAsync_v2(nullptr, 0, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+    CHECK(cuMemcpyDtoDAsync_v2(device, 0, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoDAsync_v2(0, other, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoDAsync_v2(device, other, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoDAsync_v2(0, 0, 0, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+    CHECK(cuMemcpyHtoDAsync_v2(device, pinned.data, 16, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoHAsync_v2(pinned.data, device, 16, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(cuMemcpyDtoDAsync_v2(device, other, 16, stream) == CUDA_SUCCESS);
+    CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  }
+
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(other) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("an explicit host copy into managed memory completes before returning, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
   auto *const context = createContext();
   constexpr size_t bytes = 64;
