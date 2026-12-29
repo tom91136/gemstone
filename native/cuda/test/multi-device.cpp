@@ -19,6 +19,7 @@
 #include <gemstone_device_presets.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
+#include "tools-helpers.hpp"
 #include <environment_keys.hpp>
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
@@ -45,17 +46,6 @@ size_t freeBytes() {
   return available;
 }
 
-gemstone::cuda::CudartHandshakeDevice handshakeIdentity(CUdevice device) {
-  gemstone::cuda::CudartHandshakeDevice identity{};
-  CUuuid uuid{};
-  REQUIRE(cuDeviceGetUuid_v2(&uuid, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciDomain, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciBus, CU_DEVICE_ATTRIBUTE_PCI_BUS_ID, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciDevice, CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID, device) == CUDA_SUCCESS);
-  std::memcpy(identity.uuid, uuid.bytes, sizeof(identity.uuid));
-  return identity;
-}
-
 std::vector<gemstone::cuda::CudartHandshakeDevice> visibleIdentities() {
   int count = 0;
   REQUIRE(cuDeviceGetCount(&count) == CUDA_SUCCESS);
@@ -63,7 +53,9 @@ std::vector<gemstone::cuda::CudartHandshakeDevice> visibleIdentities() {
   for (int ordinal = 0; ordinal < count; ++ordinal) {
     CUdevice device = 0;
     REQUIRE(cuDeviceGet(&device, ordinal) == CUDA_SUCCESS);
-    identities.push_back(handshakeIdentity(device));
+    CUuuid uuid{};
+    REQUIRE(cuDeviceGetUuid_v2(&uuid, device) == CUDA_SUCCESS);
+    identities.push_back(gemstone_cuda_test::handshakeIdentity(device, uuid));
   }
   return identities;
 }

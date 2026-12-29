@@ -1,6 +1,5 @@
 #include <array>
 #include <cstdint>
-#include <cstring>
 #include <span>
 
 #include <catch2/catch_test_macros.hpp>
@@ -8,6 +7,8 @@
 
 #include <gemstone/cudart_handshake.hpp>
 #include <gemstone/platform.hpp>
+
+#include "tools-helpers.hpp"
 
 namespace {
 
@@ -214,14 +215,10 @@ TEST_CASE("CUDA driver answers the runtime's integrity check for the calling thr
   int version = 0;
   CUdevice device = 0;
   CUuuid uuid{};
-  gemstone::cuda::CudartHandshakeDevice identity{};
   REQUIRE(cuDriverGetVersion(&version) == CUDA_SUCCESS);
   REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
   REQUIRE(cuDeviceGetUuid(&uuid, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciDomain, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciBus, CU_DEVICE_ATTRIBUTE_PCI_BUS_ID, device) == CUDA_SUCCESS);
-  REQUIRE(cuDeviceGetAttribute(&identity.pciDevice, CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID, device) == CUDA_SUCCESS);
-  std::memcpy(identity.uuid, uuid.bytes, sizeof(identity.uuid));
+  const auto identity = gemstone_cuda_test::handshakeIdentity(device, uuid);
 
   std::array<uint64_t, 2> answered{};
   REQUIRE(check(computedRevision, seconds, answered.data()) == CUDA_SUCCESS);

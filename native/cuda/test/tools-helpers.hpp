@@ -12,6 +12,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 
+#include <gemstone/cudart_handshake.hpp>
+
 namespace gemstone_cuda_test {
 
 using ExportId = std::array<unsigned char, 16>;
@@ -91,6 +93,15 @@ inline std::vector<unsigned char> cubinOf(const std::string &function) {
   std::memcpy(image.data() + symbolsOffset, symbols, sizeof(symbols));
   std::memcpy(image.data() + sectionsOffset, sections, sizeof(sections));
   return image;
+}
+
+inline gemstone::cuda::CudartHandshakeDevice handshakeIdentity(CUdevice device, const CUuuid &uuid) {
+  gemstone::cuda::CudartHandshakeDevice identity{};
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDomain, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciBus, CU_DEVICE_ATTRIBUTE_PCI_BUS_ID, device) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetAttribute(&identity.pciDevice, CU_DEVICE_ATTRIBUTE_PCI_DEVICE_ID, device) == CUDA_SUCCESS);
+  std::memcpy(identity.uuid, uuid.bytes, sizeof(identity.uuid));
+  return identity;
 }
 
 } // namespace gemstone_cuda_test
