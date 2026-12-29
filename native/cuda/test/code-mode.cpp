@@ -2434,6 +2434,18 @@ TEST_CASE("CUDA chosen devices compile PTX when a fatbin's SASS cannot run there
   CHECK(session.fixture.lastProgramImage() == executableCubin());
 }
 
+TEST_CASE("CUDA SASS routes compile a PTX-only fatbin for a chosen device", "[cuda][code-mode]") {
+  const FakeNvJitLink jit("1");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  FailureSession session;
+  const auto fatbin = ptxFatbin();
+  session.loadKernel(fatbin.data());
+  CHECK(session.fixture.lastProgramImage() == executableCubin());
+  CHECK(session.launch() == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(session.fixture.launches.load() == 1);
+}
+
 TEST_CASE("CUDA links only machine code a chosen device runs", "[cuda][code-mode]") {
   const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, GENERATE("ptx", "sass"));
   FailureSession session;
