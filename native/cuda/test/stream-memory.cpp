@@ -286,9 +286,21 @@ TEST_CASE("the runtime reports the stream priority range", "[cuda][stream]") {
   int greatest = -1;
   REQUIRE(cudaDeviceGetStreamPriorityRange(&least, &greatest) == cudaSuccess);
   CHECK(least == 0);
-  CHECK(greatest == 0);
+  CHECK(greatest == -5);
   CHECK(cudaDeviceGetStreamPriorityRange(nullptr, &greatest) == cudaErrorInvalidValue);
   CHECK(cudaDeviceGetStreamPriorityRange(&least, nullptr) == cudaErrorInvalidValue);
+  least = -1;
+  greatest = -1;
+  REQUIRE(cuCtxGetStreamPriorityRange(&least, &greatest) == CUDA_SUCCESS);
+  CHECK(least == 0);
+  CHECK(greatest == -5);
+  greatest = -1;
+  REQUIRE(cuCtxGetStreamPriorityRange(nullptr, &greatest) == CUDA_SUCCESS);
+  CHECK(greatest == -5);
+  least = -1;
+  REQUIRE(cuCtxGetStreamPriorityRange(&least, nullptr) == CUDA_SUCCESS);
+  CHECK(least == 0);
+  REQUIRE(cuCtxGetStreamPriorityRange(nullptr, nullptr) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
