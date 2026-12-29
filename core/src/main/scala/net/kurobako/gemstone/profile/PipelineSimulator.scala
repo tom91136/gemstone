@@ -2,6 +2,7 @@ package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.flow.Liveness
+import scala.annotation.tailrec
 import scala.collection.mutable
 
 object PipelineSimulator {
@@ -112,6 +113,18 @@ object PipelineSimulator {
 
   /** Resident warps on each partition, in partition order. */
   case class Placement(warpsPerPartition: Vec[Int])
+
+  @tailrec
+  private def settled(indices: Array[Int], times: Array[Long], t: Long, at: Int = 0): Boolean =
+    if (at == indices.length) true
+    else if (times(indices(at)) > t) false
+    else settled(indices, times, t, at + 1)
+
+  @tailrec
+  private def cleared(mask: Int, scoreboards: Array[Long], t: Long, bit: Int = 0): Boolean =
+    if (bit == Scoreboards) true
+    else if ((mask & (1 << bit)) != 0 && scoreboards(bit) > t) false
+    else cleared(mask, scoreboards, t, bit + 1)
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class Pending(hashes: Array[Long]) {
@@ -431,11 +444,9 @@ object PipelineSimulator {
             val unit   = unitsOf.get(op)
             val reads  = unit.reads
             val writes = unit.writes
-            val scores = op.waitMask == 0 || (0 until Scoreboards).forall(bit =>
-              (op.waitMask & (1 << bit)) == 0 || warp.scoreboards(bit) <= t
-            )
-            val ready = reads.forall(r => warp.ready(r) <= t) &&
-              (gated.isEmpty || reads.forall(r => warp.condition(r) <= t)) && scores
+            val scores = cleared(op.waitMask, warp.scoreboards, t)
+            val ready  = settled(reads, warp.ready, t) &&
+              (gated.isEmpty || settled(reads, warp.condition, t)) && scores
             val demands = if (held || !ready) noClaims else claims(op)
             val waits   = demands.exists(demand => depth(demand.resource) > 0)
             val serves  = phase match {
@@ -844,8 +855,9 @@ object PipelineSimulator {
             nextCheckpoint += Checkpoint
           }
           val key = stateKey(t, start, p)
-          marks.get(key) match {
-            case Some(mark) =>
+          marks.getOrElseUpdate(key, t) match {
+            case mark if mark == t => ()
+            case mark              =>
               val chain = exact.getOrElse(key, List.empty[Machine])
               chain.find(before => matches(before, t, start, p)) match {
                 case Some(before)                         => found = Some(windowOf(before, t, p))
@@ -862,7 +874,6 @@ object PipelineSimulator {
                   if (matches(saved, t, start, p)) found = Some(windowOf(saved, t, p))
                   else exact.update(key, (chain :+ saved :+ current).sortBy(_.time))
               }
-            case None => marks.update(key, t)
           }
           if (found.isEmpty) {
             val next = cycle(t, start)
