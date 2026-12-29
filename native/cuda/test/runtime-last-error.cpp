@@ -47,6 +47,27 @@ constexpr std::string_view ThreadPrefix = "thread:";
 
 void *bad() { return reinterpret_cast<void *>(BadAddress); }
 
+CUdeviceptr deviceMemory(size_t size) {
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAlloc_v2(&pointer, size) == CUDA_SUCCESS);
+  return pointer;
+}
+
+void *hostMemory(size_t size) {
+  void *pointer = nullptr;
+  REQUIRE(cudaHostAlloc(&pointer, size, 0) == cudaSuccess);
+  return pointer;
+}
+
+int deviceMemset2D(size_t pitch, size_t width, size_t height) {
+  const auto pointer = deviceMemory(256);
+  const int status = cudaMemset2D(reinterpret_cast<void *>(pointer), pitch, 0, width, height);
+  REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+  return status;
+}
+
+int badMemset2D(size_t pitch, size_t width, size_t height) { return cudaMemset2D(bad(), pitch, 0, width, height); }
+
 CUfunction probeFunction() {
   static CUfunction function = [] {
     CUmodule module = nullptr;
@@ -248,6 +269,74 @@ const std::map<std::string, Call, std::less<>> Calls{
     {"cu_malloc", [](Session &) { return cuMemAlloc_v2(nullptr, 16); }},
     {"cu_free", [](Session &) { return cuMemFree_v2(static_cast<CUdeviceptr>(BadAddress)); }},
     {"cu_event_query_null", [](Session &) { return cuEventQuery(nullptr); }},
+    {"memset_freed",
+     [](Session &) {
+       const auto pointer = deviceMemory(16);
+       REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+       return cudaMemset(reinterpret_cast<void *>(pointer), 0, 16);
+     }},
+    {"memset_host",
+     [](Session &) {
+       void *const host = hostMemory(16);
+       const int status = cudaMemset(host, 0, 16);
+       REQUIRE(cudaFreeHost(host) == cudaSuccess);
+       return status;
+     }},
+    {"memset_freed_host",
+     [](Session &) {
+       void *const host = hostMemory(16);
+       REQUIRE(cudaFreeHost(host) == cudaSuccess);
+       return cudaMemset(host, 0, 16);
+     }},
+    {"cu_memset_freed",
+     [](Session &) {
+       const auto pointer = deviceMemory(16);
+       REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+       return cuMemsetD8_v2(pointer, 0, 16);
+     }},
+    {"cu_memset_host",
+     [](Session &) {
+       void *const host = hostMemory(16);
+       const int status = cuMemsetD8_v2(reinterpret_cast<CUdeviceptr>(host), 0, 16);
+       REQUIRE(cudaFreeHost(host) == cudaSuccess);
+       return status;
+     }},
+    {"memset2d_freed",
+     [](Session &) {
+       const auto pointer = deviceMemory(256);
+       REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+       return cudaMemset2D(reinterpret_cast<void *>(pointer), 0, 0, 16, 1);
+     }},
+    {"memset2d_host",
+     [](Session &) {
+       void *const host = hostMemory(256);
+       const int status = cudaMemset2D(host, 0, 0, 16, 1);
+       REQUIRE(cudaFreeHost(host) == cudaSuccess);
+       return status;
+     }},
+    {"memset2d_freed_host",
+     [](Session &) {
+       void *const host = hostMemory(256);
+       REQUIRE(cudaFreeHost(host) == cudaSuccess);
+       return cudaMemset2D(host, 0, 0, 16, 1);
+     }},
+    {"memset2d_pitch0_w16_h1", [](Session &) { return deviceMemset2D(0, 16, 1); }},
+    {"memset2d_pitch0_w32_h1", [](Session &) { return deviceMemset2D(0, 32, 1); }},
+    {"memset2d_pitch0_w256_h1", [](Session &) { return deviceMemset2D(0, 256, 1); }},
+    {"memset2d_pitch0_w16_h2", [](Session &) { return deviceMemset2D(0, 16, 2); }},
+    {"memset2d_pitch0_w32_h2", [](Session &) { return deviceMemset2D(0, 32, 2); }},
+    {"memset2d_pitch4_w8_h1", [](Session &) { return deviceMemset2D(4, 8, 1); }},
+    {"memset2d_pitch4_w8_h2", [](Session &) { return deviceMemset2D(4, 8, 2); }},
+    {"memset2d_pitch5_w6_h4", [](Session &) { return deviceMemset2D(5, 6, 4); }},
+    {"memset2d_pitch16_w16_h2", [](Session &) { return deviceMemset2D(16, 16, 2); }},
+    {"memset2d_pitch32_w16_h2", [](Session &) { return deviceMemset2D(32, 16, 2); }},
+    {"memset2d_pitch0_bad_h1", [](Session &) { return badMemset2D(0, 16, 1); }},
+    {"memset2d_pitch0_bad_h2", [](Session &) { return badMemset2D(0, 16, 2); }},
+    {"memset2d_pitch4_bad_h1", [](Session &) { return badMemset2D(4, 8, 1); }},
+    {"memset2d_pitch4_bad_h2", [](Session &) { return badMemset2D(4, 8, 2); }},
+    {"memset2d_async_pitch0",
+     [](Session &session) { return cudaMemset2DAsync(reinterpret_cast<void *>(session.allocation()), 0, 0, 16, 1, nullptr); }},
+    {"device_sync", [](Session &) { return cudaDeviceSynchronize(); }},
     {"memset_async", [](Session &) { return cudaMemsetAsync(bad(), 0, 16, nullptr); }},
     {"memset_bad", [](Session &) { return cudaMemset(bad(), 0, 16); }},
     {"memset2d_bad", [](Session &) { return cudaMemset2D(bad(), 0, 0, 16, 1); }},
@@ -292,4 +381,14 @@ TEST_CASE("a failing CUDA runtime call is the last error the card reports", "[cu
     const std::vector<std::string> actual{expected[0], expected[1], std::to_string(status), std::to_string(peek)};
     CHECK(actual == expected);
   }
+}
+
+TEST_CASE("a failing async 2D memset reports at synchronisation", "[cuda][runtime-last-error]") {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  REQUIRE(cudaFree(nullptr) == cudaSuccess);
+  static_cast<void>(cudaGetLastError());
+  CHECK(cudaMemset2DAsync(bad(), 0, 0, 16, 1, nullptr) == cudaSuccess);
+  CHECK(cudaPeekAtLastError() == cudaSuccess);
+  CHECK(cudaDeviceSynchronize() == cudaErrorIllegalAddress);
+  CHECK(cudaPeekAtLastError() == cudaErrorIllegalAddress);
 }
