@@ -1868,9 +1868,17 @@ std::shared_ptr<const std::vector<uint8_t>> stagePageableSource(CUDA_MEMCPY3D &c
   return staged;
 }
 
+bool nullSource(const CUDA_MEMCPY3D &copy) {
+  if (copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
+  if (copy.srcMemoryType == CU_MEMORYTYPE_HOST) return !copy.srcHost;
+  if (copy.srcMemoryType == CU_MEMORYTYPE_DEVICE || copy.srcMemoryType == CU_MEMORYTYPE_UNIFIED) return copy.srcDevice == 0;
+  return false;
+}
+
 template <class Copy> CUresult copyAsync(const Copy *copy, CUstream stream) {
   if (!copy) return CUDA_ERROR_INVALID_VALUE;
   auto volume = volumeCopy(*copy);
+  if (nullSource(volume)) return CUDA_ERROR_INVALID_VALUE;
   const bool awaited = awaitsHost(volume);
   std::shared_ptr<const std::vector<uint8_t>> staged;
   if (!awaited && !streamDeferred(stream)) {
