@@ -977,8 +977,19 @@ struct PointerMetadata {
 };
 std::mutex pointerMutex;
 std::vector<PointerMetadata> pointers;
+std::map<CUdeviceptr, uint64_t> freedRanges;
 
 bool deviceScoped(AllocationKind kind) { return kind == AllocationKind::Device; }
+
+void clearFreedRanges(CUdeviceptr pointer, uint64_t size) {
+  auto found = freedRanges.lower_bound(pointer);
+  if (found != freedRanges.begin()) {
+    const auto previous = std::prev(found);
+    if (previous->first + previous->second > pointer) freedRanges.erase(previous);
+  }
+  while (found != freedRanges.end() && found->first < pointer + size)
+    found = freedRanges.erase(found);
+}
 
 CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, const void *module, AllocationKind kind) {
   if (pointer == 0 || size == 0 || allocationId == 0 || size > UINT64_MAX - pointer) return CUDA_ERROR_INVALID_VALUE;
@@ -987,6 +998,7 @@ CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, c
     if (p.base == pointer && p.size == size && p.module == module) return CUDA_SUCCESS;
     if (pointer < p.base + p.size && p.base < pointer + size) return CUDA_ERROR_INVALID_VALUE;
   }
+  clearFreedRanges(pointer, size);
   const auto device = std::max(activeDevice(), 0);
   const bool charged = deviceScoped(kind);
   if (charged && !deviceLedger.tryCharge(physicalDevice(device), size, deviceSpec().totalGlobalMemoryBytes))
@@ -1001,17 +1013,18 @@ CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, c
   return CUDA_SUCCESS;
 }
 
-template <class Predicate> void untrackPointers(Predicate predicate) {
+template <class Predicate> void untrackPointers(Predicate predicate, bool remember = false) {
   std::scoped_lock const lock{pointerMutex};
   std::erase_if(pointers, [&](const PointerMetadata &p) {
     if (!predicate(p)) return false;
+    if (remember) freedRanges[p.base] = p.size;
     if (deviceScoped(p.kind)) deviceLedger.refund(physicalDevice(p.device), p.size);
     return true;
   });
 }
 
 void untrackDevice(CUdeviceptr pointer) {
-  untrackPointers([pointer](const PointerMetadata &p) { return p.base == pointer; });
+  untrackPointers([pointer](const PointerMetadata &p) { return p.base == pointer; }, true);
 }
 
 void detachFromContext(CUdeviceptr pointer) {
@@ -1073,6 +1086,19 @@ std::optional<PointerBinding> pointerBinding(CUdeviceptr pointer) {
            const auto offset = pointer - metadata.base;
            return PointerBinding{.allocation = metadata.id, .offset = offset, .remaining = metadata.size - offset};
          });
+}
+
+struct FreedBinding {
+  uint64_t remaining;
+};
+
+std::optional<FreedBinding> freedBinding(CUdeviceptr pointer) {
+  std::scoped_lock const lock{pointerMutex};
+  const auto found = freedRanges.upper_bound(pointer);
+  if (found == freedRanges.begin()) return std::nullopt;
+  const auto range = std::prev(found);
+  if (pointer - range->first >= range->second) return std::nullopt;
+  return FreedBinding{.remaining = range->second - (pointer - range->first)};
 }
 
 bool devicePointer(CUdeviceptr pointer) {
@@ -1911,8 +1937,14 @@ template <class T> CUresult memsetNow(CUdeviceptr destination, T value, size_t c
   if (destination % sizeof(T) != 0) return CUDA_ERROR_INVALID_VALUE;
   if (count > std::numeric_limits<size_t>::max() / sizeof(T)) return CUDA_ERROR_INVALID_VALUE;
   if (const size_t bytes = count * sizeof(T); bytes != 0) {
-    const auto binding = pointerBinding(destination);
-    if (!binding || bytes > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
+    if (const auto binding = pointerBinding(destination)) {
+      if (bytes > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
+    } else if (const auto freed = freedBinding(destination)) {
+      if (bytes > freed->remaining) return CUDA_ERROR_INVALID_VALUE;
+      return CUDA_SUCCESS;
+    } else {
+      return destination == 0 ? CUDA_ERROR_INVALID_VALUE : CUDA_ERROR_ILLEGAL_ADDRESS;
+    }
   }
   constexpr size_t chunkBytes = size_t{4} << 20;
   const size_t chunk = std::max<size_t>(1, chunkBytes / sizeof(T));
@@ -1932,7 +1964,7 @@ template <class T> CUresult memsetNow(CUdeviceptr destination, T value, size_t c
 
 template <class T> CUresult memset2D(CUdeviceptr destination, size_t pitch, T value, size_t width, size_t height) {
   if (width == 0 || height == 0) return CUDA_SUCCESS;
-  if (width > pitch / sizeof(T)) return CUDA_ERROR_INVALID_VALUE;
+  if (height > 1 && width > pitch / sizeof(T)) return CUDA_ERROR_INVALID_VALUE;
   for (size_t row = 0; row < height; ++row)
     if (const auto status = memsetNow(destination + (row * pitch), value, width); status != CUDA_SUCCESS) return status;
   return CUDA_SUCCESS;
