@@ -205,14 +205,8 @@ public:
     return blocking([&] { return await(ticket); });
   }
 
-  void *createStream(bool nonblocking) {
-    std::scoped_lock const lock(mutex);
-    auto *stream = mintHandle();
-    auto &created = streams[stream];
-    created.created = true;
-    created.nonblocking = nonblocking;
-    return stream;
-  }
+  void *createStream(bool nonblocking, const void *domain = nullptr) { return create({.nonblocking = nonblocking, .domain = domain}); }
+  void *createLegacy() { return create({.legacy = true}); }
   /** False for streams this queue did not create, including the special legacy and per-thread streams. A destroyed
    * stream rejects its handle at once, while synchronisation still covers its pending work.
    */
@@ -340,6 +334,8 @@ private:
     bool nonblocking = false;
     bool created = false;
     bool destroyed = false;
+    bool legacy = false;
+    const void *domain = nullptr;
   };
   struct Event {
     Ticket ticket;
@@ -364,6 +360,13 @@ private:
     return statusLocked(ticket, true);
   }
   void *mintHandle() { return reinterpret_cast<void *>(static_cast<uintptr_t>(nextHandle++)); }
+  void *create(Stream attributes) {
+    std::scoped_lock const lock(mutex);
+    auto *stream = mintHandle();
+    attributes.created = true;
+    streams.emplace(stream, std::move(attributes));
+    return stream;
+  }
   // a destroyed stream whose work has completed without a failure left to report
   static bool drainedLocked(const Stream &stream) {
     if (!stream.destroyed) return false;
@@ -380,11 +383,12 @@ private:
     auto &target = streams[stream];
     if (order == Order::Ordered) frontier(target, dependencies);
     else if (target.tail) dependencies.push_back(target.tail);
-    if (!stream) {
+    if (!stream || target.legacy) {
       for (const auto &[key, value] : streams)
-        if (key && !value.nonblocking) frontier(value, dependencies);
+        if (key != stream && !value.nonblocking) frontier(value, dependencies);
     } else if (!target.nonblocking) {
-      frontier(streams[nullptr], dependencies);
+      for (const auto &[key, value] : streams)
+        if (target.domain ? key == target.domain : (!key || value.legacy)) frontier(value, dependencies);
     }
     auto ticket = std::make_shared<Completion>();
     ticket->dependencies = std::move(dependencies);
