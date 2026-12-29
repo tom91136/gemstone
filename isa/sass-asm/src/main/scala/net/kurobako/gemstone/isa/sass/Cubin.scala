@@ -987,16 +987,29 @@ object Cubin {
     for {
       _          <- check(validName(name), "invalid cubin kernel name")
       attrs      <- attributes(sections.find(_.name == s".nv.info.$name").fold(Vec.empty[Byte])(_.bytes))
-      parameters <- attrs.collect { case (0x17, value) =>
-        for {
-          _    <- record(value, 12, "invalid cubin kernel parameter record")
-          size <- (LittleEndian.decodeInt32(value, 8) >>> 18).refine[Int > 0]
-        } yield Parameter(
-          LittleEndian.decodeUInt16(value, 4).widen[Int >= 0],
-          LittleEndian.decodeUInt16(value, 6).widen[Int >= 0],
-          size,
-          ((LittleEndian.decodeInt32(value, 8) >>> 8) & 0xf) != 0
-        )
+      parameters <- attrs.collect {
+        case (0x17, value) =>
+          for {
+            _ <- record(value, 12, "invalid cubin kernel parameter record")
+            word = LittleEndian.decodeInt32(value, 8)
+            size <- (word >>> 18).refine[Int > 0]
+          } yield Parameter(
+            LittleEndian.decodeUInt16(value, 4).widen[Int >= 0],
+            LittleEndian.decodeUInt16(value, 6).widen[Int >= 0],
+            size,
+            ((word >>> 8) & 0xf) != 0
+          )
+        case (0x45, value) =>
+          for {
+            _ <- record(value, 12, "invalid cubin kernel parameter record")
+            word = LittleEndian.decodeInt32(value, 8)
+            size <- (word & 0xffff).refine[Int > 0]
+          } yield Parameter(
+            LittleEndian.decodeUInt16(value, 4).widen[Int >= 0],
+            LittleEndian.decodeUInt16(value, 6).widen[Int >= 0],
+            size,
+            ((word >>> 24) & 0xf) != 0
+          )
       }.sequence.map(_.sortBy(_.ordinal))
       bank <- attrs.collectFirst { case (0x0a, value) =>
         record(value, 8, "invalid cubin parameter constant bank")
