@@ -1051,6 +1051,72 @@ TEST_CASE("CUDA symbol queries and copies reach a registered device variable", "
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA symbol async copies validate addresses and symbols at call time, as on an RTX 4060 Ti", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin();
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  alignas(16) int hostShadow[4]{};
+  alignas(16) int host[4] = {1, -2, 3, -4};
+  alignas(16) int unregistered[4]{};
+  __cudaRegisterVar(handle, reinterpret_cast<const char *>(hostShadow), nullptr, "device_values", 0, sizeof(hostShadow), 0, 0);
+  session.fixture.describeGlobal("device_values", sizeof(hostShadow));
+  session.fixture.expectGlobalBinding("device_values", 0, {});
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
+  void *const device = reinterpret_cast<void *>(session.allocation);
+  const auto checkTo = [&](const void *source, cudaMemcpyKind kind) {
+    CHECK(cudaMemcpyToSymbolAsync(hostShadow, source, 16, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbolAsync(hostShadow, nullptr, 16, 0, kind, stream) == cudaErrorInvalidValue);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbolAsync(hostShadow, source, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbolAsync(hostShadow, nullptr, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+  };
+  const auto checkFrom = [&](void *destination, cudaMemcpyKind kind) {
+    CHECK(cudaMemcpyFromSymbolAsync(destination, hostShadow, 16, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbolAsync(nullptr, hostShadow, 16, 0, kind, stream) == cudaErrorInvalidValue);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbolAsync(destination, hostShadow, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbolAsync(nullptr, hostShadow, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+  };
+  checkTo(host, cudaMemcpyHostToDevice);
+  checkTo(device, cudaMemcpyDeviceToDevice);
+  checkTo(host, cudaMemcpyDefault);
+  checkFrom(host, cudaMemcpyDeviceToHost);
+  checkFrom(device, cudaMemcpyDeviceToDevice);
+  checkFrom(host, cudaMemcpyDefault);
+  for (const cudaMemcpyKind kind : {cudaMemcpyHostToDevice, cudaMemcpyDeviceToDevice, cudaMemcpyDefault}) {
+    CHECK(cudaMemcpyToSymbolAsync(nullptr, host, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbolAsync(unregistered, host, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbolAsync(nullptr, nullptr, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbolAsync(nullptr, host, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbolAsync(unregistered, host, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbolAsync(hostShadow, host, 0, 64, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+  }
+  for (const cudaMemcpyKind kind : {cudaMemcpyDeviceToHost, cudaMemcpyDeviceToDevice, cudaMemcpyDefault}) {
+    CHECK(cudaMemcpyFromSymbolAsync(host, nullptr, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbolAsync(host, unregistered, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbolAsync(nullptr, nullptr, 16, 0, kind, stream) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbolAsync(host, nullptr, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbolAsync(host, unregistered, 0, 0, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbolAsync(host, hostShadow, 0, 64, kind, stream) == cudaSuccess);
+    CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+  }
+  CHECK(cudaStreamDestroy(stream) == cudaSuccess);
+  __cudaUnregisterFatBinary(handle);
+}
+
 TEST_CASE("CUDA registered variables keep the initialiser of the device image", "[cuda][code-mode]") {
   FailureSession session;
   constexpr char constantPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.visible .const .align 4 .u32 weight = 7;\n"

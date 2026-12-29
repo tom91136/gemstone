@@ -1539,6 +1539,243 @@ TEST_CASE("1D async zero byte copies succeed whatever the addresses, and valid c
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("cuMemcpyAsync null addresses fail at call time for device pairs, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  CUdeviceptr other = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&other, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(other, 0x5A, 64) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(device, other, 16, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readDevice(device, 16) == std::vector<uint8_t>(16, 0x5A));
+  CHECK(cuMemcpyAsync(device, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(0, other, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(0, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(device, other, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(device, 0, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(0, other, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuMemcpyAsync(0, 0, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(other) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cuMemcpyAsync null addresses fail at call time for host pairs, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+  {
+    HostBytes pinned(HostKind::Allocated);
+    HostBytes pageable(HostKind::Pageable);
+    for (HostBytes *host : {&pinned, &pageable}) {
+      const auto source = reinterpret_cast<CUdeviceptr>(host->data);
+      const auto destination = source + 64;
+      host->data[0] = 0x6B;
+      host->data[64] = 0;
+      CHECK(cuMemcpyAsync(destination, source, 16, stream) == CUDA_SUCCESS);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(host->data[64] == 0x6B);
+      CHECK(cuMemcpyAsync(destination, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(0, source, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(0, 0, 16, stream) == CUDA_ERROR_INVALID_VALUE);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(destination, source, 0, stream) == CUDA_SUCCESS);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(destination, 0, 0, stream) == CUDA_SUCCESS);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(0, source, 0, stream) == CUDA_SUCCESS);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+      CHECK(cuMemcpyAsync(0, 0, 0, stream) == CUDA_SUCCESS);
+      CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    }
+  }
+  CHECK(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("runtime async copies with null addresses fail at call time for every kind, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  CUdeviceptr other = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&other, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(other, 0x5A, 64) == CUDA_SUCCESS);
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
+  {
+    HostBytes pinned(HostKind::Allocated);
+    const auto check = [&](cudaMemcpyKind kind, void *destination, const void *source) {
+      CHECK(cudaMemcpyAsync(destination, source, 16, kind, stream) == cudaSuccess);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+      CHECK(cudaMemcpyAsync(destination, nullptr, 16, kind, stream) == cudaErrorInvalidValue);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+      CHECK(cudaMemcpyAsync(nullptr, source, 16, kind, stream) == cudaErrorInvalidValue);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+      CHECK(cudaMemcpyAsync(destination, nullptr, 0, kind, stream) == cudaSuccess);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+      CHECK(cudaMemcpyAsync(nullptr, source, 0, kind, stream) == cudaSuccess);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+      CHECK(cudaMemcpyAsync(nullptr, nullptr, 0, kind, stream) == cudaSuccess);
+      CHECK(cudaStreamSynchronize(stream) == cudaSuccess);
+    };
+    void *const devicePointer = reinterpret_cast<void *>(device);
+    void *const otherPointer = reinterpret_cast<void *>(other);
+    const void *const hostSource = pinned.data;
+    void *const hostDestination = pinned.data + 64;
+    check(cudaMemcpyHostToDevice, devicePointer, hostSource);
+    check(cudaMemcpyDeviceToHost, hostDestination, devicePointer);
+    check(cudaMemcpyDeviceToDevice, devicePointer, otherPointer);
+    check(cudaMemcpyHostToHost, hostDestination, hostSource);
+    check(cudaMemcpyDefault, devicePointer, hostSource);
+    check(cudaMemcpyDefault, devicePointer, otherPointer);
+    check(cudaMemcpyDefault, hostDestination, hostSource);
+  }
+  CHECK(cudaStreamDestroy(stream) == cudaSuccess);
+  CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(other) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("2D and 3D copies into a null destination fail at call time, as on an RTX 4060 Ti", "[cuda][stream]") {
+  for (const CUmemorytype kind : {CU_MEMORYTYPE_DEVICE, CU_MEMORYTYPE_HOST, CU_MEMORYTYPE_UNIFIED})
+    for (const bool asynchronous : {false, true})
+      for (const bool volume : {false, true}) {
+        CAPTURE(static_cast<int>(kind), asynchronous, volume);
+        auto *const context = createContext();
+        const HostBytes host(HostKind::Pageable);
+        CUdeviceptr device = 0;
+        REQUIRE(cuMemAlloc_v2(&device, HostVolumeBytes) == CUDA_SUCCESS);
+        CUresult status = CUDA_SUCCESS;
+        if (volume) {
+          CUDA_MEMCPY3D copy{};
+          copy.srcMemoryType = kind;
+          copy.srcHost = kind == CU_MEMORYTYPE_HOST ? host.data : nullptr;
+          copy.srcDevice = kind == CU_MEMORYTYPE_HOST ? 0 : device;
+          copy.srcPitch = SliceRowPitch;
+          copy.srcHeight = SliceHeight;
+          copy.dstMemoryType = kind;
+          copy.dstHost = nullptr;
+          copy.dstDevice = 0;
+          copy.dstPitch = SliceRowBytes;
+          copy.dstHeight = SliceRows;
+          copy.WidthInBytes = SliceRowBytes;
+          copy.Height = SliceRows;
+          copy.Depth = VolumeDepth;
+          status = asynchronous ? cuMemcpy3DAsync_v2(&copy, nullptr) : cuMemcpy3D_v2(&copy);
+        } else {
+          CUDA_MEMCPY2D copy{};
+          copy.srcMemoryType = kind;
+          copy.srcHost = kind == CU_MEMORYTYPE_HOST ? host.data : nullptr;
+          copy.srcDevice = kind == CU_MEMORYTYPE_HOST ? 0 : device;
+          copy.srcPitch = SliceRowPitch;
+          copy.dstMemoryType = kind;
+          copy.dstHost = nullptr;
+          copy.dstDevice = 0;
+          copy.dstPitch = SliceRowBytes;
+          copy.WidthInBytes = SliceRowBytes;
+          copy.Height = SliceRows;
+          status = asynchronous ? cuMemcpy2DAsync_v2(&copy, nullptr) : cuMemcpy2D_v2(&copy);
+        }
+        CHECK(status == CUDA_ERROR_INVALID_VALUE);
+        if (asynchronous) CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+        REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+      }
+}
+
+TEST_CASE("2D and 3D copies with an unknown memory type fail at call time, as on an RTX 4060 Ti", "[cuda][stream]") {
+  for (const bool asynchronous : {false, true})
+    for (const bool volume : {false, true})
+      for (const bool source : {false, true})
+        for (const unsigned raw : {0u, 5u}) {
+          CAPTURE(asynchronous, volume, source, raw);
+          auto *const context = createContext();
+          CUdeviceptr device = 0;
+          REQUIRE(cuMemAlloc_v2(&device, SliceRowBytes * SliceRows * VolumeDepth) == CUDA_SUCCESS);
+          CUresult status = CUDA_SUCCESS;
+          if (volume) {
+            CUDA_MEMCPY3D copy{};
+            copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+            copy.srcDevice = device;
+            copy.srcPitch = SliceRowBytes;
+            copy.srcHeight = SliceRows;
+            copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+            copy.dstDevice = device;
+            copy.dstPitch = SliceRowBytes;
+            copy.dstHeight = SliceRows;
+            copy.WidthInBytes = SliceRowBytes;
+            copy.Height = SliceRows;
+            copy.Depth = VolumeDepth;
+            if (source) copy.srcMemoryType = static_cast<CUmemorytype>(raw);
+            else copy.dstMemoryType = static_cast<CUmemorytype>(raw);
+            status = asynchronous ? cuMemcpy3DAsync_v2(&copy, nullptr) : cuMemcpy3D_v2(&copy);
+          } else {
+            CUDA_MEMCPY2D copy{};
+            copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+            copy.srcDevice = device;
+            copy.srcPitch = SliceRowBytes;
+            copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+            copy.dstDevice = device;
+            copy.dstPitch = SliceRowBytes;
+            copy.WidthInBytes = SliceRowBytes;
+            copy.Height = SliceRows;
+            if (source) copy.srcMemoryType = static_cast<CUmemorytype>(raw);
+            else copy.dstMemoryType = static_cast<CUmemorytype>(raw);
+            status = asynchronous ? cuMemcpy2DAsync_v2(&copy, nullptr) : cuMemcpy2D_v2(&copy);
+          }
+          CHECK(status == CUDA_ERROR_INVALID_VALUE);
+          if (asynchronous) CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+          REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+        }
+}
+
+TEST_CASE("3D copies accept nonzero reserved fields, as on an RTX 4060 Ti", "[cuda][stream]") {
+  for (const bool asynchronous : {false, true})
+    for (const bool first : {false, true}) {
+      CAPTURE(asynchronous, first);
+      auto *const context = createContext();
+      const size_t bytes = SliceRowBytes * SliceRows * VolumeDepth;
+      CUdeviceptr source = 0;
+      CUdeviceptr destination = 0;
+      REQUIRE(cuMemAlloc_v2(&source, bytes) == CUDA_SUCCESS);
+      REQUIRE(cuMemAlloc_v2(&destination, bytes) == CUDA_SUCCESS);
+      REQUIRE(cuMemsetD8_v2(source, 0x5A, bytes) == CUDA_SUCCESS);
+      REQUIRE(cuMemsetD8_v2(destination, 0, bytes) == CUDA_SUCCESS);
+      CUDA_MEMCPY3D copy{};
+      copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+      copy.srcDevice = source;
+      copy.srcPitch = SliceRowBytes;
+      copy.srcHeight = SliceRows;
+      copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+      copy.dstDevice = destination;
+      copy.dstPitch = SliceRowBytes;
+      copy.dstHeight = SliceRows;
+      copy.WidthInBytes = SliceRowBytes;
+      copy.Height = SliceRows;
+      copy.Depth = VolumeDepth;
+      if (first) copy.reserved0 = reinterpret_cast<void *>(static_cast<uintptr_t>(1));
+      else copy.reserved1 = reinterpret_cast<void *>(static_cast<uintptr_t>(1));
+      CHECK((asynchronous ? cuMemcpy3DAsync_v2(&copy, nullptr) : cuMemcpy3D_v2(&copy)) == CUDA_SUCCESS);
+      if (asynchronous) CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+      CHECK(readDevice(destination, bytes) == std::vector<uint8_t>(bytes, 0x5A));
+      REQUIRE(cuMemFree_v2(source) == CUDA_SUCCESS);
+      REQUIRE(cuMemFree_v2(destination) == CUDA_SUCCESS);
+      REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+    }
+}
+
 TEST_CASE("an explicit host copy into managed memory completes before returning, as on an RTX 4060 Ti", "[cuda][stream][managed]") {
   auto *const context = createContext();
   constexpr size_t bytes = 64;
