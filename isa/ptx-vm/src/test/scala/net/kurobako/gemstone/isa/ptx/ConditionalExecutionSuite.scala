@@ -1,13 +1,10 @@
 package net.kurobako.gemstone.isa.ptx
 
 import execution.*
-import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
-import net.kurobako.gemstone.testing.either.*
-import net.kurobako.gemstone.vm.*
 
 class ConditionalExecutionSuite extends Suite {
   test("cudaGraphSetConditional stores its value at the handle address") {
