@@ -12309,7 +12309,7 @@ cudaError_t cudaGraphAddNode(cudaGraphNode_t *node, cudaGraph_t graph, const cud
   const auto *const edges = reinterpret_cast<const CUgraphEdgeData *>(dependencyData);
   if (!nodeParams) return runtimeStatus(cuGraphAddNode_v2(node, graph, dependencies, edges, numDependencies, nullptr));
   CUgraphNodeParams driver{};
-  std::memcpy(&driver, nodeParams, sizeof(driver));
+  std::memcpy(static_cast<void *>(&driver), static_cast<const void *>(nodeParams), sizeof(driver));
   if (driver.type == CU_GRAPH_NODE_TYPE_CONDITIONAL && !driver.conditional.ctx) driver.conditional.ctx = activeContext();
   const auto status = cuGraphAddNode_v2(node, graph, dependencies, edges, numDependencies, &driver);
   if (status == CUDA_SUCCESS && nodeParams->type == cudaGraphNodeTypeConditional)
@@ -12322,7 +12322,7 @@ cudaError_t cudaGraphNodeGetParams(cudaGraphNode_t node, cudaGraphNodeParams *pa
   if (!params) return runtimeStatus(cuGraphNodeGetParams(node, nullptr));
   CUgraphNodeParams driver{};
   const auto status = cuGraphNodeGetParams(node, &driver);
-  if (status == CUDA_SUCCESS) std::memcpy(params, &driver, sizeof(driver));
+  if (status == CUDA_SUCCESS) std::memcpy(static_cast<void *>(params), static_cast<const void *>(&driver), sizeof(driver));
   return runtimeStatus(status);
 }
 
