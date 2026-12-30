@@ -10,6 +10,7 @@ import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 import programs.*
 import scala.collection.mutable
+import scala.runtime.LongRef
 
 class VMMemoryAccessSuite extends Suite {
   private val sharedBase = VMAddressSpace.SharedBase
@@ -69,6 +70,44 @@ class VMMemoryAccessSuite extends Suite {
     assertEquals(execute(instructions, memory, threads = 64), Right(()))
     assertEquals(Vec.from(memory.scalarWrites), Vec(4, 4))
     assertEquals(Right(memory.word(0)), Right(7))
+  }
+
+  test("a uniform global load reads its address once per warp and broadcasts the value") {
+    class ChangingMemory extends RegionMemory(allocation -> 320) {
+      val base: GuestAddress = GuestAddress(RegionMemory.Base)
+      var reads              = 0
+      override def readValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null = {
+        val fault = super.readValueInto(address, size, into)
+        if (fault == null) {
+          reads += 1
+          if (reads == 1) putInt(allocation, 0, 22)
+        }
+        fault
+      }
+    }
+    val memory = ChangingMemory()
+    memory.putInt(allocation, 0, 11)
+    val output  = memory.base.raw + 16L
+    val program = Vec(
+      Instruction.Move(r(0), immediate(memory.base.raw), 64),
+      Instruction.Load(r(1), register(0), 32, false, MemoryAccess.Global(false)),
+      Instruction.IntegerBinary(
+        IntegerOperation.MultiplyLow,
+        r(2),
+        Value.ThreadId(LaunchGeometry.Axis.X),
+        immediate(4),
+        64
+      ),
+      Instruction.IntegerBinary(IntegerOperation.Add, r(2), register(2), immediate(output), 64),
+      Instruction.Store(register(2), register(1), 32, MemoryAccess.Global(false)),
+      Instruction.Return
+    )
+    assertEquals(execute(program, memory, threads = 64), Right(()))
+    assertEquals(memory.reads, 2)
+    assertEquals(
+      Vec.tabulate(64)(index => memory.getInt(allocation, (16 + index * 4).unsafe[Int >= 0])),
+      Vec.tabulate(64)(index => if (index < 32) 11 else 22)
+    )
   }
 
   test("shared, local, and generic vector accesses preserve their address routing") {
