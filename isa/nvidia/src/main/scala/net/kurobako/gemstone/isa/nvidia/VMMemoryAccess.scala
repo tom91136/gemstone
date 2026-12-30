@@ -155,26 +155,55 @@ private object VMMemoryAccess {
     builder.result()
   }
 
-  /** The lanes that carry out a read for the whole issue. A buffer read at an immediate address gives every lane the
-    * same bytes, so one lane reads for all, unless an observer learns of each lane's access.
+  /** The lanes that carry out a read for the whole issue. Lanes of a warp that read the same non-local address share
+    * one read, unless an observer learns of each lane's access.
     */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  def readers(context: VMContext, access: MemoryAccess, address: Value, size: Int >= 0): VMLaneMask =
-    address match {
-      case Value.Immediate(raw) if context.observer == null =>
-        route(context, access, raw, size)(
-          (_, _) => context.active.first,
-          context.active,
-          _ => context.active,
-          context.active
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  def readers(context: VMContext, access: MemoryAccess, size: Int >= 0)(address: WorkgroupLane => Long): VMLaneMask =
+    if (context.observer != null || context.active.size <= 1) context.active
+    else {
+      val active  = context.active
+      val builder = VMLaneMask.Builder()
+      active.foreachWarp { (base, bits) =>
+        val first = WorkgroupLane.fromIndex(base + java.lang.Long.numberOfTrailingZeros(bits))
+        val raw   = address(first)
+        var same  = true
+        var scan  = bits & (bits - 1L)
+        while (same && scan != 0L) {
+          val lane = WorkgroupLane.fromIndex(base + java.lang.Long.numberOfTrailingZeros(scan))
+          if (address(lane) != raw) same = false
+          scan &= scan - 1L
+        }
+        val perLane = route(context, access, raw, size)(
+          (_, _) => false,
+          false,
+          _ => true,
+          false
         )
-      case _ => context.active
+        if (same && !perLane) builder.add(first)
+        else {
+          var remaining = bits
+          while (remaining != 0L) {
+            builder.add(WorkgroupLane.fromIndex(base + java.lang.Long.numberOfTrailingZeros(remaining)))
+            remaining &= remaining - 1L
+          }
+        }
+      }
+      builder.result()
     }
 
-  /** Stages the register a read by `lane` loads, for every active lane when `lane` reads for all. */
+  /** Stages the register a read by `lane` loads, for every active lane of its warp when one lane reads for the warp. */
   def stageLoaded(context: VMContext, readers: VMLaneMask, lane: WorkgroupLane, register: Register, value: Long): Unit =
     if (readers eq context.active) context.effects.stageRegister(lane, register, value)
-    else context.effects.stage(VMWrite.Registers(context.active, register, value))
+    else if (java.lang.Long.bitCount(readers.warpBits(lane.raw)) == 1)
+      context.effects.stage(
+        VMWrite.Registers(
+          VMLaneMask.ofWarp(lane.raw & ~31, context.active.warpBits(lane.raw)),
+          register,
+          value
+        )
+      )
+    else context.effects.stageRegister(lane, register, value)
 
   /** Faults the first of `lanes` whose access of `size` bytes is [[misaligned]], then publishes the device ranges they
     * will read.

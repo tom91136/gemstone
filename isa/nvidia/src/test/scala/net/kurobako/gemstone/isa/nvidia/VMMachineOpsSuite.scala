@@ -360,7 +360,7 @@ class VMMachineOpsSuite extends Suite {
     assertEquals(f.ops.compute(Primitive[Primitive.Ternary]("fold", (a, b, c) => a * b + c), 5L, 6L, 7L), 37L)
   }
 
-  test("one lane reads a parameter buffer at a fixed address for all, and every lane reads elsewhere") {
+  test("a uniform load reads once per warp, and per-lane addresses or local reads keep every lane") {
     val parameter = VMAddressSpace.ParameterBase
     val observer  = new LaunchObserver {
       def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
@@ -368,18 +368,21 @@ class VMMachineOpsSuite extends Suite {
     def readers(f: Fixture, access: MemoryAccess, address: Value): Int = {
       f.context.active = VMLaneMask.all(4).filterLanes(_.toInt > 0)
       val _ = f.workgroup.allocateBuffer(Array.ofDim[Byte](16))
-      VMMemoryAccess.readers(f.context, access, address, 8).positiveSize.fold(0)(_.raw)
+      VMMemoryAccess.readers(f.context, access, 8)(lane => f.context.read(lane, address)).positiveSize.fold(0)(_.raw)
     }
-    val buffered = Vec(MemoryAccess.Parameter, MemoryAccess.Global(false), MemoryAccess.Generic(false))
-    for (access <- buffered) {
+    val accesses = Vec(MemoryAccess.Parameter, MemoryAccess.Global(false), MemoryAccess.Generic(false))
+    for (access <- accesses) {
       assertEquals(readers(Fixture(), access, immediate(parameter + 8)), 1, clues(access))
-      assertEquals(readers(Fixture(), access, immediate(parameter + 12)), 3, clues(access))
-      assertEquals(readers(Fixture(), access, register(1)), 3, clues(access))
+      assertEquals(readers(Fixture(), access, immediate(parameter + 12)), 1, clues(access))
+      assertEquals(readers(Fixture(), access, immediate(RegionMemory.Base + 16L)), 1, clues(access))
       assertEquals(readers(Fixture(4, TaskControl(observer = Some(observer))), access, immediate(parameter)), 3)
+      val split = Fixture()
+      split.setRegister(1, 100L, 200L, 300L, 400L)
+      assertEquals(readers(split, access, register(1)), 3, clues(access))
     }
-    for (access <- Vec(MemoryAccess.Shared, MemoryAccess.Local))
-      assertEquals(readers(Fixture(), access, immediate(0)), 3, clues(access))
-    assertEquals(readers(Fixture(), MemoryAccess.Generic(false), immediate(sharedBase)), 3)
-    assertEquals(readers(Fixture(), MemoryAccess.Global(false), immediate(RegionMemory.Base)), 3)
+    assertEquals(readers(Fixture(), MemoryAccess.Shared, immediate(sharedBase)), 1)
+    assertEquals(readers(Fixture(), MemoryAccess.Local, immediate(0)), 3)
+    assertEquals(readers(Fixture(), MemoryAccess.Generic(false), immediate(sharedBase)), 1)
+    assertEquals(readers(Fixture(), MemoryAccess.Global(false), immediate(RegionMemory.Base)), 1)
   }
 }

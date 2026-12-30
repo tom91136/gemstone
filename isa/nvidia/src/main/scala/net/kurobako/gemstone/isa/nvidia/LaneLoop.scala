@@ -619,8 +619,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         access: MemoryAccess
     ): Either[Fault, Unit] = {
       val size: Int >= 0 = width.toScalarByteWidth
-      val readers        = VMMemoryAccess.readers(context, access, address, size)
-      val prepared       =
+      val readers        =
+        VMMemoryAccess.readers(context, access, size)(lane => element(context.read(lane, address), 0L))
+      val prepared =
         VMMemoryAccess.prepareReads(context, readers, access, size)(lane =>
           element(context.read(lane, address), 0L)
         )
@@ -650,8 +651,11 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     ): Either[Fault, Unit] = {
       val elementBytes = width.toScalarByteWidth
       val totalBytes   = destinations.nonNegativeSize * elementBytes
-      val readers      = VMMemoryAccess.readers(context, access, address, totalBytes)
-      val prepared     =
+      val readers      =
+        VMMemoryAccess.readers(context, access, totalBytes)(lane =>
+          element(context.read(lane, address), 0L)
+        )
+      val prepared =
         VMMemoryAccess.prepareReads(context, readers, access, totalBytes)(lane =>
           element(context.read(lane, address), 0L)
         )
