@@ -6142,9 +6142,8 @@ CUresult cuCtxSetSharedMemConfig(CUsharedconfig config) {
 }
 
 CUresult cuCtxGetStreamPriorityRange(int *least, int *greatest) {
-  if (!least || !greatest) return CUDA_ERROR_INVALID_VALUE;
-  *least = 0;
-  *greatest = 0;
+  if (least) *least = 0;
+  if (greatest) *greatest = -5;
   return CUDA_SUCCESS;
 }
 
