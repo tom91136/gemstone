@@ -9747,8 +9747,17 @@ struct ConditionalHandleState {
   unsigned defaultLaunchValue = 0;
   unsigned flags = 0;
   bool attached = false;
-  ~ConditionalHandleState() {
-    if (address) (void)releaseDeviceMemory(address);
+  ConditionalHandleState() = default;
+  ConditionalHandleState(const ConditionalHandleState &) = delete;
+  ConditionalHandleState &operator=(const ConditionalHandleState &) = delete;
+  ConditionalHandleState(ConditionalHandleState &&) = delete;
+  ConditionalHandleState &operator=(ConditionalHandleState &&) = delete;
+  ~ConditionalHandleState() noexcept {
+    try {
+      if (address) (void)releaseDeviceMemory(address);
+    } catch (...) {
+      std::terminate();
+    }
   }
 };
 
@@ -10220,7 +10229,7 @@ CUresult cuGraphConditionalHandleCreate(CUgraphConditionalHandle *handle, CUgrap
     (void)releaseDeviceMemory(address);
     return status;
   }
-  auto state = std::make_shared<ConditionalHandleState>();
+  const auto state = std::make_shared<ConditionalHandleState>();
   state->address = address;
   state->graph = graph;
   state->context = context;
@@ -10277,8 +10286,8 @@ CUresult cuGraphAddNode_v2(CUgraphNode *node, CUgraph graph, const CUgraphNode *
   }
   if (!state || state->graph != graph || state->attached) return CUDA_ERROR_INVALID_VALUE;
   if (state->context != params->conditional.ctx) return CUDA_ERROR_INVALID_CONTEXT;
-  unsigned size = params->conditional.size;
-  gemstone::graph::ConditionalType type;
+  const unsigned size = params->conditional.size;
+  auto type = gemstone::graph::ConditionalType::If;
   switch (params->conditional.type) {
     case CU_GRAPH_COND_TYPE_IF:
       if (size != 1 && size != 2) return CUDA_ERROR_INVALID_VALUE;
@@ -10294,7 +10303,7 @@ CUresult cuGraphAddNode_v2(CUgraphNode *node, CUgraph graph, const CUgraphNode *
       break;
     default: return CUDA_ERROR_INVALID_VALUE;
   }
-  auto conditional = std::make_shared<gemstone::graph::Conditional>();
+  const auto conditional = std::make_shared<gemstone::graph::Conditional>();
   conditional->type = type;
   conditional->handle = params->conditional.handle;
   conditional->defaultValue = state->defaultLaunchValue;
@@ -10302,7 +10311,7 @@ CUresult cuGraphAddNode_v2(CUgraphNode *node, CUgraph graph, const CUgraphNode *
   conditional->bodies.reserve(size);
   for (unsigned index = 0; index < size; ++index)
     conditional->bodies.push_back(std::make_unique<gemstone::graph::Graph>());
-  auto extension = std::make_shared<ConditionalExtension>();
+  const auto extension = std::make_shared<ConditionalExtension>();
   extension->graphs = std::shared_ptr<CUgraph[]>(new CUgraph[size]);
   extension->context = state->context;
   for (unsigned index = 0; index < size; ++index)

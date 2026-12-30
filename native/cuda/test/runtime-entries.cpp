@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -888,9 +889,9 @@ TEST_CASE("conditional capture flow keeps parent and child captures separate") {
     unsigned char childBytes[16] = {};
     REQUIRE(cudaMemcpy(parentBytes, parentBuffer, 16, cudaMemcpyDeviceToHost) == cudaSuccess);
     REQUIRE(cudaMemcpy(childBytes, childBuffer, 16, cudaMemcpyDeviceToHost) == cudaSuccess);
-    for (unsigned char byte : parentBytes)
+    for (const unsigned char byte : parentBytes)
       CHECK(byte == 0x2a);
-    for (unsigned char byte : childBytes)
+    for (const unsigned char byte : childBytes)
       CHECK(byte == 0x5c);
   }
   REQUIRE(cudaGraphExecDestroy(exec) == cudaSuccess);

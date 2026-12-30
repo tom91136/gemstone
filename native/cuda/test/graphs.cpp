@@ -2252,13 +2252,13 @@ TEST_CASE("conditional graph nodes run the selected if branch with real handles"
   REQUIRE(cuMemsetD8_v2(falseCount, 0, 4) == CUDA_SUCCESS);
   REQUIRE(cuMemsetD8_v2(otherCount, 0, 4) == CUDA_SUCCESS);
 
-  auto addMark = [&](CUgraph body, CUdeviceptr counter) {
+  const auto addMark = [&](CUgraph body, CUdeviceptr counter) {
     CUgraphNode node = nullptr;
     const auto set = fill(counter, 1, 1);
     REQUIRE(cuGraphAddMemsetNode(&node, body, nullptr, 0, &set, nullptr) == CUDA_SUCCESS);
     return node;
   };
-  auto resetCounters = [&] {
+  const auto resetCounters = [&] {
     REQUIRE(cuMemsetD8_v2(trueCount, 0, 4) == CUDA_SUCCESS);
     REQUIRE(cuMemsetD8_v2(falseCount, 0, 4) == CUDA_SUCCESS);
     REQUIRE(cuMemsetD8_v2(otherCount, 0, 4) == CUDA_SUCCESS);
@@ -2422,7 +2422,7 @@ TEST_CASE("conditional handle creation and node parameters follow the card", "[c
   CHECK(second != 0);
   CHECK(second != handle);
 
-  auto addConditional = [&](CUgraph target, CUgraphConditionalHandle use, CUgraphNodeParams *out, CUgraphNode *node) {
+  const auto addConditional = [&](CUgraph target, CUgraphConditionalHandle use, CUgraphNodeParams *out, CUgraphNode *node) {
     CUgraphNodeParams params{};
     params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
     params.conditional.handle = use;
@@ -2468,9 +2468,12 @@ TEST_CASE("conditional handle creation and node parameters follow the card", "[c
     unsigned size;
     bool valid;
   };
-  const Case cases[] = {{CU_GRAPH_COND_TYPE_IF, 1, true},     {CU_GRAPH_COND_TYPE_IF, 2, true},     {CU_GRAPH_COND_TYPE_IF, 0, false},
-                        {CU_GRAPH_COND_TYPE_IF, 3, false},    {CU_GRAPH_COND_TYPE_WHILE, 1, true},  {CU_GRAPH_COND_TYPE_WHILE, 2, false},
-                        {CU_GRAPH_COND_TYPE_SWITCH, 1, true}, {CU_GRAPH_COND_TYPE_SWITCH, 3, true}, {CU_GRAPH_COND_TYPE_SWITCH, 0, false}};
+  const Case cases[] = {
+      {.type = CU_GRAPH_COND_TYPE_IF, .size = 1, .valid = true},     {.type = CU_GRAPH_COND_TYPE_IF, .size = 2, .valid = true},
+      {.type = CU_GRAPH_COND_TYPE_IF, .size = 0, .valid = false},    {.type = CU_GRAPH_COND_TYPE_IF, .size = 3, .valid = false},
+      {.type = CU_GRAPH_COND_TYPE_WHILE, .size = 1, .valid = true},  {.type = CU_GRAPH_COND_TYPE_WHILE, .size = 2, .valid = false},
+      {.type = CU_GRAPH_COND_TYPE_SWITCH, .size = 1, .valid = true}, {.type = CU_GRAPH_COND_TYPE_SWITCH, .size = 3, .valid = true},
+      {.type = CU_GRAPH_COND_TYPE_SWITCH, .size = 0, .valid = false}};
   for (const auto &entry : cases) {
     CUgraphConditionalHandle each = 0;
     REQUIRE(cuGraphConditionalHandleCreate(&each, graph, context, 0, 0) == CUDA_SUCCESS);

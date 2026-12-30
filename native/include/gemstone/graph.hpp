@@ -280,7 +280,7 @@ struct Exec {
 
 private:
   static Work conditionalWork(std::shared_ptr<Conditional> conditional, std::shared_ptr<std::vector<Exec>> bodies) {
-    return [conditional = std::move(conditional), bodies = std::move(bodies)]() -> int32_t {
+    return [conditional = std::move(conditional), bodies = std::move(bodies)] -> int32_t {
       const auto read = [&conditional](uint32_t &value) -> int32_t {
         if (!conditional->read) {
           value = 0;
@@ -326,7 +326,7 @@ private:
         if ((*conditional)->assignDefault && (*conditional)->write) {
           auto write = (*conditional)->write;
           const auto value = (*conditional)->defaultValue;
-          resets.push_back([write = std::move(write), value]() -> int32_t { return write(value); });
+          resets.emplace_back([write = std::move(write), value] -> int32_t { return write(value); });
         }
         auto bodies = std::make_shared<std::vector<Exec>>();
         bodies->reserve((*conditional)->bodies.size());
