@@ -1616,7 +1616,7 @@ TEST_CASE("runtime async copies with null addresses fail at call time for every 
   cudaStream_t stream = nullptr;
   REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
   {
-    HostBytes pinned(HostKind::Allocated);
+    const HostBytes pinned(HostKind::Allocated);
     const auto check = [&](cudaMemcpyKind kind, void *destination, const void *source) {
       CAPTURE(static_cast<int>(kind));
       CHECK(cudaMemcpyAsync(destination, source, 16, kind, stream) == cudaSuccess);
@@ -1700,8 +1700,11 @@ TEST_CASE("2D and 3D copies with an unknown memory type fail at call time, as on
   for (const bool asynchronous : {false, true})
     for (const bool volume : {false, true})
       for (const bool source : {false, true})
-        for (const unsigned raw : {0u, 5u}) {
-          CAPTURE(asynchronous, volume, source, raw);
+        for (const unsigned raw : {0U, 5U}) {
+          CAPTURE(asynchronous);
+          CAPTURE(volume);
+          CAPTURE(source);
+          CAPTURE(raw);
           auto *const context = createContext();
           CUdeviceptr device = 0;
           REQUIRE(cuMemAlloc_v2(&device, SliceRowBytes * SliceRows * VolumeDepth) == CUDA_SUCCESS);
@@ -1766,8 +1769,8 @@ TEST_CASE("3D copies accept nonzero reserved fields, as on an RTX 4060 Ti", "[cu
       copy.WidthInBytes = SliceRowBytes;
       copy.Height = SliceRows;
       copy.Depth = VolumeDepth;
-      if (first) copy.reserved0 = reinterpret_cast<void *>(static_cast<uintptr_t>(1));
-      else copy.reserved1 = reinterpret_cast<void *>(static_cast<uintptr_t>(1));
+      if (first) copy.reserved0 = reinterpret_cast<void *>(uintptr_t{1});
+      else copy.reserved1 = reinterpret_cast<void *>(uintptr_t{1});
       CHECK((asynchronous ? cuMemcpy3DAsync_v2(&copy, nullptr) : cuMemcpy3D_v2(&copy)) == CUDA_SUCCESS);
       if (asynchronous) CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
       CHECK(readDevice(destination, bytes) == std::vector<uint8_t>(bytes, 0x5A));
