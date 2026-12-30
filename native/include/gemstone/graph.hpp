@@ -51,6 +51,16 @@ struct Graph {
   std::vector<std::unique_ptr<Node>> nodes;
   std::vector<std::function<void()>> cleanup;
 
+  Graph() = default;
+  Graph(const Graph &) = delete;
+  Graph &operator=(const Graph &) = delete;
+  Graph(Graph &&) noexcept = default;
+  Graph &operator=(Graph &&) noexcept = default;
+  ~Graph() {
+    for (auto &release : cleanup)
+      if (release) release();
+  }
+
   bool owns(const Node *node) const {
     return std::any_of(nodes.begin(), nodes.end(), [&](const auto &owned) { return owned.get() == node; });
   }
