@@ -2705,3 +2705,24 @@ TEST_CASE("conditional graph while, defaults and many nodes follow the card", "[
   REQUIRE(cuMemFree_v2(valueBuffer) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("destroying a conditional graph invalidates its handles", "[cuda][graph][conditional]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  CUgraphConditionalHandle handle = 0;
+  REQUIRE(cuGraphConditionalHandleCreate(&handle, graph, context, 0, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  CUgraph fresh = nullptr;
+  REQUIRE(cuGraphCreate(&fresh, 0) == CUDA_SUCCESS);
+  CUgraphNodeParams params{};
+  params.type = CU_GRAPH_NODE_TYPE_CONDITIONAL;
+  params.conditional.handle = handle;
+  params.conditional.type = CU_GRAPH_COND_TYPE_IF;
+  params.conditional.size = 1;
+  params.conditional.ctx = context;
+  CUgraphNode node = nullptr;
+  CHECK(cuGraphAddNode(&node, fresh, nullptr, nullptr, 0, &params) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphDestroy(fresh) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

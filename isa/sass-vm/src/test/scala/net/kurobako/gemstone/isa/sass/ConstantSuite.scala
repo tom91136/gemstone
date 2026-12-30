@@ -426,6 +426,61 @@ class ConstantSuite extends Suite {
     }
   }
 
+  test("bank pointers relocated to the conditional setter store its value") {
+    val base = Harness.module(
+      89,
+      Vec(Entry("driver_call", 0x160, Vec(8, 4), registers = 12)),
+      constants = Vec(".nv.constant4" -> Vec.fill(8)(0.toByte))
+    )
+    val name        = "cudaGraphSetConditional"
+    val bank        = base.sections.find(_.name == ".nv.constant4").get
+    val names       = Vec.from(s"\u0000$name\u0000".getBytes(StandardCharsets.UTF_8))
+    val strings     = Cubin.Section(base.sections.nonNegativeSize, ".strtab", 3, 0, names.nonNegativeSize, 0, 0, names)
+    val symbolBytes = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
+    symbolBytes.putInt(24, 1).put(28, 0x12.toByte)
+    val symbols =
+      Cubin.Section(strings.index + 1, ".symtab", 2, 0, 48, strings.index, 0, Vec.from(symbolBytes.array()))
+    val relocation = Cubin.Section(
+      symbols.index + 1,
+      ".rel.nv.constant4",
+      9,
+      0,
+      16,
+      symbols.index,
+      bank.index,
+      LittleEndian.toVec(0L, 8) ++ LittleEndian.toVec((1L << 32) | 2L, 8)
+    )
+    val module = base.copy(sections = base.sections ++ Vec(strings, symbols, relocation))
+    assertEquals(
+      Cubin.relocateConstants(module, Map.empty).map(_.sections(bank.index).bytes),
+      Right(LittleEndian.toVec(Cubin.DriverFunctions("cudaGraphSetConditional"), 8))
+    )
+    val functions = Vec(Listing.program(
+      "LDC.64 R2, c[0x4][0x0]; LDC.64 R4, c[0x0][0x160]; LDC R6, c[0x0][0x168]; CALL.ABS.NOINC R2; EXIT",
+      "driver_call"
+    ).value)
+    session { (service, fixtures) =>
+      val program =
+        service.load(ProgramEncoding.CUDACubin, fixtures.image(Image(module, functions)))
+          .fold(e => fail(e.message), identity)
+      val storage = service.registerAllocation(8).toOption.get
+      val target  = service.registerAllocation(4).toOption.get
+      assert(service.bindGlobal(program, s"__sass_const${bank.index}", storage, 0L).isRight)
+      val task = KernelTask.validated(
+        "driver_call": NonEmpty[String],
+        LaunchGeometry.Dimensions.One,
+        LaunchGeometry.Dimensions.One,
+        Vec(
+          KernelTask.Argument.Memory(target, 0L),
+          KernelTask.Argument.Scalar(LittleEndian.toVec(0x12345678L, 4).refine[NonEmpty[Vec[Byte]]].value)
+        )
+      ).toOption.get
+      val completion = service.launch(program, task).fold(e => fail(e.message), identity)
+      assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
+      assertEquals(service.read(AllocationRange(target, 0L, 4)), Right(LittleEndian.toVec(0x12345678L, 4)))
+    }
+  }
+
   test("a dynamic index into a relocated bank loads from its binding") {
     val base = Harness.module(
       89,
