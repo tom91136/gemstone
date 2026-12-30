@@ -368,7 +368,11 @@ private:
     changed.wait(lock, [&] { return readyLocked(ticket); });
     return statusLocked(ticket, true);
   }
-  void *mintHandle() { return reinterpret_cast<void *>(static_cast<uintptr_t>(nextHandle++)); }
+  void *mintHandle() {
+    auto *handle = reinterpret_cast<void *>(static_cast<uintptr_t>(nextHandle));
+    nextHandle += 2;
+    return handle;
+  }
   void *create(Stream attributes) {
     std::scoped_lock const lock(mutex);
     auto *stream = mintHandle();
