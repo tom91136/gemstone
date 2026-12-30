@@ -929,3 +929,16 @@ TEST_CASE("runtime capture dependency updates report errors like the card") {
   REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("runtime stream and event handles keep pointer alignment") {
+  auto *const context = createContext();
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess);
+  CHECK((reinterpret_cast<uintptr_t>(stream) & 1) == 0);
+  cudaEvent_t event = nullptr;
+  REQUIRE(cudaEventCreate(&event) == cudaSuccess);
+  CHECK((reinterpret_cast<uintptr_t>(event) & 1) == 0);
+  REQUIRE(cudaEventDestroy(event) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
