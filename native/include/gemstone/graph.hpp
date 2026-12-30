@@ -4,6 +4,7 @@
 #include <any>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -56,9 +57,15 @@ struct Graph {
   Graph &operator=(const Graph &) = delete;
   Graph(Graph &&) noexcept = default;
   Graph &operator=(Graph &&) noexcept = default;
-  ~Graph() {
-    for (auto &release : cleanup)
-      if (release) release();
+  ~Graph() noexcept {
+    for (const auto &release : cleanup)
+      if (release) {
+        try {
+          release();
+        } catch (...) {
+          std::terminate();
+        }
+      }
   }
 
   bool owns(const Node *node) const {
