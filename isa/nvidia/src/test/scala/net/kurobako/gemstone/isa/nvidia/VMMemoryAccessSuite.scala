@@ -73,6 +73,7 @@ class VMMemoryAccessSuite extends Suite {
   }
 
   test("a uniform global load reads its address once per warp and broadcasts the value") {
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
     class ChangingMemory extends RegionMemory(allocation -> 320) {
       val base: GuestAddress = GuestAddress(RegionMemory.Base)
       var reads              = 0
