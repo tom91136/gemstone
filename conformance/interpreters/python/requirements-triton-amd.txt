@@ -2,7 +2,7 @@
 # only under a ROCm torch (torch.version.hip), and the driver queries the device through torch.cuda.
 # Installed with --require-hashes --only-binary=:all: and --no-deps (the dependency set is listed here),
 # into the environment cache.
---extra-index-url https://download.pytorch.org/whl/rocm7.1
+--extra-index-url https://download.pytorch.org/whl/rocm7.2
 expecttest==0.3.0 --hash=sha256:60f88103086e1754240b42175f622be83b6ffeac419434691ee5a5be819d0544
 filelock==4.5.0 --hash=sha256:a8ddb01559ffd4c9c946fca85ab44e6f02510d6274b95a6a6c465644b953fa36
 fsspec==2026.9.0 --hash=sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
@@ -20,5 +20,5 @@ pytest==9.0.3 --hash=sha256:2c5efc453d45394fdd706ade797c0a81091eccd1d6e4bccfcd47
 setuptools==84.2.1 --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
 sympy==1.14.0 --hash=sha256:e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
 triton==3.9.0 --hash=sha256:5e52ab4e2f1d64f0ac494c9aa723697b793f81a91c4cae4c36608ca0bc4267bf
-torch==2.13.0+rocm7.1 --hash=sha256:fc0396b3130510c6d64bd7448284b956cdc8244b14e456275d8aebe172a3299e
+torch==2.13.0+rocm7.2 --hash=sha256:2ad8066cb9d3c00b2dc77ec5af998eed495e7240e724e8c28124d4d5faba52f0
 typing-extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
