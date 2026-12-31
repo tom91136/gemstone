@@ -634,7 +634,7 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeProperties(HSAuint32 node, HsaNodeProperti
   properties->Capability.ui32.QueueSizePowerOfTwo = 1;
   properties->Capability.ui32.DoorbellType = 2;
   properties->Capability.ui32.CoherentHostAccess = 1;
-  const std::string name = gemstone::hsa::targetArch();
+  const std::string name = gemstone::hsa::cardArch();
   const size_t nameSize = std::min(std::strlen(name.c_str()), sizeof(properties->AMDName) - 1U);
   std::memcpy(properties->AMDName, name.c_str(), nameSize);
   properties->AMDName[nameSize] = 0;

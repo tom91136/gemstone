@@ -1,5 +1,6 @@
 #pragma once
 
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,9 +15,35 @@
 namespace gemstone::amd_device {
 
 inline constexpr char DefaultTarget[] = "gfx900";
+inline constexpr char GfxVersionOverride[] = "HSA_OVERRIDE_GFX_VERSION";
+
+inline std::optional<std::string> targetOfVersion(std::string_view version) {
+  unsigned part[3] = {};
+  const char *at = version.data();
+  const char *const end = at + version.size();
+  for (size_t index = 0; index < 3; ++index) {
+    if (index != 0) {
+      if (at == end || *at != '.') return std::nullopt;
+      ++at;
+    }
+    const auto parsed = std::from_chars(at, end, part[index]);
+    if (parsed.ec != std::errc{}) return std::nullopt;
+    at = parsed.ptr;
+  }
+  const auto [major, minor, stepping] = part;
+  if (at != end || major == 0 || major > 99 || minor > 15 || stepping > 15) return std::nullopt;
+  constexpr std::string_view digits = "0123456789abcdef";
+  return std::string("gfx").append(std::to_string(major)).append(1, digits[minor]).append(1, digits[stepping]);
+}
+
+inline std::string cardArch() { return gemstone::environment::targetArch().value_or(DefaultTarget); }
 
 /** The target presented by the virtual AMD providers. */
-inline std::string targetArch() { return gemstone::environment::targetArch().value_or(DefaultTarget); }
+inline std::string targetArch() {
+  if (const auto version = gemstone::environment::value(GfxVersionOverride))
+    if (const auto target = targetOfVersion(*version)) return *target;
+  return cardArch();
+}
 
 /** The selected device preset when it is the card of `target`. */
 inline std::optional<DevicePreset> targetPreset(std::string_view target) {
@@ -25,7 +52,7 @@ inline std::optional<DevicePreset> targetPreset(std::string_view target) {
   return std::nullopt;
 }
 
-inline std::optional<DevicePreset> preset() { return targetPreset(targetArch()); }
+inline std::optional<DevicePreset> preset() { return targetPreset(cardArch()); }
 
 inline constexpr uint16_t AmdVendorId = 0x1002;
 inline constexpr std::string_view AmdVendorName = "Advanced Micro Devices, Inc. [AMD/ATI]";
@@ -153,13 +180,13 @@ inline Model model(std::string_view target) {
   };
 }
 
-inline Model model() { return model(targetArch()); }
+inline Model model() { return model(cardArch()); }
 
 inline std::string name(std::string_view target) {
   if (const auto device = targetPreset(target)) return std::string(device->name);
   return std::string("Gemstone ").append(target);
 }
 
-inline std::string name() { return name(targetArch()); }
+inline std::string name() { return name(cardArch()); }
 
 } // namespace gemstone::amd_device

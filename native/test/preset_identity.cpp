@@ -749,6 +749,38 @@ TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a pres
   REQUIRE(hsa_shut_down() == HSA_STATUS_SUCCESS);
 }
 
+TEST_CASE("HSA_OVERRIDE_GFX_VERSION renames the ISA and leaves the hardware reports", "[preset][identity][amd]") {
+  const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, "gfx1033");
+  const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", "10.3.0");
+  REQUIRE(hsa_init() == HSA_STATUS_SUCCESS);
+  REQUIRE(rsmi_init(0) == RSMI_STATUS_SUCCESS);
+  REQUIRE(amdsmi_init(0) == AMDSMI_STATUS_SUCCESS);
+  REQUIRE(hsaKmtOpenKFD() == HSAKMT_STATUS_SUCCESS);
+
+  const auto hsaGpus = hsaGpuAgents();
+  REQUIRE(!hsaGpus.empty());
+  char agentName[64]{};
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], HSA_AGENT_INFO_NAME, agentName) == HSA_STATUS_SUCCESS);
+  CHECK(std::string_view(agentName) == "gfx1030");
+
+  HsaNodeProperties node{};
+  REQUIRE(hsaKmtGetNodeProperties(1, &node) == HSAKMT_STATUS_SUCCESS);
+  CHECK(std::string_view(reinterpret_cast<const char *>(node.AMDName)) == "gfx1033");
+  CHECK(wideName(node.MarketingName, HSA_PUBLIC_NAME_SIZE) == "Gemstone gfx1033");
+
+  const auto rocmSmi = queryRocmSmi(0);
+  const auto amdSmi = queryAmdSmi(0);
+  CHECK(rocmSmi.name == "Gemstone gfx1033");
+  CHECK(amdSmi.name == "Gemstone gfx1033");
+  CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion("gfx1033"));
+  CHECK(amdSmi.targetVersion == gemstone::graphicsVersion("gfx1033"));
+
+  REQUIRE(hsaKmtCloseKFD() == HSAKMT_STATUS_SUCCESS);
+  REQUIRE(amdsmi_shut_down() == AMDSMI_STATUS_SUCCESS);
+  REQUIRE(rsmi_shut_down() == RSMI_STATUS_SUCCESS);
+  REQUIRE(hsa_shut_down() == HSA_STATUS_SUCCESS);
+}
+
 TEST_CASE("AMD device control is not supported", "[preset][control]") {
   const gemstone_test::Environment presetEnv(gemstone::environment::Device, "Radeon RX 9070 XT");
   REQUIRE(rsmi_init(0) == RSMI_STATUS_SUCCESS);

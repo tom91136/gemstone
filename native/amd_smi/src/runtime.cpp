@@ -148,8 +148,8 @@ amdsmi_status_t amdsmi_get_gpu_kfd_info(amdsmi_processor_handle processorHandle,
 amdsmi_status_t amdsmi_get_gpu_asic_info(amdsmi_processor_handle processorHandle, amdsmi_asic_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
   const auto model = gemstone::amd_device::model();
-  const auto target = gemstone::amd_device::targetArch();
-  const auto name = gemstone::amd_device::name(target);
+  const auto target = gemstone::amd_device::cardArch();
+  const auto name = gemstone::amd_device::name();
   const auto device = gemstone::amd_device::preset();
   const gemstone::PciIdentity *pci = device && device->pci ? &*device->pci : nullptr;
   const uint32_t ordinal = toOrdinal(processorHandle);

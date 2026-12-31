@@ -1,6 +1,7 @@
 #include "gemstone/hsa/target.hpp"
 
 #include <cstring>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -45,4 +46,20 @@ TEST_CASE("HSA target and trace environment", "[hsa]") {
   }
   const gemstone_test::Environment emptyTarget(gemstone::environment::TargetArch, "");
   REQUIRE((std::strcmp(gemstone::hsa::targetArch().c_str(), "gfx900") == 0));
+}
+
+TEST_CASE("HSA_OVERRIDE_GFX_VERSION names the processor of the agent", "[hsa]") {
+  const gemstone_test::Environment card(gemstone::environment::TargetArch, "gfx1033");
+  for (const auto &[version, expected] : {std::pair{"10.3.0", "gfx1030"}, std::pair{"9.0.10", "gfx90a"}, std::pair{"11.0.0", "gfx1100"}}) {
+    const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", version);
+    CHECK((gemstone::hsa::targetArch() == expected));
+    CHECK((!gemstone::hsa::invalidEnvironment().has_value()));
+  }
+  for (const auto *const malformed : {"10", "10.3", "10.3.0.0", "10.3.x", "10..0", "10.3.0 ", "gfx1030", "0.3.0", "10.16.0", "10.3.16"}) {
+    CAPTURE(malformed);
+    const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", malformed);
+    CHECK((gemstone::hsa::invalidEnvironment().has_value()));
+  }
+  const gemstone_test::Environment empty("HSA_OVERRIDE_GFX_VERSION", "");
+  CHECK((gemstone::hsa::targetArch() == "gfx1033"));
 }

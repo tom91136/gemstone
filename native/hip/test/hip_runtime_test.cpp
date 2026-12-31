@@ -2115,6 +2115,21 @@ TEST_CASE("HIP loads the gfx1030 code of a bundle or a plain code object on the 
   }
 }
 
+TEST_CASE("HIP presents a card as the processor HSA_OVERRIDE_GFX_VERSION names", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1033");
+  const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", "10.3.0");
+  hipDeviceProp_tR0600 properties{};
+  REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+  CHECK((std::string(properties.gcnArchName) == "gfx1030"));
+  CHECK((std::string(properties.name) == "Gemstone gfx1033"));
+  CHECK((properties.major == 10));
+  CHECK((properties.minor == 3));
+  CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1030")) == hipSuccess));
+  CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1033")) == hipErrorNoBinaryForGpu));
+}
+
 TEST_CASE("HIP loads family generic code on every member as a card does", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   gemstone_test::RpcEnvironment const environment(fixture);

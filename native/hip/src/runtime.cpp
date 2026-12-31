@@ -2501,7 +2501,7 @@ void describeDevice(hipDeviceProp_tR0600 &properties, int device) {
   const std::string target = gemstone::hsa::targetArch();
   const std::string archName =
       gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
-  const std::string name = gemstone::amd_device::name(target);
+  const std::string name = gemstone::amd_device::name();
   std::strncpy(properties.name, name.c_str(), sizeof(properties.name) - 1U);
   std::strncpy(properties.gcnArchName, archName.c_str(), sizeof(properties.gcnArchName) - 1U);
   properties.totalGlobalMem = model.globalMemoryBytes;
@@ -2712,7 +2712,7 @@ extern "C" GEMSTONE_PUBLIC_API hipError_t hipGetDeviceProperties(void *propertie
   const std::string target = gemstone::hsa::targetArch();
   const std::string archName =
       gemstone::amd_device::targetId(target, gemstone::environment::enabled(gemstone::environment::SystemPagingOn));
-  const std::string name = gemstone::amd_device::name(target);
+  const std::string name = gemstone::amd_device::name();
   std::strncpy(reinterpret_cast<char *>(bytes + Name), name.c_str(), NameSize - 1);
   std::strncpy(reinterpret_cast<char *>(bytes + ArchName), archName.c_str(), 255);
   const auto write = [bytes](size_t offset, auto value) { std::memcpy(bytes + offset, &value, sizeof(value)); };

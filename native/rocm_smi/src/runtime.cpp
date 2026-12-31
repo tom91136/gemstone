@@ -205,7 +205,7 @@ rsmi_status_t rsmi_dev_partition_id_get(uint32_t dvInd, uint32_t *partitionId) {
 rsmi_status_t rsmi_dev_target_graphics_version_get(uint32_t dvInd, uint64_t *targetVersion) {
   if (!targetVersion) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *targetVersion = gemstone::graphicsVersion(gemstone::amd_device::targetArch());
+  *targetVersion = gemstone::graphicsVersion(gemstone::amd_device::cardArch());
   return RSMI_STATUS_SUCCESS;
 }
 
