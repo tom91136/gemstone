@@ -1117,6 +1117,51 @@ TEST_CASE("CUDA symbol async copies validate addresses and symbols at call time,
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA symbol sync copies validate addresses and symbols at call time, as on an RTX 4060 Ti", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin();
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  alignas(16) int hostShadow[4]{};
+  alignas(16) int host[4] = {1, -2, 3, -4};
+  alignas(16) int unregistered[4]{};
+  __cudaRegisterVar(handle, reinterpret_cast<const char *>(hostShadow), nullptr, "device_values", 0, sizeof(hostShadow), 0, 0);
+  session.fixture.describeGlobal("device_values", sizeof(hostShadow));
+  session.fixture.expectGlobalBinding("device_values", 0, {});
+  void *const device = reinterpret_cast<void *>(session.allocation);
+  for (const cudaMemcpyKind kind : {cudaMemcpyHostToDevice, cudaMemcpyDeviceToDevice, cudaMemcpyDefault}) {
+    const void *const source = kind == cudaMemcpyDeviceToDevice ? device : host;
+    CHECK(cudaMemcpyToSymbol(hostShadow, source, 16, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbol(hostShadow, nullptr, 16, 0, kind) == cudaErrorInvalidValue);
+    CHECK(cudaMemcpyToSymbol(hostShadow, source, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbol(hostShadow, nullptr, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbol(hostShadow, source, 0, 64, kind) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbol(nullptr, source, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbol(unregistered, source, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbol(nullptr, nullptr, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyToSymbol(nullptr, source, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyToSymbol(unregistered, source, 0, 0, kind) == cudaSuccess);
+  }
+  for (const cudaMemcpyKind kind : {cudaMemcpyDeviceToHost, cudaMemcpyDeviceToDevice, cudaMemcpyDefault}) {
+    void *const destination = kind == cudaMemcpyDeviceToDevice ? device : host;
+    CHECK(cudaMemcpyFromSymbol(destination, hostShadow, 16, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbol(nullptr, hostShadow, 16, 0, kind) == cudaErrorInvalidValue);
+    CHECK(cudaMemcpyFromSymbol(destination, hostShadow, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbol(nullptr, hostShadow, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbol(destination, hostShadow, 0, 64, kind) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbol(destination, nullptr, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbol(destination, unregistered, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbol(nullptr, nullptr, 16, 0, kind) == cudaErrorInvalidSymbol);
+    CHECK(cudaMemcpyFromSymbol(destination, nullptr, 0, 0, kind) == cudaSuccess);
+    CHECK(cudaMemcpyFromSymbol(destination, unregistered, 0, 0, kind) == cudaSuccess);
+  }
+  CHECK(cudaMemcpyToSymbol(hostShadow, host, 32, 0, cudaMemcpyHostToDevice) == cudaErrorInvalidValue);
+  CHECK(cudaMemcpyToSymbol(hostShadow, host, 16, 64, cudaMemcpyHostToDevice) == cudaErrorInvalidValue);
+  CHECK(cudaMemcpyFromSymbol(host, hostShadow, 32, 0, cudaMemcpyDeviceToHost) == cudaErrorInvalidValue);
+  CHECK(cudaMemcpyFromSymbol(host, hostShadow, 16, 64, cudaMemcpyDeviceToHost) == cudaErrorInvalidValue);
+  __cudaUnregisterFatBinary(handle);
+}
+
 TEST_CASE("CUDA registered variables keep the initialiser of the device image", "[cuda][code-mode]") {
   FailureSession session;
   constexpr char constantPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.visible .const .align 4 .u32 weight = 7;\n"
