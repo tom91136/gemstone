@@ -1778,6 +1778,91 @@ TEST_CASE("2D and 3D copies with an unknown memory type fail at call time, as on
         }
 }
 
+TEST_CASE("2D and 3D copies with a zero extent succeed at call time, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  REQUIRE(cuMemAlloc_v2(&device, HostVolumeBytes) == CUDA_SUCCESS);
+  constexpr auto unknownMemory = static_cast<CUmemorytype>(0);
+  const auto flat = [device](const auto &edit) {
+    CUDA_MEMCPY2D copy{};
+    copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.srcDevice = device;
+    copy.srcPitch = SliceRowPitch;
+    copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.dstDevice = device;
+    copy.dstPitch = SliceRowBytes;
+    copy.WidthInBytes = SliceRowBytes;
+    copy.Height = SliceRows;
+    edit(copy);
+    return cuMemcpy2DAsync_v2(&copy, nullptr);
+  };
+  const auto volume = [device](const auto &edit) {
+    CUDA_MEMCPY3D copy{};
+    copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.srcDevice = device;
+    copy.srcPitch = SliceRowPitch;
+    copy.srcHeight = SliceHeight;
+    copy.dstMemoryType = CU_MEMORYTYPE_DEVICE;
+    copy.dstDevice = device;
+    copy.dstPitch = SliceRowBytes;
+    copy.dstHeight = SliceRows;
+    copy.WidthInBytes = SliceRowBytes;
+    copy.Height = SliceRows;
+    copy.Depth = VolumeDepth;
+    edit(copy);
+    return cuMemcpy3DAsync_v2(&copy, nullptr);
+  };
+  CHECK(flat([](CUDA_MEMCPY2D &copy) { copy.WidthInBytes = 0; }) == CUDA_SUCCESS);
+  CHECK(flat([](CUDA_MEMCPY2D &copy) { copy.Height = 0; }) == CUDA_SUCCESS);
+  CHECK(flat([](CUDA_MEMCPY2D &copy) {
+          copy.WidthInBytes = 0;
+          copy.dstDevice = 0;
+        })
+        == CUDA_SUCCESS);
+  CHECK(flat([](CUDA_MEMCPY2D &copy) {
+          copy.WidthInBytes = 0;
+          copy.srcMemoryType = unknownMemory;
+        })
+        == CUDA_SUCCESS);
+  CHECK(flat([](CUDA_MEMCPY2D &copy) {
+          copy.WidthInBytes = 0;
+          copy.dstMemoryType = unknownMemory;
+        })
+        == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) { copy.WidthInBytes = 0; }) == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) { copy.Height = 0; }) == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) { copy.Depth = 0; }) == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) {
+          copy.WidthInBytes = 0;
+          copy.dstDevice = 0;
+        })
+        == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) {
+          copy.WidthInBytes = 0;
+          copy.srcMemoryType = unknownMemory;
+        })
+        == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) {
+          copy.WidthInBytes = 0;
+          copy.dstMemoryType = unknownMemory;
+        })
+        == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) {
+          copy.WidthInBytes = 0;
+          copy.reserved0 = reinterpret_cast<void *>(uintptr_t{1});
+        })
+        == CUDA_SUCCESS);
+  CHECK(volume([](CUDA_MEMCPY3D &copy) {
+          copy.WidthInBytes = 0;
+          copy.reserved1 = reinterpret_cast<void *>(uintptr_t{1});
+        })
+        == CUDA_SUCCESS);
+
+  CHECK(cuStreamSynchronize(nullptr) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("3D copies accept nonzero reserved fields, as on an RTX 4060 Ti", "[cuda][stream]") {
   for (const bool asynchronous : {false, true})
     for (const bool first : {false, true}) {
