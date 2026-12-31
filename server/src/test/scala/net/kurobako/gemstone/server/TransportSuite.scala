@@ -12,11 +12,13 @@ import java.util.concurrent.TimeoutException
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.AddressLayout
+import net.kurobako.gemstone.platform.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
 import net.kurobako.gemstone.server.protocol.*
 import net.kurobako.gemstone.server.recording.*
 import net.kurobako.gemstone.testing.*
+import scala.annotation.tailrec
 import scala.util.Failure
 import scala.util.Try
 import scala.util.Using
@@ -181,7 +183,14 @@ class TransportSuite extends Suite {
       }
       taken
     }
-    Using.resource(Sockets.listen(bind))(_ => ())
+    Using.resource(listenOnceReleased(bind, monotonicNanos + TimeUnit.SECONDS.toNanos(10)))(_ => ())
+  }
+
+  @tailrec private def listenOnceReleased(bind: Bind, deadline: Long): Listener = Try(Sockets.listen(bind)) match {
+    case Failure(_: IOException) if monotonicNanos < deadline =>
+      Thread.sleep(10)
+      listenOnceReleased(bind, deadline)
+    case attempt => attempt.get
   }
 
   for (unix <- Seq(false, true))
