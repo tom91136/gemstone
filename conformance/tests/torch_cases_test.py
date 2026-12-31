@@ -142,6 +142,49 @@ class TorchCases(unittest.TestCase):
             self.cases.main()
         self.assertEqual(self.opened, [blas])
 
+    def family_run(self, target, built, environment={}):
+        torch = fake_torch()
+        torch._C = types.SimpleNamespace(_cuda_getArchFlags=lambda: built)
+        blas = self.path("support/lib/librocblas.so.5")
+        environment = {
+            "CONFORMANCE_SUPPORT_DIR": os.path.join(self.directory.name, "support"),
+            "ROCBLAS_TENSILE_LIBPATH": "tensile",
+            **({"CONFORMANCE_TARGET_ARCH": target} if target else {}),
+            **environment,
+        }
+        seen = {}
+        self.opened = []
+        with mock.patch.dict(sys.modules, {"torch": torch}), \
+             mock.patch.dict(os.environ, environment, clear=True), \
+             mock.patch.object(self.cases.ctypes, "CDLL", self.library), \
+             mock.patch.object(self.cases, "BACKEND", "cuda"), \
+             mock.patch.object(self.cases, "list_cases", lambda: seen.update(os.environ)), \
+             mock.patch.object(sys, "argv", ["torch_cases.py", "amd", "--list"]):
+            self.cases.main()
+        return seen, self.opened == [blas]
+
+    def test_a_processor_without_code_runs_as_the_first_of_its_family(self):
+        for target, version in [("gfx1033", "10.3.0"), ("gfx1152", "11.5.0")]:
+            with self.subTest(target=target):
+                environment, preloaded = self.family_run(target, "gfx900 gfx1030 gfx1150")
+                self.assertEqual(environment.get("HSA_OVERRIDE_GFX_VERSION"), version)
+                self.assertNotIn("ROCBLAS_TENSILE_LIBPATH", environment)
+                self.assertFalse(preloaded)
+
+    def test_other_processors_keep_their_environment(self):
+        for target in ["gfx1030", "gfx1012", "gfx90c", "gfx803", None]:
+            with self.subTest(target=target):
+                environment, preloaded = self.family_run(target, "gfx900 gfx1030")
+                self.assertNotIn("HSA_OVERRIDE_GFX_VERSION", environment)
+                self.assertEqual(environment["ROCBLAS_TENSILE_LIBPATH"], "tensile")
+                self.assertTrue(preloaded)
+
+    def test_an_override_already_in_the_environment_stands(self):
+        environment, preloaded = self.family_run("gfx1033", "gfx1030", {"HSA_OVERRIDE_GFX_VERSION": "10.3.1"})
+        self.assertEqual(environment["HSA_OVERRIDE_GFX_VERSION"], "10.3.1")
+        self.assertEqual(environment["ROCBLAS_TENSILE_LIBPATH"], "tensile")
+        self.assertTrue(preloaded)
+
     BUNDLE = b"__CLANG_OFFLOAD_BUNDLE__" + bytes(40)
 
     def wheel(self, content=BUNDLE, section=".hip_fatbin", target="gfx1010:xnack-"):

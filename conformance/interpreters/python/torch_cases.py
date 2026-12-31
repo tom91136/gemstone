@@ -152,6 +152,21 @@ def loaded_libraries():
     return sorted({os.path.basename(path) for path in mapped_files() if patterns.search(path)})
 
 
+def override_for_family():
+    target = os.environ.get("CONFORMANCE_TARGET_ARCH", "")
+    if "HSA_OVERRIDE_GFX_VERSION" in os.environ or not re.fullmatch(r"gfx1\d\d[0-9a-f]", target):
+        return False
+    import torch
+
+    built = torch._C._cuda_getArchFlags().split()
+    family = target[:-1] + "0"
+    if target in built or family not in built:
+        return False
+    os.environ["HSA_OVERRIDE_GFX_VERSION"] = f"{family[3:5]}.{family[5]}.0"
+    os.environ.pop("ROCBLAS_TENSILE_LIBPATH", None)
+    return True
+
+
 def first_code_bundle(path):
     with open(path, "rb") as handle:
         image = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_COPY)
@@ -633,7 +648,7 @@ def main():
     parser.add_argument("--batch")
     arguments = parser.parse_args()
     BACKEND = arguments.backend
-    if BACKEND == "amd":
+    if BACKEND == "amd" and not override_for_family():
         preload_support_blas()
     try:
         if arguments.list:
