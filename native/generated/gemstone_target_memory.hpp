@@ -28,8 +28,12 @@ inline std::optional<TargetMemory> targetMemory(std::string_view target) noexcep
   if (target == "gfx1100") return TargetMemory{.busWidthBits = 384, .l2Bytes = 6291456};
   if (target == "gfx1101") return TargetMemory{.busWidthBits = 256, .l2Bytes = 4194304};
   if (target == "gfx1102") return TargetMemory{.busWidthBits = 128, .l2Bytes = 2097152};
+  if (target == "gfx1151") return TargetMemory{.busWidthBits = 256, .l2Bytes = 2097152};
   if (target == "gfx1200") return TargetMemory{.busWidthBits = 128, .l2Bytes = 4194304};
   if (target == "gfx1201") return TargetMemory{.busWidthBits = 256, .l2Bytes = 8388608};
+  if (target == "gfx90a") return TargetMemory{.busWidthBits = 4096, .l2Bytes = 8388608};
+  if (target == "gfx942") return TargetMemory{.busWidthBits = 8192, .l2Bytes = 33554432};
+  if (target == "gfx950") return TargetMemory{.busWidthBits = 8192, .l2Bytes = 33554432};
   if (target == "sm_100") return TargetMemory{.busWidthBits = 8192, .l2Bytes = 62914560};
   if (target == "sm_120") return TargetMemory{.busWidthBits = 256, .l2Bytes = 67108864};
   if (target == "sm_35") return TargetMemory{.busWidthBits = 384, .l2Bytes = 1572864};

@@ -1484,6 +1484,7 @@ object Architecture {
       ),
       latency = mi210Latency
     )
+    .on(Card("Instinct MI210", 4096, 8192L))
 
   private val cdna3Lines = recalled("AMD CDNA 3 architecture whitepaper, 2023: 128-byte vector L1 cache lines")
 
@@ -1499,6 +1500,7 @@ object Architecture {
         tensor = Sourced(1024.0, mi300Tensor)
       )
     )
+    .on(Card("Instinct MI300X", 8192, 32768L))
 
   private val gfx940Basis =
     "values are those of gfx942; LLVM dropped this processor between llvmorg-20-init and 22.1.8, " +
@@ -1529,6 +1531,7 @@ object Architecture {
         )
       )
     )
+    .on(Card("Instinct MI350X", 8192, 32768L))
 
   private def rdnaLimits(
       waves: Int,
@@ -2045,6 +2048,7 @@ object Architecture {
   }
   val gfx1151: Architecture =
     rdna3("gfx1151", registers = 49152, granule = 768, generation = "gfx11.5 with Feature1536VGPRs")
+      .on(Card("Ryzen AI Max+ PRO 395", 256, 2048L))
   val gfx1152: Architecture = rdna3("gfx1152", registers = 32768, granule = 512, generation = "gfx11.5")
   val gfx1153: Architecture = rdna3("gfx1153", registers = 32768, granule = 512, generation = "gfx11.5")
   val gfx1154: Architecture = gfx1153.derived(
