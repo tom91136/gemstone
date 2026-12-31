@@ -70,6 +70,18 @@ class ArchitectureSuite extends Suite {
     }
   }
 
+  test("cdna and strix halo targets report the memory of a shipping card of their own silicon") {
+    Vec(
+      "gfx90a"  -> (4096, 8L << 20),
+      "gfx942"  -> (8192, 32L << 20),
+      "gfx950"  -> (8192, 32L << 20),
+      "gfx1151" -> (256, 2L << 20)
+    ).foreach { (name, expected) =>
+      val memory = known(name).memory.getOrElse(fail(s"$name has no memory"))
+      assertEquals((memory.busWidthBits.value, memory.l2Bytes.value), expected)
+    }
+  }
+
   test("a target derived from a carded one carries no card of its own") {
     assertEquals(known("sm_86").memory, None)
     assertEquals(known("sm_86").throughput.dram, None)
