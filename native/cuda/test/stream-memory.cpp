@@ -1500,6 +1500,27 @@ TEST_CASE("1D async copies with a null address fail at call time, as on an RTX 4
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("1D copies with a null address fail at call time, as on an RTX 4060 Ti", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  CUdeviceptr other = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 16) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&other, 16) == CUDA_SUCCESS);
+  {
+    const HostBytes pinned(HostKind::Allocated);
+    CHECK(cuMemcpyHtoD_v2(device, nullptr, 16) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyHtoD_v2(0, pinned.data, 16) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoH_v2(nullptr, device, 16) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoH_v2(pinned.data, 0, 16) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoD_v2(0, other, 16) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemcpyDtoD_v2(device, 0, 16) == CUDA_ERROR_INVALID_VALUE);
+  }
+
+  CHECK(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(other) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("1D async zero byte copies succeed whatever the addresses, and valid copies complete, as on an RTX 4060 Ti", "[cuda][stream]") {
   auto *const context = createContext();
   CUdeviceptr device = 0;
