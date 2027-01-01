@@ -143,10 +143,12 @@ class TorchCases(unittest.TestCase):
         self.assertEqual(self.opened, [blas])
 
     def family_run(self, target, built, environment={}):
-        torch = fake_torch()
-        torch._C = types.SimpleNamespace(_cuda_getArchFlags=lambda: built)
+        self.path("wheel/torch/__init__.py",
+                  f"import types\n_C = types.SimpleNamespace(_cuda_getArchFlags=lambda: {built!r})\n")
+        wheel = os.path.join(self.directory.name, "wheel")
         blas = self.path("support/lib/librocblas.so.5")
         environment = {
+            "PYTHONPATH": wheel,
             "CONFORMANCE_SUPPORT_DIR": os.path.join(self.directory.name, "support"),
             "ROCBLAS_TENSILE_LIBPATH": "tensile",
             **({"CONFORMANCE_TARGET_ARCH": target} if target else {}),
@@ -154,12 +156,20 @@ class TorchCases(unittest.TestCase):
         }
         seen = {}
         self.opened = []
-        with mock.patch.dict(sys.modules, {"torch": torch}), \
+        self.imported_before_preload = []
+
+        def preload(name, *arguments, **keywords):
+            self.imported_before_preload.append("torch" in sys.modules)
+            return self.library(name, *arguments, **keywords)
+
+        with mock.patch.dict(sys.modules), \
+             mock.patch.object(sys, "path", [wheel, *sys.path]), \
              mock.patch.dict(os.environ, environment, clear=True), \
-             mock.patch.object(self.cases.ctypes, "CDLL", self.library), \
+             mock.patch.object(self.cases.ctypes, "CDLL", preload), \
              mock.patch.object(self.cases, "BACKEND", "cuda"), \
              mock.patch.object(self.cases, "list_cases", lambda: seen.update(os.environ)), \
              mock.patch.object(sys, "argv", ["torch_cases.py", "amd", "--list"]):
+            sys.modules.pop("torch", None)
             self.cases.main()
         return seen, self.opened == [blas]
 
@@ -178,6 +188,13 @@ class TorchCases(unittest.TestCase):
                 self.assertNotIn("HSA_OVERRIDE_GFX_VERSION", environment)
                 self.assertEqual(environment["ROCBLAS_TENSILE_LIBPATH"], "tensile")
                 self.assertTrue(preloaded)
+
+    def test_the_support_blas_is_loaded_before_torch_loads_its_own(self):
+        for target in ["gfx1030", "gfx1151", "gfx1012"]:
+            with self.subTest(target=target):
+                _, preloaded = self.family_run(target, "gfx900 gfx1030 gfx1150 gfx1151")
+                self.assertTrue(preloaded)
+                self.assertEqual(self.imported_before_preload, [False])
 
     def test_an_override_already_in_the_environment_stands(self):
         environment, preloaded = self.family_run("gfx1033", "gfx1030", {"HSA_OVERRIDE_GFX_VERSION": "10.3.1"})

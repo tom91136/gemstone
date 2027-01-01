@@ -16,6 +16,7 @@ import mmap
 import os
 import re
 import struct
+import subprocess
 import sys
 import traceback
 import unittest
@@ -155,13 +156,16 @@ def loaded_libraries():
     return sorted({os.path.basename(path) for path in mapped_files() if patterns.search(path)})
 
 
+def built_processors():
+    query = "import torch; print(torch._C._cuda_getArchFlags())"
+    return subprocess.check_output([sys.executable, "-c", query], text=True).split()
+
+
 def override_for_family():
     target = os.environ.get("CONFORMANCE_TARGET_ARCH", "")
-    if "HSA_OVERRIDE_GFX_VERSION" in os.environ or not re.fullmatch(r"gfx1\d\d[0-9a-f]", target):
+    if "HSA_OVERRIDE_GFX_VERSION" in os.environ or not re.fullmatch(r"gfx1\d\d[1-9a-f]", target):
         return False
-    import torch
-
-    built = torch._C._cuda_getArchFlags().split()
+    built = built_processors()
     family = target[:-1] + "0"
     if target in built or family not in built:
         return False
