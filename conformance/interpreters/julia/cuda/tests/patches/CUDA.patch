@@ -13,6 +13,13 @@
 # non-unit dimension stays non-unit in the reduced ranges, so the
 # multi-dimensional index decomposition is still exercised, at about 0.1 ms in
 # total; a test asserts both selections without launching the large ranges.
+#
+# Start the 10 s of "memory that isn't pooled is returned without reclaiming"
+# once the stream is done. free_unpooled queues the free behind a kernel with
+# 2^29 work-items, which takes about 100 s under emulation on 4 CPUs, so the
+# upstream deadline passes while the kernel still writes the memory. Polling the
+# stream does not synchronize it, so CUDA.jl still has to return the memory
+# without help from the test.
 --- a/test/core/kernelabstractions.jl
 +++ b/test/core/kernelabstractions.jl
 @@ -115,7 +115,12 @@
@@ -29,3 +36,11 @@
          kernel(A; ndrange=dims)
          @test Array(A) == [prod(dims), dims[2]]
      end
+--- a/test/core/pool.jl
++++ b/test/core/pool.jl
+@@ -113,2 +113,5 @@
+         free_unpooled()
++        while !CUDA.isdone(CUDA.stream())
++            sleep(0.1)
++        end
+         t0 = time()
