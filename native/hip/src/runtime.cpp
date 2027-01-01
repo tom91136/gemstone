@@ -78,7 +78,6 @@
 #include <gemstone/zstd.hpp>
 
 #include <amdgpu_generic_families.hpp>
-#include <bundle_families.hpp>
 #include <environment_keys.hpp>
 
 namespace {
@@ -854,21 +853,11 @@ bool imageIsElf(const void *image) {
   return bytes[EI_MAG0] == ELFMAG0 && bytes[EI_MAG1] == ELFMAG1 && bytes[EI_MAG2] == ELFMAG2 && bytes[EI_MAG3] == ELFMAG3;
 }
 
-// HIP fatbinaries emitted by ROCm use the first target in an ISA family for
-// host-side registration (for example gfx1030), even when the virtual agent
-// is exposed as a later ASIC variant (gfx1036).  These variants share the
-// decoder/execution profile; accept the canonical family image while still
-// rejecting a genuinely different generation.
 int bundleTargetRank(const std::string &triple) {
   const std::string target = gemstone::hsa::targetArch();
   if (triple ^ contains_slice(target)) return 2;
   const std::string generic(gemstone::amdgpu::genericName(target));
-  if (!generic.empty() && (triple ^ contains_slice(generic))) return 1;
-  return gemstone::hip::bundleFamilies ^ exists([&](const gemstone::hip::BundleFamily &family) {
-           return (target ^ starts_with(family.prefix)) && (triple ^ contains_slice(family.canonical));
-         })
-             ? 0
-             : -1;
+  return !generic.empty() && (triple ^ contains_slice(generic)) ? 1 : -1;
 }
 
 std::shared_ptr<Module> findModule(void **token) {
@@ -1279,14 +1268,6 @@ bool traceModules() {
   return enabled;
 }
 
-std::string_view codeObjectTarget(const void *image, size_t size) {
-  constexpr std::string_view prefix = "amdgcn-amd-amdhsa--";
-  const std::string_view bytes(static_cast<const char *>(image), size);
-  const auto start = bytes.find(prefix);
-  if (start == std::string_view::npos) return {};
-  return bytes.substr(start, bytes.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", start + prefix.size()) - start);
-}
-
 bool selectImage(Module &module, const void *input, size_t maximumSize = SIZE_MAX) {
   if (imageIsElf(input)) {
     const auto size = gemstone::elfImageSize(input, maximumSize);
@@ -1294,7 +1275,8 @@ bool selectImage(Module &module, const void *input, size_t maximumSize = SIZE_MA
       module.error = "invalid ELF64 AMDGPU code object";
       return false;
     }
-    if (const auto target = codeObjectTarget(input, *size); !target.empty() && bundleTargetRank(std::string(target)) < 0) {
+    const auto target = gemstone::hsa::codeObjectTarget({static_cast<const char *>(input), *size});
+    if (!target.empty() && bundleTargetRank(std::string(target)) < 0) {
       module.error = std::string("HIP code object is not for ") + gemstone::hsa::targetArch();
       module.refusal = hipErrorNoBinaryForGpu;
       return false;

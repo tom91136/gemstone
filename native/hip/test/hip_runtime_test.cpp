@@ -2026,18 +2026,14 @@ TEST_CASE("HIP module loads a code object from a file", "[hip]") {
   REQUIRE((hipModuleUnload(module) == hipSuccess));
 }
 
-TEST_CASE("HIP bundle selection accepts only the canonical image of an ISA family", "[hip]") {
+TEST_CASE("HIP bundle selection refuses another processor of the same ISA family", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   gemstone_test::RpcEnvironment const environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
-  {
-    const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1036");
-    const auto bundle = offloadBundle(image, "gfx1030");
-    hipModule_t module = nullptr;
-    REQUIRE((hipModuleLoadData(&module, bundle.data()) == hipSuccess));
-    REQUIRE((hipModuleUnload(module) == hipSuccess));
-  }
-  for (const auto &[target, bundled] : {std::pair{"gfx1011", "gfx1010"}, std::pair{"gfx1102", "gfx1101"}}) {
+  for (const auto &[target, bundled] :
+       {std::pair{"gfx1011", "gfx1010"}, std::pair{"gfx1036", "gfx1030"}, std::pair{"gfx1101", "gfx1100"}, std::pair{"gfx1102", "gfx1101"},
+        std::pair{"gfx1153", "gfx1150"}, std::pair{"gfx1201", "gfx1200"}}) {
+    CAPTURE(target);
     const gemstone_test::Environment arch(gemstone::environment::TargetArch, target);
     const auto bundle = offloadBundle(image, bundled);
     hipModule_t module = nullptr;
@@ -2099,35 +2095,32 @@ TEST_CASE("HIP module loads refuse code with the codes a card gives", "[hip]") {
   CHECK((loadStatus(offloadBundle(image, "gfx1034")) == hipErrorInvalidKernelFile));
 }
 
-TEST_CASE("HIP loads the gfx1030 code of a bundle or a plain code object on the whole gfx103x family", "[hip]") {
+TEST_CASE("HIP refuses gfx1030 code on gfx1031-1036 until HSA_OVERRIDE_GFX_VERSION names it, as a card does", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   gemstone_test::RpcEnvironment const environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1030");
+  const auto generic = gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx10-3-generic");
   for (const auto *const member : {"gfx1031", "gfx1032", "gfx1033", "gfx1034", "gfx1035", "gfx1036"}) {
     CAPTURE(member);
     const gemstone_test::Environment target(gemstone::environment::TargetArch, member);
+    const auto own = gemstone::hsa::test::codeObjectFixture(1, true, true, member);
+    CHECK((loadStatus(offloadBundle(image, "gfx1030")) == hipErrorInvalidImage));
+    CHECK((loadStatus(image) == hipErrorNoBinaryForGpu));
+    CHECK((loadStatus(offloadBundle(generic, "gfx10-3-generic")) == hipSuccess));
+    CHECK((loadStatus(generic) == hipSuccess));
+    const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", "10.3.0");
+    hipDeviceProp_tR0600 properties{};
+    REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+    CHECK((std::string(properties.gcnArchName) == "gfx1030"));
+    CHECK((std::string(properties.name) == std::string("Gemstone ") + member));
+    CHECK((properties.major == 10));
+    CHECK((properties.minor == 3));
     CHECK((loadStatus(offloadBundle(image, "gfx1030")) == hipSuccess));
     CHECK((loadStatus(image) == hipSuccess));
-    for (const auto *const outside : {"gfx900", "gfx1010", "gfx1100"}) {
-      CAPTURE(outside);
-      CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, outside)) == hipErrorNoBinaryForGpu));
-    }
+    CHECK((loadStatus(generic) == hipSuccess));
+    CHECK((loadStatus(offloadBundle(own, member)) == hipErrorInvalidImage));
+    CHECK((loadStatus(own) == hipErrorNoBinaryForGpu));
   }
-}
-
-TEST_CASE("HIP presents a card as the processor HSA_OVERRIDE_GFX_VERSION names", "[hip]") {
-  gemstone_test::RpcFixture const fixture;
-  gemstone_test::RpcEnvironment const environment(fixture);
-  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1033");
-  const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", "10.3.0");
-  hipDeviceProp_tR0600 properties{};
-  REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
-  CHECK((std::string(properties.gcnArchName) == "gfx1030"));
-  CHECK((std::string(properties.name) == "Gemstone gfx1033"));
-  CHECK((properties.major == 10));
-  CHECK((properties.minor == 3));
-  CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1030")) == hipSuccess));
-  CHECK((loadStatus(gemstone::hsa::test::codeObjectFixture(1, true, true, "gfx1033")) == hipErrorNoBinaryForGpu));
 }
 
 TEST_CASE("HIP loads family generic code on every member as a card does", "[hip]") {
