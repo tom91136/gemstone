@@ -1,9 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
 
-if(NOT DEFINED CONFORMANCE_HIP_BUNDLE_FAMILIES OR CONFORMANCE_HIP_BUNDLE_FAMILIES STREQUAL "")
-  set(CONFORMANCE_HIP_BUNDLE_FAMILIES gfx1030,gfx1100)
-endif()
-
 execute_process(COMMAND mktemp -d /tmp/conformance-shim-boundary-XXXXXX
   OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 
@@ -25,11 +21,9 @@ project(conformance_shim_boundary NONE)
 set(CONFORMANCE_INTERPRETER_DIRECTORY "@directory@/interpreters")
 set(CONFORMANCE_INTERPRETER_PACKAGES julia-amdgpu)
 set(DEPENDENCY_CACHE "@directory@/deps")
-set(CONFORMANCE_HIP_BUNDLE_FAMILIES "@families@")
 set(CONFORMANCE_LIBRARY_MANIFEST "@manifest@")
 add_subdirectory("@source@/interpreters" shim)
 ]=])
-set(families "${CONFORMANCE_HIP_BUNDLE_FAMILIES}")
 string(CONFIGURE "${driver}" driver @ONLY)
 file(MAKE_DIRECTORY "${directory}/driver")
 file(WRITE "${directory}/driver/CMakeLists.txt" "${driver}")
@@ -42,10 +36,8 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "configuring the interpreter shim with only conformance/ visible failed:\n${output}\n${error}")
 endif()
 
-string(REPLACE "," " " expected "${CONFORMANCE_HIP_BUNDLE_FAMILIES}")
 file(READ "${directory}/build/shim/julia_tests_amdgpu" shim)
 set(expectations
-  "case \" ${expected} \" in"
   "target_listed \"gfx1013\""
   "target_listed \"gfx950 gfx1030\"")
 foreach(needle IN LISTS expectations)

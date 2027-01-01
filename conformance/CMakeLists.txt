@@ -180,8 +180,6 @@ set(CONFORMANCE_INTERPRETER_RELATIVE "" CACHE STRING
   "Interpreter environment cache relative to the artifact root, resolved at run time")
 set(CONFORMANCE_INTERPRETER_PACKAGES "" CACHE STRING "Interpreter packages whose shims this artifact installs")
 string(REPLACE "," ";" CONFORMANCE_INTERPRETER_PACKAGES "${CONFORMANCE_INTERPRETER_PACKAGES}")
-set(CONFORMANCE_HIP_BUNDLE_FAMILIES "" CACHE STRING
-    "HIP ISA families whose first image serves later ASICs, supplied by the host build")
 include(cmake/LibraryManifest.cmake)
 gemstone_library_manifest_location(/opt/rocm conformance_library_manifest_default)
 set(CONFORMANCE_LIBRARY_MANIFEST "${conformance_library_manifest_default}" CACHE FILEPATH
@@ -329,8 +327,7 @@ if(BUILD_TESTING)
     add_test(NAME conformance_interpreter_shim
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterShimTest.cmake")
     add_test(NAME conformance_interpreter_shim_boundary
-      COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HIP_BUNDLE_FAMILIES=gfx1030,gfx1100"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterShimBoundaryTest.cmake")
+      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterShimBoundaryTest.cmake")
     add_test(NAME conformance_interpreter_python_shim
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterPythonShimTest.cmake")
     add_test(NAME conformance_interpreter_relocation

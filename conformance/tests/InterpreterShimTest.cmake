@@ -2,11 +2,6 @@ cmake_minimum_required(VERSION 3.25)
 get_filename_component(interpreters "${CMAKE_CURRENT_LIST_DIR}/../interpreters" ABSOLUTE)
 get_filename_component(library_manifest "${CMAKE_CURRENT_LIST_DIR}/../cmake/LibraryManifest.cmake" ABSOLUTE)
 include("${library_manifest}")
-if(NOT DEFINED CONFORMANCE_HIP_BUNDLE_FAMILIES OR CONFORMANCE_HIP_BUNDLE_FAMILIES STREQUAL "")
-  set(CONFORMANCE_HIP_BUNDLE_FAMILIES gfx1030,gfx1100)
-endif()
-string(REPLACE "," ";" families "${CONFORMANCE_HIP_BUNDLE_FAMILIES}")
-string(REPLACE ";" " " HIP_BUNDLE_FAMILIES "${families}")
 
 execute_process(COMMAND mktemp -d /tmp/conformance-interpreter-shim-test-XXXXXX
   OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -172,14 +167,16 @@ expect_shim("${directory}/manifests/gfx1101.json" gfx1102 "${rocsparse_entry}" O
 write_manifest("${directory}/manifests/gfx1030.json" "gfx1030" "gfx1151")
 expect_shim("${directory}/manifests/gfx1030.json" gfx1011 "${rocsparse_entry}" OFF)
 expect_shim("${directory}/manifests/gfx1030.json" gfx1030 "${rocsparse_entry}" ON)
-expect_shim("${directory}/manifests/gfx1030.json" gfx1036 "${rocsparse_entry}" ON)
+expect_shim("${directory}/manifests/gfx1030.json" gfx1036 "${rocsparse_entry}" OFF)
 
 write_manifest("${directory}/manifests/multi-bundle.json" "gfx950;gfx1030" "gfx1151")
-expect_shim("${directory}/manifests/multi-bundle.json" gfx1036 "${rocsparse_entry}" ON)
+expect_shim("${directory}/manifests/multi-bundle.json" gfx1030 "${rocsparse_entry}" ON)
+expect_shim("${directory}/manifests/multi-bundle.json" gfx1036 "${rocsparse_entry}" OFF)
 
 write_manifest("${directory}/manifests/rocblas-bundle.json" "gfx1151" "gfx1010;gfx1013;gfx1030")
 expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1013 "${rocblas_entry}" ON)
-expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1036 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1030 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1036 "${rocblas_entry}" OFF)
 expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1011 "${rocblas_entry}" OFF)
 
 file(REMOVE_RECURSE "${directory}")

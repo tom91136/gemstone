@@ -36,11 +36,6 @@ architecture_listed() (
   IFS=' '
   for listed in $1; do
     [ "$listed" = "$2" ] && return 0
-    case " @HIP_BUNDLE_FAMILIES@ " in
-      *" $listed "*)
-        [ "${listed%?}" = "${2%?}" ] && return 0
-        ;;
-    esac
   done
   return 1
 )
