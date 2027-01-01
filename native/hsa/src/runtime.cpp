@@ -2415,6 +2415,14 @@ hsa_status_t loadCodeObject(hsa_executable_t executableHandle, hsa_agent_t agent
 
   traceLoader("load", executableHandle.handle, readerValue->bytes.size());
 
+  const auto triple =
+      gemstone::hsa::codeObjectTarget({reinterpret_cast<const char *>(readerValue->bytes.data()), readerValue->bytes.size()});
+  if (!triple.empty()) {
+    const auto processor = triple.substr(gemstone::hsa::CodeObjectTriplePrefix.size());
+    const std::string target = gemstone::hsa::targetArch();
+    if (processor != target && !gemstone::amdgpu::isGenericMember(processor, target)) return HSA_STATUS_ERROR_INCOMPATIBLE_ARGUMENTS;
+  }
+
   auto loadedProgram = runtime.client->call(
       LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = readerValue->bytes, .source = readerValue->source});
   if (!loadedProgram) {

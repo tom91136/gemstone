@@ -12,6 +12,7 @@
 #include <ios>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -1328,6 +1329,39 @@ TEST_CASE("HSA executable loading reports a rejected code object synchronously",
     REQUIRE((hsa_executable_destroy(executable) == HSA_STATUS_SUCCESS));
   }
   REQUIRE((hsa_code_object_reader_destroy(reader) == HSA_STATUS_SUCCESS));
+  REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
+}
+
+static hsa_status_t executableLoadStatus(hsa_agent_t gpu, std::string_view target) {
+  const auto image = gemstone::hsa::test::codeObjectFixture(1, true, false, target);
+  hsa_code_object_reader_t reader{};
+  REQUIRE((hsa_code_object_reader_create_from_memory(image.data(), image.size(), &reader) == HSA_STATUS_SUCCESS));
+  hsa_executable_t executable{};
+  REQUIRE((hsa_executable_create_alt(HSA_PROFILE_BASE, HSA_DEFAULT_FLOAT_ROUNDING_MODE_NEAR, nullptr, &executable) == HSA_STATUS_SUCCESS));
+  const auto status = hsa_executable_load_agent_code_object(executable, gpu, reader, nullptr, nullptr);
+  REQUIRE((hsa_executable_destroy(executable) == HSA_STATUS_SUCCESS));
+  REQUIRE((hsa_code_object_reader_destroy(reader) == HSA_STATUS_SUCCESS));
+  return status;
+}
+
+TEST_CASE("HSA executable loading refuses code for another processor as a card does", "[hsa]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1036");
+  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+  const auto gpu = gpuAgent();
+  CHECK((executableLoadStatus(gpu, "gfx1036") == HSA_STATUS_SUCCESS));
+  CHECK((executableLoadStatus(gpu, "gfx10-3-generic") == HSA_STATUS_SUCCESS));
+  for (const auto *const other : {"gfx1030", "gfx1031", "gfx900", "gfx10-1-generic"}) {
+    CAPTURE(other);
+    CHECK((executableLoadStatus(gpu, other) == HSA_STATUS_ERROR_INCOMPATIBLE_ARGUMENTS));
+  }
+  {
+    const gemstone_test::Environment overridden("HSA_OVERRIDE_GFX_VERSION", "10.3.0");
+    CHECK((executableLoadStatus(gpu, "gfx1030") == HSA_STATUS_SUCCESS));
+    CHECK((executableLoadStatus(gpu, "gfx10-3-generic") == HSA_STATUS_SUCCESS));
+    CHECK((executableLoadStatus(gpu, "gfx1036") == HSA_STATUS_ERROR_INCOMPATIBLE_ARGUMENTS));
+  }
   REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
 }
 
