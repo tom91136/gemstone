@@ -185,6 +185,88 @@ class TorchCases(unittest.TestCase):
         self.assertEqual(environment["ROCBLAS_TENSILE_LIBPATH"], "tensile")
         self.assertTrue(preloaded)
 
+    def elementwise(self, backend="amd", diagnostic="", failure=None, offset=0.0, arguments=None, current="gfx1030"):
+        class Value(float):
+            def sum(self):
+                return self
+
+            def max(self):
+                return self
+
+        def compile(function):
+            def run(x):
+                os.write(2, diagnostic.encode())
+                if failure:
+                    raise RuntimeError(failure)
+                return function(x) + offset
+
+            return run
+
+        def assert_close(actual, expected, **keywords):
+            if actual != expected:
+                raise AssertionError("Tensor-likes are not close")
+
+        torch = fake_torch()
+        torch.compile = compile
+        torch.randn = lambda *shape, **keywords: Value(0.5)
+        torch.sin = lambda x: x
+        torch.exp = Value
+        torch.testing = types.SimpleNamespace(assert_close=assert_close)
+        target = types.SimpleNamespace(arch=current)
+        driver = types.SimpleNamespace(active=types.SimpleNamespace(get_current_target=lambda: target))
+        triton = types.SimpleNamespace(runtime=types.SimpleNamespace(driver=driver))
+        output, errors = io.StringIO(), io.StringIO()
+        with mock.patch.dict(sys.modules, {"torch": torch, "triton": triton}), \
+             mock.patch.dict(os.environ, {}, clear=True), \
+             mock.patch.object(self.cases, "BACKEND", "cuda"), \
+             mock.patch.object(sys, "argv",
+                               ["torch_cases.py", backend, *(arguments or ["--case", "compile/elementwise"])]), \
+             contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            try:
+                self.cases.main()
+                status = 0
+            except SystemExit as exit:
+                status = exit.code
+        return status, output.getvalue(), errors.getvalue()
+
+    UNSUPPORTED = "kernel.py:18:1: error: unsupported target: 'gfx1030'\n"
+
+    def test_a_compiled_case_on_a_target_triton_cannot_build_for_is_a_capability_skip(self):
+        status, output, errors = self.elementwise(diagnostic=self.UNSUPPORTED, failure="PassManager::run failed")
+        self.assertEqual(status, self.cases.SKIP_STATUS)
+        self.assertIn("capability gap: unsupported target: 'gfx1030'", output)
+        self.assertIn("conformance-classification: package mismatch", output)
+        self.assertIn("conformance-case-end: 4", output)
+        self.assertEqual(errors, self.UNSUPPORTED)
+
+    def test_a_batch_goes_on_after_a_compiled_case_triton_cannot_build(self):
+        batch = self.path("batch", "compile/elementwise\nkernels/matmul\n")
+        with mock.patch.dict(self.cases.OWN_CASES, {"kernels/matmul": lambda: None}):
+            _, output, _ = self.elementwise(diagnostic=self.UNSUPPORTED, failure="PassManager::run failed",
+                                            arguments=["--batch", batch])
+        ends = [line for line in output.splitlines() if line.startswith("conformance-case-end: ")]
+        self.assertEqual(ends, ["conformance-case-end: 4", "conformance-case-end: 0"])
+
+    def test_a_compiled_case_triton_builds_passes(self):
+        status, output, _ = self.elementwise()
+        self.assertEqual(status, 0)
+        self.assertIn("conformance-case-end: 0", output)
+        self.assertNotIn("capability gap", output)
+
+    def test_other_failures_of_a_compiled_case_stay_failures(self):
+        for name, arguments in [
+            ("no diagnostic", {"failure": "PassManager::run failed"}),
+            ("another target", {"diagnostic": self.UNSUPPORTED, "failure": "failed", "current": "gfx90a"}),
+            ("wrong result", {"diagnostic": self.UNSUPPORTED, "offset": 1.0}),
+            ("cuda", {"diagnostic": self.UNSUPPORTED, "failure": "failed", "backend": "cuda"}),
+        ]:
+            with self.subTest(name):
+                status, output, _ = self.elementwise(**arguments)
+                self.assertEqual(status, 1)
+                self.assertIn("conformance-classification: unclassified", output)
+                self.assertIn("conformance-case-end: 1", output)
+                self.assertNotIn("capability gap", output)
+
     BUNDLE = b"__CLANG_OFFLOAD_BUNDLE__" + bytes(40)
 
     def wheel(self, content=BUNDLE, section=".hip_fatbin", target="gfx1010:xnack-"):

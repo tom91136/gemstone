@@ -13,7 +13,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import traceback
 
 import numpy as np
@@ -21,6 +20,9 @@ import triton
 import triton.language as tl
 from hip_runtime import preloaded_runtime
 from hip_runtime import unimplemented_entry_points
+from triton_target import UnsupportedTarget
+from triton_target import run_captured
+from triton_target import unsupported_target
 
 SKIP_STATUS = 4
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,37 +50,6 @@ def classify(text):
 
 def report(kind):
     print(f"conformance-classification: {kind}")
-
-
-class UnsupportedTarget(Exception):
-    pass
-
-
-def unsupported_target(text):
-    try:
-        arch = triton.runtime.driver.active.get_current_target().arch
-    except Exception:
-        return None
-    if not isinstance(arch, str):
-        return None
-    match = re.search(rf"unsupported target: '{re.escape(arch)}'", text)
-    return match.group(0) if match else None
-
-
-def run_captured(call):
-    with tempfile.TemporaryFile() as handle:
-        saved = os.dup(2)
-        os.dup2(handle.fileno(), 2)
-        try:
-            call()
-            failure = None
-        except BaseException as error:
-            failure = error
-        finally:
-            os.dup2(saved, 2)
-            os.close(saved)
-        handle.seek(0)
-        return handle.read().decode(errors="replace"), failure
 
 
 def run_tutorial(name, backend):

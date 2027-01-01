@@ -91,6 +91,7 @@ if("python" IN_LIST languages)
     "${CMAKE_CURRENT_LIST_DIR}/python/numba_cases_pytest.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest.ini"
     "${CMAKE_CURRENT_LIST_DIR}/python/triton_cases.py"
+    "${CMAKE_CURRENT_LIST_DIR}/python/triton_target.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest-triton.ini"
     "${CMAKE_CURRENT_LIST_DIR}/python/torch_cases.py"
     DESTINATION data/interpreters/python COMPONENT architecture)

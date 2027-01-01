@@ -22,6 +22,9 @@ import unittest
 
 from hip_runtime import preloaded_runtime
 from hip_runtime import unimplemented_entry_points
+from triton_target import UnsupportedTarget
+from triton_target import run_captured
+from triton_target import unsupported_target
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_MODULE = "test_cuda"
@@ -300,6 +303,20 @@ def small_model_forward_backward():
         compare(f"grad {gpu_name}", gpu_parameter.grad.cpu(), cpu_parameter.grad)
 
 
+def run_compiled(call):
+    if BACKEND != "amd":
+        return call()
+    results = []
+    errors, failure = run_captured(lambda: results.append(call()))
+    sys.stderr.write(errors)
+    if failure is None:
+        return results[0]
+    gap = unsupported_target(errors)
+    if gap:
+        raise UnsupportedTarget(gap) from failure
+    raise failure
+
+
 def compiled_elementwise():
     import torch
 
@@ -308,7 +325,7 @@ def compiled_elementwise():
 
     compiled = torch.compile(function)
     x = torch.randn(4096, device="cuda")
-    compare("torch.compile", compiled(x), function(x), atol=1e-5, rtol=1e-5)
+    compare("torch.compile", run_compiled(lambda: compiled(x)), function(x), atol=1e-5, rtol=1e-5)
 
 
 def kernel_matmul():
@@ -526,9 +543,9 @@ def emit_case(identity, run):
         sys.stdout.flush()
         report(classify(text))
         print("conformance-case-end: 1", flush=True)
-        return False
+        return 1
     print(f"conformance-case-end: {status}", flush=True)
-    return status == 0 or status == SKIP_STATUS
+    return status
 
 
 def own_case(identity):
@@ -537,6 +554,10 @@ def own_case(identity):
             OWN_CASES[identity]()
         except SystemExit as exit:
             return exit.code if isinstance(exit.code, int) else 1
+        except UnsupportedTarget as gap:
+            stream.write(f"capability gap: {gap}\n")
+            report("package mismatch")
+            return SKIP_STATUS
         except BaseException:
             text = traceback.format_exc()
             stream.write(text)
@@ -600,16 +621,16 @@ def list_cases():
 def run_one(identity):
     if identity in OWN_CASES:
         status = emit_case(identity, own_case(identity))
-        raise SystemExit(0 if status else 1)
+        raise SystemExit(status if status in (0, SKIP_STATUS) else 1)
     if identity == DISCOVERY:
         status = emit_case(identity, run_discovery)
-        raise SystemExit(0 if status else 1)
+        raise SystemExit(0 if status == 0 else 1)
     upstream = cases()
     if identity not in upstream:
         print(f"unknown case: {identity}", file=sys.stderr)
         raise SystemExit(2)
     status = emit_case(identity, upstream_case(upstream[identity]))
-    raise SystemExit(0 if status else 1)
+    raise SystemExit(0 if status in (0, SKIP_STATUS) else 1)
 
 
 def run_batch(path):
@@ -618,11 +639,11 @@ def run_batch(path):
     own = [identity for identity in identities if identity in OWN_CASES]
     upstream_names = [identity for identity in identities if identity not in OWN_CASES]
     for identity in own:
-        if not emit_case(identity, own_case(identity)):
+        if emit_case(identity, own_case(identity)) not in (0, SKIP_STATUS):
             return
     if upstream_names:
         if DISCOVERY in upstream_names:
-            if not emit_case(DISCOVERY, run_discovery):
+            if emit_case(DISCOVERY, run_discovery) != 0:
                 return
             upstream_names.remove(DISCOVERY)
         if not upstream_names:
@@ -634,7 +655,7 @@ def run_batch(path):
                 print(f"unknown case: {identity}")
                 print("conformance-case-end: 2", flush=True)
                 return
-            if not emit_case(identity, upstream_case(upstream[identity])):
+            if emit_case(identity, upstream_case(upstream[identity])) not in (0, SKIP_STATUS):
                 return
 
 
